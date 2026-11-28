@@ -15567,11 +15567,144 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       });
     }
 
-    async function openAcademicReportForSubject(subjectName) {
-      const mats = (typeof getMaterialsForSubject === 'function') ? getMaterialsForSubject(subjectName) : [];
-      const mat = mats.length > 0 ? mats[0] : null;
-      await openAcademicReportForMaterial(mat?.id || subjectName, subjectName, mat?.name || subjectName);
+    // Relatório completo da disciplina: reúne o relatório de cada aula, na
+    // ordem do Roteiro Pedagógico, em um único documento. Aulas sem relatório
+    // são geradas uma por vez (limites do Gemini e da memória do Safari). Os
+    // relatórios por aula ficam salvos, então reabrir é imediato.
+    var subjectFullReportRunning = false;
+
+    function getStoredLessonReportHtml(mat) {
+      const report = mat?.academicReport || mat?.relatorio_academico || null;
+      return String(report?.html || report?.conteudo_html || '').trim();
     }
+
+    async function loadStoredLessonReport(mat, uid) {
+      const inMemory = getStoredLessonReportHtml(mat);
+      if (inMemory) return inMemory;
+      if (!mat?.id || typeof MedTutorLocalDB === 'undefined') return '';
+      try {
+        const cached = await MedTutorLocalDB.get('academic_reports', `${uid}_${mat.id}`);
+        return String(cached?.html || cached?.conteudo_html || '').trim();
+      } catch (error) {
+        return '';
+      }
+    }
+
+    function stripLessonReportForCompilation(html) {
+      // Um rodapé único no fim do documento; IDs repetidos são removidos.
+      return String(html || '')
+        .replace(/<footer\s+class="academic-report-print-footer"[\s\S]*?<\/footer>/gi, '')
+        .replace(/\sid="academicArticlePrintArea"/g, '');
+    }
+
+    function buildSubjectFullReportHtml(subjectName, sections) {
+      const ready = sections.filter(section => section.html);
+      const toc = sections.map((section, index) => section.html
+        ? `<li><a href="#subject-report-aula-${index + 1}">${escapeHtml(section.name)}</a></li>`
+        : `<li style="color:#94a3b8;">${escapeHtml(section.name)} <em>(sem relatório: ${escapeHtml(section.error || 'não gerado')})</em></li>`).join('');
+      const cover = `
+        <div class="academic-article-container report-modern">
+          ${buildMedTutorReportHeaderHtml({
+            title: `Relatório Completo • ${subjectName}`,
+            subject: subjectName,
+            date: new Date().toLocaleDateString('pt-BR'),
+            source: `${ready.length} de ${sections.length} aula(s)`
+          })}
+          <div class="academic-body-content">
+            <h2>Sumário</h2>
+            <ol>${toc}</ol>
+          </div>
+        </div>`;
+      const body = sections.map((section, index) => section.html
+        ? `<section id="subject-report-aula-${index + 1}" class="subject-full-report-section" style="break-before: page; page-break-before: always;">${stripLessonReportForCompilation(section.html)}</section>`
+        : '').join('');
+      return `${cover}${body}${getMedTutorReportPrintFooterHtml()}`;
+    }
+
+    async function openAcademicReportForSubject(subjectName) {
+      const targetSubject = subjectName || currentStudySubject;
+      const mats = (typeof getMaterialsForSubject === 'function') ? getMaterialsForSubject(targetSubject) : [];
+      if (!mats.length) {
+        showToast(`A disciplina "${targetSubject}" não possui aulas anexadas.`);
+        return;
+      }
+      if (mats.length === 1) {
+        await openAcademicReportForMaterial(mats[0].id, targetSubject, mats[0].name);
+        return;
+      }
+      if (subjectFullReportRunning) {
+        showToast('⏳ O relatório completo desta disciplina já está sendo montado.');
+        return;
+      }
+      subjectFullReportRunning = true;
+      const uid = MedTutorFirebaseService?.getUserId?.() || '';
+      let stopRequested = false;
+      try {
+        const sections = [];
+        for (const mat of mats) {
+          sections.push({ id: mat.id, name: mat.name || mat.nome || mat.id, html: await loadStoredLessonReport(mat, uid), error: '' });
+        }
+        const missing = sections.filter(section => !section.html);
+        if (missing.length) {
+          const confirmed = await appConfirm(`${sections.length - missing.length} de ${sections.length} aulas já têm relatório. Gerar as ${missing.length} que faltam, uma por vez? Isso pode levar alguns minutos por aula.`, {
+            title: 'Relatório completo da disciplina',
+            confirmLabel: `Gerar ${missing.length} e montar`,
+            cancelLabel: 'Montar só com as prontas'
+          });
+          if (confirmed) {
+            for (let i = 0; i < missing.length; i++) {
+              if (stopRequested) break;
+              const section = missing[i];
+              setStudyGenerationProgress({
+                title: `Gerando relatório ${i + 1} de ${missing.length}`,
+                current: i,
+                total: missing.length,
+                detail: section.name,
+                actions: [{ label: 'Parar após esta aula', onClick: () => { stopRequested = true; showToast('⏹️ O relatório será montado após a aula atual.'); } }]
+              });
+              const startedAt = Date.now();
+              try {
+                const rep = await AcademicReportAgent.generateReport({ materialId: section.id, materialName: section.name, subjectName: targetSubject });
+                section.html = String(rep?.html || '').trim();
+                if (!section.html) section.error = 'resposta vazia';
+                console.info(`[Relatório Disciplina] ${i + 1}/${missing.length} "${section.name}" gerado em ${Date.now() - startedAt} ms.`);
+              } catch (error) {
+                section.error = String(error?.message || 'falha na geração').slice(0, 160);
+                console.warn(`[Relatório Disciplina] Falha em "${section.name}":`, error);
+              }
+              // Libera o navegador entre aulas (evita travar o Safari).
+              await new Promise(resolve => setTimeout(resolve, 0));
+            }
+          }
+        }
+        setStudyGenerationProgress({ done: true });
+        if (!sections.some(section => section.html)) {
+          showToast('⚠️ Nenhuma aula desta disciplina tem relatório disponível ainda.');
+          return;
+        }
+        const modal = document.getElementById('readerModal');
+        const content = document.getElementById('readerModalContent');
+        const titleEl = document.getElementById('readerModalTitle');
+        const subtitleEl = document.getElementById('readerModalSubtitle');
+        if (!modal || !content) return;
+        const ready = sections.filter(section => section.html).length;
+        const title = `Relatório Completo • ${targetSubject}`;
+        activeAcademicReportData = { title, subject: targetSubject, html: buildSubjectFullReportHtml(targetSubject, sections), createdAt: new Date().toISOString() };
+        if (titleEl) {
+          titleEl.textContent = title;
+          titleEl.ondblclick = () => renameReportTitle();
+        }
+        if (subtitleEl) subtitleEl.textContent = `${ready} de ${sections.length} aula(s) na ordem do Roteiro Pedagógico`;
+        content.innerHTML = activeAcademicReportData.html;
+        content.scrollTop = 0;
+        modal.classList.add('active');
+        console.info(`[Relatório Disciplina] "${targetSubject}": ${ready}/${sections.length} aula(s) no documento.`);
+      } finally {
+        setStudyGenerationProgress({ done: true });
+        subjectFullReportRunning = false;
+      }
+    }
+    window.openAcademicReportForSubject = openAcademicReportForSubject;
 
     let disciplineReviewContext = { subject: '', materials: [], materialsLoaded: false };
     let disciplineReviewLoadSequence = 0;
