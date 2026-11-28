@@ -22775,6 +22775,14 @@ DIRETRIZES CIRÚRGICAS:
         'Quase lá...',
         'Ainda trabalhando nisso, um momento...'
       ];
+      // Nenhuma etapa de IA pode travar a tela para sempre: após o limite, segue com o fallback local.
+      const withStepTimeout = (promise, ms, label) => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`Tempo esgotado em ${label}.`)), ms);
+        Promise.resolve(promise).then(
+          value => { clearTimeout(timer); resolve(value); },
+          error => { clearTimeout(timer); reject(error); }
+        );
+      });
       let phraseIndex = 0;
       let phraseTimer = null;
       const stopWaitPhrases = () => {
@@ -22810,7 +22818,7 @@ DIRETRIZES CIRÚRGICAS:
         // 1. Tradução e Transcrição fiel do material para Markdown rico e fluido
         if (!item.markdownText && typeof translateMaterialToMarkdownWithAI === 'function') {
           try {
-            const translation = await translateMaterialToMarkdownWithAI(item.text || '', item.fileName || '', item.defaultSubject, updateUploadProgress);
+            const translation = await withStepTimeout(translateMaterialToMarkdownWithAI(item.text || '', item.fileName || '', item.defaultSubject, updateUploadProgress), 120000, 'transcrição do material');
             item.markdownText = translation.markdownText;
             if (translation.detectedTitle && translation.detectedTitle !== 'Material de Aula') {
               item.translatedTitle = translation.detectedTitle;
@@ -22835,7 +22843,7 @@ DIRETRIZES CIRÚRGICAS:
 
           if (serverGeminiAvailable && String(item.text || '').trim().length >= 40) {
             try {
-              analysis = await classifyMaterialWithServerGemini(item.text, item.fileName, targetSemester);
+              analysis = await withStepTimeout(classifyMaterialWithServerGemini(item.text, item.fileName, targetSemester), 45000, 'classificação pelo servidor');
             } catch (err) {
               console.warn('Falha no Gemini do servidor durante mapeamento:', err);
               analysis = null;
@@ -22843,7 +22851,7 @@ DIRETRIZES CIRÚRGICAS:
           }
           if (!analysis && apiKey) {
             try {
-              analysis = await classifyAndMapMaterialWithGemini(item.text || '', item.fileName || '', null, apiKey, targetSemester);
+              analysis = await withStepTimeout(classifyAndMapMaterialWithGemini(item.text || '', item.fileName || '', null, apiKey, targetSemester), 45000, 'classificação com IA');
             } catch (err) {
               console.warn('Falha na IA no pré-carregamento do item ' + item.fileName + ':', err);
               analysis = null;
