@@ -50,8 +50,8 @@ vm.runInContext(['readZipEntries', 'inflateZipEntry', 'converterIsIgnored', 'exp
 
 // Arrastar e soltar de pasta: percorre subpastas (simulação das entradas do navegador).
 (async () => {
-  const ctxDrop = vm.createContext({ File, Promise, console });
-  vm.runInContext(['readDroppedDirectoryEntries', 'collectDroppedEntry'].map(extract).join('\n'), ctxDrop);
+  const ctxDrop = vm.createContext({ File, Promise, console, setTimeout, clearTimeout });
+  vm.runInContext('var DROP_ENTRY_TIMEOUT_MS = 50;\n' + ['withDropTimeout', 'readDroppedDirectoryEntries', 'collectDroppedEntry'].map(extract).join('\n'), ctxDrop);
   const fileEntry = name => ({ isFile: true, isDirectory: false, name, file: (ok) => ok(new File(['x'], name)) });
   const dirEntry = (name, children) => ({
     isFile: false, isDirectory: true, name,
@@ -66,4 +66,12 @@ vm.runInContext(['readZipEntries', 'inflateZipEntry', 'converterIsIgnored', 'exp
   const paths = out.map(f => f.webkitRelativePath).sort();
   assert.deepEqual(JSON.parse(JSON.stringify(paths)), ['Aulas/Semana 2/Extra/aula3.docx', 'Aulas/Semana 2/aula2.pptx', 'Aulas/aula1.pdf']);
   console.log('  [PASS] Pasta arrastada é lida com subpastas e caminho relativo');
+
+  // Safari: um retorno que nunca chega não pode travar a leitura da pasta inteira.
+  const hung = { isFile: true, isDirectory: false, name: 'nuvem.pdf', file: () => {} };
+  const outHung = []; const skippedHung = [];
+  await ctxDrop.collectDroppedEntry(dirEntry('Aulas', [hung, fileEntry('ok.pdf')]), '', outHung, skippedHung);
+  assert.deepEqual(JSON.parse(JSON.stringify(outHung.map(f => f.webkitRelativePath))), ['Aulas/ok.pdf']);
+  assert.deepEqual(JSON.parse(JSON.stringify(skippedHung)), ['Aulas/nuvem.pdf']);
+  console.log('  [PASS] Arquivo arrastado sem resposta do navegador é ignorado, sem travar');
 })().catch(error => { console.error(error); process.exit(1); });
