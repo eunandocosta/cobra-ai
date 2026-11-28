@@ -1154,6 +1154,22 @@
 
     // Ordem cronológica: data de criação do arquivo original (metadado) e, para
     // materiais antigos sem esse dado, a data do envio.
+    // Data de criação do arquivo original (metadado). Sem ela, a aula não tem data
+    // e entra na ordem pedagógica.
+    function materialFileCreatedTime(material) {
+      return Date.parse(material?.sourceCreatedAt || material?.data_criacao_arquivo || '') || 0;
+    }
+
+    // Regra 1: data de criação do arquivo (mais antiga primeiro). Regra 2: ordem
+    // pedagógica, usada para as aulas sem data, que vêm depois das datadas.
+    function orderMaterialsChronologyFirst(list, comparePedagogical) {
+      const dated = list.filter(material => materialFileCreatedTime(material) > 0)
+        .sort((a, b) => (materialFileCreatedTime(a) - materialFileCreatedTime(b)) || comparePedagogical(a, b));
+      const undated = list.filter(material => !(materialFileCreatedTime(material) > 0))
+        .sort(comparePedagogical);
+      return [...dated, ...undated];
+    }
+
     function materialChronologyTime(material) {
       return Date.parse(material?.sourceCreatedAt || material?.data_criacao_arquivo || '')
         || Date.parse(materialUploadTimeFromId(material?.id))
@@ -26986,11 +27002,7 @@ ${rawText}`;
       const copy = materialsList.slice();
       copy.forEach(m => calculatePedagogicalScore(m, subjectContext));
 
-      copy.sort((a, b) => {
-        // Pedido do estudante: do arquivo mais antigo para o mais recente.
-        const ta = materialChronologyTime(a);
-        const tb = materialChronologyTime(b);
-        if (ta && tb && ta !== tb) return ta - tb;
+      const comparePedagogical = (a, b) => {
         const pa = a.pedagogicalProfile;
         const pb = b.pedagogicalProfile;
         if (pa.phase !== pb.phase) return pa.phase - pb.phase;
@@ -27006,15 +27018,16 @@ ${rawText}`;
         if (pa.isContinuation !== pb.isContinuation) return pa.isContinuation ? 1 : -1;
         return (a.pedagogicalScore || 0) - (b.pedagogicalScore || 0)
           || String(a.name || a.originalFileName || '').localeCompare(String(b.name || b.originalFileName || ''), 'pt-BR');
-      });
+      };
+      const orderedList = orderMaterialsChronologyFirst(copy, comparePedagogical);
 
-      copy.forEach((m, idx) => {
+      orderedList.forEach((m, idx) => {
         m.learningOrder = idx + 1;
         m.totalStepsInSubject = copy.length;
         m.pedagogicalBadge = `<span class="learning-step-pill">${m.pedagogicalIcon || '🎯'} Passo ${m.learningOrder}: ${m.pedagogicalPhaseName}</span>`;
       });
 
-      return copy;
+      return orderedList;
     }
 
     function sortChatDriveMaterialsInLearningOrder() {
@@ -27191,7 +27204,8 @@ Para cada material, retorne um objeto no JSON com:
             }
           });
 
-          ordered.sort((a, b) => (a.learningOrder || 999) - (b.learningOrder || 999));
+          // A IA ordena as aulas sem data; as datadas continuam na ordem cronológica.
+          ordered = orderMaterialsChronologyFirst(ordered, (a, b) => (a.learningOrder || 999) - (b.learningOrder || 999));
           ordered.forEach((m, idx) => {
             m.learningOrder = idx + 1;
             m.totalStepsInSubject = ordered.length;
