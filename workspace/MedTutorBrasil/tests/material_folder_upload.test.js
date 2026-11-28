@@ -75,3 +75,30 @@ vm.runInContext(['readZipEntries', 'inflateZipEntry', 'converterIsIgnored', 'exp
   assert.deepEqual(JSON.parse(JSON.stringify(skippedHung)), ['Aulas/nuvem.pdf']);
   console.log('  [PASS] Arquivo arrastado sem resposta do navegador é ignorado, sem travar');
 })().catch(error => { console.error(error); process.exit(1); });
+
+// Lote grande: análises em paralelo e alocação cedendo a vez ao navegador a cada item.
+(() => {
+  const preload = extract('preloadQueueAnalysisAndSuggestions');
+  assert.match(preload, /const PRELOAD_CONCURRENCY = 3;/, 'análises de IA rodam 3 por vez');
+  assert.match(preload, /await Promise\.all\(Array\.from\(\{ length: Math\.min\(PRELOAD_CONCURRENCY, total\) \}, worker\)\)/);
+  const allocateAll = extract('allocateAllPendingQueueItems');
+  assert.match(allocateAll, /await new Promise\(resolve => setTimeout\(resolve, 0\)\);[\s\S]*applyConfirmedMaterialAllocation/, 'cada item cede a vez antes de alocar');
+  assert.match(allocateAll, /refreshScreensAfterMaterialAllocation\(\);/, 'a tela é redesenhada uma vez no fim do lote');
+  const apply = extract('applyConfirmedMaterialAllocation');
+  assert.match(apply, /if \(!window\.isBatchAllocatingMaterials\) saveChatDriveMaterials\(\);/, 'em lote não salva tudo na nuvem a cada item');
+  assert.match(apply, /if \(window\.isBatchAllocatingMaterials\) return;/, 'em lote não redesenha a tela a cada item');
+  console.log('  [PASS] Lote grande: IA em paralelo e alocação sem congelar a tela');
+})();
+
+// Salvamento completo da lista: no máximo um em andamento e um na fila.
+(async () => {
+  const save = extract('saveAllChatDriveMaterialsToCloud');
+  let running = 0, maxRunning = 0, calls = 0;
+  const ctxSave = vm.createContext({ Promise, chatDriveMaterials: [1], chatDriveMaterialsSaveInFlight: null, chatDriveMaterialsSaveQueued: null,
+    MedTutorFirebaseService: { saveAllMaterials: async () => { calls++; running++; maxRunning = Math.max(maxRunning, running); await new Promise(r => setTimeout(r, 5)); running--; } } });
+  vm.runInContext('var chatDriveMaterialsSaveInFlight = null; var chatDriveMaterialsSaveQueued = null;\n' + save, ctxSave);
+  await Promise.all(Array.from({ length: 15 }, () => ctxSave.saveAllChatDriveMaterialsToCloud()));
+  assert.equal(maxRunning, 1, 'nunca dois envios completos ao mesmo tempo');
+  assert.equal(calls, 2, '15 pedidos seguidos viram 2 envios');
+  console.log('  [PASS] Salvamento da lista inteira não se acumula em paralelo');
+})().catch(error => { console.error(error); process.exit(1); });
