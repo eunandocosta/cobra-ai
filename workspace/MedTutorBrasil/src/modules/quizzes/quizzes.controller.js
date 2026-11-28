@@ -135,6 +135,16 @@ class QuizzesController {
     }
   }
 
+  async sequenceMaterials(req, res) {
+    try {
+      return res.json(await quizzesService.sequenceMaterials(req.body || {}));
+    } catch (err) {
+      console.error('❌ [Sequenciamento] Falha ao ordenar as aulas:', err);
+      const status = err.statusCode === 400 || err.statusCode === 413 ? err.statusCode : 502;
+      return res.status(status).json({ error: 'Não foi possível ordenar as aulas com a IA.', details: clientErrorMessage(err) });
+    }
+  }
+
   async recommendStudyGeneration(req, res) {
     try {
       const recommendation = await quizzesService.recommendStudyGeneration(req.body || {});

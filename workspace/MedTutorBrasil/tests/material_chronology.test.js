@@ -58,7 +58,10 @@ function zipWith(name, text) {
   assert.deepEqual(ordered, ['ED I', 'Aula 7', 'Aula 9', 'Sem data A', 'Sem data B'], 'datadas em ordem de data; sem data depois, em ordem pedagógica');
   assert.equal(context.materialFileCreatedTime({ id: 'upload-mat-' + Date.UTC(2026, 8, 1) }), 0, 'data do envio não conta como data do arquivo');
   assert.match(extract('sortMaterialsInPedagogicalOrder'), /orderMaterialsChronologyFirst\(copy, comparePedagogical\)/, 'a ordem da matéria usa cronologia primeiro');
-  assert.match(appSource, /ordered = orderMaterialsChronologyFirst\(ordered, \(a, b\) => \(a\.learningOrder/, 'a ordem da IA não sobrescreve as datadas');
+  // A ordem da IA é reaplicada por sortMaterialsInPedagogicalOrder: no modo
+  // padrão ('cronologica') as datadas continuam na ordem de data.
+  assert.match(extract('sortMaterialsInPedagogicalOrder'), /orderMode === 'pedagogica'[\s\S]*?: orderMaterialsChronologyFirst\(copy, comparePedagogical\)/, 'a ordem da IA não sobrescreve as datadas no modo padrão');
+  assert.match(extract('getSubjectAiOrderMode'), /latest\?\.mode === 'pedagogica' \? 'pedagogica' : 'cronologica'/, 'modo padrão é cronológico');
   console.log('  [PASS] Datadas em ordem cronológica; sem data, ordem pedagógica (regra 2)');
   console.log('🎉 Testes da ordem cronológica concluídos!\n');
 })().catch(error => { console.error(error); process.exit(1); });
