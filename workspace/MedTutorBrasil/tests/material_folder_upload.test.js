@@ -89,3 +89,16 @@ vm.runInContext(['readZipEntries', 'inflateZipEntry', 'converterIsIgnored', 'exp
   assert.match(apply, /if \(window\.isBatchAllocatingMaterials\) return;/, 'em lote não redesenha a tela a cada item');
   console.log('  [PASS] Lote grande: IA em paralelo e alocação sem congelar a tela');
 })();
+
+// Salvamento completo da lista: no máximo um em andamento e um na fila.
+(async () => {
+  const save = extract('saveAllChatDriveMaterialsToCloud');
+  let running = 0, maxRunning = 0, calls = 0;
+  const ctxSave = vm.createContext({ Promise, chatDriveMaterials: [1], chatDriveMaterialsSaveInFlight: null, chatDriveMaterialsSaveQueued: null,
+    MedTutorFirebaseService: { saveAllMaterials: async () => { calls++; running++; maxRunning = Math.max(maxRunning, running); await new Promise(r => setTimeout(r, 5)); running--; } } });
+  vm.runInContext('var chatDriveMaterialsSaveInFlight = null; var chatDriveMaterialsSaveQueued = null;\n' + save, ctxSave);
+  await Promise.all(Array.from({ length: 15 }, () => ctxSave.saveAllChatDriveMaterialsToCloud()));
+  assert.equal(maxRunning, 1, 'nunca dois envios completos ao mesmo tempo');
+  assert.equal(calls, 2, '15 pedidos seguidos viram 2 envios');
+  console.log('  [PASS] Salvamento da lista inteira não se acumula em paralelo');
+})().catch(error => { console.error(error); process.exit(1); });

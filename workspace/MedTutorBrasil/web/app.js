@@ -16916,11 +16916,29 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }
     }
 
-    function saveChatDriveMaterials() {
-      let cloudSave = Promise.resolve();
-      if (typeof MedTutorFirebaseService !== 'undefined') {
-        cloudSave = MedTutorFirebaseService.saveAllMaterials(chatDriveMaterials);
+    // Um salvamento completo por vez: chamadas seguidas enquanto um envio está em
+    // andamento viram um único envio extra no fim, com a lista mais recente.
+    // (15 envios simultâneos da lista inteira esgotavam a memória do Safari.)
+    var chatDriveMaterialsSaveInFlight = null;
+    var chatDriveMaterialsSaveQueued = null;
+    function saveAllChatDriveMaterialsToCloud() {
+      if (typeof MedTutorFirebaseService === 'undefined') return Promise.resolve();
+      if (chatDriveMaterialsSaveInFlight) {
+        if (!chatDriveMaterialsSaveQueued) {
+          chatDriveMaterialsSaveQueued = chatDriveMaterialsSaveInFlight
+            .catch(() => {})
+            .then(() => { chatDriveMaterialsSaveQueued = null; return saveAllChatDriveMaterialsToCloud(); });
+        }
+        return chatDriveMaterialsSaveQueued;
       }
+      chatDriveMaterialsSaveInFlight = Promise.resolve()
+        .then(() => MedTutorFirebaseService.saveAllMaterials(chatDriveMaterials))
+        .finally(() => { chatDriveMaterialsSaveInFlight = null; });
+      return chatDriveMaterialsSaveInFlight;
+    }
+
+    function saveChatDriveMaterials() {
+      const cloudSave = saveAllChatDriveMaterialsToCloud();
       try {
         const safeSummary = chatDriveMaterials.map(m => ({
           id: m.id,
