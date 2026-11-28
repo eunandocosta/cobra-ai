@@ -22797,28 +22797,39 @@ DIRETRIZES CIRÚRGICAS:
         statusText.textContent = WAIT_PHRASES[0];
       }
 
-      try {
-      for (let i = 0; i < total; i++) {
-        const item = items[i];
-        if (!item) continue;
+      // Vários arquivos são analisados ao mesmo tempo (cada um espera a IA de forma
+      // independente). O progresso mostra quantos terminaram e quais estão em andamento.
+      const PRELOAD_CONCURRENCY = 3;
+      const preloadStartedAt = Date.now();
+      const inProgress = new Set();
+      let doneCount = 0;
+      const showPreloadProgress = (word) => {
+        const pct = Math.round((doneCount / total) * 100);
+        const names = [...inProgress].slice(0, PRELOAD_CONCURRENCY).map(name => `"${name}"`).join(', ');
+        if (progressBar) progressBar.style.width = `${pct}%`;
+        if (counterLabel) counterLabel.textContent = `${doneCount} de ${total} aulas analisadas`;
+        if (percentLabel) percentLabel.textContent = `${pct}%`;
+        if (fileLabel) fileLabel.textContent = names ? `📄 ${names}` : '';
+        if (typeof updateUploadProgress === 'function') {
+          updateUploadProgress(word || '2. IA analisando materiais...', `${doneCount} de ${total} prontos${names ? ` • analisando ${names}` : ''}`, Math.max(25, Math.min(95, 25 + Math.round(pct * 0.7))));
+        }
+      };
+
+      const preloadOneItem = async (item, i) => {
+        if (!item) return;
 
         const targetSemester = item.targetSemester || window.activeBatchTargetSemester || null;
-
-        // Atualiza UI de progresso em tempo real
-        const basePct = Math.round((i / total) * 100);
-        if (progressBar) progressBar.style.width = `${basePct}%`;
-        if (counterLabel) counterLabel.textContent = `Carregando aula ${i + 1} de ${total}`;
-        if (percentLabel) percentLabel.textContent = `${basePct}%`;
-        if (fileLabel) fileLabel.textContent = `📄 ${item.fileName || 'Material ' + (i + 1)}`;
-
-        if (typeof updateUploadProgress === 'function') {
-          updateUploadProgress('2. IA analisando material...', `Lendo e interpretando "${item.fileName || 'documento'}" com IA...`, Math.max(25, basePct));
-        }
+        const itemStartedAt = Date.now();
+        inProgress.add(item.fileName || `Material ${i + 1}`);
+        showPreloadProgress();
+        console.info(`[Upload] Análise ${i + 1}/${total} "${item.fileName}": início.`);
+        // O andamento de cada arquivo vai para o console; a tela mostra o total.
+        const itemProgress = (word, sub) => console.info(`[Upload] ${item.fileName}: ${word} ${sub || ''}`);
 
         // 1. Tradução e Transcrição fiel do material para Markdown rico e fluido
         if (!item.markdownText && typeof translateMaterialToMarkdownWithAI === 'function') {
           try {
-            const translation = await withStepTimeout(translateMaterialToMarkdownWithAI(item.text || '', item.fileName || '', item.defaultSubject, updateUploadProgress), 120000, 'transcrição do material');
+            const translation = await withStepTimeout(translateMaterialToMarkdownWithAI(item.text || '', item.fileName || '', item.defaultSubject, itemProgress), 120000, 'transcrição do material');
             item.markdownText = translation.markdownText;
             if (translation.detectedTitle && translation.detectedTitle !== 'Material de Aula') {
               item.translatedTitle = translation.detectedTitle;
@@ -22832,9 +22843,7 @@ DIRETRIZES CIRÚRGICAS:
         }
 
         // 2. Classificação de destino curricular (para não inventar matérias aleatórias)
-        if (typeof updateUploadProgress === 'function') {
-          updateUploadProgress('4. Organizando na grade...', `Mapeando "${item.fileName}" na grade oficial...`, Math.min(95, basePct + 45));
-        }
+        itemProgress('4. Organizando na grade...', 'mapeando na grade oficial');
 
         // Se o item já tiver preloadedAnalysis, preserva
         if (!item.preloadedAnalysis) {
@@ -22891,12 +22900,27 @@ DIRETRIZES CIRÚRGICAS:
           item.descriptiveIndex = descIndex;
         }
 
-        // Atualiza barra para o final deste item
-        const nextPct = Math.round(((i + 1) / total) * 100);
-        if (progressBar) progressBar.style.width = `${nextPct}%`;
-        if (percentLabel) percentLabel.textContent = `${nextPct}%`;
-      }
+        inProgress.delete(item.fileName || `Material ${i + 1}`);
+        doneCount++;
+        console.info(`[Upload] Análise ${i + 1}/${total} "${item.fileName}": pronta em ${Date.now() - itemStartedAt} ms.`);
+        showPreloadProgress();
+      };
 
+      try {
+        let nextIndex = 0;
+        const worker = async () => {
+          while (nextIndex < total) {
+            const index = nextIndex++;
+            try { await preloadOneItem(items[index], index); }
+            catch (error) {
+              console.warn('[Upload] Falha inesperada na análise de', items[index]?.fileName, error);
+              inProgress.delete(items[index]?.fileName || `Material ${index + 1}`);
+              doneCount++;
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(PRELOAD_CONCURRENCY, total) }, worker));
+        console.info(`[Upload] Análises concluídas em ${Date.now() - preloadStartedAt} ms (${total} arquivo(s), ${PRELOAD_CONCURRENCY} por vez).`);
       } finally {
         stopWaitPhrases();
       }
@@ -23266,10 +23290,20 @@ DIRETRIZES CIRÚRGICAS:
       const userCurrentTitle = titleInput ? titleInput.value.trim() : '';
 
       let allocatedCount = 0;
+      const batchStartedAt = Date.now();
+      console.info(`[Upload] Alocando ${remainingCount} material(is) em lote...`);
 
+      try {
       for (let i = startIndex; i < total; i++) {
         const item = pendingUploadQueue[i];
         if (!item) continue;
+
+        // Cede a vez ao navegador a cada item: a tela atualiza e o Safari não congela.
+        if (typeof updateUploadProgress === 'function') {
+          updateUploadProgress('5. Salvando na grade...', `Salvando ${i - startIndex + 1} de ${remainingCount}: "${item.fileName || 'material'}"`, Math.min(99, 90 + Math.round(((i - startIndex) / remainingCount) * 9)));
+        }
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const itemStartedAt = Date.now();
 
         const itemTargetSemester = item.targetSemester || window.activeBatchTargetSemester || '';
 
@@ -23299,12 +23333,23 @@ DIRETRIZES CIRÚRGICAS:
 
         applyConfirmedMaterialAllocation(finalSubject, disease, 'suggested', finalTitle, item);
         allocatedCount++;
+        console.info(`[Upload] Alocado ${i - startIndex + 1}/${remainingCount} "${item.fileName}" em "${finalSubject}" (${Date.now() - itemStartedAt} ms).`);
+      }
+      } finally {
+        window.isBatchAllocatingMaterials = false;
       }
 
       currentUploadQueueIndex = total;
+      if (typeof updateUploadProgress === 'function') {
+        updateUploadProgress('5. Salvando na grade...', 'Atualizando a grade e salvando na nuvem...', 99);
+      }
+      await new Promise(resolve => setTimeout(resolve, 0));
       saveChatDriveMaterials();
+      refreshScreensAfterMaterialAllocation();
+      console.info(`[Upload] Lote alocado em ${Date.now() - batchStartedAt} ms: ${allocatedCount} material(is).`);
 
       const targetSem = window.activeBatchTargetSemester;
+      window.isBatchAllocatingMaterials = true; // só para o aviso final não duplicar
       finishUploadQueue();
       window.isBatchAllocatingMaterials = false;
 
@@ -23465,6 +23510,21 @@ DIRETRIZES CIRÚRGICAS:
       confirmCurrentQueueItem('manual', chosenSubjectFullName);
     }
 
+    function refreshScreensAfterMaterialAllocation() {
+      renderChatDriveVerticalList();
+      updateChatAttachedBar();
+
+      // O roteiro é derivado dos cartões e do SRS; alocar um arquivo não cria
+      // uma tarefa artificial antes de existirem cartões vinculados a ele.
+      rebuildStudyRouteSchedule();
+
+      renderSharedStudyItems();
+      renderSceBars();
+      renderSceTimeline();
+      updateSubjectFilterMenus();
+      renderCurriculumGrid();
+    }
+
     function applyConfirmedMaterialAllocation(subjectName, diseaseName, mode, materialTitle, targetMaterial) {
       const currentMat = targetMaterial || pendingUploadMaterial;
       if (!currentMat) {
@@ -23480,8 +23540,9 @@ DIRETRIZES CIRÚRGICAS:
       const finalDisease = diseaseName || extractDiseaseFromFilename(finalTitle) || 'Clínica Geral';
 
       // Cria o objeto de material com metadados e ancoragem na ementa
+      // (índice em trechos: textos muito grandes não podem travar a tela).
       const descIndex = generateDescriptiveIndexForMaterial(
-        currentMat.text || '',
+        String(currentMat.text || '').slice(0, 150000),
         currentMat.fileName || '',
         finalDisease,
         finalSubject
@@ -23555,7 +23616,9 @@ DIRETRIZES CIRÚRGICAS:
       if (typeof sortChatDriveMaterialsInLearningOrder === 'function') {
         sortChatDriveMaterialsInLearningOrder();
       }
-      saveChatDriveMaterials();
+      // Em lote, salvar todos os materiais na nuvem a cada item repete o envio
+      // inteiro N vezes; o lote salva uma única vez ao final.
+      if (!window.isBatchAllocatingMaterials) saveChatDriveMaterials();
       // Mantém a interface responsiva, mas registra a tarefa para que qualquer
       // relatório automático deste material aguarde a persistência das figuras.
       if (currentMat.file) {
@@ -23605,20 +23668,11 @@ DIRETRIZES CIRÚRGICAS:
         questionsCount: questionsInSubj
       };
 
-      renderChatDriveVerticalList();
-      updateChatAttachedBar();
+      // Em lote, a tela inteira é redesenhada uma única vez ao final.
+      if (window.isBatchAllocatingMaterials) return;
+      refreshScreensAfterMaterialAllocation();
 
-      // O roteiro é derivado dos cartões e do SRS; alocar um arquivo não cria
-      // uma tarefa artificial antes de existirem cartões vinculados a ele.
-      rebuildStudyRouteSchedule();
-
-      renderSharedStudyItems();
-      renderSceBars();
-      renderSceTimeline();
-      updateSubjectFilterMenus();
-      renderCurriculumGrid();
-
-      if (!window.isBatchAllocatingMaterials) {
+      {
         const modeStr = (mode === 'auto' || mode === 'suggested') ? '🎯 Sugestão Inteligente' : '📂 Seleção Manual';
         showToast(`${modeStr}: "${finalTitle}" alocado com sucesso em "${finalSubject}"!`);
       }
