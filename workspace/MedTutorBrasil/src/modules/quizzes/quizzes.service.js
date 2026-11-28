@@ -542,7 +542,7 @@ const questionsSchema = {
       nivel_dificuldade: {
         type: SchemaType.STRING,
         format: "enum",
-        enum: ["iniciante", "intermediario", "avancado"],
+        enum: ["iniciante", "intermediario", "avancado", "super_dificil"],
         description: "Nível acadêmico de graduação: iniciante (um fato explícito), intermediario (uma relação simples) ou avancado (aplicação limitada de um conceito explícito). Nunca use nível de residência."
       },
       secao_origem: {
@@ -813,7 +813,7 @@ ${source}`;
     const materialText = candidates[0] || '';
 
     const quantidade = payload.quantidade || payload.amount || payload.total || 5;
-    const requestedDifficulty = ['iniciante', 'intermediario', 'avancado'].includes(payload.difficulty)
+    const requestedDifficulty = ['iniciante', 'intermediario', 'avancado', 'super_dificil'].includes(payload.difficulty)
       ? payload.difficulty
       : 'balanced';
     const generationMode = ['curated', 'science_based'].includes(payload.generationMode) ? payload.generationMode : 'sections';
@@ -929,7 +929,13 @@ ${source}`;
       }
     };
 
-    const difficultyInstructions = requestedDifficulty === 'balanced'
+    // Nível "super difícil": só é usado quando o aluno o escolhe ao pedir o quiz.
+    const superDifficultyRule = requestedDifficulty === 'super_dificil'
+      ? `NÍVEL SUPER DIFÍCIL (estilo ENAMED/ENARE): vinheta longa com 4 a 6 dados clínicos e laboratoriais; a resposta exige integrar dois ou mais conceitos do conteúdo (mecanismo, diagnóstico diferencial e conduta ou consequência); alternativas plausíveis e próximas entre si; nenhuma resposta óbvia. Use apenas o conteúdo fornecido.`
+      : '';
+    const difficultyInstructions = requestedDifficulty === 'super_dificil'
+      ? `Todas as ${totalQuestoes} questões devem ser do nível "super_dificil". ${superDifficultyRule}`
+      : requestedDifficulty === 'balanced'
       ? `Use exatamente esta sequência de níveis, uma questão por posição: ${difficultyPlan.map((level, index) => `${index + 1}:${level}`).join(', ')}.`
       : `Todas as ${totalQuestoes} questões devem ser exatamente do nível "${requestedDifficulty}".`;
 
@@ -1010,6 +1016,7 @@ ${disciplineQuestionBank.map((question, index) => `${index + 1}. ${question}`).j
 --- ${sourcePrioritizedMode ? 'TRECHOS CANDIDATOS DA LEITURA INTEGRAL' : 'CONTEÚDO MÉDICO ORGANIZADO POR SEÇÕES/PÁGINAS'} ---
 ${sourcePrioritizedMode ? curatedMaterialText : sectionedMaterialText}
 --- FIM DO CONTEÚDO ---
+${payload.evidenceBlock || ''}
 
 ${previousQuestions.length ? `--- QUESTÕES JÁ EXISTENTES NO DECK DO ALUNO (PULE ESTAS E SEUS CONCEITOS) ---
 ${previousQuestions.map((question, index) => `${index + 1}. ${String(question).slice(0, 400)}`).join('\n')}

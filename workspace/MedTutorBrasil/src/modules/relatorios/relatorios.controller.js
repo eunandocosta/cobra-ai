@@ -1,6 +1,8 @@
 // Controlador HTTP do Domínio Relatórios (MedTutor Brasil)
 const { clientErrorMessage } = require('../../shared/http-error');
 const relatoriosService = require('./relatorios.service');
+const { resolveBetaAccess } = require('../../shared/beta-access');
+const { loadEvidence } = require('../evidencias/evidencias.service');
 
 class RelatoriosController {
   async generate(req, res) {
@@ -8,6 +10,18 @@ class RelatoriosController {
       const payload = req.body || {};
       if (typeof payload.content !== 'string' || payload.content.trim().length < 80) {
         return res.status(400).json({ error: 'Conteúdo textual insuficiente para gerar o relatório.', details: 'Envie content com ao menos 80 caracteres.' });
+      }
+      // Validação em bases científicas: só para desenvolvedores (beta) que pedirem.
+      if (payload.validateWithEvidence === true) {
+        const access = await resolveBetaAccess(req);
+        if (access.isDeveloper) {
+          try {
+            const evidence = await loadEvidence({ text: payload.content, title: payload.title, subject: payload.subject });
+            payload.evidenceBlock = evidence.block;
+          } catch (evidenceError) {
+            console.warn('[RelatoriosController] Validação em bases científicas indisponível; relatório segue sem ela.', evidenceError?.message);
+          }
+        }
       }
       const report = await relatoriosService.generateReport(payload);
       return res.json(report);

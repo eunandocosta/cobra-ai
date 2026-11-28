@@ -1,6 +1,8 @@
 // Controlador HTTP do Domínio Quizzes & Flashcards (MedTutor Brasil)
 const { clientErrorMessage } = require('../../shared/http-error');
 const quizzesService = require('./quizzes.service');
+const { resolveBetaAccess } = require('../../shared/beta-access');
+const { loadEvidence } = require('../evidencias/evidencias.service');
 const { getFirebaseAuth, getFirebaseFirestore } = require('../../shared/firebase-admin');
 
 function curatedScopeId(value, prefix = '') {
@@ -147,6 +149,19 @@ class QuizzesController {
   async generate(req, res) {
     try {
       const payload = req.body || {};
+      // Validação em bases científicas: só para desenvolvedores (beta) que pedirem.
+      if (payload.validateWithEvidence === true) {
+        const access = await resolveBetaAccess(req);
+        if (access.isDeveloper) {
+          try {
+            const materialText = String(payload.materialText || payload.material_md || payload.markdownText || payload.text || '');
+            const evidence = await loadEvidence({ text: materialText, title: payload.title || payload.materialName || '', subject: payload.subject || payload.disciplina || '' });
+            payload.evidenceBlock = evidence.block;
+          } catch (evidenceError) {
+            console.warn('[QuizzesController] Validação em bases científicas indisponível; questões seguem sem ela.', evidenceError?.message);
+          }
+        }
+      }
       const candidates = [
         payload.materialText,
         payload.material_md,
