@@ -17222,14 +17222,40 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         // Nunca deixe a tela em "Carregando" quando uma conexão WebChannel do
         // Firestore estiver degradada. O conteúdo continua exclusivamente da
         // nuvem, mas a pessoa recebe uma resposta clara e pode tentar de novo.
-        const firestoreTimeoutMs = 15000;
-        const timeout = new Promise((_, reject) => {
-          window.setTimeout(() => reject(new Error('A consulta ao Cloud Firestore demorou mais de 15 segundos. Verifique a conexão e tente recarregar o texto.')), firestoreTimeoutMs);
-        });
+        // Um material: 15 s. A disciplina inteira lê todas as aulas e seus
+        // trechos; ali o limite é de 20 s SEM progresso (cada aula lida renova
+        // o prazo), até no máximo 3 minutos, e o andamento aparece na tela.
+        const idleLimitMs = targetMat ? 15000 : 20000;
+        const totalLimitMs = targetMat ? 15000 : 180000;
+        const startedAt = Date.now();
+        let rejectTimeout = null;
+        let idleTimer = null;
+        const armIdleTimer = () => {
+          if (idleTimer) window.clearTimeout(idleTimer);
+          const remaining = totalLimitMs - (Date.now() - startedAt);
+          idleTimer = window.setTimeout(() => {
+            const seconds = Math.round((Date.now() - startedAt) / 1000);
+            rejectTimeout?.(new Error(`A consulta ao Cloud Firestore ficou sem resposta (${seconds}s). Verifique a conexão e tente recarregar o texto.`));
+          }, Math.max(0, Math.min(idleLimitMs, remaining)));
+        };
+        const timeout = new Promise((_, reject) => { rejectTimeout = reject; });
+        armIdleTimer();
+        const onProgress = progress => {
+          armIdleTimer();
+          if (alertEl && progress?.message) {
+            alertEl.innerHTML = `⏳ <strong>Consultando o Cloud Firestore:</strong> ${escapeHtml(progress.message)}`;
+          }
+          console.info('[Validação] Firestore:', progress?.message || progress?.stage || '');
+        };
         const loadAuthoritativeText = targetMat
           ? MedTutorFirebaseService.getAuthoritativeMaterialText(firestoreMaterialId, targetSubj)
-          : MedTutorFirebaseService.getAuthoritativeSubjectText(targetSubj);
-        result = await Promise.race([loadAuthoritativeText, timeout]);
+          : MedTutorFirebaseService.getAuthoritativeSubjectText(targetSubj, { onProgress });
+        try {
+          result = await Promise.race([loadAuthoritativeText, timeout]);
+        } finally {
+          if (idleTimer) window.clearTimeout(idleTimer);
+        }
+        console.info(`[Validação] Texto ${targetMat ? 'do material' : 'da disciplina'} carregado em ${Date.now() - startedAt} ms (${String(result?.text || '').length} caracteres, origem: ${result?.source || '?'}).`);
       } catch (firestoreError) {
         console.error('[Validação] Falha ou tempo excedido ao consultar texto autoritativo:', firestoreError);
         result = {
