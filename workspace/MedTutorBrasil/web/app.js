@@ -1340,6 +1340,27 @@
       return sha256Hex(await file.arrayBuffer());
     }
 
+    // O Firestore recusa documentos acima de 1 MB. Apostilas postadas no chat
+    // trazem o HTML inteiro; na nuvem, a conversa grande vai só com o texto e,
+    // se ainda faltar espaço, as mensagens mais antigas saem. Localmente nada muda.
+    var FIRESTORE_CHAT_MAX_BYTES = 900 * 1024;
+    function fitChatMessagesForFirestore(messages) {
+      const list = (Array.isArray(messages) ? messages : []).slice(-100);
+      const sizeOf = value => new TextEncoder().encode(JSON.stringify(value)).length;
+      if (sizeOf(list) <= FIRESTORE_CHAT_MAX_BYTES) return list;
+      const slim = list.map(message => {
+        if (!message || typeof message !== 'object' || !message.htmlContent) return message;
+        const { htmlContent, ...rest } = message;
+        return rest;
+      });
+      while (slim.length > 1 && sizeOf(slim) > FIRESTORE_CHAT_MAX_BYTES) slim.shift();
+      if (sizeOf(slim) > FIRESTORE_CHAT_MAX_BYTES && slim[0] && typeof slim[0].text === 'string') {
+        slim[0] = { ...slim[0], text: slim[0].text.slice(0, 200000) };
+      }
+      console.info(`[Firestore] Conversa grande: ${list.length - slim.length} mensagem(ns) antiga(s) e o HTML das apostilas ficaram só no aparelho.`);
+      return slim;
+    }
+
     function getFirestoreSyncRegistry(uid, scope) {
       try { return JSON.parse(localStorage.getItem(`medtutor_firestore_sync_${scope}_${uid}`) || '{}') || {}; } catch (error) { return {}; }
     }
@@ -2834,7 +2855,7 @@
                 id: docId,
                 titulo: session.title || 'Atendimento Clínico',
                 disciplina: session.subject || '',
-                mensagens: (session.messages || []).slice(-100), // Proteção de payload
+                mensagens: fitChatMessagesForFirestore(session.messages), // Limite de 1 MB por documento
                 memoria_compacta: session.compactMemory || '',
                 tokensConsumidos: session.tokensUsed || 0,
                 fixado: !!session.isPinned,

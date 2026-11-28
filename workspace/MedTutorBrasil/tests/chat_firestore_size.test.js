@@ -1,0 +1,28 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const app = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
+const start = app.indexOf('    var FIRESTORE_CHAT_MAX_BYTES');
+const end = app.indexOf('    function getFirestoreSyncRegistry');
+const ctx = vm.createContext({ TextEncoder, JSON, console: { info() {} } });
+vm.runInContext(app.slice(start, end), ctx);
+
+const big = 'x'.repeat(150 * 1024);
+const messages = Array.from({ length: 15 }, (_, i) => ({ sender: 'tutor', text: `Apostila ${i}`, htmlContent: big }));
+const fitted = ctx.fitChatMessagesForFirestore(messages);
+const size = Buffer.byteLength(JSON.stringify(fitted));
+assert.ok(size <= 900 * 1024, `documento cabe no limite (${size} bytes)`);
+assert.equal(fitted.length, 15, 'sem o HTML, todas as mensagens cabem');
+assert.ok(fitted.every(m => !('htmlContent' in m)), 'HTML das apostilas fica só no aparelho');
+assert.equal(messages[0].htmlContent.length, big.length, 'a conversa local não é alterada');
+
+const small = [{ sender: 'user', text: 'oi' }, { sender: 'tutor', text: 'olá', htmlContent: '<p>olá</p>' }];
+assert.deepEqual(JSON.parse(JSON.stringify(ctx.fitChatMessagesForFirestore(small))), small, 'conversa pequena vai inteira');
+
+const huge = Array.from({ length: 100 }, (_, i) => ({ sender: 'tutor', text: 'y'.repeat(20 * 1024) + i }));
+const fittedHuge = ctx.fitChatMessagesForFirestore(huge);
+assert.ok(Buffer.byteLength(JSON.stringify(fittedHuge)) <= 900 * 1024);
+assert.equal(fittedHuge[fittedHuge.length - 1].text, huge[99].text, 'as mensagens mais recentes ficam');
+console.log('  [PASS] Conversa do chat é reduzida para caber no limite de 1 MB do Firestore');
