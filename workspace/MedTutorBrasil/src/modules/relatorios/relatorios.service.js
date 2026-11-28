@@ -427,7 +427,8 @@ class RelatoriosService {
     content,
     studentName,
     medicalSchool,
-    figures = []
+    figures = [],
+    evidenceBlock = ''
   }) {
     if (!content || typeof content !== 'string' || content.trim().length < 80) {
       throw new Error('Conteúdo textual insuficiente para a síntese do tratado acadêmico (mínimo de 80 caracteres).');
@@ -507,7 +508,7 @@ ${figuresCatalogText}
 --- CONTEÚDO FONTE DO MATERIAL ---
 ${content}
 --- FIM DO MATERIAL ---
-
+${evidenceBlock}
 INSTRUÇÕES DE ESCRITA:
 Escreva o Tratado Acadêmico completo em Markdown. Antes de tudo, sintetize o eixo conceitual que realmente domina o conteúdo e crie um título original que o descreva; o título do arquivo acima serve somente para identificar a fonte. Não repita esse nome, códigos de turma/aula, “PDF”, número de revisão ou rótulo administrativo. Inicie diretamente com um H1 no formato # título editorial baseado no conteúdo e depois os metadados, desenvolvendo as seções abaixo. Não avance para clínica ou tratamento antes de consolidar as três primeiras seções:
 

@@ -329,7 +329,7 @@ async function updateUserRole(req, res) {
     const adminUid = await requireAdmin(req);
     const targetUid = String(req.params.uid || '').trim();
     const role = String(req.body?.role || '');
-    if (!targetUid || targetUid.length > 160 || !['admin', 'partner', 'user'].includes(role)) return res.status(400).json({ error: 'Escolha um perfil válido.' });
+    if (!targetUid || targetUid.length > 160 || !['admin', 'partner', 'developer', 'user'].includes(role)) return res.status(400).json({ error: 'Escolha um perfil válido.' });
     if (adminUid === targetUid && role !== 'admin') return res.status(400).json({ error: 'Você não pode remover seu próprio acesso administrativo.' });
     const db = getFirebaseFirestore();
     const targetRef = db.collection('users').doc(targetUid);

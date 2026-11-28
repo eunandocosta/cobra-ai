@@ -10772,7 +10772,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       const disciplineQuestionBank = Array.isArray(config.disciplineQuestionBank)
         ? config.disciplineQuestionBank.filter(question => typeof question === 'string' && question.trim().length >= 20).slice(0, 40)
         : [];
-      const requestedDifficulty = ['iniciante', 'intermediario', 'avancado'].includes(config.difficulty)
+      const requestedDifficulty = ['iniciante', 'intermediario', 'avancado', 'super_dificil'].includes(config.difficulty)
         ? config.difficulty
         : 'balanced';
       try {
@@ -10797,6 +10797,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
             targetSubject: metadata.subjectName || '',
             quantidade: count,
             difficulty: requestedDifficulty,
+            validateWithEvidence: isBetaEvidenceRequested(),
             previousQuestions,
             previousQuestionAnswers,
             sourceQuestions: ['curated', 'science_based'].includes(config.generationMode)
@@ -12941,7 +12942,8 @@ Respeite rigorosamente estas preferências sem que o estudante precise repeti-la
                 content: `${sourceIdentity}\n\n--- CONTEÚDO EXTRAÍDO DESTE ARQUIVO ---\n${materialContent}`,
                 studentName,
                 medicalSchool,
-                figures: reportFigures
+                figures: reportFigures,
+                validateWithEvidence: isBetaEvidenceRequested()
               })
             });
             if (serverResponse.ok) {
@@ -17049,7 +17051,23 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     let pendingValidatedStudyContext = null;
 
+    // Validação em bases científicas (beta): só para desenvolvedores e só quando marcada.
+    function isBetaDeveloperUser() {
+      const role = MedTutorAuthService?.userProfile?.role || '';
+      return role === 'developer' || role === 'admin';
+    }
+
+    function isBetaEvidenceRequested() {
+      return isBetaDeveloperUser() && document.getElementById('validateModalEvidenceToggle')?.checked === true;
+    }
+
     async function openMaterialTextValidationModal(materialName, subjectName, count = 5, config = {}) {
+      const evidenceLabel = document.getElementById('validateModalEvidenceLabel');
+      if (evidenceLabel) {
+        evidenceLabel.hidden = !isBetaDeveloperUser();
+        const evidenceToggle = document.getElementById('validateModalEvidenceToggle');
+        if (evidenceToggle && !isBetaDeveloperUser()) evidenceToggle.checked = false;
+      }
       const qCount = normalizeStudyQuestionCount(count);
       const targetMat = materialName || '';
       const selectedMaterial = targetMat && Array.isArray(chatDriveMaterials)
@@ -17789,6 +17807,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     function getFlashcardDifficultyLabel(item) {
       let level = item?.difficultyLevel || item?.nivel_dificuldade || item?.cognitiveLevel;
+      if (level === 'super_dificil') return 'Super difícil';
       if (!level || level === 'iniciante') {
         const qText = `${item?.question || ''} ${item?.pergunta || ''} ${item?.reference_answer || ''} ${item?.clinicalPearl || ''} ${item?.topic || ''}`;
         if (/\b(conduta|diagn[oó]stico diferencial|estratifica[cç][aã]o|emerg[eê]ncia|interven[cç][aã]o|tratamento|complica[cç][aã]o|progn[oó]stico|termoalgesia|decussa[cç][aã]o|brown[- ]s[eé]quard|s[ií]ndrome|hemissec[cç][aã]o)\b/i.test(qText)) {
