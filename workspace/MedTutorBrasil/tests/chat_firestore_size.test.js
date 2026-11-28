@@ -34,3 +34,8 @@ assert.ok(!applyBody.includes('chatSessions[0].messages.push'), 'alocação não
 // Relatório não espera indefinidamente pelo envio das imagens.
 assert.match(app, /const VISUAL_WAIT_MS = 60000;[\s\S]*?Promise\.race\(\[\s*pendingVisualTask\.then/, 'espera pelas imagens tem limite');
 console.log('  [PASS] Apostila não vai para o chat e o relatório não fica preso nas imagens');
+
+// Relatório da disciplina: prazo renovado a cada aula lida, com andamento na tela.
+assert.match(app, /getAuthoritativeSubjectText\(targetSubj, \{ onProgress \}\)/, 'validação da disciplina acompanha o progresso');
+assert.match(app, /const idleLimitMs = targetMat \? 15000 : 20000;[\s\S]*?const totalLimitMs = targetMat \? 15000 : 180000;/, 'disciplina tem prazo por inatividade e teto de 3 min');
+console.log('  [PASS] Validação do relatório da disciplina não desiste enquanto as aulas chegam');
