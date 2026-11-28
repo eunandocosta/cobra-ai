@@ -1340,6 +1340,27 @@
       return sha256Hex(await file.arrayBuffer());
     }
 
+    // O Firestore recusa documentos acima de 1 MB. Apostilas postadas no chat
+    // trazem o HTML inteiro; na nuvem, a conversa grande vai só com o texto e,
+    // se ainda faltar espaço, as mensagens mais antigas saem. Localmente nada muda.
+    var FIRESTORE_CHAT_MAX_BYTES = 900 * 1024;
+    function fitChatMessagesForFirestore(messages) {
+      const list = (Array.isArray(messages) ? messages : []).slice(-100);
+      const sizeOf = value => new TextEncoder().encode(JSON.stringify(value)).length;
+      if (sizeOf(list) <= FIRESTORE_CHAT_MAX_BYTES) return list;
+      const slim = list.map(message => {
+        if (!message || typeof message !== 'object' || !message.htmlContent) return message;
+        const { htmlContent, ...rest } = message;
+        return rest;
+      });
+      while (slim.length > 1 && sizeOf(slim) > FIRESTORE_CHAT_MAX_BYTES) slim.shift();
+      if (sizeOf(slim) > FIRESTORE_CHAT_MAX_BYTES && slim[0] && typeof slim[0].text === 'string') {
+        slim[0] = { ...slim[0], text: slim[0].text.slice(0, 200000) };
+      }
+      console.info(`[Firestore] Conversa grande: ${list.length - slim.length} mensagem(ns) antiga(s) e o HTML das apostilas ficaram só no aparelho.`);
+      return slim;
+    }
+
     function getFirestoreSyncRegistry(uid, scope) {
       try { return JSON.parse(localStorage.getItem(`medtutor_firestore_sync_${scope}_${uid}`) || '{}') || {}; } catch (error) { return {}; }
     }
@@ -2834,7 +2855,7 @@
                 id: docId,
                 titulo: session.title || 'Atendimento Clínico',
                 disciplina: session.subject || '',
-                mensagens: (session.messages || []).slice(-100), // Proteção de payload
+                mensagens: fitChatMessagesForFirestore(session.messages), // Limite de 1 MB por documento
                 memoria_compacta: session.compactMemory || '',
                 tokensConsumidos: session.tokensUsed || 0,
                 fixado: !!session.isPinned,
@@ -12825,10 +12846,22 @@ Respeite rigorosamente estas preferências sem que o estudante precise repeti-la
         if (pendingVisualTask && typeof pendingVisualTask.then === 'function') {
           console.info('[Relatório MedTutor] Aguardando a conclusão das imagens do material antes de gerar.');
           showToast('🖼️ Finalizando as imagens deste material antes do relatório...');
+          // Limite de espera: o envio das imagens pode demorar minutos (ou não
+          // terminar) e o relatório não pode ficar preso nele.
+          const VISUAL_WAIT_MS = 60000;
+          let visualWaitTimer = null;
           try {
-            await pendingVisualTask;
+            const outcome = await Promise.race([
+              pendingVisualTask.then(() => 'ok'),
+              new Promise(resolve => { visualWaitTimer = setTimeout(() => resolve('timeout'), VISUAL_WAIT_MS); })
+            ]);
+            if (outcome === 'timeout') {
+              console.warn(`[Relatório MedTutor] Imagens ainda em envio após ${VISUAL_WAIT_MS / 1000}s; gerando com as figuras já persistidas.`);
+            }
           } catch (visualError) {
             console.warn('[Relatório MedTutor] A etapa visual terminou com falhas; usando somente as figuras já persistidas.', visualError);
+          } finally {
+            if (visualWaitTimer) clearTimeout(visualWaitTimer);
           }
           // O enriquecimento pode ter gravado URLs e associações no objeto do
           // material enquanto aguardávamos; recarregue a referência atual.
@@ -23646,34 +23679,8 @@ DIRETRIZES CIRÚRGICAS:
         });
       }
 
-      // Posta automaticamente no Chat do Tutor a apostila gerada
-      const flow = document.getElementById('chatFlow');
-      const empty = document.getElementById('chatEmptyState');
-      if (empty) empty.style.display = 'none';
-
-      const tutorBubble = document.createElement('div');
-      tutorBubble.className = 'chat-bubble tutor';
-      tutorBubble.style.maxWidth = '94%';
-      tutorBubble.innerHTML = `
-        <div class="tutor-header">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-          Apostila Estruturada de Leitura • ${escapeHtml(finalSubject)} (${escapeHtml(finalTitle)})
-        </div>
-        ${readingDoc.fullHtml}
-      `;
-      if (flow) {
-        flow.appendChild(tutorBubble);
-        flow.scrollTop = flow.scrollHeight;
-      }
-      if (typeof chatSessions !== 'undefined' && chatSessions[0] && Array.isArray(chatSessions[0].messages)) {
-        chatSessions[0].messages.push({
-          sender: 'tutor',
-          time: 'Agora',
-          text: `📖 Apostila estruturada gerada para ${finalSubject}: ${finalTitle}`,
-          htmlContent: tutorBubble.innerHTML
-        });
-        saveChatSessions();
-      }
+      // O chat do tutor foi removido do app: a apostila fica só no material
+      // (readingDocHtml), sem ser postada em conversa.
 
       currentStudySubject = finalSubject;
       currentQuizSlideFilter = newMaterial.name;
