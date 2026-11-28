@@ -1479,6 +1479,7 @@
         percentual_reducao: Number(material.compressionStats?.reductionPercent) || 0,
         figuras_clinicas: safeImages,
         descriptiveIndex: material.descriptiveIndex || null,
+        ...(material.ordem_ia ? { ordem_ia: material.ordem_ia } : {}),
         // Relatórios extensos não podem ficar embutidos no mesmo documento de 1 MiB.
         relatorio_academico: report ? {
           titulo: String(report.title || report.titulo || 'Relatório Acadêmico').slice(0, 250),
@@ -2167,6 +2168,24 @@
           profile,
           questions: Array.isArray(profile?.questoes) ? profile.questoes.map(item => item.pergunta).filter(Boolean).slice(0, 40) : []
         };
+      },
+
+      // Grava só a ordem da IA (campo ordem_ia) de cada aula, sem reenviar o texto.
+      async saveMaterialsAiOrder(materials) {
+        const uid = this.getUserId();
+        if (!firestoreDb || !this.hasAuthenticatedCloudSession(uid)) return 0;
+        const items = (Array.isArray(materials) ? materials : []).filter(material => material?.id && material.ordem_ia);
+        if (!items.length) return 0;
+        const colRef = firestoreDb.collection('users').doc(uid).collection('materiais_estudo');
+        for (let start = 0; start < items.length; start += 400) {
+          const batch = firestoreDb.batch();
+          items.slice(start, start + 400).forEach(material => {
+            batch.set(colRef.doc(material.id), { ordem_ia: material.ordem_ia, atualizadoEm: new Date().toISOString() }, { merge: true });
+          });
+          await batch.commit();
+        }
+        await this.markCloudDataRevision(uid);
+        return items.length;
       },
 
       // Salva o Relatório Acadêmico individual em users/{userId}/materiais_estudo/{materialId}
@@ -27511,6 +27530,30 @@ ${rawText}`;
       return score;
     }
 
+    function getMaterialAiOrder(material) {
+      const order = material?.ordem_ia;
+      return order && typeof order === 'object' && Number.isFinite(Number(order.step)) ? { ...order, step: Number(order.step) } : null;
+    }
+
+    // Modo da disciplina = o da ordenação por IA mais recente entre suas aulas.
+    function getSubjectAiOrderMode(materials) {
+      let latest = null;
+      (Array.isArray(materials) ? materials : []).forEach(material => {
+        const order = getMaterialAiOrder(material);
+        if (order && (!latest || String(order.at || '') > String(latest.at || ''))) latest = order;
+      });
+      return latest?.mode === 'pedagogica' ? 'pedagogica' : 'cronologica';
+    }
+
+    function applyMaterialAiOrderDisplay(material) {
+      const order = getMaterialAiOrder(material);
+      if (!order) return;
+      if (order.phaseName) material.pedagogicalPhaseName = order.phaseName;
+      if (order.icon) material.pedagogicalIcon = order.icon;
+      if (order.rationale) material.pedagogicalRationale = order.rationale;
+      material.aiSequenced = true;
+    }
+
     function sortMaterialsInPedagogicalOrder(materialsList, subjectContext) {
       if (!materialsList || !Array.isArray(materialsList)) return [];
       if (materialsList.length <= 1) {
@@ -27523,9 +27566,17 @@ ${rawText}`;
       }
 
       const copy = materialsList.slice();
-      copy.forEach(m => calculatePedagogicalScore(m, subjectContext));
+      copy.forEach(m => {
+        calculatePedagogicalScore(m, subjectContext);
+        applyMaterialAiOrderDisplay(m);
+      });
+      const orderMode = getSubjectAiOrderMode(copy);
 
       const comparePedagogical = (a, b) => {
+        // Ordem pedagógica salva pela IA vale sobre a heurística local.
+        const aiA = getMaterialAiOrder(a);
+        const aiB = getMaterialAiOrder(b);
+        if (aiA && aiB && aiA.step !== aiB.step) return aiA.step - aiB.step;
         const pa = a.pedagogicalProfile;
         const pb = b.pedagogicalProfile;
         if (pa.phase !== pb.phase) return pa.phase - pb.phase;
@@ -27542,7 +27593,9 @@ ${rawText}`;
         return (a.pedagogicalScore || 0) - (b.pedagogicalScore || 0)
           || String(a.name || a.originalFileName || '').localeCompare(String(b.name || b.originalFileName || ''), 'pt-BR');
       };
-      const orderedList = orderMaterialsChronologyFirst(copy, comparePedagogical);
+      const orderedList = orderMode === 'pedagogica'
+        ? copy.slice().sort(comparePedagogical)
+        : orderMaterialsChronologyFirst(copy, comparePedagogical);
 
       orderedList.forEach((m, idx) => {
         m.learningOrder = idx + 1;
@@ -27572,198 +27625,126 @@ ${rawText}`;
       if (typeof window !== 'undefined') window.chatDriveMaterials = chatDriveMaterials;
     }
 
-    // INTEGRAÇÃO COM MOTOR IA FREE TIER (GEMINI 2.5 FLASH / CUSTO ZERO)
-    async function organizeMaterialsViaGeminiFreeTier(materialsList, subjectContext, forceAi = false) {
-      if (!materialsList || !Array.isArray(materialsList) || materialsList.length === 0) return [];
-      
-      // 1. Aplica a ordenação heurística local como base instantânea
-      let ordered = sortMaterialsInPedagogicalOrder(materialsList, subjectContext);
-
-      const apiKey = (typeof getGeminiApiKey === 'function') ? getGeminiApiKey() : '';
-      const hasMock = (typeof window !== 'undefined' && window.__mockGeminiSequencing);
-      
-      if (!apiKey && !hasMock) {
-        return ordered;
+    // INTEGRAÇÃO COM MOTOR IA (GEMINI NO SERVIDOR)
+    // mode 'cronologica': aulas com data seguem a data do arquivo; a IA ordena
+    // dentro da mesma data e as aulas sem data. mode 'pedagogica': só a ordem
+    // pedagógica da IA, ignorando as datas. O resultado fica salvo em cada aula
+    // (campo ordem_ia, sincronizado no Firestore) e vale ao reabrir.
+    async function requestAiMaterialSequence(candidateMaterials, subjectContext, syllabusTopics) {
+      if (typeof window !== 'undefined' && window.__mockGeminiSequencing) {
+        return window.__mockGeminiSequencing(candidateMaterials, subjectContext);
       }
-
-      if (!forceAi && ordered.every(m => m.aiSequenced === true)) {
-        return ordered;
-      }
-
+      const abortController = new AbortController();
+      const timeoutId = setTimeout(() => abortController.abort(), 60000);
       try {
-        const candidateMaterials = ordered.map((m, idx) => ({
-          id: m.id || `mat_${idx}`,
-          name: m.name || m.originalFileName || `Material ${idx + 1}`,
-          disease: m.disease || '',
-          topic: m.topic || '',
-          desc: m.desc || '',
-          sample: (m.text || m.readingDocText || '').slice(0, 300)
-        }));
+        const response = await fetch('/api/quizzes/sequenciar-aulas', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subject: subjectContext, syllabus: syllabusTopics, materials: candidateMaterials }),
+          signal: abortController.signal
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data?.details || data?.error || `Sequenciamento indisponível (${response.status})`);
+        return Array.isArray(data?.order) ? data.order : [];
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
 
-        let syllabusTopics = [];
-        if (typeof universityCurriculum !== 'undefined' && Array.isArray(universityCurriculum)) {
-          for (const p of universityCurriculum) {
-            if (p.subjects && Array.isArray(p.subjects)) {
-              const s = p.subjects.find(sub => {
-                const subName = typeof sub === 'string' ? sub : sub.name;
-                return subName && subjectContext && subName.toLowerCase().includes(subjectContext.toLowerCase());
-              });
-              if (s && s.topics) {
-                syllabusTopics = Array.isArray(s.topics) ? s.topics : [s.topics];
-                break;
-              }
-            }
-          }
-        }
+    function findSyllabusTopicsForSubject(subjectContext) {
+      if (typeof universityCurriculum === 'undefined' || !Array.isArray(universityCurriculum)) return [];
+      for (const period of universityCurriculum) {
+        const found = (Array.isArray(period?.subjects) ? period.subjects : []).find(sub => {
+          const subName = typeof sub === 'string' ? sub : sub?.name;
+          return subName && subjectContext && isSameCurriculumSubject(subName, subjectContext);
+        });
+        if (found && found.topics) return (Array.isArray(found.topics) ? found.topics : [found.topics]).map(String);
+      }
+      return [];
+    }
 
-        const promptText = `Você é um preceptor médico e coordenador pedagógico especialista em educação médica e nas Diretrizes Curriculares Nacionais (DCNs do MEC).
-Sua missão é organizar os seguintes ${candidateMaterials.length} materiais didáticos (slides e PDFs) da disciplina "${subjectContext || 'Medicina'}" na ORDEM PEDAGÓGICA IDEAL DE APRENDIZADO para um estudante de medicina, priorizando o desenvolvimento cognitivo e a evolução clínica contínua.
+    async function organizeMaterialsViaGeminiFreeTier(materialsList, subjectContext, forceAi = false, mode = 'cronologica') {
+      if (!materialsList || !Array.isArray(materialsList) || materialsList.length === 0) return { ordered: [], aiApplied: false };
+      let ordered = sortMaterialsInPedagogicalOrder(materialsList, subjectContext);
+      if (ordered.length < 2) return { ordered, aiApplied: false };
+      if (!forceAi && ordered.every(m => getMaterialAiOrder(m))) return { ordered, aiApplied: false };
 
-Ementa oficial da disciplina (tópicos de referência):
-${syllabusTopics.length > 0 ? syllabusTopics.map((t, i) => `${i + 1}. ${t}`).join('\n') : 'Considere a sequência clássica da medicina brasileira.'}
+      const candidateMaterials = ordered.map(m => ({
+        id: m.id,
+        name: m.name || m.originalFileName || '',
+        topic: m.topic || m.disease || '',
+        sample: String(m.markdownText || m.text || m.readingDocText || '').slice(0, 300)
+      }));
+      const aiResult = await requestAiMaterialSequence(candidateMaterials, subjectContext, findSyllabusTopicsForSubject(subjectContext));
+      const byId = new Map((Array.isArray(aiResult) ? aiResult : []).filter(item => item?.id).map(item => [String(item.id), item]));
+      if (!byId.size) throw new Error('A IA não devolveu uma ordem para as aulas.');
 
-Lista de materiais a sequenciar:
-${JSON.stringify(candidateMaterials, null, 2)}
-
-DIRETRIZES RÍGIDAS DE SEQUENCIAMENTO PEDAGÓGICO DE APRENDIZADO:
-1. Fase 1: Bases Morfofuncionais (Anatomia, Histologia, Embriologia, Biologia Celular da pele/órgão)
-2. Fase 2: Fisiologia Normal e Homeostase (Mecanismos fisiológicos normais e biofísica)
-3. Fase 3: Patologia Geral e Imunologia (Mecanismos de agressão, inflamação e resposta imune)
-4. Fase 4: Semiologia e Propedêutica (Anamnese, exame físico, manobras, lesões elementares)
-5. Fase 5: Fisiopatologia das Afecções Prevalentes (Doenças mais comuns e prevalentes)
-6. Fase 6: Métodos Diagnósticos e Armada (ECG, exames complementares, diagnóstico diferencial)
-7. Fase 7: Farmacologia e Terapêutica Racional (Classes farmacológicas, posologia, diretrizes)
-8. Fase 8: Casos Clínicos, Emergências e Residência (Tomada de decisão crítica, ENARE, internato)
-9. Fase 9: Tratados e Obras Extensas de Referência (Manuais e livros de consulta)
-
-Para cada material, retorne um objeto no JSON com:
-- "id": ID exato do material
-- "step": Número de ordem do passo de estudo (inteiro de 1 a ${candidateMaterials.length}, sem repetir números)
-- "phase": Número da fase pedagógica (1 a 9)
-- "phaseName": Nome curto da fase (ex: "Bases Morfofuncionais", "Semiologia & Propedêutica", "Farmacologia")
-- "icon": Emoji temático ("🏛️", "⚡", "🛡️", "🩺", "🔬", "📊", "💊", "🚨", "📚")
-- "rationale": Breve justificativa de 1 frase explicando por que esta aula deve ser estudada nesta etapa da evolução clínica.`;
-
-        const payload = {
-          contents: [{ parts: [{ text: promptText }] }],
-          generationConfig: {
-            temperature: 0.1,
-            maxOutputTokens: 2048,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: "ARRAY",
-              items: {
-                type: "OBJECT",
-                properties: {
-                  id: { type: "STRING" },
-                  step: { type: "INTEGER" },
-                  phase: { type: "INTEGER" },
-                  phaseName: { type: "STRING" },
-                  icon: { type: "STRING" },
-                  rationale: { type: "STRING" }
-                },
-                required: ["id", "step", "phase", "phaseName", "rationale"]
-              }
-            }
-          }
+      const sequencedAt = new Date().toISOString();
+      const effectiveMode = mode === 'pedagogica' ? 'pedagogica' : 'cronologica';
+      ordered.forEach(m => {
+        const item = byId.get(String(m.id));
+        if (!item) return;
+        m.ordem_ia = {
+          step: Number(item.step) || 999,
+          phase: Number(item.phase) || 5,
+          phaseName: String(item.phaseName || ''),
+          icon: String(item.icon || ''),
+          rationale: String(item.rationale || ''),
+          mode: effectiveMode,
+          at: sequencedAt
         };
-
-        let aiResult = null;
-
-        if (hasMock) {
-          aiResult = await window.__mockGeminiSequencing(candidateMaterials, subjectContext);
-        } else {
-          const models = (typeof GEMINI_CONFIG_2026 !== 'undefined' && GEMINI_CONFIG_2026.models) 
-            ? GEMINI_CONFIG_2026.models 
-            : ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash'];
-
-          for (const model of models) {
-            try {
-              const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-              const res = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-              });
-              if (!res.ok) continue;
-              const data = await res.json();
-              const textContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
-              if (textContent) {
-                aiResult = JSON.parse(textContent);
-                if (Array.isArray(aiResult) && aiResult.length > 0) {
-                  if (typeof AppExpenseTracker !== 'undefined') {
-                    AppExpenseTracker.recordExpense({
-                      tokensIn: data.usageMetadata?.promptTokenCount || 400,
-                      tokensOut: data.usageMetadata?.candidatesTokenCount || 300,
-                      modelKey: model,
-                      actionName: 'Sequenciamento Pedagógico de Aprendizado (Gemini Free Tier)'
-                    });
-                  }
-                  break;
-                }
-              }
-            } catch (errLoop) {
-              console.warn(`Tentativa com ${model} falhou:`, errLoop);
-            }
-          }
-        }
-
-        if (Array.isArray(aiResult) && aiResult.length > 0) {
-          const mapById = {};
-          aiResult.forEach(item => {
-            if (item.id) mapById[item.id] = item;
-          });
-
-          ordered.forEach(m => {
-            const aiMeta = mapById[m.id];
-            if (aiMeta) {
-              m.learningOrder = aiMeta.step;
-              m.pedagogicalPhase = aiMeta.phase;
-              m.pedagogicalPhaseName = aiMeta.phaseName;
-              m.pedagogicalIcon = aiMeta.icon || '🎯';
-              m.pedagogicalRationale = aiMeta.rationale;
-              m.aiSequenced = true;
-              m.sequencingEngine = 'Gemini 2.5 Flash (Free Tier)';
-            }
-          });
-
-          // A IA ordena as aulas sem data; as datadas continuam na ordem cronológica.
-          ordered = orderMaterialsChronologyFirst(ordered, (a, b) => (a.learningOrder || 999) - (b.learningOrder || 999));
-          ordered.forEach((m, idx) => {
-            m.learningOrder = idx + 1;
-            m.totalStepsInSubject = ordered.length;
-          });
-
-          if (typeof saveChatDriveMaterials === 'function') {
-            saveChatDriveMaterials();
-          }
-        }
-      } catch (aiErr) {
-        console.warn('Fallback para motor heurístico local:', aiErr);
+        m.aiSequenced = true;
+        m.sequencingEngine = 'Gemini (servidor)';
+      });
+      ordered = sortMaterialsInPedagogicalOrder(materialsList, subjectContext);
+      try {
+        const uid = MedTutorFirebaseService?.getUserId?.() || '';
+        if (uid && typeof MedTutorLocalDB !== 'undefined' && Array.isArray(chatDriveMaterials)) await MedTutorLocalDB.set('materials', uid, chatDriveMaterials);
+      } catch (cacheError) {
+        console.warn('[Ordem IA] Ordem aplicada, mas o cache local não foi atualizado:', cacheError);
       }
-
-      return ordered;
+      try {
+        await MedTutorFirebaseService.saveMaterialsAiOrder(ordered);
+      } catch (cloudError) {
+        console.warn('[Ordem IA] Ordem aplicada neste aparelho, mas não foi salva na nuvem:', cloudError);
+      }
+      console.info(`[Ordem IA] "${subjectContext}": ${byId.size}/${ordered.length} aula(s) sequenciadas (modo ${effectiveMode}).`);
+      return { ordered, aiApplied: true };
     }
 
-    async function reoptimizeCurrentSubjectWithAiFreeTier() {
-      const modal = document.getElementById('subjectDetailModal');
+    var subjectAiReorderRunning = false;
+    async function reoptimizeCurrentSubjectWithAiFreeTier(mode = 'cronologica') {
       const titleEl = document.getElementById('modalSubjectTitle');
-      const subjectName = titleEl ? titleEl.textContent : currentStudySubject;
-      if (!subjectName) return;
-
-      const badge = document.getElementById('modalSubjectLearningOrderBadge');
-      if (badge) badge.innerHTML = '⏳ Otimizando com IA Gemini Free Tier...';
-
-      showToast('🧠 Analisando evolução pedagógica com IA Gemini Free Tier...');
+      const subjectName = (typeof currentDetailedSubjectName === 'string' && currentDetailedSubjectName)
+        || (titleEl ? titleEl.textContent.trim() : '') || currentStudySubject;
+      if (!subjectName || subjectAiReorderRunning) return;
       const materials = getMaterialsForSubject(subjectName);
-      if (materials.length > 0) {
-        await organizeMaterialsViaGeminiFreeTier(materials, subjectName, true);
-        renderSubjectMaterials(subjectName);
-        renderSlideSelectors();
-        renderChatDriveVerticalList();
-        showToast('✨ Materiais reordenados com sucesso na ordem ideal de aprendizado!');
+      if (materials.length < 2) {
+        showToast('ℹ️ É preciso ter ao menos 2 aulas para reordenar.');
+        return;
+      }
+      subjectAiReorderRunning = true;
+      const badge = document.getElementById('modalSubjectLearningOrderBadge');
+      if (badge) badge.innerHTML = '⏳ Ordenando com IA...';
+      showToast(mode === 'pedagogica'
+        ? '🧠 Ordenando só pela ordem pedagógica (IA)...'
+        : '🧠 Ordenando por data e, depois, pela ordem pedagógica (IA)...');
+      try {
+        await organizeMaterialsViaGeminiFreeTier(materials, subjectName, true, mode);
+        showToast(mode === 'pedagogica'
+          ? '✨ Aulas reordenadas pela ordem pedagógica da IA.'
+          : '✨ Aulas reordenadas: data do arquivo primeiro, depois ordem pedagógica da IA.');
+      } catch (error) {
+        console.warn('[Ordem IA] Falha ao reordenar:', error);
+        showToast(`⚠️ Não foi possível reordenar com a IA: ${error?.message || 'erro desconhecido'}`);
+      } finally {
+        subjectAiReorderRunning = false;
+        if (typeof openSubjectDetailModal === 'function' && document.getElementById('subjectDetailModal')?.classList.contains('active')) openSubjectDetailModal(subjectName);
+        if (typeof renderSlideSelectors === 'function') renderSlideSelectors();
+        if (typeof renderChatDriveVerticalList === 'function') renderChatDriveVerticalList();
       }
     }
+    window.reoptimizeCurrentSubjectWithAiFreeTier = reoptimizeCurrentSubjectWithAiFreeTier;
 
     const MedTutorPedagogicalEngine = {
       extractExplicitClassNumber,
