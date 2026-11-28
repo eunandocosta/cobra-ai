@@ -23788,6 +23788,7 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
         ...(window.droppedMaterialFiles || [])
       ];
       window.droppedMaterialFiles = null;
+      console.info(`[Upload] Processar materiais: ${rawFiles.length} item(ns) de origem (arquivos ${fileInput?.files?.length || 0}, pasta ${folderInput?.files?.length || 0}, arrastados ${rawFiles.length - (fileInput?.files?.length || 0) - (folderInput?.files?.length || 0)}).`);
       const files = rawFiles.length > 0 ? await expandMaterialUploadFiles(rawFiles) : [];
       const visualAssociationAuthorized = document.getElementById('universalUploadVisualAssociationCheckbox')?.checked || false;
 
@@ -23834,6 +23835,8 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
             updateUploadProgress('1. Lendo arquivo...', `Extraindo texto do arquivo ${i + 1} de ${files.length} ("${f.name}")...`, Math.round(15 + ((i + 1) / files.length) * 20));
           }
 
+          const fileStartedAt = Date.now();
+          console.info(`[Upload] ${i + 1}/${files.length} "${f.webkitRelativePath || f.name}" (${Math.round((f.size || 0) / 1024)} KB): extraindo texto...`);
           let extracted = '';
           let extractedImageCount = 0;
           reportUploadDiagnostic({
@@ -23885,11 +23888,13 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
             combinedText = extracted || '';
           }
 
+          console.info(`[Upload] ${i + 1}/${files.length} "${f.name}": ${String(extracted || '').length} caractere(s) em ${Date.now() - fileStartedAt} ms; calculando hash e data...`);
           const sizeMB = f.sizeMB || (f.size ? f.size / (1024 * 1024) : 1);
           let sourceFileHash = '';
           try { sourceFileHash = await sha256FileHex(f); }
           catch (hashError) { console.warn(`[Upload MedTutor] Hash do arquivo original indisponível para "${f.name}":`, hashError); }
           const sourceDate = await readSourceFileCreatedAt(f);
+          console.info(`[Upload] ${i + 1}/${files.length} "${f.name}": pronto em ${Date.now() - fileStartedAt} ms.`);
           queue.push({
             fileName: f.name,
             text: combinedText,
@@ -24357,51 +24362,84 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
 
     // Arrastar e soltar (inclusive pastas inteiras, que o seletor do Safari não marca).
     // Percorre subpastas e guarda cada arquivo com o caminho relativo da pasta.
-    function readDroppedDirectoryEntries(dirEntry) {
+    // No Safari, readEntries/file() podem nunca chamar o retorno (pasta na nuvem,
+    // permissão negada): cada chamada tem limite de tempo para a tela não travar.
+    const DROP_ENTRY_TIMEOUT_MS = 15000;
+    function withDropTimeout(start, label) {
       return new Promise((resolve, reject) => {
-        const reader = dirEntry.createReader();
-        const all = [];
-        const next = () => reader.readEntries(batch => {
-          if (!batch.length) return resolve(all);
-          all.push(...batch);
-          next();
-        }, reject);
-        next();
+        const timer = setTimeout(() => reject(new Error(`Tempo esgotado (${DROP_ENTRY_TIMEOUT_MS / 1000}s) ao ler ${label}`)), DROP_ENTRY_TIMEOUT_MS);
+        start(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
       });
     }
 
-    async function collectDroppedEntry(entry, parentPath, out) {
+    async function readDroppedDirectoryEntries(dirEntry) {
+      const reader = dirEntry.createReader();
+      const all = [];
+      for (;;) {
+        const batch = await withDropTimeout((ok, fail) => reader.readEntries(ok, fail), `a pasta "${dirEntry.fullPath || dirEntry.name}"`);
+        console.info(`[Upload] Pasta "${dirEntry.fullPath || dirEntry.name}": lote com ${batch.length} item(ns).`);
+        if (!batch.length) return all;
+        all.push(...batch);
+      }
+    }
+
+    async function collectDroppedEntry(entry, parentPath, out, skipped = []) {
       const currentPath = parentPath ? `${parentPath}/${entry.name}` : entry.name;
       if (entry.isFile) {
-        const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-        Object.defineProperty(file, 'webkitRelativePath', { value: currentPath });
-        out.push(file);
+        try {
+          const file = await withDropTimeout((ok, fail) => entry.file(ok, fail), `o arquivo "${currentPath}"`);
+          try { Object.defineProperty(file, 'webkitRelativePath', { value: currentPath, configurable: true }); }
+          catch (defineError) { console.warn('[Upload] Não foi possível gravar o caminho relativo de', currentPath, defineError); }
+          out.push(file);
+        } catch (error) {
+          console.warn('[Upload] Arquivo arrastado ignorado:', currentPath, error);
+          skipped.push(currentPath);
+        }
         return;
       }
       if (entry.isDirectory) {
-        const children = await readDroppedDirectoryEntries(entry);
-        for (const child of children) await collectDroppedEntry(child, currentPath, out);
+        let children = [];
+        try { children = await readDroppedDirectoryEntries(entry); }
+        catch (error) { console.warn('[Upload] Pasta arrastada não pôde ser lida:', currentPath, error); skipped.push(currentPath); return; }
+        for (const child of children) await collectDroppedEntry(child, currentPath, out, skipped);
       }
     }
 
     async function handleMaterialDrop(event) {
       event.preventDefault();
+      event.stopPropagation();
+      const startedAt = Date.now();
       const zone = event.currentTarget;
       if (zone) zone.style.borderColor = '';
       const items = Array.from(event.dataTransfer?.items || []);
       // webkitGetAsEntry precisa ser chamado durante o próprio evento de soltar.
       const entries = items.map(item => (typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null)).filter(Boolean);
+      const plainFiles = Array.from(event.dataTransfer?.files || []);
+      console.info('[Upload] Soltura recebida:', {
+        navegador: navigator.userAgent,
+        itens: items.length,
+        tipos: items.map(item => `${item.kind}:${item.type || '?'}`),
+        entradas: entries.map(entry => `${entry.isDirectory ? 'pasta' : 'arquivo'}:${entry.name}`),
+        arquivosDiretos: plainFiles.length
+      });
+      const zoneTitle = document.getElementById('materialUploadZoneTitle');
+      const zoneSub = document.getElementById('materialUploadZoneSub');
+      if (zoneTitle) zoneTitle.textContent = '⏳ Lendo o que foi arrastado...';
       const files = [];
+      const skipped = [];
       try {
         if (entries.length) {
-          for (const entry of entries) await collectDroppedEntry(entry, '', files);
+          for (const entry of entries) await collectDroppedEntry(entry, '', files, skipped);
         } else {
-          files.push(...Array.from(event.dataTransfer?.files || []));
+          // Sem entradas, o Safari entrega a pasta como um "arquivo" vazio sem tipo: descarta.
+          files.push(...plainFiles.filter(file => file.size > 0 || file.type));
         }
       } catch (error) {
         console.warn('[Upload] Falha ao ler o que foi solto na área:', error);
       }
+      console.info(`[Upload] Leitura da soltura concluída em ${Date.now() - startedAt} ms: ${files.length} arquivo(s), ${skipped.length} ignorado(s).`, skipped.slice(0, 20));
       if (!files.length) {
+        if (zoneTitle) zoneTitle.textContent = 'Selecione ou arraste resumos, slides ou anotações';
         if (typeof showToast === 'function') showToast('⚠️ Não foi possível ler o que foi solto. Use "Escolher pasta".');
         return;
       }
@@ -24410,14 +24448,24 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
       if (filesInput) filesInput.value = '';
       const folderInput = document.getElementById('materialFolderInput');
       if (folderInput) folderInput.value = '';
-      const zoneTitle = document.getElementById('materialUploadZoneTitle');
-      const zoneSub = document.getElementById('materialUploadZoneSub');
       if (zoneTitle) zoneTitle.textContent = `📁 ${files.length} item(ns) arrastados (subpastas incluídas)`;
       if (zoneSub) {
-        zoneSub.textContent = '✓ Itens prontos • os arquivos suportados serão lidos e enviados';
+        zoneSub.textContent = skipped.length
+          ? `✓ Itens prontos • ${skipped.length} não puderam ser lidos (veja o console)`
+          : '✓ Itens prontos • os arquivos suportados serão lidos e enviados';
         zoneSub.style.color = 'var(--neon)';
       }
     }
+
+    // Soltar fora da área faz o Safari abrir a pasta/arquivo no lugar do app.
+    window.addEventListener('dragover', event => { if (event.dataTransfer?.types?.includes?.('Files')) event.preventDefault(); });
+    window.addEventListener('drop', event => {
+      if (event.defaultPrevented) return;
+      if (event.dataTransfer?.types?.includes?.('Files')) {
+        event.preventDefault();
+        console.info('[Upload] Soltura fora da área de envio ignorada.');
+      }
+    });
 
     // Pasta escolhida: lê todas as subpastas e zips (inclusive zips dentro de zips).
     // Só uma origem fica ativa por vez: escolher pasta limpa os arquivos avulsos e vice-versa.
@@ -24439,7 +24487,12 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
     // Une arquivos avulsos e pasta, abre zips e devolve todos os arquivos suportados.
     async function expandMaterialUploadFiles(rawFiles) {
       const out = { items: [], skipped: [] };
+      const startedAt = Date.now();
+      console.info(`[Upload] Organizando ${rawFiles.length} item(ns) (pastas e zips)...`);
       for (let i = 0; i < rawFiles.length; i++) {
+        if (i % 5 === 0 && typeof updateUploadProgress === 'function') {
+          updateUploadProgress('0. Organizando itens...', `Abrindo item ${i + 1} de ${rawFiles.length}...`, 10);
+        }
         try {
           await expandConverterFile(rawFiles[i], converterFolderOf(rawFiles[i]), out, false, MATERIAL_UPLOAD_EXT);
         } catch (error) {
@@ -24448,6 +24501,7 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
         }
         if (i % 5 === 0) await pdfConverterYield();
       }
+      console.info(`[Upload] Organização concluída em ${Date.now() - startedAt} ms: ${out.items.length} suportado(s), ${out.skipped.length} ignorado(s).`);
       if (out.skipped.length && typeof showToast === 'function') {
         showToast(`ℹ️ ${out.skipped.length} item(ns) ignorado(s) por formato não suportado.`, 5000);
       }
