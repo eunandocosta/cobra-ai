@@ -22766,6 +22766,30 @@ DIRETRIZES CIRÚRGICAS:
         }
       }
 
+      // Enquanto a IA trabalha, o texto de status muda para indicar que o processo segue ativo.
+      // A conclusão só é anunciada depois que todas as análises terminam.
+      const WAIT_PHRASES = [
+        'Carregando...',
+        'Lendo o conteúdo do material...',
+        'Pensando na melhor forma de organizar...',
+        'Quase lá...',
+        'Ainda trabalhando nisso, um momento...'
+      ];
+      let phraseIndex = 0;
+      let phraseTimer = null;
+      const stopWaitPhrases = () => {
+        if (phraseTimer) clearInterval(phraseTimer);
+        phraseTimer = null;
+      };
+      if (statusText) {
+        phraseTimer = setInterval(() => {
+          phraseIndex = (phraseIndex + 1) % WAIT_PHRASES.length;
+          statusText.textContent = WAIT_PHRASES[phraseIndex];
+        }, 4000);
+        statusText.textContent = WAIT_PHRASES[0];
+      }
+
+      try {
       for (let i = 0; i < total; i++) {
         const item = items[i];
         if (!item) continue;
@@ -22862,9 +22886,12 @@ DIRETRIZES CIRÚRGICAS:
         if (percentLabel) percentLabel.textContent = `${nextPct}%`;
       }
 
-      if (typeof updateUploadProgress === 'function') {
-        updateUploadProgress('5. Concluído! ✨', 'Material pronto para estudo e revisão!', 100);
+      } finally {
+        stopWaitPhrases();
       }
+      if (progressBar) progressBar.style.width = '95%';
+      if (percentLabel) percentLabel.textContent = '95%';
+      if (statusText) statusText.textContent = 'Preparando a tela de conferência...';
 
       // Pequeno delay cosmético suave
       await new Promise(r => setTimeout(r, 250));
@@ -22872,6 +22899,8 @@ DIRETRIZES CIRÚRGICAS:
       if (progressModal) {
         progressModal.classList.remove('active');
       }
+      const stepperModal = document.getElementById('uploadConfirmationModal');
+      if (stepperModal) stepperModal.classList.remove('active');
       closeModals();
 
       return items;
