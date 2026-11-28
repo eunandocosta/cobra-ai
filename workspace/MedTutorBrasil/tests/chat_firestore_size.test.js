@@ -39,3 +39,9 @@ console.log('  [PASS] Apostila não vai para o chat e o relatório não fica pre
 assert.match(app, /getAuthoritativeSubjectText\(targetSubj, \{ onProgress \}\)/, 'validação da disciplina acompanha o progresso');
 assert.match(app, /const idleLimitMs = targetMat \? 15000 : 20000;[\s\S]*?const totalLimitMs = targetMat \? 15000 : 180000;/, 'disciplina tem prazo por inatividade e teto de 3 min');
 console.log('  [PASS] Validação do relatório da disciplina não desiste enquanto as aulas chegam');
+
+// Materiais do aparelho que não chegaram ao Firestore são enviados ao abrir o app.
+assert.match(app, /async syncMissingMaterials\(\) \{[\s\S]*?if \(existing\.exists\) \{[\s\S]*?continue;[\s\S]*?await docRef\.set\(compactMaterialForFirestore/, 'só envia o que não existe na nuvem');
+assert.match(app, /this\.syncMissingMaterials\(\)\.catch/, 'a abertura confere pendentes em segundo plano');
+assert.match(app, /changedCount\+\+;\s*\/\/ Grava o progresso a cada material[\s\S]*?saveFirestoreSyncRegistry\(uid, 'materiais', registry\);/, 'progresso do envio é gravado a cada material');
+console.log('  [PASS] Materiais pendentes vão para a nuvem sem reescrever os que já estão lá');

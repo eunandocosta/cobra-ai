@@ -1361,6 +1361,18 @@
       return slim;
     }
 
+    function materialFirestoreFingerprint(mat, markdown) {
+      return firestoreFingerprint({
+        markdown,
+        contentHash: mat.contentHash || mat.content_sha256 || '',
+        sourceFileHash: mat.sourceFileHash || mat.source_file_sha256 || '',
+        name: mat.name || mat.nome || '',
+        subject: mat.subject || mat.disciplina || '',
+        topic: mat.topic || mat.materia || '',
+        images: (mat.clinicalImages || mat.figuras_clinicas || []).map(image => image?.imageUrl || image?.thumbnailUrl || image?.src || '')
+      });
+    }
+
     function getFirestoreSyncRegistry(uid, scope) {
       try { return JSON.parse(localStorage.getItem(`medtutor_firestore_sync_${scope}_${uid}`) || '{}') || {}; } catch (error) { return {}; }
     }
@@ -1936,6 +1948,46 @@
       },
 
       // Salva os Materiais de Estudo em users/{userId}/materiais_estudo/{materialId}
+      // Envia só os materiais do aparelho que não existem no Firestore (por
+      // exemplo, quando a página foi recarregada no meio de um envio).
+      async syncMissingMaterials() {
+        const uid = this.getUserId();
+        if (!firestoreDb || !this.hasAuthenticatedCloudSession(uid)) return 0;
+        const registry = getFirestoreSyncRegistry(uid, 'materiais');
+        const candidates = (Array.isArray(chatDriveMaterials) ? chatDriveMaterials : [])
+          .filter(material => material?.id && !registry[material.id]);
+        if (!candidates.length) return 0;
+        const colRef = firestoreDb.collection('users').doc(uid).collection('materiais_estudo');
+        let sent = 0;
+        for (const mat of candidates) {
+          try {
+            const docRef = colRef.doc(mat.id);
+            const markdown = String(mat.markdownText || mat.conteudo_md || mat.text || '');
+            if (!/^[a-f0-9]{64}$/i.test(mat.contentHash || mat.content_sha256 || '') && markdown) {
+              try { mat.contentHash = await sha256Hex(markdown); } catch (hashError) {}
+            }
+            const existing = await docRef.get();
+            if (existing.exists) {
+              // Já está na nuvem (ex.: veio de outro aparelho): só registra, sem reescrever.
+              registry[mat.id] = materialFirestoreFingerprint(mat, markdown);
+              saveFirestoreSyncRegistry(uid, 'materiais', registry);
+              continue;
+            }
+            await docRef.set(compactMaterialForFirestore(mat, mat.id, markdown), { merge: true });
+            await this.writeMaterialTextChunks(docRef, markdown);
+            registry[mat.id] = materialFirestoreFingerprint(mat, markdown);
+            saveFirestoreSyncRegistry(uid, 'materiais', registry);
+            sent += 1;
+            console.info(`[Firestore] Material pendente enviado (${sent}): ${mat.name || mat.id}`);
+          } catch (error) {
+            console.warn('[Firestore] Falha ao enviar material pendente:', mat.name || mat.id, error);
+          }
+        }
+        if (sent > 0) await this.markCloudDataRevision(uid);
+        console.info(`[Firestore] Conferência de pendentes: ${candidates.length} sem registro local, ${sent} enviado(s) à nuvem.`);
+        return sent;
+      },
+
       async saveAllMaterials(materialsArray) {
         if (!Array.isArray(materialsArray)) return;
         const uid = this.getUserId();
@@ -1987,21 +2039,17 @@
           for (const mat of materialsArray) {
             const docId = mat.id || ('mat_' + Math.random().toString(36).substring(2, 9));
             const markdown = String(mat.markdownText || mat.conteudo_md || mat.text || '');
-            const fingerprint = firestoreFingerprint({
-              markdown,
-              contentHash: mat.contentHash || mat.content_sha256 || '',
-              sourceFileHash: mat.sourceFileHash || mat.source_file_sha256 || '',
-              name: mat.name || mat.nome || '',
-              subject: mat.subject || mat.disciplina || '',
-              topic: mat.topic || mat.materia || '',
-              images: (mat.clinicalImages || mat.figuras_clinicas || []).map(image => image?.imageUrl || image?.thumbnailUrl || image?.src || '')
-            });
+            const fingerprint = materialFirestoreFingerprint(mat, markdown);
             if (registry[docId] === fingerprint) continue;
             const docRef = colRef.doc(docId);
             await docRef.set(compactMaterialForFirestore(mat, docId, markdown), { merge: true });
             await this.writeMaterialTextChunks(docRef, markdown);
             registry[docId] = fingerprint;
             changedCount++;
+            // Grava o progresso a cada material: um recarregamento no meio do
+            // envio não obriga a reenviar o que já chegou.
+            saveFirestoreSyncRegistry(uid, 'materiais', registry);
+            console.info(`[Firestore] Material enviado (${changedCount}): ${mat.name || mat.nome || docId}`);
           }
           saveFirestoreSyncRegistry(uid, 'materiais', registry);
           if (materialsArray.length > 0) {
@@ -3038,6 +3086,21 @@
           }
         } catch (e) {
           console.warn('[MedTutor] Falha na leitura do IndexedDB:', e);
+        }
+
+        // Materiais sem registro de envio são conferidos na nuvem em segundo
+        // plano; os que não existem lá são enviados (o relatório lê o texto
+        // apenas do Firestore). Os que já existem não são reescritos.
+        try {
+          const syncedRegistry = getFirestoreSyncRegistry(uid, 'materiais');
+          const unsynced = (Array.isArray(chatDriveMaterials) ? chatDriveMaterials : [])
+            .filter(material => material?.id && !syncedRegistry[material.id]);
+          if (unsynced.length && this.hasAuthenticatedCloudSession(uid)) {
+            console.info(`[Firestore] ${unsynced.length} material(is) sem registro de envio; conferindo na nuvem em segundo plano.`);
+            setTimeout(() => { this.syncMissingMaterials().catch(error => console.warn('[Firestore] Conferência de pendentes falhou:', error)); }, 8000);
+          }
+        } catch (pendingSyncError) {
+          console.warn('[Firestore] Não foi possível conferir materiais pendentes de envio:', pendingSyncError);
         }
 
         // 2. A cópia local abre o app imediatamente. A cada inicialização
