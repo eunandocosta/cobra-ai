@@ -12846,10 +12846,22 @@ Respeite rigorosamente estas preferências sem que o estudante precise repeti-la
         if (pendingVisualTask && typeof pendingVisualTask.then === 'function') {
           console.info('[Relatório MedTutor] Aguardando a conclusão das imagens do material antes de gerar.');
           showToast('🖼️ Finalizando as imagens deste material antes do relatório...');
+          // Limite de espera: o envio das imagens pode demorar minutos (ou não
+          // terminar) e o relatório não pode ficar preso nele.
+          const VISUAL_WAIT_MS = 60000;
+          let visualWaitTimer = null;
           try {
-            await pendingVisualTask;
+            const outcome = await Promise.race([
+              pendingVisualTask.then(() => 'ok'),
+              new Promise(resolve => { visualWaitTimer = setTimeout(() => resolve('timeout'), VISUAL_WAIT_MS); })
+            ]);
+            if (outcome === 'timeout') {
+              console.warn(`[Relatório MedTutor] Imagens ainda em envio após ${VISUAL_WAIT_MS / 1000}s; gerando com as figuras já persistidas.`);
+            }
           } catch (visualError) {
             console.warn('[Relatório MedTutor] A etapa visual terminou com falhas; usando somente as figuras já persistidas.', visualError);
+          } finally {
+            if (visualWaitTimer) clearTimeout(visualWaitTimer);
           }
           // O enriquecimento pode ter gravado URLs e associações no objeto do
           // material enquanto aguardávamos; recarregue a referência atual.
@@ -23667,34 +23679,8 @@ DIRETRIZES CIRÚRGICAS:
         });
       }
 
-      // Posta automaticamente no Chat do Tutor a apostila gerada
-      const flow = document.getElementById('chatFlow');
-      const empty = document.getElementById('chatEmptyState');
-      if (empty) empty.style.display = 'none';
-
-      const tutorBubble = document.createElement('div');
-      tutorBubble.className = 'chat-bubble tutor';
-      tutorBubble.style.maxWidth = '94%';
-      tutorBubble.innerHTML = `
-        <div class="tutor-header">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-          Apostila Estruturada de Leitura • ${escapeHtml(finalSubject)} (${escapeHtml(finalTitle)})
-        </div>
-        ${readingDoc.fullHtml}
-      `;
-      if (flow) {
-        flow.appendChild(tutorBubble);
-        flow.scrollTop = flow.scrollHeight;
-      }
-      if (typeof chatSessions !== 'undefined' && chatSessions[0] && Array.isArray(chatSessions[0].messages)) {
-        chatSessions[0].messages.push({
-          sender: 'tutor',
-          time: 'Agora',
-          text: `📖 Apostila estruturada gerada para ${finalSubject}: ${finalTitle}`,
-          htmlContent: tutorBubble.innerHTML
-        });
-        saveChatSessions();
-      }
+      // O chat do tutor foi removido do app: a apostila fica só no material
+      // (readingDocHtml), sem ser postada em conversa.
 
       currentStudySubject = finalSubject;
       currentQuizSlideFilter = newMaterial.name;

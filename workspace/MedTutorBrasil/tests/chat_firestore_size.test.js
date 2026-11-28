@@ -26,3 +26,11 @@ const fittedHuge = ctx.fitChatMessagesForFirestore(huge);
 assert.ok(Buffer.byteLength(JSON.stringify(fittedHuge)) <= 900 * 1024);
 assert.equal(fittedHuge[fittedHuge.length - 1].text, huge[99].text, 'as mensagens mais recentes ficam');
 console.log('  [PASS] Conversa do chat é reduzida para caber no limite de 1 MB do Firestore');
+
+// Sem chat no app: alocar um material não posta a apostila em conversa.
+const applyStart = app.indexOf('function applyConfirmedMaterialAllocation(');
+const applyBody = app.slice(applyStart, app.indexOf('\n    }\n', applyStart));
+assert.ok(!applyBody.includes('chatSessions[0].messages.push'), 'alocação não grava apostila no chat');
+// Relatório não espera indefinidamente pelo envio das imagens.
+assert.match(app, /const VISUAL_WAIT_MS = 60000;[\s\S]*?Promise\.race\(\[\s*pendingVisualTask\.then/, 'espera pelas imagens tem limite');
+console.log('  [PASS] Apostila não vai para o chat e o relatório não fica preso nas imagens');
