@@ -20041,6 +20041,7 @@ Retorne EXCLUSIVAMENTE um JSON:
     // dentro de zips), organiza por pasta e data de criação e manda à impressão
     // (Salvar como PDF). Tudo roda no navegador, sem servidor e sem cota.
     const PDF_CONVERTER_EXT = /\.(docx|pptx|md|markdown|txt|zip)$/i;
+    const MATERIAL_UPLOAD_EXT = /\.(pdf|pptx|ppt|docx|doc|txt|md|markdown|zip)$/i;
     const pdfConverterYield = () => new Promise(resolve => setTimeout(resolve, 0));
 
     function openPdfConverterModal() {
@@ -20086,7 +20087,7 @@ Retorne EXCLUSIVAMENTE um JSON:
     }
 
     // Expande um arquivo: zips viram seus itens (recursivamente); demais entram na lista.
-    async function expandConverterFile(file, folder, out, fromZip = false) {
+    async function expandConverterFile(file, folder, out, fromZip = false, extensions = PDF_CONVERTER_EXT) {
       const name = String(file.name || '');
       const relative = file.webkitRelativePath || name;
       if (converterIsIgnored(relative)) return;
@@ -20101,12 +20102,12 @@ Retorne EXCLUSIVAMENTE um JSON:
           const base = entry.name.split('/').pop();
           const dir = entry.name.includes('/') ? entry.name.slice(0, entry.name.lastIndexOf('/')) : '';
           const innerFolder = [zipFolder, dir].filter(Boolean).join('/');
-          await expandConverterFile(new File([bytes], base), innerFolder, out, true);
+          await expandConverterFile(new File([bytes], base), innerFolder, out, true, extensions);
           if (out.items.length % 50 === 0) await pdfConverterYield();
         }
         return;
       }
-      if (!PDF_CONVERTER_EXT.test(name)) { out.skipped.push(relative); return; }
+      if (!extensions.test(name)) { out.skipped.push(relative); return; }
       out.items.push({ file, folder, fromZip });
     }
 
@@ -23740,7 +23741,12 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
       const fileInput = document.getElementById('materialFileInput');
       const textEl = document.getElementById('materialTextInput');
       const userText = textEl ? textEl.value.trim() : '';
-      const files = fileInput && fileInput.files && fileInput.files.length > 0 ? Array.from(fileInput.files) : [];
+      const folderInput = document.getElementById('materialFolderInput');
+      const rawFiles = [
+        ...(fileInput && fileInput.files ? Array.from(fileInput.files) : []),
+        ...(folderInput && folderInput.files ? Array.from(folderInput.files) : [])
+      ];
+      const files = rawFiles.length > 0 ? await expandMaterialUploadFiles(rawFiles) : [];
       const visualAssociationAuthorized = document.getElementById('universalUploadVisualAssociationCheckbox')?.checked || false;
 
       // Se o usuário está na aba do Drive ou digitou uma URL do Drive
@@ -23885,6 +23891,8 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
 
       // Limpeza dos inputs
       if (fileInput) fileInput.value = '';
+      const folderInputToClear = document.getElementById('materialFolderInput');
+      if (folderInputToClear) folderInputToClear.value = '';
       if (textEl) textEl.value = '';
       const visualCheckbox = document.getElementById('universalUploadVisualAssociationCheckbox');
       if (visualCheckbox) visualCheckbox.checked = false;
@@ -24303,6 +24311,41 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
 
     function processSharedStudyMaterial() {
       promptMaterialDirection();
+    }
+
+    // Pasta escolhida: lê todas as subpastas e zips (inclusive zips dentro de zips).
+    // Só uma origem fica ativa por vez: escolher pasta limpa os arquivos avulsos e vice-versa.
+    function handleMaterialFolder(input) {
+      const files = input?.files;
+      if (!files || !files.length) return;
+      const filesInput = document.getElementById('materialFileInput');
+      if (filesInput) filesInput.value = '';
+      const zoneTitle = document.getElementById('materialUploadZoneTitle');
+      const zoneSub = document.getElementById('materialUploadZoneSub');
+      const folderName = String(files[0].webkitRelativePath || '').split('/')[0] || 'pasta';
+      if (zoneTitle) zoneTitle.textContent = `📁 ${folderName}: ${files.length} item(ns) (subpastas incluídas)`;
+      if (zoneSub) {
+        zoneSub.textContent = '✓ Pasta selecionada • os arquivos suportados serão lidos, inclusive em subpastas e zips';
+        zoneSub.style.color = 'var(--neon)';
+      }
+    }
+
+    // Une arquivos avulsos e pasta, abre zips e devolve todos os arquivos suportados.
+    async function expandMaterialUploadFiles(rawFiles) {
+      const out = { items: [], skipped: [] };
+      for (let i = 0; i < rawFiles.length; i++) {
+        try {
+          await expandConverterFile(rawFiles[i], converterFolderOf(rawFiles[i]), out, false, MATERIAL_UPLOAD_EXT);
+        } catch (error) {
+          console.warn('[Upload] Falha ao abrir', rawFiles[i]?.name, error);
+          out.skipped.push(rawFiles[i]?.name || 'arquivo');
+        }
+        if (i % 5 === 0) await pdfConverterYield();
+      }
+      if (out.skipped.length && typeof showToast === 'function') {
+        showToast(`ℹ️ ${out.skipped.length} item(ns) ignorado(s) por formato não suportado.`, 5000);
+      }
+      return out.items.map(item => item.file);
     }
 
     function handleMaterialFile(input) {
