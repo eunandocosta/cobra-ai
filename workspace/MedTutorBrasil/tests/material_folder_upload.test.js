@@ -47,3 +47,23 @@ vm.runInContext(['readZipEntries', 'inflateZipEntry', 'converterIsIgnored', 'exp
   assert.match(html, /onclick="document\.getElementById\('materialFolderInput'\)\.click\(\)"[\s\S]*?Escolher pasta \(com subpastas\)/, 'botão de pasta fora da área de arrastar');
   console.log('  [PASS] Upload de materiais aceita pastas com subpastas e zips, ignorando lixo do sistema');
 })().catch(error => { console.error(error); process.exit(1); });
+
+// Arrastar e soltar de pasta: percorre subpastas (simulação das entradas do navegador).
+(async () => {
+  const ctxDrop = vm.createContext({ File, Promise, console });
+  vm.runInContext(['readDroppedDirectoryEntries', 'collectDroppedEntry'].map(extract).join('\n'), ctxDrop);
+  const fileEntry = name => ({ isFile: true, isDirectory: false, name, file: (ok) => ok(new File(['x'], name)) });
+  const dirEntry = (name, children) => ({
+    isFile: false, isDirectory: true, name,
+    createReader: () => { let sent = false; return { readEntries: (ok) => { if (sent) return ok([]); sent = true; ok(children); } }; }
+  });
+  const root = dirEntry('Aulas', [
+    fileEntry('aula1.pdf'),
+    dirEntry('Semana 2', [fileEntry('aula2.pptx'), dirEntry('Extra', [fileEntry('aula3.docx')])])
+  ]);
+  const out = [];
+  await ctxDrop.collectDroppedEntry(root, '', out);
+  const paths = out.map(f => f.webkitRelativePath).sort();
+  assert.deepEqual(JSON.parse(JSON.stringify(paths)), ['Aulas/Semana 2/Extra/aula3.docx', 'Aulas/Semana 2/aula2.pptx', 'Aulas/aula1.pdf']);
+  console.log('  [PASS] Pasta arrastada é lida com subpastas e caminho relativo');
+})().catch(error => { console.error(error); process.exit(1); });

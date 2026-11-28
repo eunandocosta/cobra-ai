@@ -23744,8 +23744,10 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
       const folderInput = document.getElementById('materialFolderInput');
       const rawFiles = [
         ...(fileInput && fileInput.files ? Array.from(fileInput.files) : []),
-        ...(folderInput && folderInput.files ? Array.from(folderInput.files) : [])
+        ...(folderInput && folderInput.files ? Array.from(folderInput.files) : []),
+        ...(window.droppedMaterialFiles || [])
       ];
+      window.droppedMaterialFiles = null;
       const files = rawFiles.length > 0 ? await expandMaterialUploadFiles(rawFiles) : [];
       const visualAssociationAuthorized = document.getElementById('universalUploadVisualAssociationCheckbox')?.checked || false;
 
@@ -24311,6 +24313,70 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
 
     function processSharedStudyMaterial() {
       promptMaterialDirection();
+    }
+
+    // Arrastar e soltar (inclusive pastas inteiras, que o seletor do Safari não marca).
+    // Percorre subpastas e guarda cada arquivo com o caminho relativo da pasta.
+    function readDroppedDirectoryEntries(dirEntry) {
+      return new Promise((resolve, reject) => {
+        const reader = dirEntry.createReader();
+        const all = [];
+        const next = () => reader.readEntries(batch => {
+          if (!batch.length) return resolve(all);
+          all.push(...batch);
+          next();
+        }, reject);
+        next();
+      });
+    }
+
+    async function collectDroppedEntry(entry, parentPath, out) {
+      const currentPath = parentPath ? `${parentPath}/${entry.name}` : entry.name;
+      if (entry.isFile) {
+        const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+        Object.defineProperty(file, 'webkitRelativePath', { value: currentPath });
+        out.push(file);
+        return;
+      }
+      if (entry.isDirectory) {
+        const children = await readDroppedDirectoryEntries(entry);
+        for (const child of children) await collectDroppedEntry(child, currentPath, out);
+      }
+    }
+
+    async function handleMaterialDrop(event) {
+      event.preventDefault();
+      const zone = event.currentTarget;
+      if (zone) zone.style.borderColor = '';
+      const items = Array.from(event.dataTransfer?.items || []);
+      // webkitGetAsEntry precisa ser chamado durante o próprio evento de soltar.
+      const entries = items.map(item => (typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null)).filter(Boolean);
+      const files = [];
+      try {
+        if (entries.length) {
+          for (const entry of entries) await collectDroppedEntry(entry, '', files);
+        } else {
+          files.push(...Array.from(event.dataTransfer?.files || []));
+        }
+      } catch (error) {
+        console.warn('[Upload] Falha ao ler o que foi solto na área:', error);
+      }
+      if (!files.length) {
+        if (typeof showToast === 'function') showToast('⚠️ Não foi possível ler o que foi solto. Use "Escolher pasta".');
+        return;
+      }
+      window.droppedMaterialFiles = files;
+      const filesInput = document.getElementById('materialFileInput');
+      if (filesInput) filesInput.value = '';
+      const folderInput = document.getElementById('materialFolderInput');
+      if (folderInput) folderInput.value = '';
+      const zoneTitle = document.getElementById('materialUploadZoneTitle');
+      const zoneSub = document.getElementById('materialUploadZoneSub');
+      if (zoneTitle) zoneTitle.textContent = `📁 ${files.length} item(ns) arrastados (subpastas incluídas)`;
+      if (zoneSub) {
+        zoneSub.textContent = '✓ Itens prontos • os arquivos suportados serão lidos e enviados';
+        zoneSub.style.color = 'var(--neon)';
+      }
     }
 
     // Pasta escolhida: lê todas as subpastas e zips (inclusive zips dentro de zips).
