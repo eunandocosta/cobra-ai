@@ -44,5 +44,6 @@ vm.runInContext(['readZipEntries', 'inflateZipEntry', 'converterIsIgnored', 'exp
   // Zip dentro de pasta também entra.
   assert.match(app, /const files = rawFiles\.length > 0 \? await expandMaterialUploadFiles\(rawFiles\) : \[\];/, 'o envio usa a lista expandida');
   assert.match(html, /id="materialFolderInput" webkitdirectory multiple/, 'botão de pasta no upload de materiais');
+  assert.match(html, /onclick="document\.getElementById\('materialFolderInput'\)\.click\(\)"[\s\S]*?Escolher pasta \(com subpastas\)/, 'botão de pasta fora da área de arrastar');
   console.log('  [PASS] Upload de materiais aceita pastas com subpastas e zips, ignorando lixo do sistema');
 })().catch(error => { console.error(error); process.exit(1); });
