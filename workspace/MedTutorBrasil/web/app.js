@@ -22859,7 +22859,8 @@ DIRETRIZES CIRÚRGICAS:
           }
 
           if (!analysis) {
-            analysis = classifyMedicalDocumentSemantically(item.text || '', item.fileName || '', null, targetSemester);
+            // Análise local em trechos: textos muito grandes não podem travar a tela.
+          analysis = classifyMedicalDocumentSemantically(String(item.text || '').slice(0, 150000), item.fileName || '', null, targetSemester);
             if (!suggestedTitle) {
               suggestedTitle = resolveProcessedMaterialTitle(
                 item.fileName, item.text, item.disease || analysis.diseaseTopic, analysis.fullName
@@ -22876,8 +22877,10 @@ DIRETRIZES CIRÚRGICAS:
             item.fileName, item.text, item.disease || analysis.diseaseTopic, analysis.fullName, [suggestedTitle, item.translatedTitle || '']
           );
 
+          // Cede o controle ao navegador para que a tela continue atualizando.
+          await new Promise(r => setTimeout(r, 0));
           const descIndex = generateDescriptiveIndexForMaterial(
-            item.text || '',
+            String(item.text || '').slice(0, 150000),
             item.fileName || '',
             item.disease || analysis.diseaseTopic,
             analysis.fullName
