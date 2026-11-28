@@ -28,3 +28,25 @@ assert(/async saveMaterialsAiOrder\(/.test(app) && /\{ ordem_ia: material\.ordem
 assert(/reoptimizeCurrentSubjectWithAiFreeTier\('cronologica'\)/.test(html), 'botão Reordenar c/ IA usa data primeiro');
 assert(/reoptimizeCurrentSubjectWithAiFreeTier\('pedagogica'\)[\s\S]{0,200}Só ordem pedagógica \(IA\)/.test(html), 'botão só ordem pedagógica');
 console.log('  [PASS] Botões de ordenação com IA ligados ao novo fluxo');
+
+// Revisão dos nomes das aulas (somente desenvolvedor/admin).
+{
+  const { normalizeNameSuggestions } = require('../src/modules/quizzes/quizzes.service');
+  const out = normalizeNameSuggestions([
+    { id: 'a', suggestedName: 'Sistema <b>Renal</b>.pdf', reason: 'ok' },
+    { id: 'a', suggestedName: 'Repetida' },
+    { id: 'intrusa', suggestedName: 'Não enviada' },
+    { id: 'b', suggestedName: 'x' }
+  ], [{ id: 'a', currentName: 'aula3.pdf' }, { id: 'b', currentName: 'B' }]);
+  assert.deepStrictEqual(out.map(item => [item.id, item.suggestedName]), [['a', 'Sistema Renal']], 'limpa HTML/extensão, ignora repetidas, desconhecidas e curtas');
+
+  const controller = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'quizzes', 'quizzes.controller.js'), 'utf8');
+  assert(/async suggestMaterialNames[\s\S]{0,200}resolveBetaAccess\(req\)[\s\S]{0,120}if \(!access\.isDeveloper\) return res\.status\(403\)/.test(controller), 'servidor recusa quem não é dev/admin');
+  assert(/router\.post\('\/sugerir-nomes', withAccess\(/.test(routes), 'rota /api/quizzes/sugerir-nomes');
+  assert(/id="modalSubjectReviewNamesBtn"[^>]*display: none/.test(html), 'botão começa oculto');
+  assert(/reviewNamesBtn\.style\.display = \(matCount > 0 && isBetaDeveloperUser\(\)\)/.test(app), 'botão aparece só para dev/admin');
+  const fn = app.slice(app.indexOf('async function reviewSubjectMaterialNamesWithAi('), app.indexOf('window.reviewSubjectMaterialNamesWithAi'));
+  assert(/await openMaterialNameReviewDialog\(suggestions\)[\s\S]*applyMaterialRenames\(picked\)/.test(fn), 'nada é renomeado sem a revisão');
+  assert(/start \+= 8/.test(fn), 'envia em lotes de 8');
+  console.log('  [PASS] Revisão dos nomes das aulas restrita a dev/admin e com confirmação');
+}
