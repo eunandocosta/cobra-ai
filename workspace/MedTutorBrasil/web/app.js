@@ -19985,6 +19985,113 @@ Retorne EXCLUSIVAMENTE um JSON:
       return list;
     }
 
+    // Conversor ilimitado para PDF: converte cada arquivo no navegador e manda para
+    // a impressão (Salvar como PDF). Não usa servidor nem cota.
+    const PDF_CONVERTER_EXT = /\.(docx|pptx|md|markdown|txt)$/i;
+
+    function openPdfConverterModal() {
+      const modal = document.getElementById('pdfConverterModal');
+      if (!modal) return;
+      renderPdfConverterList();
+      modal.classList.add('active');
+    }
+
+    function renderPdfConverterList() {
+      const list = document.getElementById('pdfConverterList');
+      const input = document.getElementById('pdfConverterInput');
+      if (!list) return;
+      const files = Array.from(input?.files || []);
+      list.innerHTML = files.length
+        ? files.map(file => {
+          const ok = PDF_CONVERTER_EXT.test(file.name || '');
+          const kb = Math.max(1, Math.round((file.size || 0) / 1024));
+          return `<div style="display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; ${ok ? '' : 'color: var(--danger);'}">
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(file.name)}</span>
+            <span style="color: var(--text-muted); white-space: nowrap;">${ok ? `${kb} KB` : 'formato não suportado'}</span>
+          </div>`;
+        }).join('')
+        : '<span style="color: var(--text-muted);">Nenhum arquivo selecionado.</span>';
+    }
+
+    // Markdown do conversor: usa o mesmo renderizador dos relatórios; TXT vira texto simples.
+    function pdfConverterSectionHtml(fileName, text, ext) {
+      const body = ext === 'txt'
+        ? `<div class="pdfconv-plain">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`
+        : (window.AcademicReportRenderer
+          ? window.AcademicReportRenderer.render(text, {})
+          : `<div class="pdfconv-plain">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`);
+      return `<section class="pdfconv-doc"><h1 class="pdfconv-title">${escapeHtml(fileName.replace(/\.[^.]+$/, ''))}</h1>${body}</section>`;
+    }
+
+    async function runPdfConverter() {
+      const input = document.getElementById('pdfConverterInput');
+      const files = Array.from(input?.files || []).filter(file => PDF_CONVERTER_EXT.test(file.name || ''));
+      if (!files.length) {
+        if (typeof showToast === 'function') showToast('⚠️ Escolha ao menos um arquivo .docx, .pptx, .md ou .txt.');
+        return;
+      }
+      const button = document.getElementById('btnRunPdfConverter');
+      const modal = document.getElementById('pdfConverterModal');
+      if (button) { button.disabled = true; button.innerHTML = '⏳ Convertendo...'; }
+      if (modal) modal.dataset.busy = 'true';
+      const sections = [];
+      const failed = [];
+      try {
+        for (const file of files) {
+          try {
+            const ext = file.name.split('.').pop().toLowerCase();
+            const text = ext === 'pptx'
+              ? await extractTextFromPptx(file)
+              : await extractTextFromFile(file);
+            if (!String(text || '').trim()) { failed.push(file.name); continue; }
+            sections.push(pdfConverterSectionHtml(file.name, String(text), ext === 'markdown' ? 'md' : ext));
+          } catch (error) {
+            console.warn('[Conversor PDF] Falha ao ler', file.name, error);
+            failed.push(file.name);
+          }
+        }
+      } finally {
+        if (button) { button.disabled = false; button.innerHTML = '🖨️ Converter e imprimir'; }
+        if (modal) delete modal.dataset.busy;
+      }
+      if (!sections.length) {
+        if (typeof showToast === 'function') showToast(`⚠️ Nenhum texto legível em: ${failed.join(', ') || 'os arquivos escolhidos'}.`, 6000);
+        return;
+      }
+      if (failed.length && typeof showToast === 'function') showToast(`⚠️ Sem texto legível (não incluídos): ${failed.join(', ')}`, 6000);
+
+      const printArea = document.getElementById('quizPrintArea');
+      if (!printArea) return;
+      const docTitle = files.length === 1 ? files[0].name.replace(/\.[^.]+$/, '') : 'Documentos convertidos';
+      printArea.innerHTML = `
+        <style>
+          .pdfconv-doc { font-family: "Times New Roman", Times, serif; color: #111; font-size: 11.5pt; line-height: 1.5; break-after: page; page-break-after: always; }
+          .pdfconv-doc:last-child { break-after: auto; page-break-after: auto; }
+          .pdfconv-title { font-size: 16pt; font-weight: 700; margin: 0 0 12pt; }
+          .pdfconv-doc h1 { font-size: 15pt; } .pdfconv-doc h2 { font-size: 13pt; } .pdfconv-doc h3 { font-size: 12pt; }
+          .pdfconv-doc p { text-align: left; margin: 0 0 8pt; text-indent: 0; }
+          .pdfconv-doc table { border-collapse: collapse; width: 100%; } .pdfconv-doc th, .pdfconv-doc td { border: 0.5pt solid #777; padding: 4pt; }
+          .pdfconv-doc img { max-width: 100%; }
+          .pdfconv-plain { white-space: normal; text-align: left; }
+        </style>
+        <div class="pdfconv-root">${sections.join('')}</div>`;
+      document.body.classList.add('printing-quiz');
+      const previousTitle = document.title;
+      document.title = docTitle;
+      const cleanup = () => {
+        document.title = previousTitle;
+        document.body.classList.remove('printing-quiz');
+        printArea.innerHTML = '';
+        window.removeEventListener('afterprint', cleanup);
+      };
+      window.addEventListener('afterprint', cleanup, { once: true });
+      setTimeout(() => {
+        window.print();
+        // Mesmo critério da impressão de quiz: só limpa depois do diálogo fechar.
+        setTimeout(cleanup, 600000);
+      }, 300);
+    }
+
     function openFlashcardPrintModal() {
       quizPrintState.source = 'flashcards';
       quizPrintState.format = 'discursive';

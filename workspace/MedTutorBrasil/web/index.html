@@ -28,7 +28,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <!-- Contingência de Storage para imagens de materiais; a chave é publicável. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261117-contexto-busy-v1">
+  <link rel="stylesheet" href="/styles.css?v=20261128-conversor-pdf-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -244,6 +244,10 @@
               <button class="user-dropdown-item" onclick="openMedicalOnboardingModal(true)">
                 <svg class="icon" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                 <span>Editar Perfil Médico</span>
+              </button>
+              <button class="user-dropdown-item" onclick="openPdfConverterModal()">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                <span>Conversor para PDF</span>
               </button>
               <button class="user-dropdown-item" onclick="openConfigModal()" hidden>
                 <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0-.33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -4119,6 +4123,31 @@
     </div>
   </div>
 
+  <!-- CONVERSOR ILIMITADO PARA PDF (Word, Markdown, PowerPoint e TXT) -->
+  <div class="modal-overlay" id="pdfConverterModal" onclick="if (!this.dataset.busy) closeModals(event)">
+    <div class="modal-window" onclick="event.stopPropagation()" style="max-width: 560px;">
+      <div class="modal-head">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">📄</span>
+          <h3 style="font-size: 16px; margin: 0; color: var(--text-primary);">Conversor para PDF</h3>
+        </div>
+        <button class="btn-close-modal" onclick="closeModals()">
+          <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <p style="font-size: 12.5px; color: var(--text-secondary); margin: 6px 0 14px 0; line-height: 1.45;">
+        Envie quantos arquivos quiser (.docx, .pptx, .md ou .txt). Cada um vira um PDF com uma página por arquivo. Na janela de impressão, escolha <strong>Salvar como PDF</strong>.
+      </p>
+      <input type="file" id="pdfConverterInput" accept=".docx,.pptx,.md,.txt,.markdown" multiple onchange="renderPdfConverterList()" style="width: 100%; margin-bottom: 12px;">
+      <div id="pdfConverterList" style="display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; margin-bottom: 14px; font-size: 12.5px; color: var(--text-primary);"></div>
+      <div style="display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px;">
+        <button class="btn-outline-action" type="button" onclick="closeModals()">Fechar</button>
+        <button class="btn-outline-action primary" id="btnRunPdfConverter" type="button" onclick="runPdfConverter()" style="padding: 8px 18px; font-weight: 700; font-size: 13px;">
+          🖨️ Converter e imprimir
+        </button>
+      </div>
+    </div>
+  </div>
   <!-- CONTAINER DE IMPRESSÃO ISOLADO DO QUIZ (OCULTO NA TELA, VISÍVEL NO PRINT) -->
   <div id="quizPrintArea" class="quiz-print-area" aria-hidden="true"></div>
 
@@ -4221,14 +4250,14 @@
   <!-- =========================================================
        JAVASCRIPT: TEMA, SIMILARIDADE LOCAL, WAZE & DRIVE
        ========================================================= -->
-  <script defer src="/academic-report-renderer.js?v=20261117-contexto-busy-v1"></script>
+  <script defer src="/academic-report-renderer.js?v=20261128-conversor-pdf-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
-  <script defer src="/admin-image-repair.js?v=20261117-contexto-busy-v1"></script>
+  <script defer src="/admin-image-repair.js?v=20261128-conversor-pdf-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261006-linear-level-curve-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261024-frames-v1"></script>
-  <script defer src="/app.min.js?v=20261117-contexto-busy-v1"></script>
+  <script defer src="/app.min.js?v=20261128-conversor-pdf-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
