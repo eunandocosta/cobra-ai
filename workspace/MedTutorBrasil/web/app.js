@@ -19985,9 +19985,11 @@ Retorne EXCLUSIVAMENTE um JSON:
       return list;
     }
 
-    // Conversor ilimitado para PDF: converte cada arquivo no navegador e manda para
-    // a impressão (Salvar como PDF). Não usa servidor nem cota.
-    const PDF_CONVERTER_EXT = /\.(docx|pptx|md|markdown|txt)$/i;
+    // Conversor ilimitado para PDF: recebe arquivos, pastas e .zip (inclusive zips
+    // dentro de zips), organiza por pasta e data de criação e manda à impressão
+    // (Salvar como PDF). Tudo roda no navegador, sem servidor e sem cota.
+    const PDF_CONVERTER_EXT = /\.(docx|pptx|md|markdown|txt|zip)$/i;
+    const pdfConverterYield = () => new Promise(resolve => setTimeout(resolve, 0));
 
     function openPdfConverterModal() {
       const modal = document.getElementById('pdfConverterModal');
@@ -19996,85 +19998,176 @@ Retorne EXCLUSIVAMENTE um JSON:
       modal.classList.add('active');
     }
 
-    function renderPdfConverterList() {
-      const list = document.getElementById('pdfConverterList');
-      const input = document.getElementById('pdfConverterInput');
-      if (!list) return;
-      const files = Array.from(input?.files || []);
-      list.innerHTML = files.length
-        ? files.map(file => {
-          const ok = PDF_CONVERTER_EXT.test(file.name || '');
-          const kb = Math.max(1, Math.round((file.size || 0) / 1024));
-          return `<div style="display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; ${ok ? '' : 'color: var(--danger);'}">
-            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(file.name)}</span>
-            <span style="color: var(--text-muted); white-space: nowrap;">${ok ? `${kb} KB` : 'formato não suportado'}</span>
-          </div>`;
-        }).join('')
-        : '<span style="color: var(--text-muted);">Nenhum arquivo selecionado.</span>';
+    function pdfConverterPickedFiles() {
+      const files = Array.from(document.getElementById('pdfConverterInput')?.files || []);
+      const folder = Array.from(document.getElementById('pdfConverterFolder')?.files || []);
+      return [...files, ...folder];
     }
 
-    // Markdown do conversor: usa o mesmo renderizador dos relatórios; TXT vira texto simples.
-    function pdfConverterSectionHtml(fileName, text, ext) {
-      const body = ext === 'txt'
-        ? `<div class="pdfconv-plain">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`
+    function renderPdfConverterList() {
+      const list = document.getElementById('pdfConverterList');
+      if (!list) return;
+      const files = pdfConverterPickedFiles();
+      const supported = files.filter(file => PDF_CONVERTER_EXT.test(file.name || '')).length;
+      list.innerHTML = files.length
+        ? `<div style="color: var(--text-muted);">${files.length} item(ns) selecionado(s); ${supported} com formato suportado (zips são abertos na conversão).</div>`
+          + files.slice(0, 200).map(file => {
+            const ok = PDF_CONVERTER_EXT.test(file.name || '');
+            const shown = file.webkitRelativePath || file.name || '';
+            return `<div style="display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; ${ok ? '' : 'color: var(--danger);'}">
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(shown)}</span>
+              <span style="color: var(--text-muted); white-space: nowrap;">${ok ? '' : 'não suportado'}</span>
+            </div>`;
+          }).join('')
+          + (files.length > 200 ? `<div style="color: var(--text-muted);">… e mais ${files.length - 200}</div>` : '')
+        : '<span style="color: var(--text-muted);">Nenhum item selecionado.</span>';
+    }
+
+    function pdfConverterSetStatus(text) {
+      const el = document.getElementById('pdfConverterStatus');
+      if (el) el.textContent = text;
+    }
+
+    function converterIsIgnored(path) {
+      const parts = String(path || '').split('/').filter(Boolean);
+      return parts.some(part => part.startsWith('.') || part === '__MACOSX');
+    }
+
+    // Expande um arquivo: zips viram seus itens (recursivamente); demais entram na lista.
+    async function expandConverterFile(file, folder, out, fromZip = false) {
+      const name = String(file.name || '');
+      const relative = file.webkitRelativePath || name;
+      if (converterIsIgnored(relative)) return;
+      if (/\.zip$/i.test(name)) {
+        const entries = await readZipEntries(file);
+        const zipFolder = [folder, name.replace(/\.zip$/i, '')].filter(Boolean).join('/');
+        for (const entry of entries) {
+          if (entry.name.endsWith('/') || converterIsIgnored(entry.name)) continue;
+          const bytes = entry.compression === 0 ? entry.data
+            : (entry.compression === 8 ? await inflateZipEntry(entry) : null);
+          if (!bytes) { out.skipped.push(entry.name); continue; }
+          const base = entry.name.split('/').pop();
+          const dir = entry.name.includes('/') ? entry.name.slice(0, entry.name.lastIndexOf('/')) : '';
+          const innerFolder = [zipFolder, dir].filter(Boolean).join('/');
+          await expandConverterFile(new File([bytes], base), innerFolder, out, true);
+          if (out.items.length % 50 === 0) await pdfConverterYield();
+        }
+        return;
+      }
+      if (!PDF_CONVERTER_EXT.test(name)) { out.skipped.push(relative); return; }
+      out.items.push({ file, folder, fromZip });
+    }
+
+    function pdfConverterDateLabel(iso) {
+      if (!iso) return 'sem data';
+      const date = new Date(iso);
+      return Number.isNaN(date.getTime()) ? 'sem data' : date.toLocaleDateString('pt-BR');
+    }
+
+    function pdfConverterSectionHtml(doc) {
+      const body = doc.ext === 'txt'
+        ? `<div class="pdfconv-plain">${escapeHtml(doc.text).replace(/\n/g, '<br>')}</div>`
         : (window.AcademicReportRenderer
-          ? window.AcademicReportRenderer.render(text, {})
-          : `<div class="pdfconv-plain">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`);
-      return `<section class="pdfconv-doc"><h1 class="pdfconv-title">${escapeHtml(fileName.replace(/\.[^.]+$/, ''))}</h1>${body}</section>`;
+          ? window.AcademicReportRenderer.render(doc.text, {})
+          : `<div class="pdfconv-plain">${escapeHtml(doc.text).replace(/\n/g, '<br>')}</div>`);
+      const folderLabel = doc.folder ? `Pasta: ${escapeHtml(doc.folder)} • ` : '';
+      return `<section class="pdfconv-doc">
+        <h1 class="pdfconv-title">${escapeHtml(doc.name.replace(/\.[^.]+$/, ''))}</h1>
+        <div class="pdfconv-meta">${folderLabel}Criado em: ${escapeHtml(pdfConverterDateLabel(doc.date))}</div>
+        ${body}
+      </section>`;
     }
 
     async function runPdfConverter() {
-      const input = document.getElementById('pdfConverterInput');
-      const files = Array.from(input?.files || []).filter(file => PDF_CONVERTER_EXT.test(file.name || ''));
-      if (!files.length) {
-        if (typeof showToast === 'function') showToast('⚠️ Escolha ao menos um arquivo .docx, .pptx, .md ou .txt.');
+      const picked = pdfConverterPickedFiles();
+      if (!picked.length) {
+        if (typeof showToast === 'function') showToast('⚠️ Escolha arquivos, uma pasta ou um .zip.');
         return;
       }
       const button = document.getElementById('btnRunPdfConverter');
       const modal = document.getElementById('pdfConverterModal');
       if (button) { button.disabled = true; button.innerHTML = '⏳ Convertendo...'; }
       if (modal) modal.dataset.busy = 'true';
-      const sections = [];
+
+      const out = { items: [], skipped: [] };
       const failed = [];
+      const docs = [];
       try {
-        for (const file of files) {
+        // 1. Expande pastas e zips
+        for (let i = 0; i < picked.length; i++) {
+          pdfConverterSetStatus(`Abrindo itens: ${i + 1} de ${picked.length}…`);
+          const folder = converterFolderOf(picked[i]);
+          try { await expandConverterFile(picked[i], folder, out); }
+          catch (error) { console.warn('[Conversor PDF] Falha ao abrir', picked[i].name, error); failed.push(picked[i].name); }
+          if (i % 5 === 0) await pdfConverterYield();
+        }
+
+        // 2. Lê, data e converte cada documento
+        for (let i = 0; i < out.items.length; i++) {
+          const { file, folder, fromZip } = out.items[i];
+          pdfConverterSetStatus(`Convertendo ${i + 1} de ${out.items.length}: ${file.name}`);
           try {
             const ext = file.name.split('.').pop().toLowerCase();
-            const text = ext === 'pptx'
-              ? await extractTextFromPptx(file)
-              : await extractTextFromFile(file);
+            const text = ext === 'pptx' ? await extractTextFromPptx(file) : await extractTextFromFile(file);
             if (!String(text || '').trim()) { failed.push(file.name); continue; }
-            sections.push(pdfConverterSectionHtml(file.name, String(text), ext === 'markdown' ? 'md' : ext));
+            const created = await readSourceFileCreatedAt(file).catch(() => ({ createdAt: '', source: '' }));
+            // Dentro de um zip, a data do sistema é a da extração, não a do arquivo: não serve.
+            const usesSystemDate = created.source === 'data de modificação do arquivo';
+            const date = (fromZip && usesSystemDate) ? '' : (created.createdAt || '');
+            docs.push({ folder, name: file.name, date, text: String(text), ext: ext === 'markdown' ? 'md' : ext });
           } catch (error) {
-            console.warn('[Conversor PDF] Falha ao ler', file.name, error);
+            console.warn('[Conversor PDF] Falha ao converter', file.name, error);
             failed.push(file.name);
           }
+          if (i % 5 === 0) await pdfConverterYield();
         }
       } finally {
         if (button) { button.disabled = false; button.innerHTML = '🖨️ Converter e imprimir'; }
         if (modal) delete modal.dataset.busy;
       }
-      if (!sections.length) {
-        if (typeof showToast === 'function') showToast(`⚠️ Nenhum texto legível em: ${failed.join(', ') || 'os arquivos escolhidos'}.`, 6000);
+
+      if (!docs.length) {
+        pdfConverterSetStatus('');
+        if (typeof showToast === 'function') showToast('⚠️ Nenhum texto legível nos itens escolhidos.', 6000);
         return;
       }
-      if (failed.length && typeof showToast === 'function') showToast(`⚠️ Sem texto legível (não incluídos): ${failed.join(', ')}`, 6000);
+
+      // 3. Organiza: pasta (A-Z) e, dentro dela, data de criação (mais antiga primeiro)
+      docs.sort((a, b) => a.folder.localeCompare(b.folder, 'pt-BR', { numeric: true })
+        || ((Date.parse(a.date) || Infinity) - (Date.parse(b.date) || Infinity))
+        || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
+
+      const indexRows = docs.map((doc, index) => `
+        <tr><td>${index + 1}</td><td>${escapeHtml(doc.folder || '—')}</td><td>${escapeHtml(doc.name)}</td><td>${escapeHtml(pdfConverterDateLabel(doc.date))}</td></tr>`).join('');
+      const sections = docs.map(pdfConverterSectionHtml).join('');
+      const skippedNote = (out.skipped.length || failed.length)
+        ? `<p class="pdfconv-meta">Não incluídos: ${escapeHtml([...out.skipped, ...failed].slice(0, 300).join(', '))}${[...out.skipped, ...failed].length > 300 ? '…' : ''}</p>` : '';
+      const indexHtml = `<section class="pdfconv-doc pdfconv-index">
+        <h1 class="pdfconv-title">Índice de documentos (${docs.length})</h1>
+        <table class="pdfconv-table"><thead><tr><th>#</th><th>Pasta</th><th>Arquivo</th><th>Criado em</th></tr></thead><tbody>${indexRows}</tbody></table>
+        ${skippedNote}
+      </section>`;
 
       const printArea = document.getElementById('quizPrintArea');
       if (!printArea) return;
-      const docTitle = files.length === 1 ? files[0].name.replace(/\.[^.]+$/, '') : 'Documentos convertidos';
+      const docTitle = docs.length === 1 ? docs[0].name.replace(/\.[^.]+$/, '') : `Documentos organizados (${docs.length})`;
       printArea.innerHTML = `
         <style>
           .pdfconv-doc { font-family: "Times New Roman", Times, serif; color: #111; font-size: 11.5pt; line-height: 1.5; break-after: page; page-break-after: always; }
           .pdfconv-doc:last-child { break-after: auto; page-break-after: auto; }
-          .pdfconv-title { font-size: 16pt; font-weight: 700; margin: 0 0 12pt; }
+          .pdfconv-title { font-size: 16pt; font-weight: 700; margin: 0 0 6pt; }
+          .pdfconv-meta { font-size: 9pt; color: #555; margin: 0 0 10pt; }
           .pdfconv-doc h1 { font-size: 15pt; } .pdfconv-doc h2 { font-size: 13pt; } .pdfconv-doc h3 { font-size: 12pt; }
           .pdfconv-doc p { text-align: left; margin: 0 0 8pt; text-indent: 0; }
-          .pdfconv-doc table { border-collapse: collapse; width: 100%; } .pdfconv-doc th, .pdfconv-doc td { border: 0.5pt solid #777; padding: 4pt; }
+          .pdfconv-table { border-collapse: collapse; width: 100%; font-size: 9.5pt; }
+          .pdfconv-table th, .pdfconv-table td { border: 0.5pt solid #777; padding: 3pt 5pt; text-align: left; vertical-align: top; }
+          .pdfconv-doc table:not(.pdfconv-table) { border-collapse: collapse; width: 100%; }
+          .pdfconv-doc table:not(.pdfconv-table) th, .pdfconv-doc table:not(.pdfconv-table) td { border: 0.5pt solid #777; padding: 4pt; }
           .pdfconv-doc img { max-width: 100%; }
           .pdfconv-plain { white-space: normal; text-align: left; }
         </style>
-        <div class="pdfconv-root">${sections.join('')}</div>`;
+        <div class="pdfconv-root">${indexHtml}${sections}</div>`;
+      pdfConverterSetStatus(`${docs.length} documento(s) organizado(s) para impressão.`);
       document.body.classList.add('printing-quiz');
       const previousTitle = document.title;
       document.title = docTitle;
@@ -20090,6 +20183,11 @@ Retorne EXCLUSIVAMENTE um JSON:
         // Mesmo critério da impressão de quiz: só limpa depois do diálogo fechar.
         setTimeout(cleanup, 600000);
       }, 300);
+    }
+
+    function converterFolderOf(file) {
+      const rel = String(file.webkitRelativePath || '');
+      return rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
     }
 
     function openFlashcardPrintModal() {

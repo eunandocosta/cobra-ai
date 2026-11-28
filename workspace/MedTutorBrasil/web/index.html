@@ -28,7 +28,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <!-- Contingência de Storage para imagens de materiais; a chave é publicável. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261128-conversor-pdf-v1">
+  <link rel="stylesheet" href="/styles.css?v=20261128-conversor-zip-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -4123,9 +4123,9 @@
     </div>
   </div>
 
-  <!-- CONVERSOR ILIMITADO PARA PDF (Word, Markdown, PowerPoint e TXT) -->
+  <!-- CONVERSOR ILIMITADO PARA PDF (arquivos, pastas e .zip; Word, Markdown, PowerPoint e TXT) -->
   <div class="modal-overlay" id="pdfConverterModal" onclick="if (!this.dataset.busy) closeModals(event)">
-    <div class="modal-window" onclick="event.stopPropagation()" style="max-width: 560px;">
+    <div class="modal-window" onclick="event.stopPropagation()" style="max-width: 600px;">
       <div class="modal-head">
         <div style="display: flex; align-items: center; gap: 8px;">
           <span style="font-size: 20px;">📄</span>
@@ -4136,10 +4136,20 @@
         </button>
       </div>
       <p style="font-size: 12.5px; color: var(--text-secondary); margin: 6px 0 14px 0; line-height: 1.45;">
-        Envie quantos arquivos quiser (.docx, .pptx, .md ou .txt). Cada um vira um PDF com uma página por arquivo. Na janela de impressão, escolha <strong>Salvar como PDF</strong>.
+        Envie arquivos, pastas ou .zip (.docx, .pptx, .md, .txt), sem limite de quantidade. Os itens são organizados por pasta e, dentro de cada pasta, pela data de criação de cada arquivo. Na janela de impressão, escolha <strong>Salvar como PDF</strong>.
       </p>
-      <input type="file" id="pdfConverterInput" accept=".docx,.pptx,.md,.txt,.markdown" multiple onchange="renderPdfConverterList()" style="width: 100%; margin-bottom: 12px;">
-      <div id="pdfConverterList" style="display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; margin-bottom: 14px; font-size: 12.5px; color: var(--text-primary);"></div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+        <label class="btn-outline-action" style="cursor: pointer; padding: 6px 12px; font-size: 12.5px;">
+          📄 Escolher arquivos ou .zip
+          <input type="file" id="pdfConverterInput" accept=".docx,.pptx,.md,.markdown,.txt,.zip" multiple onchange="renderPdfConverterList()" style="display: none;">
+        </label>
+        <label class="btn-outline-action" style="cursor: pointer; padding: 6px 12px; font-size: 12.5px;">
+          📁 Escolher pasta
+          <input type="file" id="pdfConverterFolder" webkitdirectory multiple onchange="renderPdfConverterList()" style="display: none;">
+        </label>
+      </div>
+      <div id="pdfConverterList" style="display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; margin-bottom: 10px; font-size: 12.5px; color: var(--text-primary);"></div>
+      <p id="pdfConverterStatus" style="font-size: 12px; color: var(--text-secondary); min-height: 16px; margin: 0 0 10px 0;"></p>
       <div style="display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px;">
         <button class="btn-outline-action" type="button" onclick="closeModals()">Fechar</button>
         <button class="btn-outline-action primary" id="btnRunPdfConverter" type="button" onclick="runPdfConverter()" style="padding: 8px 18px; font-weight: 700; font-size: 13px;">
@@ -4250,14 +4260,14 @@
   <!-- =========================================================
        JAVASCRIPT: TEMA, SIMILARIDADE LOCAL, WAZE & DRIVE
        ========================================================= -->
-  <script defer src="/academic-report-renderer.js?v=20261128-conversor-pdf-v1"></script>
+  <script defer src="/academic-report-renderer.js?v=20261128-conversor-zip-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
-  <script defer src="/admin-image-repair.js?v=20261128-conversor-pdf-v1"></script>
+  <script defer src="/admin-image-repair.js?v=20261128-conversor-zip-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261006-linear-level-curve-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261024-frames-v1"></script>
-  <script defer src="/app.min.js?v=20261128-conversor-pdf-v1"></script>
+  <script defer src="/app.min.js?v=20261128-conversor-zip-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
