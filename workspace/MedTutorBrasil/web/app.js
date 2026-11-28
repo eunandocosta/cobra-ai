@@ -5759,8 +5759,25 @@
       const modal = document.getElementById('uploadMaterialModal');
       if (modal) {
         switchUniversalUploadTab('files');
+        populateUniversalBatchSubjects();
         modal.classList.add('active');
       }
+    }
+
+    // Lista as disciplinas da grade para escolher uma só para o lote inteiro.
+    function populateUniversalBatchSubjects() {
+      const select = document.getElementById('universalBatchSubjectSelect');
+      if (!select) return;
+      const current = select.value;
+      const periods = Array.isArray(universityCurriculum) ? universityCurriculum : [];
+      const groups = periods.map(period => {
+        const subjects = (Array.isArray(period.subjects) ? period.subjects : [])
+          .map(subject => String(subject?.name || '').trim()).filter(Boolean);
+        if (!subjects.length) return '';
+        return `<optgroup label="${escapeHtml(period.period || 'Período')}">${subjects.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('')}</optgroup>`;
+      }).join('');
+      select.innerHTML = '<option value="">Automática: cada arquivo vai para a disciplina identificada</option>' + groups;
+      if (current && [...select.options].some(option => option.value === current)) select.value = current;
     }
     window.openGeneralUploadModal = openGeneralUploadModal;
 
@@ -23144,9 +23161,9 @@ DIRETRIZES CIRÚRGICAS:
             null,
             pendingUploadMaterial.targetSemester || window.activeBatchTargetSemester
           );
-          const finalSubj = candidate
+          const finalSubj = pendingUploadMaterial.forcedSubject || (candidate
             ? (candidate.matchedSubject || candidate.name || candidate.fullName)
-            : '5º Período - Clínica Médica';
+            : '5º Período - Clínica Médica');
           const disease = candidate ? candidate.diseaseTopic : extractDiseaseFromFilename(finalTitle);
           applyConfirmedMaterialAllocation(finalSubj, disease, 'suggested', finalTitle, pendingUploadMaterial);
           closeModals();
@@ -23199,9 +23216,9 @@ DIRETRIZES CIRÚRGICAS:
           );
         }
 
-        const finalSubject = candidate
+        const finalSubject = item.forcedSubject || (candidate
           ? (candidate.matchedSubject || candidate.name || candidate.fullName)
-          : '5º Período - Clínica Médica';
+          : '5º Período - Clínica Médica');
         const disease = candidate ? candidate.diseaseTopic : extractDiseaseFromFilename(finalTitle);
 
         applyConfirmedMaterialAllocation(finalSubject, disease, 'suggested', finalTitle, item);
@@ -23844,8 +23861,12 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
         zoneSub.style.color = 'var(--text-muted)';
       }
 
+      // Disciplina escolhida antes do envio: vale para o lote inteiro e dispensa a pergunta item a item.
+      const batchSubject = document.getElementById('universalBatchSubjectSelect')?.value || '';
+      if (batchSubject) queue.forEach(item => { item.forcedSubject = batchSubject; });
+
       try {
-        await startItemByItemAllocationQueue(queue);
+        await startItemByItemAllocationQueue(queue, Boolean(batchSubject));
       } catch (error) {
         console.error('[Upload MedTutor] Falha após a extração, antes da alocação:', error);
         queue.forEach(item => reportUploadDiagnostic({

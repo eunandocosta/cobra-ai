@@ -28,7 +28,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <!-- Contingência de Storage para imagens de materiais; a chave é publicável. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261128-conversor-zip-v1">
+  <link rel="stylesheet" href="/styles.css?v=20261128-lote-disciplina-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -2846,6 +2846,14 @@
         <textarea id="materialTextInput" class="written-textarea" placeholder="Cole aqui o texto da aula, caso clínico, anotações ou resumo..." style="height: 130px; margin-top: 4px; width: 100%;"></textarea>
       </div>
 
+      <div style="margin-top: 14px;">
+        <label for="universalBatchSubjectSelect" style="display: block; font-size: 12px; font-weight: 700; color: var(--neon); margin-bottom: 6px;">📚 Disciplina do lote (opcional)</label>
+        <select id="universalBatchSubjectSelect" style="width: 100%; padding: 9px 10px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px;">
+          <option value="">Automática: cada arquivo vai para a disciplina identificada</option>
+        </select>
+        <small style="display: block; font-size: 11px; color: var(--text-muted); margin-top: 4px;">Com uma disciplina escolhida, todos os arquivos deste envio vão para ela, sem perguntar um a um.</small>
+      </div>
+
       <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; user-select: none; margin-top: 14px; padding: 11px 12px; background: rgba(0, 229, 255, 0.05); border: 1px solid rgba(0, 229, 255, 0.25); border-radius: 10px;">
         <input type="checkbox" id="universalUploadVisualAssociationCheckbox" style="margin-top: 3px; width: 16px; height: 16px; accent-color: var(--neon); cursor: pointer;">
         <span style="font-size: 11.5px; color: var(--text-secondary); line-height: 1.4;"><strong style="color: var(--text-primary); display: block; font-size: 12.5px;">Interpretar páginas visuais com Gemini</strong>Para slides/PDFs com marcos anatômicos e pouco texto. Ao marcar, você autoriza enviar somente as imagens/páginas extraídas ao Gemini para gerar associações didáticas e perguntas de recuperação. O arquivo será salvo com essas imagens.</span>
@@ -4260,14 +4268,14 @@
   <!-- =========================================================
        JAVASCRIPT: TEMA, SIMILARIDADE LOCAL, WAZE & DRIVE
        ========================================================= -->
-  <script defer src="/academic-report-renderer.js?v=20261128-conversor-zip-v1"></script>
+  <script defer src="/academic-report-renderer.js?v=20261128-lote-disciplina-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
-  <script defer src="/admin-image-repair.js?v=20261128-conversor-zip-v1"></script>
+  <script defer src="/admin-image-repair.js?v=20261128-lote-disciplina-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261006-linear-level-curve-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261024-frames-v1"></script>
-  <script defer src="/app.min.js?v=20261128-conversor-zip-v1"></script>
+  <script defer src="/app.min.js?v=20261128-lote-disciplina-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
