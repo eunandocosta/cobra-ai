@@ -83,13 +83,26 @@ console.log('  [PASS] Botões de ordenação com IA ligados ao novo fluxo');
 
 // Exclusão de aula: sai da tela na hora, nuvem em segundo plano.
 {
-  const fn = app.slice(app.indexOf('async function deleteMaterialFromSubject('), app.indexOf('function saveChatDriveMaterials()') > 0 ? app.length : app.length);
-  const body = fn.slice(0, fn.indexOf('\n    }\n') + 6);
-  assert(body.indexOf('chatDriveMaterials = chatDriveMaterials.filter(m => m.id !== targetId)') < body.indexOf('openSubjectDetailModal(targetSubject)'), 'remove da memória e redesenha antes da nuvem');
-  assert(body.indexOf('openSubjectDetailModal(targetSubject)') < body.indexOf('await MedTutorFirebaseService.deleteMaterial(targetId)'), 'a exclusão na nuvem não bloqueia a tela');
+  const start = app.indexOf('async function deleteMaterialsFromSubject(');
+  const body = app.slice(start, app.indexOf('\n    }\n', start) + 6);
+  assert(body.indexOf('chatDriveMaterials = chatDriveMaterials.filter(m => !targetIds.has(m.id))') < body.indexOf('openSubjectDetailModal(targetSubject)'), 'remove da memória e redesenha antes da nuvem');
+  assert(body.indexOf('openSubjectDetailModal(targetSubject)') < body.indexOf('await MedTutorFirebaseService.deleteMaterial(target.id)'), 'a exclusão na nuvem não bloqueia a tela');
   assert(!/saveChatDriveMaterials\(\)/.test(body), 'não dispara o salvamento completo de todos os materiais');
   assert(/if \(questionsChanged\) saveSharedQuestionsBank\(\)/.test(body), 'só salva as questões se alguma saiu');
+  assert(body.indexOf('await appConfirm(') < body.indexOf('chatDriveMaterials = chatDriveMaterials.filter'), 'só exclui depois de confirmar');
+  assert(/return deleteMaterialsFromSubject\(\[materialIdOrName\], subjectName\)/.test(app), 'exclusão de uma aula usa o mesmo caminho');
   console.log('  [PASS] Exclusão de aula imediata, sem salvamento completo');
+}
+
+// Excluir várias aulas: o botão Excluir liga a seleção com a aula marcada.
+{
+  assert(/onclick="startSubjectMaterialSelection\('\$\{safeMatId\}', '\$\{safeSubj\}'\)"/.test(app), 'Excluir no modal abre a seleção');
+  assert(/subjectMaterialSelection = \{ subject: [^}]*ids: new Set\(\[String\(materialId\)\]\) \}/.test(app), 'a aula clicada já vem marcada');
+  assert(/class="material-select-box"/.test(app) && /id="materialSelectionDeleteBtn"/.test(app), 'mostra caixas de seleção e o botão de excluir selecionadas');
+  assert(/deleteMaterialsFromSubject\(\[\.\.\.subjectMaterialSelection\.ids\], subjectMaterialSelection\.subject\)/.test(app), 'exclui todas as selecionadas juntas');
+  const close = app.slice(app.indexOf('function closeModals() {'), app.indexOf('function closeModals() {') + 120);
+  assert(/subjectMaterialSelection = null/.test(close), 'fechar o modal desliga a seleção');
+  console.log('  [PASS] Seleção de várias aulas para excluir');
 }
 
 // Aula excluída não volta: lápide no aparelho e no perfil da nuvem.
