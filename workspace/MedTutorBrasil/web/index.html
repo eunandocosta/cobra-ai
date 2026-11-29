@@ -32,7 +32,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <!-- Contingência de Storage para imagens de materiais; a chave é publicável. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261129-menu-v3">
+  <link rel="stylesheet" href="/styles.css?v=20261129-tom-medio-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -829,7 +829,7 @@
                  <span id="srsBadgeGraduated" style="background: rgba(0, 255, 102, 0.12); color: var(--neon, #00FF66); border: 1px solid rgba(0, 255, 102, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">
                    🟢 Dominados: 0
                  </span>
-                 <span id="srsBadgeScore" style="background: rgba(140, 158, 255, 0.12); color: #8c9eff; border: 1px solid rgba(140, 158, 255, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">
+                 <span id="srsBadgeScore" style="background: rgba(140, 158, 255, 0.12); color: var(--model-ink, #8c9eff); border: 1px solid rgba(140, 158, 255, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">
                    ⭐ Pontos: 0,0 / 0 pts (0%)
                  </span>
                </div>
@@ -855,7 +855,7 @@
                        <span id="fcDifficultyBadge" style="display: none; font-size: 10px; background: var(--bg-surface); color: var(--text-secondary); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px; font-weight: 700;"></span>
                        <span id="fcLearningAxisBadge" style="display: none; font-size: 10px; background: rgba(0, 229, 255, 0.10); color: var(--neon); border: 1px solid rgba(0, 229, 255, 0.28); padding: 2px 6px; border-radius: 4px; font-weight: 700;"></span>
                        <span id="fcMaterialInspirationBadge" style="display: none; font-size: 10px; background: rgba(183, 148, 246, 0.14); color: var(--purple-ink, #c4b5fd); border: 1px solid rgba(196, 181, 253, 0.35); padding: 2px 6px; border-radius: 4px; font-weight: 700;">✦ Inspiração do material</span>
-                       <span id="fcModelBadge" style="display: none; font-size: 10px; background: rgba(140, 158, 255, 0.15); color: #8c9eff; border: 1px solid rgba(140, 158, 255, 0.3); padding: 2px 6px; border-radius: 4px; font-weight: 700;">✨ Gemini 3.5 Flash-Lite</span>
+                       <span id="fcModelBadge" style="display: none; font-size: 10px; background: rgba(140, 158, 255, 0.15); color: var(--model-ink, #8c9eff); border: 1px solid rgba(140, 158, 255, 0.3); padding: 2px 6px; border-radius: 4px; font-weight: 700;">✨ Gemini 3.5 Flash-Lite</span>
                        <span id="fcVisualBadge" style="display: none; font-size: 10px; background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.3); padding: 2px 6px; border-radius: 4px; font-weight: 700;">📷 Inspeção Visual</span>
                        <span id="fcRedundancyAlertBadge" style="display: none; font-size: 10px; background: rgba(255, 68, 68, 0.15); color: var(--danger-ink, #ff4444); border: 1px solid rgba(255, 68, 68, 0.4); padding: 2px 6px; border-radius: 4px; font-weight: 800; cursor: pointer;" onclick="showCardRedundancyDetails()" title="Clique para auditar card similar (>50%)">⚠️ ! Redundante</span>
                      </div>
@@ -876,7 +876,7 @@
                      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
                        <div style="font-size: 11px; color: var(--text-muted); display: flex; align-items: center; gap: 4px;">
                          <span>⚙️ Motor:</span>
-                         <span style="color: #8c9eff; font-weight: 600;">Gemini 3.5 Flash-Lite (Custo Ultrabaixo)</span>
+                         <span style="color: var(--model-ink, #8c9eff); font-weight: 600;">Gemini 3.5 Flash-Lite (Custo Ultrabaixo)</span>
                        </div>
                        <button id="btnEvaluateAnswer" class="btn-outline-action primary" style="font-weight: 700; display: inline-flex; align-items: center; gap: 6px;" onclick="evaluateWrittenAnswer()">
                          <span>✨ Corrigir com IA</span>
@@ -4276,14 +4276,14 @@
   <!-- =========================================================
        JAVASCRIPT: TEMA, SIMILARIDADE LOCAL, WAZE & DRIVE
        ========================================================= -->
-  <script defer src="/academic-report-renderer.js?v=20261129-menu-v3"></script>
+  <script defer src="/academic-report-renderer.js?v=20261129-tom-medio-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
-  <script defer src="/admin-image-repair.js?v=20261129-menu-v3"></script>
+  <script defer src="/admin-image-repair.js?v=20261129-tom-medio-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261006-linear-level-curve-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261024-frames-v1"></script>
-  <script defer src="/app.min.js?v=20261129-menu-v3"></script>
+  <script defer src="/app.min.js?v=20261129-tom-medio-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {

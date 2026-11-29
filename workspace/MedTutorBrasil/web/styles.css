@@ -13019,3 +13019,42 @@
 :root[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 :root[data-theme="light"] textarea,
 :root[data-theme="light"] select { background-color: #FFFFFF; }
+
+/* Modo Dia em tom médio (pedido: "tudo muito claro"): nenhuma área fica
+   branco puro; o cartão de estudo é o mais claro, o resto vai escurecendo. */
+:root[data-theme="light"] {
+  --bg-base: #D3DBD7;
+  --bg-surface: #E1E8E4;
+  --bg-card: #EEF2F0;
+  --bg-elevated: #D9E1DD;
+  --nav-bg: #DCE4E0;
+  --border: #BFCBC5;
+  --text-primary: #111915;
+  --text-secondary: #3E4B45;
+  --text-muted: #5C6A63;
+  --light-card-bg: #EEF2F0;
+  --light-field-bg: #F7F9F8;
+  --notice-bg: #EEF2F0;
+  --code-bg: #E6ECE9;
+  --soft-surface: rgba(13, 20, 16, 0.045);
+  --soft-track: #C9D4CE;
+  --notice-track: #CCD7D1;
+  --model-ink: #3949AB;
+  --light-shadow: 0 4px 16px rgba(16, 40, 28, 0.10);
+}
+:root[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+:root[data-theme="light"] textarea,
+:root[data-theme="light"] select { background-color: var(--light-field-bg); }
+:root[data-theme="light"] .home-hero-card { background: linear-gradient(135deg, #EEF2F0 0%, #E2ECE6 100%); }
+:root[data-theme="light"] .home-hub-card.featured { background: linear-gradient(135deg, #EEF2F0 0%, #E3ECE7 100%); }
+:root[data-theme="light"] .medical-image-card,
+:root[data-theme="light"] .medical-lightbox-window { background: var(--bg-card); }
+:root[data-theme="light"] .doc-table td,
+:root[data-theme="light"] .doc-table tr:nth-child(even) td,
+:root[data-theme="light"] .doc-table tr:hover td { background: #E6EDF5; }
+:root[data-theme="light"] .home-hub-card.curated { background: linear-gradient(135deg, rgba(255, 183, 3, 0.10) 0%, var(--bg-card) 100%); }
+:root[data-theme="light"] .gamification-reward-card { background: linear-gradient(140deg, #DDEFE4, var(--bg-card) 72%); }
+:root[data-theme="light"] .gamification-reward-card.is-penalty { background: linear-gradient(140deg, #F3DEDE, var(--bg-card) 72%); }
+:root[data-theme="light"] .chat-report-pdf-card { background: linear-gradient(135deg, rgba(30, 58, 138, 0.08) 0%, var(--bg-card) 100%); }
+:root[data-theme="light"] .chat-booklet-card { background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, var(--bg-card) 100%); }
+:root[data-theme="light"] .chat-model-popover { background: var(--bg-card); }
