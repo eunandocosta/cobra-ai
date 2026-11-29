@@ -393,6 +393,47 @@ function asksCaseOnlyDatum(stem) {
   return vignetteNumber || namedPatient || identificationDatum || reportedByThePatient;
 }
 
+function asksCurricularStructure(stem) {
+  const clean = String(stem || '');
+  if (/\b(?:eixos?|m[oó]dulos?|unidades?|componentes?|grade|matriz|estrutura|organiza[cç][aã]o)\s+curricular(?:es)?\b/i.test(clean)) return true;
+  if (/\b(?:eixo|m[oó]dulo|unidade)\s+(?:tem[aá]tic[oa]|did[aá]tic[oa]|de\s+ensino|da\s+disciplina|do\s+curso)\b/i.test(clean)) return true;
+  if (/\b(?:semestre|per[ií]odo\s+letivo|carga\s+hor[aá]ria|ementa|plano\s+de\s+ensino|cronograma\s+(?:da|do)\s+(?:disciplina|curso|aula))\b/i.test(clean)) return true;
+  // "A qual disciplina/eixo/aula/módulo pertence...", "Em que aula...".
+  if (/\b(?:a|em|de)\s+(?:qual|que)\s+(?:disciplina|eixo|m[oó]dulo|aula|curso)\b/i.test(clean)) return true;
+  return false;
+}
+
+const EMPTY_BATCH_CODES = new Set(['QUIZ-EMPTY-VALIDATION', 'QUIZ-INVALID-OPTIONS']);
+const REJECTION_REASON_TEXT = {
+  platform_or_interface: 'pergunta sobre a plataforma ou a interface',
+  invalid_or_incomplete_stem: 'enunciado inválido (pergunta sobre disciplina, eixo, aula ou dado de paciente, ou enunciado incompleto)',
+  unresolved_question_context: 'enunciado depende de contexto que não está nele (doença, caso ou figura não nomeados)',
+  duplicate_question_or_answer: 'repete pergunta ou resposta que o aluno já tem no deck',
+  invalid_alternatives: 'alternativas inválidas (é preciso exatamente quatro, todas preenchidas)'
+};
+
+function describeRejectionReason(reason) {
+  const value = String(reason || '');
+  if (value.startsWith('evidence:')) return 'resposta não sustentada por um trecho literal do conteúdo';
+  return REJECTION_REASON_TEXT[value] || 'não passou na validação';
+}
+
+// Texto curto que vai no prompt da segunda tentativa.
+function buildRejectedBatchFeedback(diagnostics) {
+  const candidates = Array.isArray(diagnostics?.candidates) ? diagnostics.candidates : [];
+  const lines = candidates
+    .filter(candidate => candidate?.question)
+    .slice(0, 12)
+    .map(candidate => {
+      const reasons = [...new Set((candidate.rejectionReasons || []).map(describeRejectionReason))];
+      return `- "${String(candidate.question).replace(/\s+/g, ' ').slice(0, 220)}" → ${reasons.join('; ') || 'não passou na validação'}`;
+    });
+  return `--- TENTATIVA ANTERIOR RECUSADA ---
+Todas as questões da tentativa anterior foram descartadas pelos motivos abaixo. Não repita esses enunciados, esses gabaritos nem esses erros. Se uma seção do plano só tiver título, cabeçalho curricular ou dados administrativos, use outro conceito médico explícito de qualquer seção do conteúdo.
+${lines.join('\n') || '- (sem detalhes)'}
+--- FIM DA TENTATIVA ANTERIOR ---`;
+}
+
 function isSharedQuestionStemValid(stem) {
   const clean = String(stem || '').trim();
   if (clean.length < 18) return false;
@@ -404,6 +445,9 @@ function isSharedQuestionStemValid(stem) {
   // "Qual é a disciplina associada ao exercício de anamnese...?": pergunta sobre a
   // grade do curso, não sobre medicina.
   if (/\b(?:qual|que|a\s+que)\s+(?:[eé]\s+)?(?:a\s+)?disciplina\b|\bdisciplina\s+(?:associad|relacionad|respons[aá]vel|vinculad)/i.test(clean)) return false;
+  // "Qual é o eixo curricular associado ao roteiro de anamnese...?": mesma pergunta
+  // sobre a grade do curso com outro nome (eixo, módulo, unidade, semestre...).
+  if (asksCurricularStructure(clean)) return false;
   if (asksCaseOnlyDatum(clean)) return false;
   if (/\bqual\s+(?:[eé]\s+)?(?:a\s+)?idade\s+(?:do|da|de|dos|das)?\s*paciente\b/i.test(clean)) return false;
   if (/\bqual\s+[eé]\s+a\s+idade\b/i.test(clean)) return false;
@@ -747,7 +791,7 @@ DIRETRIZES FUNDAMENTAIS DE LEITURA E GERAÇÃO POR SEÇÕES:
     - As 4 alternativas devem ter extensão, formato e refinamento técnico homogêneos. A correta NÃO pode ser a mais longa nem a mais detalhada: escreva os distratores com o mesmo número aproximado de palavras e o mesmo nível de detalhe (mecanismo, número, termo técnico) da correta.
 12. ANCORAGEM CLÍNICA NOS CASOS DO MATERIAL (REGRAS ANTI-DECOREBA):
     - Se o material contiver relatos de pacientes ou vinhetas clínicas, descreva os achados médicos relevantes diretamente no enunciado (ex.: "Um paciente apresenta perda progressiva do campo visual bitemporal...").
-    - É EXPRESSAMENTE PROIBIDO, em qualquer nível (inclusive Iniciante), perguntar dados de um paciente do material: nome, profissão, idade, sexo, queixa principal relatada, dias de evolução ou valores do caso. Também é proibido perguntar qual disciplina, aula ou exercício trata do assunto. Cobre o conceito médico que o caso ilustra.
+    - É EXPRESSAMENTE PROIBIDO, em qualquer nível (inclusive Iniciante), perguntar dados de um paciente do material: nome, profissão, idade, sexo, queixa principal relatada, dias de evolução ou valores do caso. Também é proibido perguntar qual disciplina, eixo curricular, módulo, unidade, aula ou exercício trata do assunto, ou a que parte do curso ele pertence. Cobre o conceito médico que o caso ilustra.
     - É EXPRESSAMENTE PROIBIDO perguntar a idade exata, o sexo, a profissão ou a numeração do caso isoladamente (ex.: NUNCA pergunte "Qual é a idade do paciente no Caso 2?", "Qual a profissão do paciente?"). A pergunta DEVE cobrar raciocínio médico (etiologia, fisiopatologia, diagnóstico diferencial, exame de escolha ou conduta).
     - Se uma questão citar "no Caso 1", "no Caso 2" ou outro rótulo, recupere os achados correspondentes no material e incorpore o contexto clínico ao enunciado; não se limite a apagar a referência. Se o contexto não existir ou não puder ser associado com segurança, descarte somente essa questão, nunca o lote inteiro.
     - O campo secao_origem deve ser um tema anatômico ou clínico específico (ex.: 'Pares Cranianos e Sensibilidade Lingual', 'Hemorragia Subaracnóidea'), NUNCA títulos vazios de sumário como 'Fundamentos Etiopatogênicos'.
@@ -1048,9 +1092,37 @@ ${source}`;
   }
 
   /**
-   * Extrai o texto clínico e parâmetros enviados no req.body
+   * Gera o lote. Se a validação descartar TODAS as questões, tenta uma vez de
+   * novo dizendo à IA o que foi recusado e por quê, em vez de devolver 422 ao
+   * aluno na primeira falha. Lotes com ao menos uma questão válida não repetem.
    */
   async generateQuestions(payload = {}) {
+    try {
+      return await this.generateQuestionsOnce(payload);
+    } catch (error) {
+      if (!EMPTY_BATCH_CODES.has(error?.code) || payload.__validationRetry) throw error;
+      const feedback = buildRejectedBatchFeedback(error.diagnostics);
+      console.warn('🔁 [Quiz Engine] Lote vazio após validação; nova tentativa com o motivo das recusas.', { code: error.code });
+      const amount = Number(payload.quantidade || payload.amount || payload.total || 5) || 5;
+      const offset = Number.isSafeInteger(Number(payload.sectionOffset)) && Number(payload.sectionOffset) >= 0 ? Number(payload.sectionOffset) : 0;
+      try {
+        return await this.generateQuestionsOnce({
+          ...payload,
+          __validationRetry: true,
+          // Outras seções: as mesmas tendem a gerar as mesmas perguntas recusadas.
+          sectionOffset: offset + amount,
+          rejectedBatchFeedback: feedback
+        });
+      } catch (retryError) {
+        throw retryError?.statusCode ? retryError : error;
+      }
+    }
+  }
+
+  /**
+   * Extrai o texto clínico e parâmetros enviados no req.body
+   */
+  async generateQuestionsOnce(payload = {}) {
     // Captura o texto mais completo dentre qualquer campo que o frontend/cliente tenha enviado
     const candidates = [
       payload.materialText,
@@ -1248,7 +1320,7 @@ ${curatedModeInstructions}
 ${scienceBasedInstructions}
 
 METODOLOGIA OBRIGATÓRIA:
-1. Ignore cabeçalhos institucionais, sumários, numeração de páginas/slides, nomes de docentes ou títulos vazios.
+1. Ignore cabeçalhos institucionais e curriculares (nome da disciplina, eixo, módulo, unidade, semestre), sumários, numeração de páginas/slides, nomes de docentes ou títulos vazios. O título de cada seção serve só para localizar o trecho: nunca pergunte sobre o título em si; pergunte sobre o conteúdo médico que está dentro da seção.
 2. Divida o conteúdo nas suas seções temáticas conceituais reais.
 3. DIFICULDADE PEDIDA PELO ALUNO: ${difficultyInstructions}
    - Iniciante = um fato explícito e direto, sem vinheta ou decisão clínica, mas sempre nomeando a doença, síndrome ou estrutura de que trata.
@@ -1290,7 +1362,7 @@ ${payload.evidenceBlock || ''}
 ${previousQuestions.length ? `--- QUESTÕES JÁ EXISTENTES NO DECK DO ALUNO (PULE ESTAS E SEUS CONCEITOS) ---
 ${previousQuestions.map((question, index) => `${index + 1}. ${String(question).slice(0, 400)}`).join('\n')}
 --- FIM DAS QUESTÕES EXISTENTES ---` : ''}
-${previousQuestionAnswers.length ? `Gabaritos já cobertos no deck (não repita o mesmo gabarito/resposta):
+${payload.rejectedBatchFeedback ? `${payload.rejectedBatchFeedback}\n` : ''}${previousQuestionAnswers.length ? `Gabaritos já cobertos no deck (não repita o mesmo gabarito/resposta):
 ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.question.slice(0, 200)} | Resposta: ${item.answer.slice(0, 200)}`).join('\n')}` : ''}
 `;
 
@@ -2184,3 +2256,4 @@ module.exports.normalizeNameSuggestions = normalizeNameSuggestions;
 module.exports.extractAuthoredQuestionsFromMaterial = extractAuthoredQuestionsFromMaterial;
 module.exports.buildReusedQuestionStem = buildReusedQuestionStem;
 module.exports.isSharedQuestionStemValid = isSharedQuestionStemValid;
+module.exports.buildRejectedBatchFeedback = buildRejectedBatchFeedback;
