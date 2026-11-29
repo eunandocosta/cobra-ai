@@ -1020,12 +1020,12 @@
         if (badge) {
           if (isFirebaseCloudActive && firebaseAuth?.currentUser?.uid && this.authMode === 'firebase') {
             badge.textContent = '🟢 Nuvem Conectada & Sincronizada';
-            badge.style.background = 'rgba(0, 255, 102, 0.15)';
+            badge.style.background = 'rgba(var(--accent-rgb, 0, 255, 102), 0.15)';
             badge.style.color = 'var(--neon)';
           } else {
             badge.textContent = '🟢 Modo Local (Anti-F5 Ativo)';
             badge.style.background = 'rgba(0, 229, 255, 0.15)';
-            badge.style.color = '#00e5ff';
+            badge.style.color = 'var(--cyan-ink, #00e5ff)';
           }
         }
       }
@@ -5065,7 +5065,21 @@
     }
 
     // 1. Controle de Tema (Dia / Noite)
-    let currentTheme = localStorage.getItem('medtutor_theme') === 'light' ? 'light' : 'dark';
+    // Sem escolha salva, o app segue o tema do aparelho (claro/escuro).
+    const THEME_SUN_SVG = '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>';
+    const THEME_MOON_SVG = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+    function getSavedThemePreference() {
+      try {
+        const saved = localStorage.getItem('medtutor_theme');
+        return saved === 'light' || saved === 'dark' ? saved : '';
+      } catch (e) { return ''; }
+    }
+    function getSystemTheme() {
+      try {
+        return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      } catch (e) { return 'dark'; }
+    }
+    let currentTheme = getSavedThemePreference() || getSystemTheme();
     document.documentElement.setAttribute('data-theme', currentTheme);
     function updateThemeSettingsControl() {
       const isDark = currentTheme === 'dark';
@@ -5073,28 +5087,42 @@
       const description = document.getElementById('themeSettingsDescription');
       const icon = document.getElementById('themeIcon');
       const toggle = document.getElementById('themeSettingsToggle');
+      const followsSystem = !getSavedThemePreference();
       if (label) label.textContent = isDark ? 'Ativar modo claro' : 'Ativar modo escuro';
-      if (description) description.textContent = 'Modo atual: ' + (isDark ? 'Noite' : 'Dia');
+      if (description) description.textContent = 'Modo atual: ' + (isDark ? 'Noite' : 'Dia') + (followsSystem ? ' (igual ao aparelho)' : '');
       if (toggle) toggle.setAttribute('aria-pressed', String(!isDark));
-      if (icon) icon.innerHTML = isDark
-        ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'
-        : '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>';
+      // O ícone mostra o modo para o qual o botão leva.
+      if (icon) icon.innerHTML = isDark ? THEME_MOON_SVG : THEME_SUN_SVG;
+      const topbarToggle = document.getElementById('topbarThemeToggle');
+      const topbarIcon = document.getElementById('topbarThemeIcon');
+      const nextLabel = isDark ? 'Mudar para o modo Dia' : 'Mudar para o modo Noite';
+      if (topbarIcon) topbarIcon.innerHTML = isDark ? THEME_SUN_SVG : THEME_MOON_SVG;
+      if (topbarToggle) {
+        topbarToggle.setAttribute('aria-label', nextLabel);
+        topbarToggle.setAttribute('title', nextLabel);
+        topbarToggle.setAttribute('aria-pressed', String(!isDark));
+      }
+      const menuThemeLabel = document.getElementById('menuThemeToggleLabel');
+      if (menuThemeLabel) menuThemeLabel.textContent = nextLabel;
     }
     function toggleTheme() {
       currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', currentTheme);
-      
-      const themeIcon = document.getElementById('themeIcon');
-
-      if (currentTheme === 'dark') {
-        themeIcon.innerHTML = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
-      } else {
-        themeIcon.innerHTML = '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>';
-      }
-      localStorage.setItem('medtutor_theme', currentTheme);
+      try { localStorage.setItem('medtutor_theme', currentTheme); } catch (e) {}
       updateThemeSettingsControl();
       showToast('Tema alternado para Modo ' + (currentTheme === 'dark' ? 'Noite (Preto)' : 'Dia (Branco)'));
     }
+    try {
+      const systemThemeQuery = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)');
+      const onSystemThemeChange = () => {
+        if (getSavedThemePreference()) return;
+        currentTheme = getSystemTheme();
+        document.documentElement.setAttribute('data-theme', currentTheme);
+        updateThemeSettingsControl();
+      };
+      if (systemThemeQuery && systemThemeQuery.addEventListener) systemThemeQuery.addEventListener('change', onSystemThemeChange);
+      else if (systemThemeQuery && systemThemeQuery.addListener) systemThemeQuery.addListener(onSystemThemeChange);
+    } catch (e) {}
     updateThemeSettingsControl();
 
     // 2. Navegação entre Abas
@@ -10457,32 +10485,32 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         if (usageTextEl) {
           usageTextEl.textContent = `${this.formatBRL(currentBRL)} / R$ ${this.userBudgetCapBRL.toFixed(2)} (${pct.toFixed(1)}%)`;
           if (pct >= 100) {
-            usageTextEl.style.color = '#ff4444';
+            usageTextEl.style.color = 'var(--danger-ink, #ff4444)';
           } else if (pct >= 80) {
             usageTextEl.style.color = '#ffbb00';
           } else {
-            usageTextEl.style.color = '#00ff66';
+            usageTextEl.style.color = 'var(--neon, #00ff66)';
           }
         }
 
         if (progressBarEl) {
           progressBarEl.style.width = `${pct}%`;
           if (pct >= 100) {
-            progressBarEl.style.background = '#ff4444';
+            progressBarEl.style.background = 'var(--danger-ink, #ff4444)';
           } else if (pct >= 80) {
             progressBarEl.style.background = '#ffbb00';
           } else {
-            progressBarEl.style.background = 'linear-gradient(90deg, #00e5ff, #00ff66)';
+            progressBarEl.style.background = 'linear-gradient(90deg, #00e5ff, var(--neon, #00ff66))';
           }
         }
 
         if (statusBadgeEl) {
           if (this.isBudgetCapExceeded()) {
-            statusBadgeEl.innerHTML = '🛡️ <strong style="color: #ff4444;">Teto Atingido: Redirecionado para Motor Local 100% gratuito</strong>';
+            statusBadgeEl.innerHTML = '🛡️ <strong style="color: var(--danger-ink, #ff4444);">Teto Atingido: Redirecionado para Motor Local 100% gratuito</strong>';
           } else if (pct >= 80) {
-            statusBadgeEl.innerHTML = '⚠️ <strong style="color: #ffbb00;">Atenção: Teto quase atingido (' + pct.toFixed(0) + '%)</strong>';
+            statusBadgeEl.innerHTML = '⚠️ <strong style="color: var(--warn-ink, #ffbb00);">Atenção: Teto quase atingido (' + pct.toFixed(0) + '%)</strong>';
           } else {
-            statusBadgeEl.innerHTML = '🟢 <span style="color: #00ff66;">Dentro do limite (Gemini Flash-Lite ativo)</span>';
+            statusBadgeEl.innerHTML = '🟢 <span style="color: var(--neon, #00FF66);">Dentro do limite (Gemini Flash-Lite ativo)</span>';
           }
         }
       },
@@ -10840,8 +10868,8 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         studyProcessingStartedAt = Date.now();
         overlay = document.createElement('div');
         overlay.id = 'studyGenerationOverlay';
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:rgba(4,12,24,.72);backdrop-filter:blur(4px);';
-        overlay.innerHTML = `<div role="status" aria-live="polite" style="width:min(420px,calc(100vw - 40px));padding:26px;border:1px solid rgba(0,229,255,.38);border-radius:16px;background:#101b2d;color:#f4f8ff;box-shadow:0 20px 70px rgba(0,0,0,.4);text-align:center;"><div class="loader-spinner" style="width:36px;height:36px;margin:0 auto 16px;border:3px solid rgba(255,255,255,.22);border-top-color:#00e5ff;border-radius:50%;animation:spin .8s linear infinite;"></div><strong id="studyGenerationTitle">Preparando…</strong><p id="studyGenerationDetail" style="margin:9px 0 8px;color:#b8c6dc;font-size:13px;"></p><small id="studyGenerationElapsed" style="display:block;margin-bottom:14px;color:#8292aa;font-size:11px;">Tempo decorrido: 0 s</small><div style="height:7px;background:#26354d;border-radius:8px;overflow:hidden;"><div id="studyGenerationProgressBar" style="height:100%;width:0;background:linear-gradient(90deg,#00e5ff,#00ff9d);transition:width .25s ease;"></div></div><div id="studyGenerationActions" style="display:none;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:16px;"><button id="studyGenerationActionPrimary" type="button" style="padding:9px 14px;border:1px solid #00e5ff;border-radius:8px;background:#10283a;color:#eaf8ff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button><button id="studyGenerationActionSecondary" type="button" style="padding:9px 14px;border:1px solid #52657a;border-radius:8px;background:#172131;color:#eaf8ff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button></div></div>`;
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:var(--notice-overlay, rgba(4,12,24,.72));backdrop-filter:blur(4px);';
+        overlay.innerHTML = `<div role="status" aria-live="polite" style="width:min(420px,calc(100vw - 40px));padding:26px;border:1px solid var(--notice-border, rgba(0,229,255,.38));border-radius:16px;background:var(--notice-bg, #101b2d);color:var(--notice-ink, #f4f8ff);box-shadow:var(--notice-shadow, 0 20px 70px rgba(0,0,0,.4));text-align:center;"><div class="loader-spinner" style="width:36px;height:36px;margin:0 auto 16px;border:3px solid var(--notice-spinner-track, rgba(255,255,255,.22));border-top-color:var(--cyan-ink, #00e5ff);border-radius:50%;animation:spin .8s linear infinite;"></div><strong id="studyGenerationTitle">Preparando…</strong><p id="studyGenerationDetail" style="margin:9px 0 8px;color:var(--notice-muted, #b8c6dc);font-size:13px;"></p><small id="studyGenerationElapsed" style="display:block;margin-bottom:14px;color:var(--notice-faint, #8292aa);font-size:11px;">Tempo decorrido: 0 s</small><div style="height:7px;background:var(--notice-track, #26354d);border-radius:8px;overflow:hidden;"><div id="studyGenerationProgressBar" style="height:100%;width:0;background:var(--notice-bar, linear-gradient(90deg,#00e5ff,#00ff9d));transition:width .25s ease;"></div></div><div id="studyGenerationActions" style="display:none;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:16px;"><button id="studyGenerationActionPrimary" type="button" style="padding:9px 14px;border:1px solid var(--cyan-ink, #00e5ff);border-radius:8px;background:var(--notice-btn-bg, #10283a);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button><button id="studyGenerationActionSecondary" type="button" style="padding:9px 14px;border:1px solid var(--notice-btn2-border, #52657a);border-radius:8px;background:var(--notice-btn2-bg, #172131);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button></div></div>`;
         document.body.appendChild(overlay);
         studyProcessingTimer = window.setInterval(() => {
           const elapsed = document.getElementById('studyGenerationElapsed');
@@ -15738,7 +15766,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const ready = sections.filter(section => section.html);
       const toc = sections.map((section, index) => section.html
         ? `<li><a href="#subject-report-aula-${index + 1}">${escapeHtml(section.name)}</a></li>`
-        : `<li style="color:#94a3b8;">${escapeHtml(section.name)} <em>(sem relatório: ${escapeHtml(section.error || 'não gerado')})</em></li>`).join('');
+        : `<li style="color:var(--text-muted, #94a3b8);">${escapeHtml(section.name)} <em>(sem relatório: ${escapeHtml(section.error || 'não gerado')})</em></li>`).join('');
       const cover = `
         <div class="academic-article-container report-modern">
           ${buildMedTutorReportHeaderHtml({
@@ -16725,8 +16753,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             </p>
             <div style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px;">
               ${descIndex.sections.map(s => `
-                <div style="background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 6px 10px;">
-                  <div style="font-size: 11.5px; font-weight: 700; color: #ffffff; display: flex; align-items: center; gap: 6px;">
+                <div style="background: var(--soft-surface, rgba(255, 255, 255, 0.02)); border: 1px solid var(--soft-border, rgba(255, 255, 255, 0.06)); border-radius: 8px; padding: 6px 10px;">
+                  <div style="font-size: 11.5px; font-weight: 700; color: var(--ink-on-surface, #ffffff); display: flex; align-items: center; gap: 6px;">
                     <span>${s.icon}</span>
                     <span style="color: var(--neon);">${s.number}.</span>
                     <span>${escapeHtml(s.title)}</span>
@@ -16738,7 +16766,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
               `).join('')}
             </div>
             ${descIndex.keyConcepts && descIndex.keyConcepts.length > 0 ? `
-              <div style="display: flex; flex-wrap: wrap; gap: 5px; align-items: center; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 8px;">
+              <div style="display: flex; flex-wrap: wrap; gap: 5px; align-items: center; border-top: 1px solid var(--soft-border, rgba(255,255,255,0.06)); padding-top: 8px;">
                 <span style="font-size: 10px; color: var(--text-muted); font-weight: 700;">Termos & Entidades Clínicas:</span>
                 ${descIndex.keyConcepts.map(c => `
                   <span style="font-size: 9.5px; font-weight: 600; color: var(--neon); background: rgba(0, 229, 255, 0.1); border: 1px solid rgba(0, 229, 255, 0.2); padding: 2px 6px; border-radius: 4px;">
@@ -16752,9 +16780,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
       const compStats = matList[0]?.compressionStats;
       const compBadgeHtml = compStats ? `
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 6px 10px; background: rgba(0, 255, 102, 0.08); border: 1px solid rgba(0, 255, 102, 0.25); border-radius: 6px; font-size: 11px; color: #00ff66;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 6px 10px; background: rgba(var(--accent-rgb, 0, 255, 102), 0.08); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.25); border-radius: 6px; font-size: 11px; color: var(--neon, #00FF66);">
           <span>⚡ <strong>Pipeline Otimizado (WebP + Markdown):</strong> De ${compStats.originalSizeMB.toFixed(1)} MB para ${compStats.compressedSizeKB} KB (${compStats.reductionPercent}% de redução de peso e tokens) • ${compStats.imageCount} figuras clínicas preservadas</span>
-          <span style="background: rgba(0, 255, 102, 0.15); padding: 1px 6px; border-radius: 4px; font-weight: 700; font-size: 10px;">&lt; 300KB</span>
+          <span style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.15); padding: 1px 6px; border-radius: 4px; font-weight: 700; font-size: 10px;">&lt; 300KB</span>
         </div>
       ` : '';
 
@@ -16778,13 +16806,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
                 <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px;">
                   <div style="display: flex; justify-content: space-between; font-size: 10.5px; color: var(--neon); font-weight: 600;">
                     <span>${escapeHtml(img.clinicalLabel || img.title || 'Figura do material')}</span>
-                    <span style="color: #00ff66;">Material original</span>
+                    <span style="color: var(--neon, #00FF66);">Material original</span>
                   </div>
-                  <div style="background: #000; border-radius: 4px; min-height: 120px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid rgba(255,255,255,0.08);">
+                  <div style="background: #000; border-radius: 4px; min-height: 120px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--soft-border, rgba(255,255,255,0.08));">
                     ${(img.imageUrl || img.thumbnailUrl || img.src) && !(img.imageUrl || img.thumbnailUrl || img.src).includes('placeholder') ? `<img src="${escapeHtml(img.imageUrl || img.thumbnailUrl || img.src)}" alt="${escapeHtml(img.title || img.clinicalLabel || 'Figura do material')}" loading="lazy" style="max-width: 100%; max-height: 140px; object-fit: contain;">` : `
                       <div style="text-align: center; color: var(--text-muted); font-size: 11px; padding: 10px;">
                         <span style="font-size: 24px; display: block; margin-bottom: 2px;">🩻</span>
-                        <strong style="color: #ffffff;">${escapeHtml(img.title)}</strong>
+                        <strong style="color: var(--ink-on-surface, #ffffff);">${escapeHtml(img.title)}</strong>
                         <div style="font-size: 9.5px; color: var(--text-secondary); margin-top: 2px;">WebP Diagnóstico • ${img.width}x${img.height}px</div>
                       </div>
                     `}
@@ -17082,7 +17110,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           ${status ? `<div style="font-size: 10.5px; color: var(--text-secondary);">${safe(status)}</div>` : ''}
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px;">
             <!-- Quantidade Recomendada -->
-            <div style="background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(0, 229, 255, 0.2); border-left: 3px solid var(--neon); border-radius: 8px; padding: 8px 10px;">
+            <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.25)); border: 1px solid rgba(0, 229, 255, 0.2); border-left: 3px solid var(--neon); border-radius: 8px; padding: 8px 10px;">
               <div style="font-size: 10px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">
                 🎯 Quantidade Recomendada:
               </div>
@@ -17095,11 +17123,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             </div>
 
             <!-- Estratégia Recomendada -->
-            <div style="background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(0, 255, 102, 0.2); border-left: 3px solid #00ff66; border-radius: 8px; padding: 8px 10px;">
+            <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.25)); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.2); border-left: 3px solid var(--neon, #00ff66); border-radius: 8px; padding: 8px 10px;">
               <div style="font-size: 10px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">
                 ⚙️ Estratégia Recomendada:
               </div>
-              <div style="font-size: 12.5px; font-weight: 800; color: #00ff66; margin: 2px 0;">
+              <div style="font-size: 12.5px; font-weight: 800; color: var(--neon, #00FF66); margin: 2px 0;">
                 ${safe(rec.suggestedModeLabel || labels.mode[0])}
               </div>
               <div style="font-size: 10.5px; color: var(--text-muted); line-height: 1.35;">
@@ -17663,8 +17691,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           alertEl.style.borderColor = 'rgba(255, 170, 0, 0.4)';
           alertEl.innerHTML = `🖼️ <strong>Texto selecionável ausente ou insuficiente:</strong> Foram encontradas ${pendingValidatedStudyContext.visualImages.length} imagens; a validação das questões só será liberada depois de analisá-las.`;
         } else if (text.length >= 300) {
-          alertEl.style.background = 'rgba(0, 255, 102, 0.08)';
-          alertEl.style.borderColor = 'rgba(0, 255, 102, 0.3)';
+          alertEl.style.background = 'rgba(var(--accent-rgb, 0, 255, 102), 0.08)';
+          alertEl.style.borderColor = 'rgba(var(--accent-rgb, 0, 255, 102), 0.3)';
           alertEl.innerHTML = `✅ <strong>Texto autêntico validado do Cloud Firestore (${result?.source === 'firestore_direct' ? 'Documento Direto + Chunks' : 'Coleção Nuvem'}):</strong> Revise abaixo o conteúdo exato antes de autorizar a formulação das perguntas pela IA.`;
         } else if (text.length > 0) {
           alertEl.style.background = 'rgba(255, 170, 0, 0.1)';
@@ -18157,7 +18185,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           const reviewed = items.filter(item => !!item?.srs?.lastReviewed).length;
           const withLapses = items.filter(item => (Number(item?.srs?.lapses) || 0) > 0).length;
           const consolidated = items.filter(item => item?.srs?.state === 'mastered' || (Number(item?.srs?.interval) || 0) >= 21).length;
-          const color = rate === null ? 'var(--text-muted)' : (rate >= 80 ? '#00ff66' : (rate >= 55 ? '#ffaa00' : '#ff6666'));
+          const color = rate === null ? 'var(--text-muted)' : (rate >= 80 ? 'var(--neon, #00ff66)' : (rate >= 55 ? 'var(--warn-ink, #ffaa00)' : 'var(--danger-ink, #ff6666)'));
           const progress = rate === null ? '' : `<div class="learning-gap-progress" role="progressbar" aria-label="Acerto em quizzes: ${rate}%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${rate}"><span style="width:${rate}%; background:${color};"></span></div>`;
           const statsLabel = rate === null ? 'Sem tentativas no quiz' : `${rate}% de acerto no quiz`;
           const attemptsLabel = attempts ? `${safeCorrect} acerto(s) em ${attempts} tentativa(s)` : 'Ainda sem amostra de quiz';
@@ -18666,21 +18694,21 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
                                  'Esta alternativa não contempla o critério diagnóstico ou a conduta de escolha preconizada.';
         mistakeText = `O aluno marcou incorretamente a Letra ${chosenLetter} ("${chosenText}"). Motivo do erro no caso anterior: ${distractorReason}`;
         mistakeHtml = `
-          <div style="margin-top: 8px; padding: 8px 12px; background: rgba(255, 68, 68, 0.1); border-left: 3px solid var(--danger); border-radius: 6px; font-size: 12px; color: #ff6666;">
+          <div style="margin-top: 8px; padding: 8px 12px; background: rgba(255, 68, 68, 0.1); border-left: 3px solid var(--danger); border-radius: 6px; font-size: 12px; color: var(--danger-ink, #ff6666);">
             <strong>❌ Sua Resposta Marcada: Letra ${chosenLetter} (${(typeof escapeHtml === 'function') ? escapeHtml(chosenText) : chosenText})</strong><br>
             <span style="color: var(--text-primary); margin-top: 3px; display: inline-block;"><em>Análise do Erro:</em> ${(typeof escapeHtml === 'function') ? escapeHtml(distractorReason) : distractorReason}</span>
           </div>
         `;
       } else if (mistakeText) {
         mistakeHtml = `
-          <div style="margin-top: 8px; padding: 8px 12px; background: rgba(255, 170, 0, 0.1); border-left: 3px solid #ffaa00; border-radius: 6px; font-size: 12px; color: #ffbb33;">
+          <div style="margin-top: 8px; padding: 8px 12px; background: rgba(255, 170, 0, 0.1); border-left: 3px solid #ffaa00; border-radius: 6px; font-size: 12px; color: var(--warn-ink, #ffbb33);">
             <strong>⚠️ Atenção / Lacunas da Avaliação Anterior:</strong><br>
             <span style="color: var(--text-primary); margin-top: 3px; display: inline-block;">${(typeof escapeHtml === 'function') ? escapeHtml(mistakeText) : mistakeText}</span>
           </div>
         `;
       } else if (isCorrect === true) {
         mistakeHtml = `
-          <div style="margin-top: 8px; padding: 6px 12px; background: rgba(0, 255, 102, 0.08); border-left: 3px solid #00ff66; border-radius: 6px; font-size: 11.5px; color: #00ff66;">
+          <div style="margin-top: 8px; padding: 6px 12px; background: rgba(var(--accent-rgb, 0, 255, 102), 0.08); border-left: 3px solid var(--neon, #00ff66); border-radius: 6px; font-size: 11.5px; color: var(--neon, #00FF66);">
             <strong>✅ Resposta Correta! A nova pergunta trabalhará casos mais desafiadores com as variantes que você adicionar.</strong>
           </div>
         `;
@@ -18741,7 +18769,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           <label class="derived-box-label" style="font-size: 11px; font-weight: 700; color: var(--neon); text-transform: uppercase;">
             📌 Novo Contexto Clínico / Variante #${boxNum}:
           </label>
-          <textarea class="derived-context-textarea" placeholder="Ex: Paciente gestante de 28 semanas com alergia grave a penicilina, ou atendimento em UBS sem tomógrafo disponível..." style="width: 100%; min-height: 56px; background: rgba(0,0,0,0.2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 12.5px; color: var(--text-primary); resize: vertical; font-family: inherit; line-height: 1.4;" onkeydown="if((event.ctrlKey || event.metaKey) && event.key === 'Enter'){ event.preventDefault(); submitDerivedQuestionWithContext(); }"></textarea>
+          <textarea class="derived-context-textarea" placeholder="Ex: Paciente gestante de 28 semanas com alergia grave a penicilina, ou atendimento em UBS sem tomógrafo disponível..." style="width: 100%; min-height: 56px; background: var(--soft-surface, rgba(0,0,0,0.2)); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 12.5px; color: var(--text-primary); resize: vertical; font-family: inherit; line-height: 1.4;" onkeydown="if((event.ctrlKey || event.metaKey) && event.key === 'Enter'){ event.preventDefault(); submitDerivedQuestionWithContext(); }"></textarea>
         </div>
         <div style="display: flex; flex-direction: column; gap: 6px; align-self: center;">
           <button class="btn-outline-action primary derived-develop-btn" type="button" onclick="developDerivedContextBox('${boxId}')" title="A IA desenvolve este contexto em um caso clínico completo, baseado no que foi escrito" style="padding: 6px 9px; font-size: 11.5px; font-weight: 700;">
@@ -19073,22 +19101,22 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       const accuracy = typeof evalData.accuracy === 'number' ? evalData.accuracy : 0;
       const score = typeof evalData.score === 'number' ? evalData.score : (accuracy > 80 ? 1.0 : (accuracy > 50 ? 0.5 : 0.0));
       
-      let statusColor = '#ff4444';
+      let statusColor = 'var(--danger-ink, #ff4444)';
       let statusBadgeBg = 'rgba(255, 68, 68, 0.15)';
-      let statusBadgeColor = '#ff4444';
+      let statusBadgeColor = 'var(--danger-ink, #ff4444)';
       let statusBadgeBorder = 'rgba(255, 68, 68, 0.4)';
       let scoreBadgeText = '❌ Insuficiente: 0,0 pt';
       
       if (score === 1.0 || accuracy > 80) {
-        statusColor = '#00ff66';
-        statusBadgeBg = 'rgba(0, 255, 102, 0.15)';
-        statusBadgeColor = '#00ff66';
-        statusBadgeBorder = 'rgba(0, 255, 102, 0.4)';
+        statusColor = 'var(--neon, #00ff66)';
+        statusBadgeBg = 'rgba(var(--accent-rgb, 0, 255, 102), 0.15)';
+        statusBadgeColor = 'var(--neon, #00ff66)';
+        statusBadgeBorder = 'rgba(var(--accent-rgb, 0, 255, 102), 0.4)';
         scoreBadgeText = '✅ Resposta Totalmente Correta: +1,0 pt';
       } else if (score === 0.5 || accuracy > 50) {
-        statusColor = '#ffaa00';
+        statusColor = 'var(--warn-ink, #ffaa00)';
         statusBadgeBg = 'rgba(255, 170, 0, 0.15)';
-        statusBadgeColor = '#ffaa00';
+        statusBadgeColor = 'var(--warn-ink, #ffaa00)';
         statusBadgeBorder = 'rgba(255, 170, 0, 0.4)';
         scoreBadgeText = '⚠️ Parcialmente Correta: +0,5 pt';
       }
@@ -19114,21 +19142,21 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
           </div>
 
           <!-- Barra Visual de Precisão com Linhas de Corte (50% e 80%) -->
-          <div style="position: relative; width: 100%; height: 10px; background: rgba(255,255,255,0.08); border-radius: 6px; overflow: hidden; margin: 2px 0;">
+          <div style="position: relative; width: 100%; height: 10px; background: var(--soft-track, rgba(255,255,255,0.08)); border-radius: 6px; overflow: hidden; margin: 2px 0;">
             <div style="width: ${accuracy}%; height: 100%; background: ${statusColor}; border-radius: 6px; transition: width 0.6s ease;"></div>
           </div>
           <div style="display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-muted); margin-top: -6px;">
             <span>0%</span>
-            <span style="color: #ffaa00;">50% (Parcial: 0,5 pt)</span>
-            <span style="color: #00ff66;">80% (Total: 1,0 pt)</span>
+            <span style="color: var(--warn-ink, #ffaa00);">50% (Parcial: 0,5 pt)</span>
+            <span style="color: var(--neon, #00FF66);">80% (Total: 1,0 pt)</span>
             <span>100%</span>
           </div>
 
           <!-- Detalhes do Raciocínio Clínico -->
           <div style="font-size: 12.5px; line-height: 1.5; display: flex; flex-direction: column; gap: 6px;">
-            <div><strong style="color: #00ff66;">✅ Acertos Clínicos:</strong> ${evalData.strengths || 'Conceitos abordados corretamente.'}</div>
-            <div><strong style="color: #ffaa00;">⚠️ Lacunas / Atenção:</strong> ${evalData.gaps || 'Sem omissões graves identificadas.'}</div>
-            <div style="font-style: italic; color: var(--text-secondary); background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border-left: 3px solid ${statusColor};">
+            <div><strong style="color: var(--neon, #00FF66);">✅ Acertos Clínicos:</strong> ${evalData.strengths || 'Conceitos abordados corretamente.'}</div>
+            <div><strong style="color: var(--warn-ink, #ffaa00);">⚠️ Lacunas / Atenção:</strong> ${evalData.gaps || 'Sem omissões graves identificadas.'}</div>
+            <div style="font-style: italic; color: var(--text-secondary); background: var(--soft-surface, rgba(0,0,0,0.2)); padding: 8px 12px; border-radius: 8px; border-left: 3px solid ${statusColor};">
               💡 ${evalData.feedback || evalData.commentary || 'Continue praticando a retenção ativa.'}
             </div>
           </div>
@@ -19650,7 +19678,7 @@ Retorne EXCLUSIVAMENTE um JSON:
               </div>
               <div style="font-size: 12.5px; color: var(--text-secondary); margin-top: 2px;">${escapeHtml(quizExamState.scopeLabel || '')} • ${trendText}</div>
             </div>
-            <div style="font-size: 22px; font-weight: 800; color: ${scorePct >= 70 ? '#00ff66' : (scorePct >= 50 ? '#ffaa00' : 'var(--danger)')};">
+            <div style="font-size: 22px; font-weight: 800; color: ${scorePct >= 70 ? 'var(--neon, #00ff66)' : (scorePct >= 50 ? 'var(--warn-ink, #ffaa00)' : 'var(--danger)')};">
               ${scorePct}% de Acerto (${correctCount}/${total})
             </div>
           </div>
@@ -19870,15 +19898,15 @@ Retorne EXCLUSIVAMENTE um JSON:
                 </span>
               ` : ''}
               ${(item.materialInspired || ['reaproveitada_da_fonte', 'inspirada_na_fonte'].includes(item.sourceQuestionOrigin || item.origem_pergunta)) ? `
-                <span style="font-size: 10px; font-weight: 700; background: rgba(183, 148, 246, 0.14); color: #c4b5fd; border: 1px solid rgba(196, 181, 253, 0.35); padding: 2px 6px; border-radius: 4px;">✦ Inspiração do material</span>
+                <span style="font-size: 10px; font-weight: 700; background: rgba(183, 148, 246, 0.14); color: var(--purple-ink, #c4b5fd); border: 1px solid rgba(196, 181, 253, 0.35); padding: 2px 6px; border-radius: 4px;">✦ Inspiração do material</span>
               ` : ''}
               ${(item.generatorModel || item.generatorEngine) ? `
-                <span style="font-size: 10px; font-weight: 700; background: rgba(140, 158, 255, 0.15); color: #8c9eff; border: 1px solid rgba(140, 158, 255, 0.3); padding: 2px 6px; border-radius: 4px;">
+                <span style="font-size: 10px; font-weight: 700; background: rgba(140, 158, 255, 0.15); color: var(--model-ink, #8c9eff); border: 1px solid rgba(140, 158, 255, 0.3); padding: 2px 6px; border-radius: 4px;">
                   ✨ ${(item.generatorModel && item.generatorModel.includes('3.5-flash-lite')) ? 'Gemini 3.5 Flash-Lite' : (item.generatorEngine || 'Gemini 3.5 Flash-Lite')}
                 </span>
               ` : ''}
               ${item.requer_imagem ? `
-                <span style="font-size: 10px; font-weight: 700; background: rgba(255, 170, 0, 0.15); color: #ffaa00; border: 1px solid rgba(255, 170, 0, 0.3); padding: 2px 6px; border-radius: 4px;">
+                <span style="font-size: 10px; font-weight: 700; background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.3); padding: 2px 6px; border-radius: 4px;">
                   📷 Análise Visual${item.pagina_origem_pdf ? ` (pág. ${item.pagina_origem_pdf})` : ''}
                 </span>
               ` : ''}
@@ -20314,7 +20342,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       feedbackBanner.innerHTML = `
         <div class="tripartite-commentary">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
-            <span style="font-weight: 700; font-size: 13px; color: ${isCorrect ? '#00ff66' : 'var(--danger)'}; display: flex; align-items: center; gap: 6px;">
+            <span style="font-weight: 700; font-size: 13px; color: ${isCorrect ? 'var(--neon, #00ff66)' : 'var(--danger)'}; display: flex; align-items: center; gap: 6px;">
               ${isCorrect ? '✅ Resposta Correta!' : '❌ Resposta Incorreta'}
             </span>
             <span style="font-size: 11px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border);">
@@ -21614,20 +21642,20 @@ Retorne EXCLUSIVAMENTE um JSON:
             </div>
             <div style="background: var(--bg-surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; text-align: center;">
               <div style="font-size: 11px; color: var(--text-secondary);">Duplicadas</div>
-              <div style="font-size: 18px; font-weight: 700; color: ${redundantIds.size > 0 ? 'var(--danger)' : '#00ff66'};">${redundantIds.size}</div>
+              <div style="font-size: 18px; font-weight: 700; color: ${redundantIds.size > 0 ? 'var(--danger)' : 'var(--neon, #00ff66)'};">${redundantIds.size}</div>
             </div>
             <div style="background: var(--bg-surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; text-align: center;">
               <div style="font-size: 11px; color: var(--text-secondary);">Taxa de Redundância</div>
-              <div style="font-size: 18px; font-weight: 700; color: ${redundancyRate > 25 ? 'var(--danger)' : (redundancyRate > 0 ? 'var(--warning)' : '#00ff66')};">${redundancyRate}%</div>
+              <div style="font-size: 18px; font-weight: 700; color: ${redundancyRate > 25 ? 'var(--danger)' : (redundancyRate > 0 ? 'var(--warning)' : 'var(--neon, #00ff66)')};">${redundancyRate}%</div>
             </div>
           </div>
       `;
 
       if (pairs.length === 0) {
         html += `
-          <div style="background: rgba(0, 255, 102, 0.08); border: 1px solid rgba(0, 255, 102, 0.3); border-radius: 12px; padding: 20px; text-align: center;">
+          <div style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.08); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.3); border-radius: 12px; padding: 20px; text-align: center;">
             <div style="font-size: 26px; margin-bottom: 4px;">✅</div>
-            <strong style="color: #00ff66; font-size: 14px;">Matéria 100% Otimizada!</strong>
+            <strong style="color: var(--neon, #00FF66); font-size: 14px;">Matéria 100% Otimizada!</strong>
             <p style="color: var(--text-secondary); font-size: 12px; margin: 4px 0 0 0;">
               Nenhum conteúdo redundante ou questão duplicada identificada entre as ${questions.length} questões desta disciplina.
             </p>
@@ -23731,12 +23759,12 @@ DIRETRIZES CIRÚRGICAS:
       if (confBadge) {
         if (analysis.isGeminiClassified) {
           confBadge.textContent = `✨ ${analysis.confidencePercent}% Confiança (Gemini)`;
-          confBadge.style.color = '#00ff66';
-          confBadge.style.background = 'rgba(0, 255, 102, 0.15)';
+          confBadge.style.color = 'var(--neon, #00ff66)';
+          confBadge.style.background = 'rgba(var(--accent-rgb, 0, 255, 102), 0.15)';
         } else {
           confBadge.textContent = `${analysis.confidencePercent}% Confiança`;
-          confBadge.style.color = '#00ff66';
-          confBadge.style.background = 'rgba(0, 255, 102, 0.12)';
+          confBadge.style.color = 'var(--neon, #00ff66)';
+          confBadge.style.background = 'rgba(var(--accent-rgb, 0, 255, 102), 0.12)';
         }
       }
 
@@ -23774,8 +23802,8 @@ DIRETRIZES CIRÚRGICAS:
       const indexListEl = document.getElementById('confirmSubjIndexList');
       if (indexListEl) {
         indexListEl.innerHTML = descriptiveIndex.sections.map(sec => `
-          <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 6px 10px; font-size: 11px;">
-            <div style="font-weight: 700; color: #ffffff; display: flex; align-items: center; gap: 6px;">
+          <div style="background: var(--soft-surface, rgba(255, 255, 255, 0.03)); border: 1px solid var(--soft-border, rgba(255, 255, 255, 0.08)); border-radius: 8px; padding: 6px 10px; font-size: 11px;">
+            <div style="font-weight: 700; color: var(--ink-on-surface, #ffffff); display: flex; align-items: center; gap: 6px;">
               <span>${sec.icon}</span>
               <span style="color: var(--neon);">${sec.number}.</span>
               <span>${escapeHtml(sec.title)}</span>
@@ -24880,8 +24908,8 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
       const timerEl = document.getElementById('pvpRoundTimer');
       if (timerEl) {
         timerEl.textContent = '⏱️ 30s';
-        timerEl.style.color = '#00ff66';
-        timerEl.style.borderColor = 'rgba(0, 255, 102, 0.4)';
+        timerEl.style.color = 'var(--neon, #00ff66)';
+        timerEl.style.borderColor = 'rgba(var(--accent-rgb, 0, 255, 102), 0.4)';
       }
 
       pvpBattleState.timerInterval = setInterval(() => {
@@ -24889,10 +24917,10 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
         if (timerEl) {
           timerEl.textContent = `⏱️ ${pvpBattleState.timeLeft}s`;
           if (pvpBattleState.timeLeft <= 5) {
-            timerEl.style.color = '#ff4444';
+            timerEl.style.color = 'var(--danger-ink, #ff4444)';
             timerEl.style.borderColor = 'rgba(255, 68, 68, 0.4)';
           } else if (pvpBattleState.timeLeft <= 15) {
-            timerEl.style.color = '#ffaa00';
+            timerEl.style.color = 'var(--warn-ink, #ffaa00)';
             timerEl.style.borderColor = 'rgba(255, 170, 0, 0.4)';
           }
         }
@@ -24935,13 +24963,13 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
         btn.disabled = true;
         btn.style.cursor = 'default';
         if (idx === q.correctIndex) {
-          btn.style.background = 'rgba(0, 255, 102, 0.15)';
-          btn.style.borderColor = '#00ff66';
-          btn.style.color = '#00ff66';
+          btn.style.background = 'rgba(var(--accent-rgb, 0, 255, 102), 0.15)';
+          btn.style.borderColor = 'var(--neon, #00ff66)';
+          btn.style.color = 'var(--neon, #00ff66)';
         } else if (idx === chosenIdx && !isPlayerCorrect) {
           btn.style.background = 'rgba(255, 68, 68, 0.15)';
-          btn.style.borderColor = '#ff4444';
-          btn.style.color = '#ff4444';
+          btn.style.borderColor = 'var(--danger-ink, #ff4444)';
+          btn.style.color = 'var(--danger-ink, #ff4444)';
         }
       });
 
@@ -24954,14 +24982,14 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
       if (feedback) {
         feedback.style.display = 'block';
         if (isPlayerCorrect) {
-          feedback.style.background = 'rgba(0, 255, 102, 0.12)';
-          feedback.style.border = '1px solid rgba(0, 255, 102, 0.3)';
-          feedback.style.color = '#00ff66';
+          feedback.style.background = 'rgba(var(--accent-rgb, 0, 255, 102), 0.12)';
+          feedback.style.border = '1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.3)';
+          feedback.style.color = 'var(--neon, #00ff66)';
           feedback.innerHTML = `<strong>🎉 Acertou!</strong> +${playerRoundPts} pts (Bônus de velocidade: +${speedBonus} pts).<br><span style="font-size: 11px; color: var(--text-secondary);">${pvpBattleState.mode === 'peer' ? 'Colega' : 'Residente IA'} ${aiCorrect ? `acertou em ${aiSpeedSec}s (+${aiRoundPts} pts)` : 'errou (+0 pts)'}.</span>`;
         } else {
           feedback.style.background = 'rgba(255, 68, 68, 0.12)';
           feedback.style.border = '1px solid rgba(255, 68, 68, 0.3)';
-          feedback.style.color = '#ff6666';
+          feedback.style.color = 'var(--danger-ink, #ff6666)';
           feedback.innerHTML = `<strong>❌ Incorreta ou Tempo Esgotado.</strong> Gabarito: alternativa ${String.fromCharCode(65 + q.correctIndex)} (+0 pts).<br><span style="font-size: 11px; color: var(--text-secondary);">${pvpBattleState.mode === 'peer' ? 'Colega' : 'Residente IA'} ${aiCorrect ? `acertou em ${aiSpeedSec}s (+${aiRoundPts} pts)` : 'errou (+0 pts)'}.</span>`;
         }
       }
@@ -24996,11 +25024,11 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
         if (desc) desc.textContent = 'Você superou o oponente com agilidade e precisão de raciocínio clínico!';
       } else if (pvpBattleState.playerScore === pvpBattleState.opponentScore) {
         if (badge) badge.textContent = '⚔️';
-        if (title) { title.textContent = 'EMPATE TÉCNICO!'; title.style.color = '#ffaa00'; }
+        if (title) { title.textContent = 'EMPATE TÉCNICO!'; title.style.color = 'var(--warn-ink, #ffaa00)'; }
         if (desc) desc.textContent = 'Disputa de alto nível! Domínio equivalente em todas as condutas.';
       } else {
         if (badge) badge.textContent = '🩺';
-        if (title) { title.textContent = 'TREINO CONCLUÍDO!'; title.style.color = '#ff6666'; }
+        if (title) { title.textContent = 'TREINO CONCLUÍDO!'; title.style.color = 'var(--danger-ink, #ff6666)'; }
         if (desc) desc.textContent = 'O oponente foi mais rápido desta vez. Revise a matéria e tente um novo duelo!';
       }
 
@@ -28928,7 +28956,7 @@ ${rawText}`;
       const matCount = getDisciplineMaterialsCount(subjectName);
       if (matBadge) {
         matBadge.textContent = matCount > 0 ? `🟢 ${matCount} ${matCount === 1 ? 'Aula Ativa' : 'Aulas Ativas'}` : 'Nenhuma aula anexada';
-        matBadge.style.color = matCount > 0 ? '#00ff66' : 'var(--text-secondary)';
+        matBadge.style.color = matCount > 0 ? 'var(--neon, #00ff66)' : 'var(--text-secondary)';
       }
 
       const desc = (foundObj && foundObj.description) ? foundObj.description : 'Ementa e conteúdo programático da disciplina a serem desenvolvidos nas aulas.';
@@ -29214,7 +29242,7 @@ ${rawText}`;
           let cycleBg = 'rgba(0, 229, 255, 0.12)';
           if (selectedCat.cycle === 'clinico') {
             cycleColor = 'var(--neon-green, #00ff66)';
-            cycleBg = 'rgba(0, 255, 102, 0.12)';
+            cycleBg = 'rgba(var(--accent-rgb, 0, 255, 102), 0.12)';
           } else if (selectedCat.cycle === 'internato') {
             cycleColor = 'var(--warning, #ffaa00)';
             cycleBg = 'rgba(255, 170, 0, 0.14)';
@@ -29234,7 +29262,7 @@ ${rawText}`;
             if (hasMaterials) {
               if (isPending) {
                 rightTag = `
-                  <span style="background: rgba(255, 170, 0, 0.15); color: #ffaa00; border: 1px solid rgba(255, 170, 0, 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">⚡ ${matCount} ${matCount === 1 ? 'aula' : 'aulas'} • Pendente</span>
+                  <span style="background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">⚡ ${matCount} ${matCount === 1 ? 'aula' : 'aulas'} • Pendente</span>
                   <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="openAcademicReportForSubject('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Gerar Relatório Acadêmico Formal (Artigo & Prova)">📄 Relatório</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openDisciplineReviewModal('${escapedName}')" title="Usar texto/TXT/PDF como tema e complementar apenas com materiais pertinentes desta disciplina">📖 Gerar revisão</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="synchronizeSubjectQuestions('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Ler todos os arquivos enviados desta disciplina e criar os primeiros Quiz e Flashcards">🔄 Sincronizar Questões</button>
@@ -29242,7 +29270,7 @@ ${rawText}`;
                 `;
               } else {
                 rightTag = `
-                  <span style="background: rgba(0, 255, 102, 0.15); color: #00ff66; border: 1px solid rgba(0, 255, 102, 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">🟢 ${matCount} ${matCount === 1 ? 'aula' : 'aulas'}</span>
+                  <span style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.15); color: var(--neon, #00FF66); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">🟢 ${matCount} ${matCount === 1 ? 'aula' : 'aulas'}</span>
                   <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="openAcademicReportForSubject('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Ver Relatório Acadêmico Formal (Artigo & Prova)">📄 Relatório</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openDisciplineReviewModal('${escapedName}')" title="Usar texto/TXT/PDF como tema e complementar apenas com materiais pertinentes desta disciplina">📖 Gerar revisão</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openSubjectInTab('${matchedSubjectKey.replace(/'/g, "\\'")}', 'quizzes')" title="Ver Quizzes desta disciplina">📝 Quizzes</button>
@@ -29256,9 +29284,9 @@ ${rawText}`;
             }
 
             return `
-              <div class="subject-row" onclick="openSubjectDetailModal('${escapedName}')" style="${hasMaterials ? 'background: rgba(0, 255, 102, 0.05); border-radius: 10px; padding: 12px 16px; border: 1px solid rgba(0, 255, 102, 0.25);' : 'background: var(--bg-surface); border-radius: 10px; padding: 12px 16px; border: 1px solid var(--border);'} cursor: pointer;" title="Clique para ver matérias específicas e detalhes de ${escapedName}">
+              <div class="subject-row" onclick="openSubjectDetailModal('${escapedName}')" style="${hasMaterials ? 'background: rgba(var(--accent-rgb, 0, 255, 102), 0.05); border-radius: 10px; padding: 12px 16px; border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.25);' : 'background: var(--bg-surface); border-radius: 10px; padding: 12px 16px; border: 1px solid var(--border);'} cursor: pointer;" title="Clique para ver matérias específicas e detalhes de ${escapedName}">
                 <div style="display: flex; align-items: center; gap: 10px; flex: 1 1 200px; min-width: 150px;">
-                  <span style="font-size: 13.5px; color: ${hasMaterials ? '#00ff66' : 'var(--text-primary)'}; font-weight: ${hasMaterials ? '700' : '600'}; line-height: 1.4; word-break: break-word;">
+                  <span style="font-size: 13.5px; color: ${hasMaterials ? 'var(--neon, #00ff66)' : 'var(--text-primary)'}; font-weight: ${hasMaterials ? '700' : '600'}; line-height: 1.4; word-break: break-word;">
                     ${hasMaterials ? '🟢 ' : '• '}${sName}
                   </span>
                 </div>
@@ -29280,7 +29308,7 @@ ${rawText}`;
                     </span>
                   </div>
                   <div style="font-size: 12px; color: var(--text-muted); font-weight: 600;">
-                    ${catSubjCount} ${catSubjCount === 1 ? 'disciplina' : 'disciplinas'} neste período ${activeCountInPeriod > 0 ? `• <strong style="color: #00ff66;">${activeCountInPeriod} com aulas ativas</strong>` : ''}
+                    ${catSubjCount} ${catSubjCount === 1 ? 'disciplina' : 'disciplinas'} neste período ${activeCountInPeriod > 0 ? `• <strong style="color: var(--neon, #00FF66);">${activeCountInPeriod} com aulas ativas</strong>` : ''}
                   </div>
                 </div>
                 <button class="btn-outline-action primary" type="button" onclick="analyzeSemesterSubjectNames('${escapedSelectedPeriodId}')" title="Ler os materiais deste semestre no Firestore e sugerir a disciplina correta com base no conteúdo">
@@ -31242,7 +31270,7 @@ ${rawText}`;
           if (msg.attachedCount && msg.attachedCount > 0) {
             uBubble.innerHTML = `
               <div>${escapeHtml(msg.text)}</div>
-              <div style="font-size: 11px; margin-top: 6px; padding: 4px 8px; background: rgba(0, 255, 102, 0.1); border-radius: 6px; color: var(--neon); display: flex; align-items: center; gap: 6px;">
+              <div style="font-size: 11px; margin-top: 6px; padding: 4px 8px; background: rgba(var(--accent-rgb, 0, 255, 102), 0.1); border-radius: 6px; color: var(--neon); display: flex; align-items: center; gap: 6px;">
                 <span>📎 Material de apoio anexado</span>
               </div>
             `;
@@ -33681,7 +33709,7 @@ Linha 04: __________________________________________________
             </div>
 
             ${q.vignette ? `
-              <div class="quiz-vignette-box" style="margin-bottom: 8px; background: rgba(0, 0, 0, 0.2); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 8px 10px;">
+              <div class="quiz-vignette-box" style="margin-bottom: 8px; background: var(--soft-surface, rgba(0, 0, 0, 0.2)); border: 1px solid var(--soft-border, rgba(255, 255, 255, 0.08)); border-radius: 8px; padding: 8px 10px;">
                 <strong style="color: #38bdf8; font-size: 11px; text-transform: uppercase; display: block; margin-bottom: 4px;">
                   📋 Caso Clínico & História:
                 </strong>
@@ -33749,7 +33777,7 @@ Linha 04: __________________________________________________
 
           <!-- Conteúdo da Aba 1: Apostila Completa -->
           <div class="chat-booklet-pane active" id="bkl-pane-apostila-${bookletId}" data-pane="apostila" style="font-size: 13.5px; line-height: 1.6;">
-            <div style="background: rgba(0, 0, 0, 0.15); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 10px; padding: 16px; margin-top: 8px;">
+            <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.15)); border: 1px solid var(--soft-border, rgba(255, 255, 255, 0.07)); border-radius: 10px; padding: 16px; margin-top: 8px;">
               ${booklet.formattedHtml}
             </div>
           </div>
@@ -33878,7 +33906,7 @@ Linha 04: __________________________________________________
           </div>
           <div style="margin-bottom: 6px;">${(typeof formatInlineMd === 'function') ? formatInlineMd(q.explanation || 'Conforme diretrizes clínicas.') : (q.explanation || 'Conforme diretrizes clínicas.')}</div>
           ${q.tripartite?.pearl ? `
-            <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.1); font-size: 11.5px; color: #34d399;">
+            <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--soft-border, rgba(255, 255, 255, 0.1)); font-size: 11.5px; color: #34d399;">
               💡 <strong>Pérola de Prova / ENARE:</strong> ${(typeof formatInlineMd === 'function') ? formatInlineMd(q.tripartite.pearl) : q.tripartite.pearl}
             </div>
           ` : ''}
@@ -35296,8 +35324,8 @@ ${textSample}
             </div>
             <div style="display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 11px; flex-wrap: wrap;">
               ${file.folderPath && file.folderPath !== '/' ? `<span style="background: rgba(0, 229, 255, 0.12); color: var(--neon); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 600;">📁 ${escapeHtml(file.folderPath)}</span>` : ''}
-              ${file.compressionStats ? `<span style="background: rgba(0, 255, 102, 0.12); color: #00ff66; border: 1px solid rgba(0, 255, 102, 0.25); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700;" title="Arquivo otimizado: de ${file.compressionStats.originalSizeMB.toFixed(1)}MB para ${file.compressionStats.compressedSizeKB}KB">⚡ -${file.compressionStats.reductionPercent}% (WebP+MD)</span>` : ''}
-              ${file.learningOrder ? `<span style="background: rgba(100, 108, 255, 0.15); color: #8c9eff; border: 1px solid rgba(140, 158, 255, 0.3); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700;" title="${escapeHtml(file.pedagogicalRationale || file.pedagogicalPhaseName || '')}">${file.pedagogicalIcon || '🎯'} Passo ${file.learningOrder} • ${escapeHtml(file.pedagogicalPhaseName || '')}</span>` : ''}
+              ${file.compressionStats ? `<span style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.12); color: var(--neon, #00FF66); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.25); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700;" title="Arquivo otimizado: de ${file.compressionStats.originalSizeMB.toFixed(1)}MB para ${file.compressionStats.compressedSizeKB}KB">⚡ -${file.compressionStats.reductionPercent}% (WebP+MD)</span>` : ''}
+              ${file.learningOrder ? `<span style="background: rgba(100, 108, 255, 0.15); color: var(--model-ink, #8c9eff); border: 1px solid rgba(140, 158, 255, 0.3); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700;" title="${escapeHtml(file.pedagogicalRationale || file.pedagogicalPhaseName || '')}">${file.pedagogicalIcon || '🎯'} Passo ${file.learningOrder} • ${escapeHtml(file.pedagogicalPhaseName || '')}</span>` : ''}
               ${isQuestionsOnly
                 ? `<span class="questions-only-tag">📋 Banco de Questões</span>`
                 : `<span class="disease-tag">${escapeHtml(file.disease || file.tag || '')}</span>`}
@@ -35411,7 +35439,7 @@ ${textSample}
           <svg class="icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           Relatório de Cobertura Curricular & Auditoria do Drive (Sem Exclusão)
         </div>
-        <div style="background: rgba(0, 255, 102, 0.05); border: 1px solid rgba(0, 255, 102, 0.2); border-radius: 12px; padding: 14px; margin-top: 8px;">
+        <div style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.05); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.2); border-radius: 12px; padding: 14px; margin-top: 8px;">
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 10px;">
             <div>
               <strong style="font-size: 14px; color: var(--text-primary);">Auditoria Curricular: ${discTitle}</strong>
@@ -35430,7 +35458,7 @@ ${textSample}
               <div style="font-size: 11px; color: var(--text-secondary);">Afecções Mapeadas</div>
             </div>
             <div style="background: var(--bg-surface); padding: 10px; border-radius: 8px; border: 1px solid var(--border); text-align: center;">
-              <div style="font-size: 18px; font-weight: 800; color: #f59e0b;">${selectedFiles.length}</div>
+              <div style="font-size: 18px; font-weight: 800; color: var(--warn-ink, #f59e0b);">${selectedFiles.length}</div>
               <div style="font-size: 11px; color: var(--text-secondary);">Marcados p/ Leitura</div>
             </div>
           </div>
@@ -35667,6 +35695,8 @@ ${textSample}
       if (!e.target.closest('#qzStudyMoreMenu') && !e.target.closest('[data-study-more-trigger="qz"]')) {
         closeStudyMoreOptions('qz');
       }
+      // Escolher uma opção fecha o menu (a ação já foi disparada pelo onclick).
+      if (e.target.closest('.study-menu-item')) closeStudyMoreOptions();
     });
 
     window.addEventListener('resize', () => closeStudyMoreOptions());
