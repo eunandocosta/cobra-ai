@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
 const { GENERAL_FLASH_MODELS, generateContentWithFallback } = require('../../shared/gemini-model-fallback');
 const { removeUnsupportedVisualLocator } = require('./visual-reference.guard');
-const { rewriteVagueQuestionStems } = require('./vague-stem.rewrite');
+const { rewriteVagueQuestionStems, lacksClinicalAnchor } = require('./vague-stem.rewrite');
 
 function questionTokenSet(value) {
   return new Set(String(value || '')
@@ -361,7 +361,9 @@ function hasUnresolvedQuestionContext(stem) {
   const startsWithUnresolvedPronoun = /^\s*(?:ela|ele|elas|eles|essa|esse|essas|esses|aquela|aquele|aquelas|aqueles|isso|isto)\b/i.test(clean);
   const whyContrast = /\bpor que\b[\s\S]{0,100}\be n[aã]o\b[\s\S]{1,80}\?/i.test(clean);
   const domainAnchor = /\b(?:SUS|sa[uú]de|sistema|modelo|organiza[cç][aã]o|aten[cç][aã]o|assist[eê]ncia|servi[cç]o|pol[ií]tica|paciente|doen[cç]a|mecanismo|estrutura|anatomia|fisiologia|tratamento|diagn[oó]stico|conduta|cirurgia|f[aá]rmaco|medicamento|terapia)\b/i.test(clean);
-  return addressesStudent || startsWithUnresolvedPronoun || (whyContrast && !domainAnchor);
+  // "Quanto tempo dura cada crise após a alimentação?": fala de uma crise/dor/quadro
+  // sem nunca dizer de qual doença. Chega aqui só se a reescrita não resolveu.
+  return addressesStudent || startsWithUnresolvedPronoun || (whyContrast && !domainAnchor) || lacksClinicalAnchor(clean);
 }
 
 function buildSafeFlashcardTitle(title, correctAnswer) {
@@ -663,7 +665,7 @@ DIRETRIZES FUNDAMENTAIS DE LEITURA E GERAÇÃO POR SEÇÕES:
    - IGNORE categoricamente cabeçalhos de universidade, sumários, índices, numeração de páginas/slides, nomes de docentes, datas, referências bibliográficas ou títulos vazios.
 
 2. ESCALA PEDAGÓGICA DE GRADUAÇÃO (OBRIGATÓRIA):
-   - INICIANTE: cobre UM único fato declarado de forma explícita (nome, definição, localização, parte, função ou associação direta). Resposta curta. Não use caso clínico, diagnóstico, conduta, diretriz, cálculo ou duas perguntas na mesma frase.
+   - INICIANTE: cobre UM único fato declarado de forma explícita (nome, definição, localização, parte, função ou associação direta). Resposta curta. Não use caso clínico, diagnóstico, conduta, diretriz, cálculo ou duas perguntas na mesma frase. Sem caso clínico NÃO significa sem contexto: o enunciado continua nomeando a doença, síndrome ou estrutura de que fala (ex.: "Na cólica biliar, quanto tempo dura a dor?", nunca "Quanto tempo dura a crise?").
    - INTERMEDIÁRIO: cobre UMA relação simples que a fonte explica (causa→efeito, estrutura→função ou comparação direta entre dois elementos). Não use vinheta clínica, diagnóstico diferencial, conduta, protocolo ou múltiplas etapas de raciocínio.
    - AVANÇADO: cobre a aplicação limitada de UM conceito já apresentado. Só use um contexto breve se ele estiver na própria fonte. Não peça diagnóstico diferencial, investigação em sequência, escolha terapêutica, gravidade, emergência, guideline, cálculo ou integração de três ou mais variáveis. É nível de graduação, NUNCA de residência.
    - Não force todos os níveis em cada seção: escolha o nível pedido e somente eleve a complexidade quando a fonte realmente oferecer base explícita.
@@ -1178,7 +1180,7 @@ METODOLOGIA OBRIGATÓRIA:
 1. Ignore cabeçalhos institucionais, sumários, numeração de páginas/slides, nomes de docentes ou títulos vazios.
 2. Divida o conteúdo nas suas seções temáticas conceituais reais.
 3. DIFICULDADE PEDIDA PELO ALUNO: ${difficultyInstructions}
-   - Iniciante = um fato explícito e direto, sem vinheta ou decisão clínica.
+   - Iniciante = um fato explícito e direto, sem vinheta ou decisão clínica, mas sempre nomeando a doença, síndrome ou estrutura de que trata.
    - Intermediário = uma relação simples causa→efeito, estrutura→função ou comparação direta, sem vinheta e sem conduta.
    - Avançado = aplicação limitada de um conceito explícito; não é prova de residência e não pode exigir diagnóstico diferencial, conduta, protocolos, cálculos ou várias etapas.
    - Retorne as questões na mesma ordem dessa sequência e registre o mesmo nível no campo nivel_dificuldade.
