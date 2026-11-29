@@ -35695,6 +35695,8 @@ ${textSample}
       if (!e.target.closest('#qzStudyMoreMenu') && !e.target.closest('[data-study-more-trigger="qz"]')) {
         closeStudyMoreOptions('qz');
       }
+      // Escolher uma opção fecha o menu (a ação já foi disparada pelo onclick).
+      if (e.target.closest('.study-menu-item')) closeStudyMoreOptions();
     });
 
     window.addEventListener('resize', () => closeStudyMoreOptions());

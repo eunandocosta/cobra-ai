@@ -12896,3 +12896,61 @@
    era um degradê ciano que destoava). */
 .btn-primary-action { background: var(--neon); box-shadow: 0 4px 18px var(--neon-glow); }
 .btn-primary-action:hover { background: var(--neon-hover); box-shadow: 0 6px 22px var(--neon-glow); filter: none; }
+
+/* Menu "Opções" de Flashcards/Quizzes: cartão compacto, ícones discretos e grupos */
+.dropdown-menu-list.study-more-menu {
+  min-width: 260px !important;
+  max-height: min(420px, calc(100vh - 140px));
+  padding: 6px;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-card);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+}
+:root[data-theme="light"] .dropdown-menu-list.study-more-menu { box-shadow: 0 14px 36px rgba(16, 40, 28, 0.14); }
+.dropdown-menu-list.study-more-menu.study-more-menu-floating { max-height: min(420px, calc(100vh - 24px)); }
+.study-menu-group-title {
+  padding: 8px 10px 4px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.study-menu-divider { height: 1px; margin: 4px 6px; background: var(--border); }
+.study-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.study-menu-item .study-menu-icon {
+  flex: 0 0 22px;
+  font-size: 19px;
+  color: var(--text-secondary);
+}
+.study-menu-item:hover,
+.study-menu-item:focus-visible { background: var(--neon-subtle); color: var(--neon); outline: none; }
+.study-menu-item:hover .study-menu-icon,
+.study-menu-item:focus-visible .study-menu-icon { color: var(--neon); }
+.study-menu-item.danger,
+.study-menu-item.danger .study-menu-icon { color: var(--danger); }
+.study-menu-item.danger:hover,
+.study-menu-item.danger:focus-visible { background: var(--danger-bg); color: var(--danger); }
+.study-menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 768px) {
+  .study-buttons-group > .dropdown-filter-container > .dropdown-menu-list.study-more-menu { max-height: 60vh; }
+}

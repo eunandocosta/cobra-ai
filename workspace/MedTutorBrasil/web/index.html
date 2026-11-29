@@ -32,7 +32,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <!-- Contingência de Storage para imagens de materiais; a chave é publicável. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261129-ux-v3">
+  <link rel="stylesheet" href="/styles.css?v=20261129-menu-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -782,28 +782,10 @@
                    <button class="btn-outline-action" id="fcStudyMoreButton" data-study-more-trigger="fc" onclick="toggleStudyMoreOptions('fc', event)" title="Mais ações e ferramentas da disciplina" aria-haspopup="menu" aria-controls="fcStudyMoreMenu" aria-expanded="false">
                      ⋮ Opções ▾
                    </button>
-                   <div class="dropdown-menu-list" id="fcStudyMoreMenu" style="right: 0; left: auto; min-width: 220px;">
-                     <div class="dropdown-item" onclick="openFlashcardPrintModal()">
-                       🖨️ Imprimir Flashcards
-                     </div>
-                     <div class="dropdown-item" onclick="if (document.getElementById('fcChangeDisciplineBtn')?.disabled) { showToast('Nenhum material vinculado a esta disciplina para mover'); } else { openChangeMaterialDisciplineModal(); }">
-                      🔄 Trocar Disciplina
-                    </div>
-                    <div class="dropdown-item" onclick="openActiveReadingDoc()">
-                       📖 Ler Apostila dos Slides
-                     </div>
-                     <div class="dropdown-item" onclick="auditCurrentSubjectRedundancy()">
-                       🛡️ Auditoria de Redundância
-                     </div>
-                     <div class="dropdown-item danger" onclick="confirmDeleteCurrentCard()">
-                       🗑️ Excluir este flashcard
-                     </div>
-                     <div class="dropdown-item danger" onclick="deleteSubjectAllMaterials(currentStudySubject)">
-                       🗑️ Excluir Conteúdos da Matéria
-                     </div>
-                     <div class="dropdown-item danger" onclick="deleteCurrentSubjectData()">
-                       🗑️ Excluir Todos os Dados da Matéria
-                     </div>
+                   <div class="dropdown-menu-list study-more-menu" role="menu" id="fcStudyMoreMenu" style="right: 0; left: auto; min-width: 220px;">
+                    <div class="study-menu-group-title">Material</div><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openFlashcardPrintModal()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">print</span><span class="study-menu-label">Imprimir flashcards</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openActiveReadingDoc()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">menu_book</span><span class="study-menu-label">Ler apostila dos slides</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="if (document.getElementById('fcChangeDisciplineBtn')?.disabled) { showToast('Nenhum material vinculado a esta disciplina para mover'); } else { openChangeMaterialDisciplineModal(); }"><span class="material-symbol-font study-menu-icon" aria-hidden="true">swap_horiz</span><span class="study-menu-label">Trocar disciplina</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="auditCurrentSubjectRedundancy()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">shield</span><span class="study-menu-label">Auditoria de redundância</span></button>
+                    <div class="study-menu-divider" role="separator"></div>
+                    <div class="study-menu-group-title">Excluir</div><button type="button" class="dropdown-item study-menu-item danger" role="menuitem" onclick="confirmDeleteCurrentCard()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">delete</span><span class="study-menu-label">Este flashcard</span></button><button type="button" class="dropdown-item study-menu-item danger" role="menuitem" onclick="deleteSubjectAllMaterials(currentStudySubject)"><span class="material-symbol-font study-menu-icon" aria-hidden="true">delete</span><span class="study-menu-label">Conteúdos da matéria</span></button><button type="button" class="dropdown-item study-menu-item danger" role="menuitem" onclick="deleteCurrentSubjectData()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">delete</span><span class="study-menu-label">Todos os dados da matéria</span></button>
                    </div>
                  </div>
                </div>
@@ -1067,37 +1049,12 @@
                   <button class="btn-outline-action" id="qzStudyMoreButton" data-study-more-trigger="qz" onclick="toggleStudyMoreOptions('qz', event)" title="Mais ações e ferramentas da disciplina" aria-haspopup="menu" aria-controls="qzStudyMoreMenu" aria-expanded="false">
                     ⋮ Opções ▾
                   </button>
-                  <div class="dropdown-menu-list" id="qzStudyMoreMenu" style="right: 0; left: auto; min-width: 230px;">
-                    <div class="dropdown-item" onclick="openQuizPrintModal()">
-                      🖨️ Imprimir Quiz (Prova/Lista)
-                    </div>
-                    <div class="dropdown-item" onclick="startGlobalSubjectQuiz()">
-                      🎲 Banco Global da Matéria
-                    </div>
-                    <div class="dropdown-item" onclick="toggleSuperQuestionsFilter('qz')">
-                      ⭐ Filtrar Super Questões (★)
-                    </div>
-                    <div class="dropdown-item" onclick="toggleMistakeNotebookFilter()">
-                      ❌ Caderno de Erros (refazer o que errei)
-                    </div>
-                    <div class="dropdown-item" onclick="openPvpChallengeModal()">
-                      ⚔️ Central de Desafios (PvP)
-                    </div>
-                    <div class="dropdown-item" onclick="if (document.getElementById('qzChangeDisciplineBtn')?.disabled) { showToast('Nenhum material vinculado a esta disciplina para mover'); } else { openChangeMaterialDisciplineModal(); }">
-                      🔄 Trocar Disciplina
-                    </div>
-                    <div class="dropdown-item" onclick="openActiveReadingDoc()">
-                      📖 Ler Apostila dos Slides
-                    </div>
-                    <div class="dropdown-item" onclick="auditCurrentSubjectRedundancy()">
-                      🛡️ Auditoria de Redundância
-                    </div>
-                    <div class="dropdown-item danger" onclick="deleteSubjectAllMaterials(currentStudySubject)">
-                      🗑️ Excluir Conteúdos da Matéria
-                    </div>
-                    <div class="dropdown-item danger" onclick="deleteCurrentSubjectData()">
-                      🗑️ Excluir Todos os Dados da Matéria
-                    </div>
+                  <div class="dropdown-menu-list study-more-menu" role="menu" id="qzStudyMoreMenu" style="right: 0; left: auto; min-width: 230px;">
+                    <div class="study-menu-group-title">Praticar</div><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="startGlobalSubjectQuiz()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">casino</span><span class="study-menu-label">Banco global da matéria</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="toggleSuperQuestionsFilter('qz')"><span class="material-symbol-font study-menu-icon" aria-hidden="true">star</span><span class="study-menu-label">Super questões (★)</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="toggleMistakeNotebookFilter()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">cancel</span><span class="study-menu-label">Caderno de erros</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openPvpChallengeModal()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">sports_martial_arts</span><span class="study-menu-label">Desafio PvP</span></button>
+                    <div class="study-menu-divider" role="separator"></div>
+                    <div class="study-menu-group-title">Material</div><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openQuizPrintModal()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">print</span><span class="study-menu-label">Imprimir quiz (prova/lista)</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openActiveReadingDoc()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">menu_book</span><span class="study-menu-label">Ler apostila dos slides</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="if (document.getElementById('qzChangeDisciplineBtn')?.disabled) { showToast('Nenhum material vinculado a esta disciplina para mover'); } else { openChangeMaterialDisciplineModal(); }"><span class="material-symbol-font study-menu-icon" aria-hidden="true">swap_horiz</span><span class="study-menu-label">Trocar disciplina</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="auditCurrentSubjectRedundancy()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">shield</span><span class="study-menu-label">Auditoria de redundância</span></button>
+                    <div class="study-menu-divider" role="separator"></div>
+                    <div class="study-menu-group-title">Excluir</div><button type="button" class="dropdown-item study-menu-item danger" role="menuitem" onclick="deleteSubjectAllMaterials(currentStudySubject)"><span class="material-symbol-font study-menu-icon" aria-hidden="true">delete</span><span class="study-menu-label">Conteúdos da matéria</span></button><button type="button" class="dropdown-item study-menu-item danger" role="menuitem" onclick="deleteCurrentSubjectData()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">delete</span><span class="study-menu-label">Todos os dados da matéria</span></button>
                   </div>
                 </div>
               </div>
@@ -4319,14 +4276,14 @@
   <!-- =========================================================
        JAVASCRIPT: TEMA, SIMILARIDADE LOCAL, WAZE & DRIVE
        ========================================================= -->
-  <script defer src="/academic-report-renderer.js?v=20261129-ux-v3"></script>
+  <script defer src="/academic-report-renderer.js?v=20261129-menu-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
-  <script defer src="/admin-image-repair.js?v=20261129-ux-v3"></script>
+  <script defer src="/admin-image-repair.js?v=20261129-menu-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261006-linear-level-curve-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261024-frames-v1"></script>
-  <script defer src="/app.min.js?v=20261129-ux-v3"></script>
+  <script defer src="/app.min.js?v=20261129-menu-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
