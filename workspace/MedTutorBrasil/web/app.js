@@ -1383,6 +1383,49 @@
       try { localStorage.setItem(`medtutor_firestore_sync_${scope}_${uid}`, JSON.stringify(registry)); } catch (error) {}
     }
 
+    // Registro de aulas excluídas ("lápides"). Fica no aparelho e no perfil da
+    // nuvem (campo materiais_excluidos), para que uma cópia antiga guardada em
+    // outro aparelho ou uma exclusão que falhou na nuvem não traga a aula de volta.
+    const MATERIAL_TOMBSTONE_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
+
+    function getMaterialTombstones(uid) {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(`medtutor_materiais_excluidos_${uid}`) || '{}');
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch (error) { return {}; }
+    }
+
+    function saveMaterialTombstones(uid, tombstones) {
+      const cutoff = Date.now() - MATERIAL_TOMBSTONE_MAX_AGE_MS;
+      const kept = {};
+      Object.entries(tombstones || {}).forEach(([id, at]) => {
+        const time = Date.parse(at);
+        if (id && (!Number.isFinite(time) || time >= cutoff)) kept[id] = String(at || '');
+      });
+      try { localStorage.setItem(`medtutor_materiais_excluidos_${uid}`, JSON.stringify(kept)); } catch (error) {}
+      return kept;
+    }
+
+    function mergeMaterialTombstones(uid, remoteTombstones) {
+      const local = getMaterialTombstones(uid);
+      if (remoteTombstones && typeof remoteTombstones === 'object') {
+        Object.entries(remoteTombstones).forEach(([id, at]) => {
+          if (id && !local[id]) local[id] = typeof at === 'string' ? at : new Date().toISOString();
+        });
+      }
+      return saveMaterialTombstones(uid, local);
+    }
+
+    function isMaterialTombstoned(tombstones, material) {
+      const id = typeof material === 'string' ? material : material?.id;
+      return !!(id && tombstones && Object.prototype.hasOwnProperty.call(tombstones, id));
+    }
+
+    function withoutTombstonedMaterials(list, tombstones) {
+      if (!Array.isArray(list)) return list;
+      return list.filter(material => !isMaterialTombstoned(tombstones, material));
+    }
+
     function mergeChatMessageHistory(localMessages, cloudMessages) {
       const byId = new Map();
       [...(Array.isArray(localMessages) ? localMessages : []), ...(Array.isArray(cloudMessages) ? cloudMessages : [])]
@@ -1763,7 +1806,27 @@
         return snapshot.docs.map(doc => String(doc.data()?.texto || '')).join('');
       },
 
-      async deleteMaterialDocumentAndChunks(docRef) {
+      // Guarda a lápide antes de apagar: se a exclusão na nuvem falhar no
+      // meio, a próxima abertura do app termina o serviço em vez de restaurar.
+      async recordMaterialTombstones(ids) {
+        const uid = this.getUserId();
+        const clean = [...new Set((Array.isArray(ids) ? ids : [ids]).map(id => String(id || '')).filter(Boolean))];
+        if (!uid || !clean.length) return;
+        const now = new Date().toISOString();
+        const local = getMaterialTombstones(uid);
+        const patch = {};
+        clean.forEach(id => { local[id] = now; patch[id] = now; });
+        saveMaterialTombstones(uid, local);
+        const registry = getFirestoreSyncRegistry(uid, 'materiais');
+        clean.forEach(id => { delete registry[id]; });
+        saveFirestoreSyncRegistry(uid, 'materiais', registry);
+        if (firestoreDb && this.hasAuthenticatedCloudSession(uid)) {
+          await firestoreDb.collection('users').doc(uid).set({ materiais_excluidos: patch }, { merge: true });
+        }
+      },
+
+      async deleteMaterialDocumentAndChunks(docRef, options = {}) {
+        if (!options.skipTombstone) await this.recordMaterialTombstones([docRef.id]);
         const chunks = await docRef.collection('conteudo_chunks').get();
         const refs = chunks.docs.map(doc => doc.ref);
         refs.push(docRef);
@@ -1970,8 +2033,9 @@
         const uid = this.getUserId();
         if (!firestoreDb || !this.hasAuthenticatedCloudSession(uid)) return 0;
         const registry = getFirestoreSyncRegistry(uid, 'materiais');
+        const tombstones = getMaterialTombstones(uid);
         const candidates = (Array.isArray(chatDriveMaterials) ? chatDriveMaterials : [])
-          .filter(material => material?.id && !registry[material.id]);
+          .filter(material => material?.id && !registry[material.id] && !isMaterialTombstoned(tombstones, material));
         if (!candidates.length) return 0;
         const colRef = firestoreDb.collection('users').doc(uid).collection('materiais_estudo');
         let sent = 0;
@@ -2051,8 +2115,10 @@
         try {
           const colRef = firestoreDb.collection('users').doc(uid).collection('materiais_estudo');
           const registry = getFirestoreSyncRegistry(uid, 'materiais');
+          const tombstones = getMaterialTombstones(uid);
           let changedCount = 0;
           for (const mat of materialsArray) {
+            if (isMaterialTombstoned(tombstones, mat)) continue;
             const docId = mat.id || ('mat_' + Math.random().toString(36).substring(2, 9));
             const markdown = String(mat.markdownText || mat.conteudo_md || mat.text || '');
             const fingerprint = materialFirestoreFingerprint(mat, markdown);
@@ -2189,7 +2255,8 @@
       async saveMaterialsAiOrder(materials) {
         const uid = this.getUserId();
         if (!firestoreDb || !this.hasAuthenticatedCloudSession(uid)) return 0;
-        const items = (Array.isArray(materials) ? materials : []).filter(material => material?.id && material.ordem_ia);
+        const tombstones = getMaterialTombstones(uid);
+        const items = (Array.isArray(materials) ? materials : []).filter(material => material?.id && material.ordem_ia && !isMaterialTombstoned(tombstones, material));
         if (!items.length) return 0;
         const colRef = firestoreDb.collection('users').doc(uid).collection('materiais_estudo');
         for (let start = 0; start < items.length; start += 400) {
@@ -2293,8 +2360,14 @@
             await this.markCloudDataRevision(uid);
             console.log('[Firestore] Material excluído com segurança do Firestore:', targetId, targetName);
           } catch (e) {
-            console.warn('[Firestore] Erro ao excluir material do Firestore:', e);
+            console.warn('[Firestore] Erro ao excluir material do Firestore (a lápide local conclui na próxima abertura):', e);
           }
+        } else {
+          // Sem sessão na nuvem agora: a lápide local impede que a aula volte
+          // e é enviada ao perfil na próxima abertura com sessão.
+          const local = getMaterialTombstones(uid);
+          local[targetId] = new Date().toISOString();
+          saveMaterialTombstones(uid, local);
         }
       },
 
@@ -3103,7 +3176,7 @@
           ]);
           hasLocalMaterialsCache = hasLocalMaterialsCache || (Array.isArray(loadedMaterials) && loadedMaterials.length > 0);
           if (Array.isArray(loadedMaterials) && loadedMaterials.length > 0) {
-            chatDriveMaterials = mergeStudyMaterialsPreservingContent(loadedMaterials);
+            chatDriveMaterials = withoutTombstonedMaterials(mergeStudyMaterialsPreservingContent(loadedMaterials), getMaterialTombstones(uid));
           }
 
           const sanitizedCurriculum = sanitizeSavedCurriculum(loadedCurriculum);
@@ -3162,6 +3235,19 @@
               || (remoteRevision && remoteRevision !== localRevision)
               || !chatsCacheHydrated
               || (!materialsCacheHydrated && !hasLocalMaterialsCache);
+            const remoteTombstones = userDoc.data()?.materiais_excluidos || {};
+            const materialTombstones = mergeMaterialTombstones(uid, remoteTombstones);
+            const unsentTombstones = Object.keys(materialTombstones).filter(id => !remoteTombstones[id]);
+            if (unsentTombstones.length) {
+              this.recordMaterialTombstones(unsentTombstones)
+                .catch(error => console.warn('[Firestore] Lápides de aulas excluídas não enviadas:', error));
+            }
+            const beforeTombstoneFilter = Array.isArray(chatDriveMaterials) ? chatDriveMaterials.length : 0;
+            chatDriveMaterials = withoutTombstonedMaterials(chatDriveMaterials, materialTombstones);
+            if (Array.isArray(chatDriveMaterials) && chatDriveMaterials.length < beforeTombstoneFilter) {
+              console.info(`[Firestore] ${beforeTombstoneFilter - chatDriveMaterials.length} aula(s) excluída(s) em outro aparelho removida(s) desta cópia local.`);
+              MedTutorLocalDB.set('materials', uid, chatDriveMaterials).catch(() => {});
+            }
             if (userDoc.exists) {
               MedTutorAuthService.userProfile = userDoc.data();
               if (typeof hydrateExamPlanFromProfile === 'function') hydrateExamPlanFromProfile(MedTutorAuthService.userProfile);
@@ -3184,8 +3270,13 @@
             let materialCacheHydratedSuccessfully = matsSnap.empty;
             if (!matsSnap.empty) {
               const cloudMats = [];
+              const ghostRefs = [];
               for (let index = 0; index < matsSnap.docs.length; index += 1) {
                 const doc = matsSnap.docs[index];
+                if (isMaterialTombstoned(materialTombstones, doc.id)) {
+                  ghostRefs.push(doc.ref);
+                  continue;
+                }
                 const material = { ...doc.data(), id: doc.id };
                 // Não lê todos os chunks durante a abertura. Se já existir uma
                 // cópia completa no IndexedDB, ela é reutilizada; caso contrário,
@@ -3233,8 +3324,19 @@
                 cloudMats.push(normalized);
                 if ((index + 1) % 50 === 0) await yieldToBrowser();
               }
+              if (ghostRefs.length) {
+                // Aulas excluídas que ainda estavam na nuvem (exclusão que falhou
+                // ou foi regravada por uma cópia antiga): conclui a exclusão.
+                console.info(`[Firestore] Concluindo a exclusão de ${ghostRefs.length} aula(s) que voltaram à nuvem.`);
+                (async () => {
+                  for (const ref of ghostRefs) {
+                    try { await this.deleteMaterialDocumentAndChunks(ref, { skipTombstone: true }); }
+                    catch (error) { console.warn('[Firestore] Não foi possível concluir a exclusão de', ref.id, error); }
+                  }
+                })();
+              }
               if (cloudMats.length > 0) {
-                chatDriveMaterials = mergeStudyMaterialsPreservingContent(chatDriveMaterials, cloudMats);
+                chatDriveMaterials = mergeStudyMaterialsPreservingContent(withoutTombstonedMaterials(chatDriveMaterials, materialTombstones), cloudMats);
                 const materialCacheSaved = await MedTutorLocalDB.set('materials', uid, chatDriveMaterials);
                 materialCacheHydratedSuccessfully = materialCacheSaved || hasLocalMaterialsCache;
                 console.info(`[Firestore] ${cloudMats.length} material(is) recebido(s) da nuvem e unido(s) com a cópia local sem perdas.`);
@@ -27981,7 +28083,9 @@ ${rawText}`;
       if (firestoreDb && uid && MedTutorFirebaseService.hasAuthenticatedCloudSession?.(uid)) {
         const colRef = firestoreDb.collection('users').doc(uid).collection('materiais_estudo');
         const batch = firestoreDb.batch();
-        applied.forEach(mat => batch.set(colRef.doc(mat.id), { nome: mat.name, atualizadoEm: new Date().toISOString() }, { merge: true }));
+        const tombstones = getMaterialTombstones(uid);
+        applied.filter(mat => !isMaterialTombstoned(tombstones, mat))
+          .forEach(mat => batch.set(colRef.doc(mat.id), { nome: mat.name, atualizadoEm: new Date().toISOString() }, { merge: true }));
         await batch.commit();
         const registry = getFirestoreSyncRegistry(uid, 'materiais');
         applied.forEach(mat => {
