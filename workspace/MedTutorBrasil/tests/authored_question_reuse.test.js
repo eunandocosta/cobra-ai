@@ -11,6 +11,7 @@ const quizzesService = require('../src/modules/quizzes/quizzes.service');
   const originalGetModel = GoogleGenerativeAI.prototype.getGenerativeModel;
   const sourceLine = 'Questão 1: No caso 1, qual estrutura anatômica conduz as fibras da coluna dorsal até o bulbo?';
   let mockQuestions;
+  let mockRewrite = null;
   const makeQuestion = (question, sourceIndex, origin, answer) => ({
     pergunta: question,
     alternativas: [answer, 'Alternativa incorreta A', 'Alternativa incorreta B', 'Alternativa incorreta C'],
@@ -37,7 +38,9 @@ const quizzesService = require('../src/modules/quizzes/quizzes.service');
     process.env.MODEL_QUIZ = 'gemini-test-quiz';
     GoogleGenerativeAI.prototype.getGenerativeModel = function () {
       return {
-        generateContent: async () => ({ response: { text: () => JSON.stringify(mockQuestions) } })
+        generateContent: async prompt => ({ response: { text: () => JSON.stringify(
+          mockRewrite && String(prompt).includes('Reescreva SOMENTE') ? mockRewrite : mockQuestions
+        ) } })
       };
     };
 
@@ -81,6 +84,8 @@ const quizzesService = require('../src/modules/quizzes/quizzes.service');
       { ...makeQuestion('Qual glândula produz secreção holócrina, conforme a Figura 2?', 0, 'inspirada_na_fonte', 'Glândula sebácea'), evidencia_fonte: 'As glândulas sebáceas produzem secreção holócrina.' },
       makeQuestion('Qual estrutura está indicada na Figura 2?', 0, 'inspirada_na_fonte', 'Estrutura visual')
     ];
+    // Sem cortes: a IA reescreve a pergunta inteira sem a figura; o código não apaga pedaços.
+    mockRewrite = { reescritas: [{ indice: 0, pergunta: 'Qual glândula anexa da pele é responsável pela produção de secreção holócrina?' }] };
     const visualReferenceQuestions = await quizzesService.generateQuestions({
       materialText: 'As glândulas sebáceas produzem secreção holócrina.',
       quantidade: 2,
@@ -88,7 +93,8 @@ const quizzesService = require('../src/modules/quizzes/quizzes.service');
       difficulty: 'balanced'
     });
     assert.strictEqual(visualReferenceQuestions.length, 1, 'A questão impossível deve ser descartada sem eliminar as demais');
-    assert.strictEqual(visualReferenceQuestions[0].question, 'Qual glândula produz secreção holócrina?');
+    assert.strictEqual(visualReferenceQuestions[0].question, 'Qual glândula anexa da pele é responsável pela produção de secreção holócrina?', 'A pergunta com figura volta reescrita por inteiro');
+    mockRewrite = null;
     assert(!/Figura\s*2/i.test(visualReferenceQuestions[0].question), 'A referência à figura ausente deve sair do enunciado');
     console.log('  [PASS] Referência a figura removida quando o enunciado continua completo');
     console.log('  [PASS] Questão dependente exclusivamente de figura é descartada individualmente');

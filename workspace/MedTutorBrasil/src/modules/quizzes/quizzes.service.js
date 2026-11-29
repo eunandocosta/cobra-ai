@@ -2,8 +2,10 @@ const { GoogleGenerativeAI, SchemaType } = require('@google/generative-ai');
 const crypto = require('crypto');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
 const { GENERAL_FLASH_MODELS, generateContentWithFallback } = require('../../shared/gemini-model-fallback');
-const { removeUnsupportedVisualLocator } = require('./visual-reference.guard');
-const { rewriteVagueQuestionStems } = require('./vague-stem.rewrite');
+const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('./visual-reference.guard');
+const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument } = require('./vague-stem.rewrite');
+const { repairPdfLigatures } = require('./pdf-ligature.repair');
+const { balanceAlternativeLengths } = require('./alternatives-balance');
 
 function questionTokenSet(value) {
   return new Set(String(value || '')
@@ -227,31 +229,60 @@ function sanitizeTopicName(candidate, fallback) {
 // referência didática mais fiel que um tema solto: preservamos o foco e a redação
 // quando a resposta puder ser comprovada no conteúdo, sem transformar alternativas
 // ou comandos de múltipla escolha no enunciado compartilhado.
+const QUESTION_OPENING = /^(?:qual|quais|como|por\s?que|o\s+que|quando|onde|quanto|quantos|quantas|descreva|explique|cite|defina|justifique|compare|diferencie|identifique|relacione)\b/i;
+
 function extractAuthoredQuestionsFromMaterial(value, limit = 100) {
   const lines = String(value || '').replace(/\r/g, '').split('\n')
     .map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const questions = [];
   const startsQuestion = /^(?:(?:quest[aã]o|pergunta|exerc[ií]cio|caso)\s*\d*\s*[:.)-]*|\d{1,3}\s*[.)-])\s*/i;
   const isContinuation = /^(?:[A-E]\s*[.)-]|(?:gabarito|resposta)\s*[:.)-])/i;
+  let consumedUntil = -1;
 
   for (let index = 0; index < lines.length && questions.length < limit; index++) {
     const line = lines[index];
     if (!isAuthoredQuestionCandidate(line)) continue;
-
+    // Quebra de linha do PDF no meio da pergunta: se a linha anterior não fechou a
+    // frase e esta não abre uma questão, ela é o fim de outra pergunta
+    // ("Protrombínico (CCP)?"). A pergunta inteira é recuperada pelos rótulos abaixo.
+    const previous = lines[index - 1] || '';
+    const opensQuestion = startsQuestion.test(line) || QUESTION_OPENING.test(line);
+    if (index <= consumedUntil || (previous && !/[.?!:;)\]"”]\s*$/.test(previous) && !opensQuestion)) continue;
     let candidate = line;
     for (let next = index + 1; next < lines.length && next <= index + 5; next++) {
       const continuation = lines[next];
       if (startsQuestion.test(continuation) && isAuthoredQuestionCandidate(continuation)) break;
       if (!isContinuation.test(continuation) && candidate.includes('?')) break;
       candidate = `${candidate} ${continuation}`;
+      consumedUntil = next;
     }
     candidate = candidate.replace(/\s+/g, ' ').trim();
     if (candidate.length < 20 || !isAuthoredQuestionCandidate(candidate)) continue;
     if (!questions.some(existing => areAuthoredQuestionsEquivalent(existing, candidate))) questions.push(candidate);
   }
+  // Perguntas rotuladas ("Pergunta de recordação: ...?") podem começar no meio de
+  // uma linha e quebrar em várias; lidas no texto corrido, saem inteiras.
+  const flat = lines.join(' ');
+  const labelPattern = /(?:^|[\s.?!])((?:quest[aã]o|pergunta|exerc[ií]cio)(?:\s+(?:de|para)\s+[\p{L}\/\- ]{2,40}?)?\s*\d*\s*[:–—-]\s*)(\p{Lu}[^?]{15,600}\?)/giu;
+  for (const match of flat.matchAll(labelPattern)) {
+    if (questions.length >= limit) break;
+    // Guarda o rótulo no texto-fonte (auditoria); buildReusedQuestionStem o retira do enunciado.
+    const candidate = `${match[1]}${match[2]}`.replace(/\s+/g, ' ').trim();
+    if (!isAuthoredQuestionCandidate(candidate)) continue;
+    const tail = match[2].replace(/\s+/g, ' ').trim().slice(-40);
+    const sameIndex = questions.findIndex(existing => areAuthoredQuestionsEquivalent(existing, candidate)
+      || buildReusedQuestionStem(existing).endsWith(tail));
+    // Já extraída inteira (com alternativas e gabarito), fica como está; se a versão
+    // por linhas era só um pedaço da pergunta, a versão rotulada a substitui.
+    if (sameIndex >= 0) {
+      if (buildReusedQuestionStem(questions[sameIndex]).length < buildReusedQuestionStem(candidate).length) questions[sameIndex] = candidate;
+    } else questions.push(candidate);
+  }
   // Alguns extratores de PDF entregam uma aula inteira em uma única linha. Nesse
   // caso, a interrogação ainda é um sinal útil para recuperar a questão original.
-  const inlineQuestions = String(value || '').replace(/\s+/g, ' ').match(/[^?]{20,6000}\?/g) || [];
+  // Só vale para esse caso: em texto com linhas, o trecho até a "?" anterior pega
+  // pedaços de parágrafo ("Resposta comentada: ...?") e não uma pergunta.
+  const inlineQuestions = lines.length <= 3 ? (String(value || '').replace(/\s+/g, ' ').match(/[^?]{20,6000}\?/g) || []) : [];
   inlineQuestions.forEach(candidate => {
     const normalized = candidate.replace(/\s+/g, ' ').trim();
     if (questions.length < limit && isAuthoredQuestionCandidate(normalized) && !questions.some(existing => areAuthoredQuestionsEquivalent(existing, normalized))) {
@@ -259,6 +290,13 @@ function extractAuthoredQuestionsFromMaterial(value, limit = 100) {
     }
   });
   return questions;
+}
+
+// Rótulos de estudo ("Pergunta de recordação:", "Pergunta de comparação/consequência:",
+// "Questão 3 -") organizam o material, mas não fazem parte da pergunta.
+const EDITORIAL_LABEL = /^\s*(?:quest[aã]o|pergunta|exerc[ií]cio)(?:\s+(?:de|para)\s+[\p{L}\/\- ]{2,40}?)?\s*\d*\s*[:.)\-–—]+\s*/iu;
+function stripEditorialLabel(value) {
+  return String(value || '').replace(EDITORIAL_LABEL, '').trim();
 }
 
 // O mesmo enunciado é usado no Quiz (com opções) e no Flashcard (sem opções).
@@ -269,6 +307,8 @@ function sanitizeSharedQuestionStem(value) {
     .replace(/(?:^|\s)(?:assinale|marque|selecione|indique)\s+(?:a\s+)?alternativa\s+(?:correta|mais correta|adequada|incorreta)[,:;]?\s*/gi, ' ')
     .replace(/(?:^|\n)\s*(?:\[\s*\]\s*)?[A-D][).:\-]\s*[^\n]+/gim, '')
     .replace(/\s+/g, ' ')
+    .trim()
+    .replace(EDITORIAL_LABEL, '')
     .trim();
 }
 
@@ -287,9 +327,7 @@ function buildReusedQuestionStem(value) {
     stem = original.slice(0, questionEnd + 1).trim();
   }
 
-  return sanitizeSharedQuestionStem(stem)
-    .replace(/^(?:quest[aã]o|pergunta|exerc[ií]cio)\s*\d*\s*[:.)\-]+\s*/i, '')
-    .trim();
+  return stripEditorialLabel(sanitizeSharedQuestionStem(stem));
 }
 
 function addCaseContextToQuestion(question, materialText) {
@@ -340,6 +378,14 @@ function extractAuthoredQuestionStructure(value) {
   };
 }
 
+// "Um paciente de 56 anos ... com quantos dias de evolução?": a resposta é um dado
+// do caso do material, não um conceito médico.
+function asksCaseOnlyDatum(stem) {
+  const clean = String(stem || '');
+  return /\b\d{1,3}\s*anos\b/i.test(clean)
+    && /\b(?:com\s+quant[oa]s|h[aá]\s+quanto\s+tempo|quant[oa]s\s+(?:dias|horas|semanas|meses|anos)|qual\s+(?:era|[eé])\s+(?:a|o)\s+(?:idade|valor|press[aã]o|frequ[eê]ncia|temperatura))\b/i.test(clean);
+}
+
 function isSharedQuestionStemValid(stem) {
   const clean = String(stem || '').trim();
   if (clean.length < 18) return false;
@@ -347,6 +393,8 @@ function isSharedQuestionStemValid(stem) {
   if (/\b(alternativa|opções?|assinale|marque|selecione)\b/i.test(clean)) return false;
   if (/\b(definid[oa] na aula|tema (?:cl[ií]nico )?principal da aula|da disciplina de|na aula de|no slide|na apostila|no material de estudo|conforme a aula|ministrad[oa] na aula|abordad[oa] na aula)\b/i.test(clean)) return false;
   if (/\b(?:no|do|na|da|segundo|conforme|mencionad[oa]\s+no)\s+caso\s*\d*\b/i.test(clean)) return false;
+  if (referencesSourceDocument(clean)) return false;
+  if (asksCaseOnlyDatum(clean)) return false;
   if (/\bqual\s+(?:[eé]\s+)?(?:a\s+)?idade\s+(?:do|da|de|dos|das)?\s*paciente\b/i.test(clean)) return false;
   if (/\bqual\s+[eé]\s+a\s+idade\b/i.test(clean)) return false;
   return true;
@@ -361,7 +409,9 @@ function hasUnresolvedQuestionContext(stem) {
   const startsWithUnresolvedPronoun = /^\s*(?:ela|ele|elas|eles|essa|esse|essas|esses|aquela|aquele|aquelas|aqueles|isso|isto)\b/i.test(clean);
   const whyContrast = /\bpor que\b[\s\S]{0,100}\be n[aã]o\b[\s\S]{1,80}\?/i.test(clean);
   const domainAnchor = /\b(?:SUS|sa[uú]de|sistema|modelo|organiza[cç][aã]o|aten[cç][aã]o|assist[eê]ncia|servi[cç]o|pol[ií]tica|paciente|doen[cç]a|mecanismo|estrutura|anatomia|fisiologia|tratamento|diagn[oó]stico|conduta|cirurgia|f[aá]rmaco|medicamento|terapia)\b/i.test(clean);
-  return addressesStudent || startsWithUnresolvedPronoun || (whyContrast && !domainAnchor);
+  // "Quanto tempo dura cada crise após a alimentação?": fala de uma crise/dor/quadro
+  // sem nunca dizer de qual doença. Chega aqui só se a reescrita não resolveu.
+  return addressesStudent || startsWithUnresolvedPronoun || (whyContrast && !domainAnchor) || lacksClinicalAnchor(clean);
 }
 
 function buildSafeFlashcardTitle(title, correctAnswer) {
@@ -492,7 +542,7 @@ const questionsSchema = {
       },
       alternativas: {
         type: SchemaType.ARRAY,
-        description: "Exatamente 4 opções de resposta técnicas e diretas, sem 'A)', 'B)'",
+        description: "Exatamente 4 opções de resposta técnicas e diretas, sem 'A)', 'B)', todas com extensão e nível de detalhe parecidos (a correta não pode ser a mais longa)",
         items: { type: SchemaType.STRING }
       },
       gabarito: {
@@ -663,9 +713,9 @@ DIRETRIZES FUNDAMENTAIS DE LEITURA E GERAÇÃO POR SEÇÕES:
    - IGNORE categoricamente cabeçalhos de universidade, sumários, índices, numeração de páginas/slides, nomes de docentes, datas, referências bibliográficas ou títulos vazios.
 
 2. ESCALA PEDAGÓGICA DE GRADUAÇÃO (OBRIGATÓRIA):
-   - INICIANTE: cobre UM único fato declarado de forma explícita (nome, definição, localização, parte, função ou associação direta). Resposta curta. Não use caso clínico, diagnóstico, conduta, diretriz, cálculo ou duas perguntas na mesma frase.
+   - INICIANTE: cobre UM único fato declarado de forma explícita (nome, definição, localização, parte, função ou associação direta). Resposta curta. Não use caso clínico, diagnóstico, conduta, diretriz, cálculo ou duas perguntas na mesma frase. Sem caso clínico NÃO significa sem contexto: o enunciado continua nomeando a doença, síndrome ou estrutura de que fala (ex.: "Na cólica biliar, quanto tempo dura a dor?", nunca "Quanto tempo dura a crise?").
    - INTERMEDIÁRIO: cobre UMA relação simples que a fonte explica (causa→efeito, estrutura→função ou comparação direta entre dois elementos). Não use vinheta clínica, diagnóstico diferencial, conduta, protocolo ou múltiplas etapas de raciocínio.
-   - AVANÇADO: cobre a aplicação limitada de UM conceito já apresentado. Só use um contexto breve se ele estiver na própria fonte. Não peça diagnóstico diferencial, investigação em sequência, escolha terapêutica, gravidade, emergência, guideline, cálculo ou integração de três ou mais variáveis. É nível de graduação, NUNCA de residência.
+   - AVANÇADO: cobre a aplicação limitada de UM conceito já apresentado. Só use um contexto breve se ele estiver na própria fonte. Não peça diagnóstico diferencial, investigação em sequência, escolha terapêutica, gravidade, emergência, guideline, cálculo ou integração de três ou mais variáveis. É nível de graduação, NUNCA de residência. Avançado NÃO é definição nem lista para decorar: o aluno precisa usar o conceito numa situação descrita no enunciado (ex.: "Durante a palpação, o paciente interrompe a inspiração ao comprimir o hipocôndrio direito. Que estrutura inflamada explica esse achado?" em vez de "Qual é a definição do sinal de Murphy?").
    - Não force todos os níveis em cada seção: escolha o nível pedido e somente eleve a complexidade quando a fonte realmente oferecer base explícita.
 
 3. PULAR QUESTÕES JÁ EXISTENTES NO DECK:
@@ -684,7 +734,7 @@ DIRETRIZES FUNDAMENTAIS DE LEITURA E GERAÇÃO POR SEÇÕES:
 11. ALTA QUALIDADE DOS DISTRATORES MÉDICOS:
     - Todas as 4 alternativas (1 correta e 3 distratores) devem pertencer rigorosamente ao mesmo universo anatomofisiológico ou clínico do tema.
     - É EXPRESSAMENTE PROIBIDO criar distratores ingênuos, caricatos ou absurdos (ex.: em questão sobre exame de líquor, NUNCA use 'eletroencefalograma' ou 'biópsia de nervo'; use alternativas e diagnósticos diferenciais reais do contexto neurológico).
-    - As 4 alternativas devem ter extensão, formato e refinamento técnico homogêneos.
+    - As 4 alternativas devem ter extensão, formato e refinamento técnico homogêneos. A correta NÃO pode ser a mais longa nem a mais detalhada: escreva os distratores com o mesmo número aproximado de palavras e o mesmo nível de detalhe (mecanismo, número, termo técnico) da correta.
 12. ANCORAGEM CLÍNICA NOS CASOS DO MATERIAL (REGRAS ANTI-DECOREBA):
     - Se o material contiver relatos de pacientes ou vinhetas clínicas, descreva os achados médicos relevantes diretamente no enunciado (ex.: "Um paciente apresenta perda progressiva do campo visual bitemporal...").
     - É EXPRESSAMENTE PROIBIDO perguntar a idade exata, o sexo, a profissão ou a numeração do caso isoladamente (ex.: NUNCA pergunte "Qual é a idade do paciente no Caso 2?", "Qual a profissão do paciente?"). A pergunta DEVE cobrar raciocínio médico (etiologia, fisiopatologia, diagnóstico diferencial, exame de escolha ou conduta).
@@ -1006,7 +1056,9 @@ ${source}`;
       payload.body
     ].filter(c => typeof c === 'string' && c.trim().length > 0);
     candidates.sort((a, b) => b.length - a.length);
-    const materialText = candidates[0] || '';
+    // Corrige ligaduras "fi" perdidas na extração do PDF antes de tudo, para que
+    // prompt, evidência e questões reaproveitadas usem o mesmo texto limpo.
+    const materialText = repairPdfLigatures(candidates[0] || '');
 
     const quantidade = payload.quantidade || payload.amount || payload.total || 5;
     const requestedDifficulty = ['iniciante', 'intermediario', 'avancado', 'super_dificil'].includes(payload.difficulty)
@@ -1063,6 +1115,16 @@ ${source}`;
 
     if (!materialText || materialText.trim().length < 20) {
       throw new Error("O texto fornecido para a IA está vazio ou é excessivamente curto.");
+    }
+    // A aula sem texto chega como o aviso "O relatório não foi emitido porque o
+    // Firestore não possui texto clínico válido...". Não há conteúdo médico para
+    // gerar perguntas; antes o modelo inventava perguntas sobre o próprio aviso.
+    if (materialText.length < 2000 && /relat[oó]rio n[aã]o foi emitido|n[aã]o possui texto cl[ií]nico v[aá]lido|sem relat[oó]rio\s*:/i.test(materialText)) {
+      const emptyError = new Error("Esta aula não tem texto clínico importado. Reimporte o arquivo original antes de gerar questões.");
+      emptyError.statusCode = 422;
+      emptyError.code = 'QUIZ-MATERIAL-WITHOUT-TEXT';
+      emptyError.retryable = false;
+      throw emptyError;
     }
     const parsedTotal = Number(quantidade);
     const requestedTotal = Number.isSafeInteger(parsedTotal) && parsedTotal > 0 ? parsedTotal : 5;
@@ -1178,9 +1240,9 @@ METODOLOGIA OBRIGATÓRIA:
 1. Ignore cabeçalhos institucionais, sumários, numeração de páginas/slides, nomes de docentes ou títulos vazios.
 2. Divida o conteúdo nas suas seções temáticas conceituais reais.
 3. DIFICULDADE PEDIDA PELO ALUNO: ${difficultyInstructions}
-   - Iniciante = um fato explícito e direto, sem vinheta ou decisão clínica.
+   - Iniciante = um fato explícito e direto, sem vinheta ou decisão clínica, mas sempre nomeando a doença, síndrome ou estrutura de que trata.
    - Intermediário = uma relação simples causa→efeito, estrutura→função ou comparação direta, sem vinheta e sem conduta.
-   - Avançado = aplicação limitada de um conceito explícito; não é prova de residência e não pode exigir diagnóstico diferencial, conduta, protocolos, cálculos ou várias etapas.
+   - Avançado = aplicação limitada de um conceito explícito a uma situação descrita no próprio enunciado; não é definição nem lista para decorar, não é prova de residência e não pode exigir diagnóstico diferencial, conduta, protocolos, cálculos ou várias etapas.
    - Retorne as questões na mesma ordem dessa sequência e registre o mesmo nível no campo nivel_dificuldade.
 4. Cada enunciado deve cobrar somente UM objetivo de aprendizagem e ter uma resposta principal inequívoca.
 5. Não repita questões do deck. Exceção: questões autorais listadas como PENDENTE são obrigatórias e devem ser reaproveitadas integralmente; não as descarte por semelhança de resposta. Questões marcadas como JÁ NO DECK servem para evitar redundância e inspirar abordagens diferentes.
@@ -1228,13 +1290,19 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       const responseText = result.response.text();
       const questoesBrutas = JSON.parse(responseText);
       // Enunciados genéricos são reescritos antes da validação (em vez de descartados).
-      const questoes = await rewriteVagueQuestionStems(questoesBrutas, {
+      const questoesReescritas = await rewriteVagueQuestionStems(questoesBrutas, {
         genAI,
         materialText,
         subject: payload.subject || payload.disciplina || payload.targetSubject || '',
         modelOptions: { generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } },
         generateWithFallback: (ai, options, prompt) => generateContentWithFallback(ai, options, prompt, GENERAL_FLASH_MODELS, (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload))),
         validators: { isValidStem: isSharedQuestionStemValid, hasUnresolvedContext: hasUnresolvedQuestionContext }
+      });
+      // Alternativa correta muito mais longa que as outras entrega a resposta.
+      const questoes = await balanceAlternativeLengths(questoesReescritas, {
+        genAI,
+        modelOptions: { generationConfig: { temperature: 0.3, responseMimeType: 'application/json' } },
+        generateWithFallback: (ai, options, prompt) => generateContentWithFallback(ai, options, prompt, GENERAL_FLASH_MODELS, (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload)))
       });
       const pendingByIndex = new Map(authoredQuestionsMissingFromDeck.map(source => [source.index, source.question]));
       const usedSourceIndexes = new Set();
@@ -1298,7 +1366,9 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
         const sharedStem = canReuseSource
           ? addCaseContextToQuestion(sourceQuestion, materialText)
           : sanitizeSharedQuestionStem(question?.pergunta);
-        const safeStem = removeUnsupportedVisualLocator(sharedStem);
+        // Sem cortes: a pergunta chega inteira ou é descartada (a reescrita
+        // integral já tentou tirar a referência a figura/tabela).
+        const safeStem = rejectVisualDependentStem(sharedStem);
         const sourceStructure = canReuseSource ? extractAuthoredQuestionStructure(sourceQuestion) : null;
         const sourceHasAnsweredOptions = sourceStructure?.options.length === 4
           && sourceStructure.correctIndex >= 0 && sourceStructure.correctIndex < 4;
@@ -2100,3 +2170,6 @@ Retorne EXCLUSIVAMENTE um objeto JSON estruturado conforme o esquema solicitado.
 module.exports = new QuizzesService();
 module.exports.normalizeMaterialSequence = normalizeMaterialSequence;
 module.exports.normalizeNameSuggestions = normalizeNameSuggestions;
+module.exports.extractAuthoredQuestionsFromMaterial = extractAuthoredQuestionsFromMaterial;
+module.exports.buildReusedQuestionStem = buildReusedQuestionStem;
+module.exports.isSharedQuestionStemValid = isSharedQuestionStemValid;
