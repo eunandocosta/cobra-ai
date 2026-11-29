@@ -105,4 +105,58 @@ const { hasLengthCue, balanceAlternativeLengths } = require('../src/modules/quiz
   );
   if (previousKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previousKey;
   console.log('  [PASS] Aula sem texto importado é recusada antes de chamar a IA');
+
+  // 8. Pergunta sobre a grade do curso com outro nome ("eixo curricular", "módulo").
+  [
+    'Qual é o eixo curricular associado ao roteiro de anamnese e à caracterização de sintomas torácicos?',
+    'A qual módulo pertence o estudo da dor torácica na anamnese?',
+    'Em que aula é ensinada a caracterização da dispneia na anamnese?'
+  ].forEach(stem => assert.strictEqual(service.isSharedQuestionStemValid(stem), false, stem));
+  [
+    'Qual é o eixo elétrico normal do coração no eletrocardiograma de adultos?',
+    'Em qual unidade de medida é expressa a pressão arterial sistêmica?'
+  ].forEach(stem => assert.strictEqual(service.isSharedQuestionStemValid(stem), true, stem));
+  console.log('  [PASS] Perguntas sobre eixo, módulo ou aula do curso são barradas; eixo elétrico não');
+
+  // 9. Lote todo recusado: uma nova tentativa recebe o motivo das recusas antes do 422.
+  const { GoogleGenerativeAI } = require('@google/generative-ai');
+  const originalGetModel = GoogleGenerativeAI.prototype.getGenerativeModel;
+  process.env.GEMINI_API_KEY = 'test-api-key';
+  const evidence = 'A dor torácica anginosa é desencadeada por esforço e alivia com repouso ou nitrato, durando poucos minutos.';
+  const goodQuestion = {
+    pergunta: 'Qual característica temporal define a dor torácica da angina estável?',
+    alternativas: ['Surge ao esforço e alivia com repouso', 'Piora com inspiração profunda', 'Melhora ao inclinar o tronco', 'Persiste por horas sem fator desencadeante'],
+    gabarito: 'A', texto_resposta_correta: 'Surge ao esforço e alivia com repouso',
+    justificativa: 'A angina estável é desencadeada por esforço e alivia com repouso ou nitrato.',
+    analise_distratores: [
+      { alternativa: 'Piora com inspiração profunda', explicacao: 'Dor pleurítica.' },
+      { alternativa: 'Melhora ao inclinar o tronco', explicacao: 'Pericardite.' },
+      { alternativa: 'Persiste por horas sem fator desencadeante', explicacao: 'Sugere infarto ou causa não isquêmica.' }
+    ],
+    perola_clinica: 'Esforço e repouso definem a angina estável.', titulo_flashcard: 'Angina estável',
+    origem_pergunta: 'nova_a_partir_da_fonte', indice_questao_fonte: 0, nivel_dificuldade: 'iniciante',
+    secao_origem: 'Dor torácica', eixo_aprendizagem: 'reconhecimento', evidencia_fonte: evidence
+  };
+  const curricularQuestion = { ...goodQuestion, pergunta: 'Qual é o eixo curricular associado ao roteiro de anamnese e à caracterização de sintomas torácicos?' };
+  const prompts = [];
+  GoogleGenerativeAI.prototype.getGenerativeModel = function () {
+    return { generateContent: async prompt => {
+      const text = String(typeof prompt === 'string' ? prompt : JSON.stringify(prompt));
+      if (text.includes('Crie ')) prompts.push(text);
+      const isRetry = text.includes('TENTATIVA ANTERIOR RECUSADA');
+      return { response: { text: () => JSON.stringify([isRetry ? goodQuestion : curricularQuestion]) } };
+    } };
+  };
+  try {
+    const lessonText = `# Eixo curricular da semiologia\nRoteiro de anamnese do aparelho respiratório e cardiovascular.\n\n# Dor torácica\n${evidence} A dor pleurítica piora com a inspiração profunda.`;
+    const retried = await service.generateQuestions({ materialText: lessonText, quantidade: 1, difficulty: 'iniciante' });
+    assert.strictEqual(retried.length, 1);
+    assert.strictEqual(retried[0].question || retried[0].pergunta, goodQuestion.pergunta);
+    assert(prompts.length >= 2, 'houve segunda tentativa');
+    assert(prompts[prompts.length - 1].includes('eixo curricular associado'), 'a segunda tentativa vê a pergunta recusada');
+  } finally {
+    GoogleGenerativeAI.prototype.getGenerativeModel = originalGetModel;
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previousKey;
+  }
+  console.log('  [PASS] Lote todo recusado tenta de novo com o motivo antes de devolver 422');
 })().catch(error => { console.error(error); process.exit(1); });
