@@ -12663,6 +12663,15 @@
   --notice-btn-bg: #E6F6FA;
   --notice-btn2-bg: #F1F4F3;
   --notice-btn2-border: #C9D3CF;
+  --purple-ink: #6D28D9;
+  --notice-border: rgba(0, 132, 58, 0.22);
+  --notice-muted: #3F4D47;
+  --notice-faint: #5E6D66;
+  --notice-track: #E2EBE6;
+  --notice-bar: linear-gradient(90deg, #00A0B8, #00843A);
+  --notice-spinner-track: rgba(0, 132, 58, 0.15);
+  --notice-overlay: rgba(16, 28, 22, 0.38);
+  --notice-shadow: 0 20px 60px rgba(16, 40, 28, 0.18);
   --light-field-bg: #FFFFFF;
   --light-card-bg: #FFFFFF;
   --light-shadow: 0 6px 22px rgba(16, 40, 28, 0.08);
@@ -12896,3 +12905,117 @@
    era um degradê ciano que destoava). */
 .btn-primary-action { background: var(--neon); box-shadow: 0 4px 18px var(--neon-glow); }
 .btn-primary-action:hover { background: var(--neon-hover); box-shadow: 0 6px 22px var(--neon-glow); filter: none; }
+
+/* Menu "Opções" de Flashcards/Quizzes: cartão compacto, ícones discretos e grupos */
+.dropdown-menu-list.study-more-menu {
+  min-width: 260px !important;
+  max-height: min(420px, calc(100vh - 140px));
+  padding: 6px;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-card);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+}
+:root[data-theme="light"] .dropdown-menu-list.study-more-menu { box-shadow: 0 14px 36px rgba(16, 40, 28, 0.14); }
+.dropdown-menu-list.study-more-menu.study-more-menu-floating { max-height: min(420px, calc(100vh - 24px)); }
+.study-menu-group-title {
+  padding: 8px 10px 4px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.study-menu-divider { height: 1px; margin: 4px 6px; background: var(--border); }
+.study-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.study-menu-item .study-menu-icon {
+  flex: 0 0 22px;
+  font-size: 19px;
+  color: var(--text-secondary);
+}
+.study-menu-item:hover,
+.study-menu-item:focus-visible { background: var(--neon-subtle); color: var(--neon); outline: none; }
+.study-menu-item:hover .study-menu-icon,
+.study-menu-item:focus-visible .study-menu-icon { color: var(--neon); }
+.study-menu-item.danger,
+.study-menu-item.danger .study-menu-icon { color: var(--danger); }
+.study-menu-item.danger:hover,
+.study-menu-item.danger:focus-visible { background: var(--danger-bg); color: var(--danger); }
+.study-menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 768px) {
+  .study-buttons-group > .dropdown-filter-container > .dropdown-menu-list.study-more-menu { max-height: 60vh; }
+}
+
+/* Modo Dia: cores claras (pastel/neon) restantes que sumiam no branco */
+:root[data-theme="light"] .msg-action-btn.pinned,
+:root[data-theme="light"] .area-pediatria,
+:root[data-theme="light"] .challenge-status-badge.pending,
+:root[data-theme="light"] .challenge-feed-badge.badge-pending,
+:root[data-theme="light"] .resource-badge-tag.partner,
+:root[data-theme="light"] .chat-quiz-level-badge.medio,
+:root[data-theme="light"] .sce-review-rating-actions button:nth-child(2) { color: var(--warn-ink); }
+:root[data-theme="light"] .curation-filter-btn.active,
+:root[data-theme="light"] .curation-action-btn.active,
+:root[data-theme="light"] .discrete-citation-link.citation-scielo { color: var(--warn-ink) !important; }
+:root[data-theme="light"] .resource-badge-tag.admin,
+:root[data-theme="light"] .resource-access-tag.admin { color: var(--purple-ink); }
+:root[data-theme="light"] .discrete-citation-link.citation-cochrane { color: var(--purple-ink) !important; }
+:root[data-theme="light"] .discrete-citation-link.citation-elsevier { color: #C2410C !important; }
+:root[data-theme="light"] .discrete-citation-link.citation-bvs { color: var(--neon) !important; }
+:root[data-theme="light"] .discrete-citation-link.citation-num { color: #1D4ED8 !important; }
+:root[data-theme="light"] .chat-booklet-tab.active,
+:root[data-theme="light"] .chat-quiz-level-badge.facil,
+:root[data-theme="light"] .booklet-badge-tag { color: #047857; }
+:root[data-theme="light"] .btn-booklet-save { color: #0369A1; }
+:root[data-theme="light"] .drive-file-status.book,
+:root[data-theme="light"] .drive-badge-chip.book { color: #1D4ED8; }
+:root[data-theme="light"] .area-go { color: #BE185D; }
+:root[data-theme="light"] .gamification-reward-card.is-penalty .gamification-reward-icon,
+:root[data-theme="light"] .gamification-reward-card.is-penalty .gamification-reward-copy,
+:root[data-theme="light"] .gamification-frame-option .frame-option-lock,
+:root[data-theme="light"] .question-discussion-error,
+:root[data-theme="light"] .chat-quiz-level-badge.dificil,
+:root[data-theme="light"] .btn-outline-action.is-active-filter { color: var(--danger-ink); }
+:root[data-theme="light"] #quizExamTimer.is-ending { color: var(--danger-ink) !important; }
+:root[data-theme="light"] .medical-image-zoom-hint { background: rgba(255, 255, 255, 0.92); color: var(--text-primary); border-color: var(--border); }
+
+/* Modo Dia equilibrado: só os cartões de estudo ficam brancos. Fundo, barra
+   lateral, cabeçalho e painéis internos ganham um cinza-esverdeado suave para
+   reduzir o brilho e guiar o olhar para o conteúdo. */
+:root[data-theme="light"] {
+  --bg-base: #E6ECE9;
+  --bg-surface: #F1F5F3;
+  --bg-card: #FCFDFC;
+  --bg-elevated: #E9EFEC;
+  --nav-bg: #EEF3F0;
+  --border: #D3DDD8;
+  --text-primary: #16201B;
+  --text-secondary: #46544E;
+  --light-card-bg: #FCFDFC;
+  --light-field-bg: #FFFFFF;
+  --light-shadow: 0 4px 18px rgba(16, 40, 28, 0.07);
+}
+:root[data-theme="light"] .topbar,
+:root[data-theme="light"] .mobile-bottom-nav { background: var(--nav-bg); }
+:root[data-theme="light"] .sidebar { border-right-color: var(--border); }
+:root[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+:root[data-theme="light"] textarea,
+:root[data-theme="light"] select { background-color: #FFFFFF; }
