@@ -2,7 +2,7 @@ const { GoogleGenerativeAI, SchemaType } = require('@google/generative-ai');
 const crypto = require('crypto');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
 const { GENERAL_FLASH_MODELS, generateContentWithFallback } = require('../../shared/gemini-model-fallback');
-const { removeUnsupportedVisualLocator } = require('./visual-reference.guard');
+const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('./visual-reference.guard');
 const { rewriteVagueQuestionStems, lacksClinicalAnchor } = require('./vague-stem.rewrite');
 
 function questionTokenSet(value) {
@@ -1300,7 +1300,9 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
         const sharedStem = canReuseSource
           ? addCaseContextToQuestion(sourceQuestion, materialText)
           : sanitizeSharedQuestionStem(question?.pergunta);
-        const safeStem = removeUnsupportedVisualLocator(sharedStem);
+        // Sem cortes: a pergunta chega inteira ou é descartada (a reescrita
+        // integral já tentou tirar a referência a figura/tabela).
+        const safeStem = rejectVisualDependentStem(sharedStem);
         const sourceStructure = canReuseSource ? extractAuthoredQuestionStructure(sourceQuestion) : null;
         const sourceHasAnsweredOptions = sourceStructure?.options.length === 4
           && sourceStructure.correctIndex >= 0 && sourceStructure.correctIndex < 4;

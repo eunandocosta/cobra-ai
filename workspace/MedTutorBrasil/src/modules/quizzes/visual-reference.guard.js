@@ -50,4 +50,15 @@ function removeUnsupportedVisualLocator(stem) {
   return null;
 }
 
-module.exports = { removeUnsupportedVisualLocator, hasVisualLocator, dependsOnMaterialImage };
+/**
+ * Versão sem cortes: nunca apaga pedaços do enunciado. Devolve o enunciado
+ * inteiro quando ele não depende de recurso visual e null quando depende
+ * (a reescrita integral pela IA já teve sua chance antes desta etapa).
+ */
+function rejectVisualDependentStem(stem) {
+  const clean = String(stem || '').replace(/\s+/g, ' ').trim();
+  if (dependsOnMaterialImage(clean) || hasVisualLocator(clean)) return null;
+  return clean;
+}
+
+module.exports = { removeUnsupportedVisualLocator, rejectVisualDependentStem, hasVisualLocator, dependsOnMaterialImage };

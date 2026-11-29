@@ -32,6 +32,13 @@ function isVagueQuestionStem(stem) {
   return words < 12 && /^(?:quais?|qual|o que|como|onde)\b[^?]{0,60}\b(?:envolvid|relacionad|associad|participa|atua)[oa]?s?\b[^?]*\?$/i.test(clean);
 }
 
+// Enunciado que cita figura/tabela/quadro também vai para a reescrita integral:
+// a IA reformula a pergunta inteira sem a referência, em vez de o código cortar
+// o trecho a partir de "no quadro..." (o que apagava a doença do enunciado).
+function needsFullRewrite(stem) {
+  return isVagueQuestionStem(stem) || hasVisualLocator(stem) || dependsOnMaterialImage(stem);
+}
+
 // Só aceita a reescrita se ela continuar válida, não ficar vaga, não voltar a
 // depender de imagem e de fato mudar o enunciado.
 function isAcceptableRewrite(original, rewritten, validators) {
@@ -62,11 +69,11 @@ async function rewriteVagueQuestionStems(questions, deps) {
       answer: String(question?.texto_resposta_correta || '').slice(0, 300),
       evidence: String(question?.evidencia_fonte || '').slice(0, 500)
     }))
-    .filter(target => target.question && isVagueQuestionStem(target.question));
+    .filter(target => target.question && needsFullRewrite(target.question));
   if (!targets.length || !genAI) return list;
 
   const prompt = `Reescreva SOMENTE os enunciados abaixo para que fiquem autossuficientes: cada um deve nomear explicitamente a doença, síndrome ou condição clínica, a estrutura, o circuito ou o processo a que se refere, com base no texto-base e na evidência de cada item. Um estudante que veja só o enunciado, sem título nem material, precisa saber do que se trata (por exemplo, "Na cólica biliar, quanto tempo dura cada crise de dor após a alimentação?" em vez de "Quanto tempo dura cada crise após a alimentação?").
-Mantenha a mesma pergunta (mesmo conceito e mesma resposta correta). Não altere alternativas nem gabarito. Não cite figura, imagem, slide, tabela, página ou representação.
+Mantenha a mesma pergunta (mesmo conceito e mesma resposta correta). Não altere alternativas nem gabarito. Não cite figura, imagem, slide, tabela, quadro, página ou representação: se o enunciado citar algum desses, reescreva a frase inteira cobrando o mesmo conceito pelo texto, sem perder a doença, a estrutura ou o contexto.
 Disciplina: ${String(subject || '').slice(0, 200)}
 
 ENUNCIADOS A REESCREVER:
@@ -104,4 +111,4 @@ Retorne JSON: {"reescritas":[{"indice":0,"pergunta":"enunciado completo terminad
   }
 }
 
-module.exports = { isVagueQuestionStem, lacksClinicalAnchor, isAcceptableRewrite, parseRewriteJson, rewriteVagueQuestionStems };
+module.exports = { needsFullRewrite, isVagueQuestionStem, lacksClinicalAnchor, isAcceptableRewrite, parseRewriteJson, rewriteVagueQuestionStems };
