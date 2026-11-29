@@ -37,7 +37,7 @@ const { hasLengthCue, balanceAlternativeLengths } = require('../src/modules/quiz
   console.log('  [PASS] Pergunta quebrada no PDF sai inteira e sem pedaços soltos');
 
   // 3. Ligadura "fi" perdida na extração do PDF.
-  assert.strictEqual(repairPdfLigatures('ineScaz su<ciente de2nição Identi\'cação Ssiopatológicos superScial'), 'ineficaz suficiente definição Identificação fisiopatológicos superficial');
+  assert.strictEqual(repairPdfLigatures('ineScaz su<ciente de2nição Identi\'cação Ssiopatológicos superScial So-guia'), 'ineficaz suficiente definição Identificação fisiopatológicos superficial fio-guia');
   assert.strictEqual(repairPdfLigatures('Staphylococcus, Fluxo, SBAR, SUS, Sinal de Murphy, peau d\'orange, T1 a T4'), 'Staphylococcus, Fluxo, SBAR, SUS, Sinal de Murphy, peau d\'orange, T1 a T4');
   console.log('  [PASS] Erros de OCR "fi" são reparados sem tocar em siglas e nomes');
 

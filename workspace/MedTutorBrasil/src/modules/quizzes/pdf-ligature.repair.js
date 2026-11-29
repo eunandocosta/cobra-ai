@@ -11,6 +11,8 @@ const IN_WORD = new RegExp(`([${LOWER}])[SF2<]([${LOWER}])`, 'g');
 const IN_WORD_APOSTROPHE = new RegExp(`([${LOWER}]{2})'([${LOWER}])`, 'gi');
 const START_S = new RegExp(`(^|[^\\p{L}])S([bdfgjlmnqsvxz][${LOWER}])`, 'gu');
 const START_F = new RegExp(`(^|[^\\p{L}])F([bdgjmnpqstvxz][${LOWER}])`, 'gu');
+// "So"/"Sos" sozinho não existe em português sem acento: é "fio" ("So-guia", "o So de sutura").
+const LONE_FIO = /(^|[^\p{L}])S(os?)(?![\p{L}])/gu;
 const START_LT = new RegExp(`(^|[^\\p{L}])<([${LOWER}])`, 'gu');
 
 function repairPdfLigatures(value) {
@@ -19,7 +21,8 @@ function repairPdfLigatures(value) {
     .replace(IN_WORD_APOSTROPHE, '$1fi$2')
     .replace(START_S, '$1fi$2')
     .replace(START_F, '$1fi$2')
-    .replace(START_LT, '$1fi$2');
+    .replace(START_LT, '$1fi$2')
+    .replace(LONE_FIO, '$1fi$2');
 }
 
 module.exports = { repairPdfLigatures };
