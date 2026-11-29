@@ -118,6 +118,18 @@ const { hasLengthCue, balanceAlternativeLengths } = require('../src/modules/quiz
   ].forEach(stem => assert.strictEqual(service.isSharedQuestionStemValid(stem), true, stem));
   console.log('  [PASS] Perguntas sobre eixo, módulo ou aula do curso são barradas; eixo elétrico não');
 
+  // 10. Banco de estilo de outras aulas não leva fatos alheios; queixa do caso é barrada.
+  const lesson = 'A dor visceral abdominal é mal localizada, percebida na linha média, e conduzida por fibras C amielínicas. A dor parietal é bem localizada e conduzida por fibras A-delta.';
+  const kept = service.filterStyleBankByMaterial([
+    'Quais fibras nervosas conduzem a dor visceral e a dor parietal abdominal?',
+    'Por que a declaração do paciente "Acho que tive febre" não deve ser registrada como febre?',
+    'Qual é a diferença entre abdome globoso e abdome batráquio em pacientes com ascite?'
+  ], lesson);
+  assert.deepStrictEqual(kept, ['Quais fibras nervosas conduzem a dor visceral e a dor parietal abdominal?']);
+  assert.strictEqual(service.isSharedQuestionStemValid('Durante a caracterização semiológica de uma dor abdominal aguda em um paciente atendido no serviço de saúde, qual é a queixa principal registrada textualmente no relato clínico?'), false);
+  assert.strictEqual(service.isSharedQuestionStemValid('Qual é a distinção técnica formal entre a Queixa Principal (QP) e a História da Doença Atual (HDA)?'), true);
+  console.log('  [PASS] Banco de estilo sem fatos de outras aulas; queixa registrada no caso é barrada');
+
   // 9. Lote todo recusado: uma nova tentativa recebe o motivo das recusas antes do 422.
   const { GoogleGenerativeAI } = require('@google/generative-ai');
   const originalGetModel = GoogleGenerativeAI.prototype.getGenerativeModel;

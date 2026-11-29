@@ -390,7 +390,22 @@ function asksCaseOnlyDatum(stem) {
   // Dados de identificação de um paciente do caso (profissão, estado civil...).
   const identificationDatum = /\b(?:profiss[aã]o|ocupa[cç][aã]o|estado\s+civil|naturalidade|proced[eê]ncia|religi[aã]o|escolaridade)\s+(?:declarad|relatad|informad|referid)[oa]|\bqual\s+(?:[eé]\s+|era\s+)?(?:a|o)\s+(?:profiss[aã]o|ocupa[cç][aã]o|estado\s+civil|naturalidade|proced[eê]ncia|religi[aã]o|escolaridade|idade|sexo)\s+d[oa]\s+paciente\b/i.test(clean);
   const reportedByThePatient = /\b(?:relatad|referid|declarad|informad)[oa]\s+pel[oa]\s+paciente\b/i.test(clean);
-  return vignetteNumber || namedPatient || identificationDatum || reportedByThePatient;
+  // "Qual é a queixa principal registrada textualmente no relato clínico?": pede o
+  // que um paciente específico disse, não um conceito.
+  const caseRecordDatum = /\bqual\s+(?:[eé]\s+|era\s+|foi\s+)?(?:a|o)\s+(?:queixa\s+principal|hist[oó]ria\s+da\s+doen[cç]a\s+atual|HDA|QP|frase|relato|resposta)\b[^?]{0,80}\b(?:registrad|relatad|descrit|referid|declarad|transcrit|anotad|textualmente|literalmente|no\s+relato|no\s+prontu[aá]rio|no\s+caso)/i.test(clean);
+  return vignetteNumber || namedPatient || identificationDatum || reportedByThePatient || caseRecordDatum;
+}
+
+const STYLE_BANK_STOPWORDS = new Set(['quai', 'qual', 'porque', 'durante', 'diferenca', 'principal', 'principai', 'paciente']);
+
+function filterStyleBankByMaterial(bank, materialText, minimumCoverage = 0.6) {
+  const sourceTokens = normalizedSourceTokens(materialText);
+  if (!sourceTokens.size) return [];
+  return (Array.isArray(bank) ? bank : []).filter(question => {
+    const tokens = [...normalizedSourceTokens(question)].filter(token => !STYLE_BANK_STOPWORDS.has(token));
+    if (tokens.length < 3) return false;
+    return tokens.filter(token => sourceTokens.has(token)).length / tokens.length >= minimumCoverage;
+  });
 }
 
 function asksCurricularStructure(stem) {
@@ -1166,9 +1181,14 @@ ${source}`;
     // Banco persistente da disciplina: questões autorais encontradas em todos
     // os materiais enviados, usado como referência de estilo e não como fonte
     // de fatos para o conteúdo novo.
-    const disciplineQuestionBank = Array.isArray(payload.disciplineQuestionBank)
+    const rawDisciplineQuestionBank = Array.isArray(payload.disciplineQuestionBank)
       ? payload.disciplineQuestionBank.map(question => String(question || '').replace(/\s+/g, ' ').trim()).filter(question => question.length >= 20).slice(0, 40)
       : [];
+    // O banco de estilo vem de OUTRAS aulas. Se ele entra inteiro, a IA copia os
+    // fatos dessas aulas (febre, formato do abdome...) e a validação descarta tudo,
+    // porque a resposta não está nesta aula. Só ficam as amostras cujo assunto
+    // também aparece aqui.
+    const disciplineQuestionBank = filterStyleBankByMaterial(rawDisciplineQuestionBank, materialText);
     const extractedSourceQuestions = extractAuthoredQuestionsFromMaterial(materialText, 100);
     const authoredSourceQuestions = [...providedSourceQuestions, ...extractedSourceQuestions]
       .filter((question, index, all) => !all.slice(0, index).some(previous => areAuthoredQuestionsEquivalent(previous, question)))
@@ -2257,3 +2277,4 @@ module.exports.extractAuthoredQuestionsFromMaterial = extractAuthoredQuestionsFr
 module.exports.buildReusedQuestionStem = buildReusedQuestionStem;
 module.exports.isSharedQuestionStemValid = isSharedQuestionStemValid;
 module.exports.buildRejectedBatchFeedback = buildRejectedBatchFeedback;
+module.exports.filterStyleBankByMaterial = filterStyleBankByMaterial;
