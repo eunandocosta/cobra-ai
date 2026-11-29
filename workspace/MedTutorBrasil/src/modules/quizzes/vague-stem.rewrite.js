@@ -16,8 +16,22 @@ const CLINICAL_ANCHORS = [
   /\p{L}{3,}(?:ites?|oses?|omas?|patias?|emias?|algias?|l[ií]tiase|ectomias?|plegias?|penias?|trofias?)(?![\p{L}])/iu,
   /\b(?:s[ií]ndrome|doen[cç]a|sinal|sinais|tr[ií]ade|manobra|teste|reflexo)\s+(?:de|do|da)\s+\p{L}/iu,
   /^(?:na|no|nas|nos|em|durante|entre)\s+[^,?]{4,},/iu,
-  /\b(?:pacientes?|portador(?:es|as?)?|indiv[ií]duos?)\s+com\s+\p{L}{4,}/iu
+  /\b(?:pacientes?|portador(?:es|as?)?|indiv[ií]duos?)\s+com\s+\p{L}{4,}/iu,
+  // "síndrome coronariana aguda", "insuficiência cardíaca", "abdome agudo"
+  /\b(?:s[ií]ndrome|insufici[eê]ncia|abdome|infarto|angina|pneumonia|peritonite|colecistite|apendicite|pericardite|pneumot[oó]rax|embolia|trombose|obstru[cç][aã]o|isquemia)\s+\p{L}{3,}/iu,
+  // a dor/o quadro já qualificados: "dor em cólica", "dor torácica", "quadro respiratório"
+  /\b(?:dor(?:es)?|crises?|quadros?|epis[oó]dios?|sintomas?)\s+(?:em\s+)?(?:c[oó]lica|tor[aá]cica|abdominal|visceral|parietal|som[aá]tica|referida|isqu[eê]mica|anginosa|pleur[ií]tica|biliar|renal|epig[aá]strica|lombar|precordial|retroesternal|respirat[oó]ri[ao]s?|infeccios[ao]s?|card[ií]ac[ao]s?|neurol[oó]gic[ao]s?|asm[aá]tic[ao]s?|convulsiv[ao]s?|hipertensiv[ao]s?|coronarian[ao]s?)\b/iu,
+  // siglas clínicas definem o domínio (SOAP, SBAR, HDA, IAM)
+  /\b[A-Z]{3,6}\b/u
 ];
+
+// "citados no material", "descrita na fonte", "de acordo com o texto": o aluno do
+// flashcard não tem o documento na mão.
+function referencesSourceDocument(stem) {
+  // "relatório" e "documento" ficam de fora: em aulas de registro clínico eles são
+  // o próprio assunto (relatório de alta, documento médico-legal).
+  return /\b(?:n[oa]|d[oa]|pel[oa])\s+(?:material|fonte|texto-base|apostila)\b(?!\s+(?:biol[oó]gic|gen[eé]tic|cir[uú]rgic|esterilizad|de\s+sutura))|\b(?:segundo|conforme|de acordo com)\s+(?:o|a)\s+(?:material|fonte|texto|apostila|autor)\b/i.test(String(stem || ''));
+}
 
 function lacksClinicalAnchor(stem) {
   const clean = String(stem || '').replace(/\s+/g, ' ').trim();
@@ -36,7 +50,7 @@ function isVagueQuestionStem(stem) {
 // a IA reformula a pergunta inteira sem a referência, em vez de o código cortar
 // o trecho a partir de "no quadro..." (o que apagava a doença do enunciado).
 function needsFullRewrite(stem) {
-  return isVagueQuestionStem(stem) || hasVisualLocator(stem) || dependsOnMaterialImage(stem);
+  return isVagueQuestionStem(stem) || hasVisualLocator(stem) || dependsOnMaterialImage(stem) || referencesSourceDocument(stem);
 }
 
 // Só aceita a reescrita se ela continuar válida, não ficar vaga, não voltar a
@@ -45,7 +59,7 @@ function isAcceptableRewrite(original, rewritten, validators) {
   const clean = String(rewritten || '').replace(/\s+/g, ' ').trim();
   if (!clean || clean === String(original || '').trim()) return false;
   if (isVagueQuestionStem(clean)) return false;
-  if (dependsOnMaterialImage(clean) || hasVisualLocator(clean)) return false;
+  if (dependsOnMaterialImage(clean) || hasVisualLocator(clean) || referencesSourceDocument(clean)) return false;
   return validators.isValidStem(clean) && !validators.hasUnresolvedContext(clean);
 }
 
@@ -73,7 +87,7 @@ async function rewriteVagueQuestionStems(questions, deps) {
   if (!targets.length || !genAI) return list;
 
   const prompt = `Reescreva SOMENTE os enunciados abaixo para que fiquem autossuficientes: cada um deve nomear explicitamente a doença, síndrome ou condição clínica, a estrutura, o circuito ou o processo a que se refere, com base no texto-base e na evidência de cada item. Um estudante que veja só o enunciado, sem título nem material, precisa saber do que se trata (por exemplo, "Na cólica biliar, quanto tempo dura cada crise de dor após a alimentação?" em vez de "Quanto tempo dura cada crise após a alimentação?").
-Mantenha a mesma pergunta (mesmo conceito e mesma resposta correta). Não altere alternativas nem gabarito. Não cite figura, imagem, slide, tabela, quadro, página ou representação: se o enunciado citar algum desses, reescreva a frase inteira cobrando o mesmo conceito pelo texto, sem perder a doença, a estrutura ou o contexto.
+Mantenha a mesma pergunta (mesmo conceito e mesma resposta correta). Não altere alternativas nem gabarito. Não cite figura, imagem, slide, tabela, quadro, página, representação, "o material", "a fonte" ou "o texto": se o enunciado citar algum desses, reescreva a frase inteira cobrando o mesmo conceito pelo texto, sem perder a doença, a estrutura ou o contexto.
 Disciplina: ${String(subject || '').slice(0, 200)}
 
 ENUNCIADOS A REESCREVER:
@@ -111,4 +125,4 @@ Retorne JSON: {"reescritas":[{"indice":0,"pergunta":"enunciado completo terminad
   }
 }
 
-module.exports = { needsFullRewrite, isVagueQuestionStem, lacksClinicalAnchor, isAcceptableRewrite, parseRewriteJson, rewriteVagueQuestionStems };
+module.exports = { referencesSourceDocument, needsFullRewrite, isVagueQuestionStem, lacksClinicalAnchor, isAcceptableRewrite, parseRewriteJson, rewriteVagueQuestionStems };
