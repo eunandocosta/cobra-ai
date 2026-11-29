@@ -66,11 +66,17 @@ console.log('  [PASS] Botões de ordenação com IA ligados ao novo fluxo');
   assert(/id="btnRemoveEmptyMaterials" hidden onclick="removeEmptyMaterials\(\)"/.test(html), 'botão começa oculto');
   assert(/emptyCleanupBtn\.hidden = !\['developer', 'admin'\]\.includes\(/.test(app), 'botão aparece só para dev/admin');
   const finder = app.slice(app.indexOf('async function findEmptyCloudMaterials('), app.indexOf('var emptyMaterialCleanupRunning'));
-  assert(/readMaterialTextChunks\(/.test(finder), 'confere os chunks antes de considerar vazio');
+  const inspect = app.slice(app.indexOf('async function inspectCloudMaterialEmptiness('), app.indexOf('async function findEmptyCloudMaterials('));
+  assert(/conteudo_caracteres\) \|\| 0\) > 0\) return \{ status: 'nao_carregou'/.test(inspect), 'caracteres declarados mantêm o material');
+  assert(/conteudo_chunks\) \|\| 0\) > 0\) return \{ status: 'nao_carregou'/.test(inspect), 'partes declaradas mantêm o material');
+  assert(/catch \(error\) \{\s*return \{ status: 'nao_carregou'/.test(inspect), 'falha de leitura mantém o material');
+  assert(/if \(!chunks\.empty\) return \{ status: 'nao_carregou'/.test(inspect), 'chunk gravado mantém o material');
+  assert(/colRef\.get\(\{ source: 'server' \}\)/.test(finder), 'lê direto do servidor, não do cache');
   assert(/if \(localText\.trim\(\)\) \{ keptLocalText\.push/.test(finder), 'mantém quem tem texto no aparelho');
   assert(/if \(images > 0\) \{ keptWithImages\.push/.test(finder), 'mantém material só de imagens');
   const fn = app.slice(app.indexOf('async function removeEmptyMaterials('), app.indexOf('window.removeEmptyMaterials'));
   assert(/if \(!isBetaDeveloperUser\(\)\)/.test(fn), 'recusa quem não é dev/admin');
   assert(fn.indexOf('await appConfirm(') < fn.indexOf('deleteMaterial(item.id)'), 'só exclui após confirmação');
+  assert(fn.indexOf("recheck.status !== 'vazio'") > 0 && fn.indexOf("recheck.status !== 'vazio'") < fn.indexOf('deleteMaterial(item.id)'), 'confere de novo no servidor logo antes de excluir');
   console.log('  [PASS] Exclusão de materiais vazios restrita a dev/admin, com confirmação');
 }
