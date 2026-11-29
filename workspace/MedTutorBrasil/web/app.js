@@ -10868,8 +10868,8 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         studyProcessingStartedAt = Date.now();
         overlay = document.createElement('div');
         overlay.id = 'studyGenerationOverlay';
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:rgba(4,12,24,.72);backdrop-filter:blur(4px);';
-        overlay.innerHTML = `<div role="status" aria-live="polite" style="width:min(420px,calc(100vw - 40px));padding:26px;border:1px solid rgba(0,229,255,.38);border-radius:16px;background:var(--notice-bg, #101b2d);color:var(--notice-ink, #f4f8ff);box-shadow:0 20px 70px rgba(0,0,0,.4);text-align:center;"><div class="loader-spinner" style="width:36px;height:36px;margin:0 auto 16px;border:3px solid rgba(255,255,255,.22);border-top-color:#00e5ff;border-radius:50%;animation:spin .8s linear infinite;"></div><strong id="studyGenerationTitle">Preparando…</strong><p id="studyGenerationDetail" style="margin:9px 0 8px;color:#b8c6dc;font-size:13px;"></p><small id="studyGenerationElapsed" style="display:block;margin-bottom:14px;color:#8292aa;font-size:11px;">Tempo decorrido: 0 s</small><div style="height:7px;background:#26354d;border-radius:8px;overflow:hidden;"><div id="studyGenerationProgressBar" style="height:100%;width:0;background:linear-gradient(90deg,#00e5ff,#00ff9d);transition:width .25s ease;"></div></div><div id="studyGenerationActions" style="display:none;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:16px;"><button id="studyGenerationActionPrimary" type="button" style="padding:9px 14px;border:1px solid var(--cyan-ink, #00e5ff);border-radius:8px;background:var(--notice-btn-bg, #10283a);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button><button id="studyGenerationActionSecondary" type="button" style="padding:9px 14px;border:1px solid var(--notice-btn2-border, #52657a);border-radius:8px;background:var(--notice-btn2-bg, #172131);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button></div></div>`;
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:var(--notice-overlay, rgba(4,12,24,.72));backdrop-filter:blur(4px);';
+        overlay.innerHTML = `<div role="status" aria-live="polite" style="width:min(420px,calc(100vw - 40px));padding:26px;border:1px solid var(--notice-border, rgba(0,229,255,.38));border-radius:16px;background:var(--notice-bg, #101b2d);color:var(--notice-ink, #f4f8ff);box-shadow:var(--notice-shadow, 0 20px 70px rgba(0,0,0,.4));text-align:center;"><div class="loader-spinner" style="width:36px;height:36px;margin:0 auto 16px;border:3px solid var(--notice-spinner-track, rgba(255,255,255,.22));border-top-color:var(--cyan-ink, #00e5ff);border-radius:50%;animation:spin .8s linear infinite;"></div><strong id="studyGenerationTitle">Preparando…</strong><p id="studyGenerationDetail" style="margin:9px 0 8px;color:var(--notice-muted, #b8c6dc);font-size:13px;"></p><small id="studyGenerationElapsed" style="display:block;margin-bottom:14px;color:var(--notice-faint, #8292aa);font-size:11px;">Tempo decorrido: 0 s</small><div style="height:7px;background:var(--notice-track, #26354d);border-radius:8px;overflow:hidden;"><div id="studyGenerationProgressBar" style="height:100%;width:0;background:var(--notice-bar, linear-gradient(90deg,#00e5ff,#00ff9d));transition:width .25s ease;"></div></div><div id="studyGenerationActions" style="display:none;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:16px;"><button id="studyGenerationActionPrimary" type="button" style="padding:9px 14px;border:1px solid var(--cyan-ink, #00e5ff);border-radius:8px;background:var(--notice-btn-bg, #10283a);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button><button id="studyGenerationActionSecondary" type="button" style="padding:9px 14px;border:1px solid var(--notice-btn2-border, #52657a);border-radius:8px;background:var(--notice-btn2-bg, #172131);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button></div></div>`;
         document.body.appendChild(overlay);
         studyProcessingTimer = window.setInterval(() => {
           const elapsed = document.getElementById('studyGenerationElapsed');
@@ -15766,7 +15766,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const ready = sections.filter(section => section.html);
       const toc = sections.map((section, index) => section.html
         ? `<li><a href="#subject-report-aula-${index + 1}">${escapeHtml(section.name)}</a></li>`
-        : `<li style="color:#94a3b8;">${escapeHtml(section.name)} <em>(sem relatório: ${escapeHtml(section.error || 'não gerado')})</em></li>`).join('');
+        : `<li style="color:var(--text-muted, #94a3b8);">${escapeHtml(section.name)} <em>(sem relatório: ${escapeHtml(section.error || 'não gerado')})</em></li>`).join('');
       const cover = `
         <div class="academic-article-container report-modern">
           ${buildMedTutorReportHeaderHtml({
@@ -19898,7 +19898,7 @@ Retorne EXCLUSIVAMENTE um JSON:
                 </span>
               ` : ''}
               ${(item.materialInspired || ['reaproveitada_da_fonte', 'inspirada_na_fonte'].includes(item.sourceQuestionOrigin || item.origem_pergunta)) ? `
-                <span style="font-size: 10px; font-weight: 700; background: rgba(183, 148, 246, 0.14); color: #c4b5fd; border: 1px solid rgba(196, 181, 253, 0.35); padding: 2px 6px; border-radius: 4px;">✦ Inspiração do material</span>
+                <span style="font-size: 10px; font-weight: 700; background: rgba(183, 148, 246, 0.14); color: var(--purple-ink, #c4b5fd); border: 1px solid rgba(196, 181, 253, 0.35); padding: 2px 6px; border-radius: 4px;">✦ Inspiração do material</span>
               ` : ''}
               ${(item.generatorModel || item.generatorEngine) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(140, 158, 255, 0.15); color: #8c9eff; border: 1px solid rgba(140, 158, 255, 0.3); padding: 2px 6px; border-radius: 4px;">
@@ -35458,7 +35458,7 @@ ${textSample}
               <div style="font-size: 11px; color: var(--text-secondary);">Afecções Mapeadas</div>
             </div>
             <div style="background: var(--bg-surface); padding: 10px; border-radius: 8px; border: 1px solid var(--border); text-align: center;">
-              <div style="font-size: 18px; font-weight: 800; color: #f59e0b;">${selectedFiles.length}</div>
+              <div style="font-size: 18px; font-weight: 800; color: var(--warn-ink, #f59e0b);">${selectedFiles.length}</div>
               <div style="font-size: 11px; color: var(--text-secondary);">Marcados p/ Leitura</div>
             </div>
           </div>

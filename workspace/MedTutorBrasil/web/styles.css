@@ -12663,6 +12663,15 @@
   --notice-btn-bg: #E6F6FA;
   --notice-btn2-bg: #F1F4F3;
   --notice-btn2-border: #C9D3CF;
+  --purple-ink: #6D28D9;
+  --notice-border: rgba(0, 132, 58, 0.22);
+  --notice-muted: #3F4D47;
+  --notice-faint: #5E6D66;
+  --notice-track: #E2EBE6;
+  --notice-bar: linear-gradient(90deg, #00A0B8, #00843A);
+  --notice-spinner-track: rgba(0, 132, 58, 0.15);
+  --notice-overlay: rgba(16, 28, 22, 0.38);
+  --notice-shadow: 0 20px 60px rgba(16, 40, 28, 0.18);
   --light-field-bg: #FFFFFF;
   --light-card-bg: #FFFFFF;
   --light-shadow: 0 6px 22px rgba(16, 40, 28, 0.08);
@@ -12954,3 +12963,36 @@
 @media (max-width: 768px) {
   .study-buttons-group > .dropdown-filter-container > .dropdown-menu-list.study-more-menu { max-height: 60vh; }
 }
+
+/* Modo Dia: cores claras (pastel/neon) restantes que sumiam no branco */
+:root[data-theme="light"] .msg-action-btn.pinned,
+:root[data-theme="light"] .area-pediatria,
+:root[data-theme="light"] .challenge-status-badge.pending,
+:root[data-theme="light"] .challenge-feed-badge.badge-pending,
+:root[data-theme="light"] .resource-badge-tag.partner,
+:root[data-theme="light"] .chat-quiz-level-badge.medio,
+:root[data-theme="light"] .sce-review-rating-actions button:nth-child(2) { color: var(--warn-ink); }
+:root[data-theme="light"] .curation-filter-btn.active,
+:root[data-theme="light"] .curation-action-btn.active,
+:root[data-theme="light"] .discrete-citation-link.citation-scielo { color: var(--warn-ink) !important; }
+:root[data-theme="light"] .resource-badge-tag.admin,
+:root[data-theme="light"] .resource-access-tag.admin { color: var(--purple-ink); }
+:root[data-theme="light"] .discrete-citation-link.citation-cochrane { color: var(--purple-ink) !important; }
+:root[data-theme="light"] .discrete-citation-link.citation-elsevier { color: #C2410C !important; }
+:root[data-theme="light"] .discrete-citation-link.citation-bvs { color: var(--neon) !important; }
+:root[data-theme="light"] .discrete-citation-link.citation-num { color: #1D4ED8 !important; }
+:root[data-theme="light"] .chat-booklet-tab.active,
+:root[data-theme="light"] .chat-quiz-level-badge.facil,
+:root[data-theme="light"] .booklet-badge-tag { color: #047857; }
+:root[data-theme="light"] .btn-booklet-save { color: #0369A1; }
+:root[data-theme="light"] .drive-file-status.book,
+:root[data-theme="light"] .drive-badge-chip.book { color: #1D4ED8; }
+:root[data-theme="light"] .area-go { color: #BE185D; }
+:root[data-theme="light"] .gamification-reward-card.is-penalty .gamification-reward-icon,
+:root[data-theme="light"] .gamification-reward-card.is-penalty .gamification-reward-copy,
+:root[data-theme="light"] .gamification-frame-option .frame-option-lock,
+:root[data-theme="light"] .question-discussion-error,
+:root[data-theme="light"] .chat-quiz-level-badge.dificil,
+:root[data-theme="light"] .btn-outline-action.is-active-filter { color: var(--danger-ink); }
+:root[data-theme="light"] #quizExamTimer.is-ending { color: var(--danger-ink) !important; }
+:root[data-theme="light"] .medical-image-zoom-hint { background: rgba(255, 255, 255, 0.92); color: var(--text-primary); border-color: var(--border); }
