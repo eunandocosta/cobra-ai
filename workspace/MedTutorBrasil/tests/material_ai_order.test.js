@@ -91,3 +91,30 @@ console.log('  [PASS] Botões de ordenação com IA ligados ao novo fluxo');
   assert(/if \(questionsChanged\) saveSharedQuestionsBank\(\)/.test(body), 'só salva as questões se alguma saiu');
   console.log('  [PASS] Exclusão de aula imediata, sem salvamento completo');
 }
+
+// Aula excluída não volta: lápide no aparelho e no perfil da nuvem.
+{
+  const helpers = app.slice(app.indexOf('const MATERIAL_TOMBSTONE_MAX_AGE_MS'), app.indexOf('function mergeChatMessageHistory('));
+  const sandbox = { localStorage: { store: {}, getItem(k) { return this.store[k] ?? null; }, setItem(k, v) { this.store[k] = String(v); } } };
+  const api = new Function('localStorage', `${helpers}; return { getMaterialTombstones, saveMaterialTombstones, mergeMaterialTombstones, isMaterialTombstoned, withoutTombstonedMaterials };`)(sandbox.localStorage);
+  const now = new Date().toISOString();
+  api.saveMaterialTombstones('u1', { a: now, antigo: '2000-01-01T00:00:00.000Z' });
+  assert.deepStrictEqual(Object.keys(api.getMaterialTombstones('u1')), ['a'], 'lápides antigas expiram');
+  const merged = api.mergeMaterialTombstones('u1', { b: now });
+  assert(merged.a && merged.b, 'une lápides do aparelho e da nuvem');
+  const list = api.withoutTombstonedMaterials([{ id: 'a' }, { id: 'b' }, { id: 'c' }], merged);
+  assert.deepStrictEqual(list.map(m => m.id), ['c'], 'remove da lista as aulas excluídas');
+
+  const del = app.slice(app.indexOf('async deleteMaterialDocumentAndChunks('), app.indexOf('async removeExactCloudMaterialDuplicates('));
+  assert(del.indexOf('recordMaterialTombstones([docRef.id])') < del.indexOf("collection('conteudo_chunks')"), 'grava a lápide antes de apagar');
+  const record = app.slice(app.indexOf('async recordMaterialTombstones('), app.indexOf('async deleteMaterialDocumentAndChunks('));
+  assert(/set\(\{ materiais_excluidos: patch \}, \{ merge: true \}\)/.test(record), 'lápide vai para o perfil na nuvem');
+  assert(/delete registry\[id\]/.test(record), 'tira a aula do registro de envio');
+  assert(/isMaterialTombstoned\(materialTombstones, doc\.id\)/.test(app), 'abertura ignora e conclui a exclusão de aulas com lápide');
+  assert(/withoutTombstonedMaterials\(chatDriveMaterials, materialTombstones\)/.test(app), 'cópia local antiga não traz a aula de volta');
+  const sync = app.slice(app.indexOf('async syncMissingMaterials('), app.indexOf('async syncMissingMaterials(') + 800);
+  assert(/!isMaterialTombstoned\(tombstones, material\)/.test(sync), 'envio de pendentes não reenvia aula excluída');
+  const order = app.slice(app.indexOf('async saveMaterialsAiOrder('), app.indexOf('async saveMaterialsAiOrder(') + 600);
+  assert(/!isMaterialTombstoned\(tombstones, material\)/.test(order), 'ordem da IA não recria aula excluída');
+  console.log('  [PASS] Aula excluída não volta de outro aparelho nem da nuvem');
+}
