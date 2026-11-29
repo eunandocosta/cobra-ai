@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <script>
-    // Aplica o modo Dia antes da primeira pintura (evita piscar escuro ao abrir).
-    try { if (localStorage.getItem('medtutor_theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}
+    // Aplica o tema (escolhido ou o do aparelho) antes da primeira pintura.
+    try { var t = localStorage.getItem('medtutor_theme'); if (t !== 'light' && t !== 'dark') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#00d66b">
@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=account_balance,add,analytics,arrow_back,arrow_forward,assignment,attach_file,auto_awesome,balance,biotech,bolt,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,chat,chat_bubble,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_sync,content_copy,dark_mode,delete,description,difference,edit,edit_note,emergency,emoji_events,event,expand_more,explore,favorite,flag,folder,folder_copy,folder_open,genetics,gps_fixed,groups,help,hourglass_top,image,info,inventory_2,key,library_books,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,move_to_inbox,notifications,open_in_new,outbox,payments,person,photo_camera,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,rocket_launch,save,school,science,search,settings,shield,skip_next,smart_toy,south_east,sports_martial_arts,square,star,style,support_agent,swap_horiz,sync,thumb_down,thumb_up,timer,touch_app,upload_file,visibility,warning,waving_hand&display=block" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=account_balance,add,analytics,arrow_back,arrow_forward,assignment,attach_file,auto_awesome,balance,biotech,bolt,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,chat,chat_bubble,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_sync,content_copy,dark_mode,delete,description,difference,edit,edit_note,emergency,emoji_events,event,expand_more,explore,favorite,flag,folder,folder_copy,folder_open,genetics,gps_fixed,groups,help,hourglass_top,image,info,inventory_2,key,library_books,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,photo_camera,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,rocket_launch,save,school,science,search,settings,shield,skip_next,smart_toy,south_east,sports_martial_arts,square,star,style,support_agent,swap_horiz,sync,thumb_down,thumb_up,timer,touch_app,tune,upload_file,visibility,warning,waving_hand&display=block" rel="stylesheet">
   <link rel="stylesheet" href="/material-icons.css?v=20261005-material-symbols-v3">
   <!-- PDF.js da Mozilla para descompressão e extração de texto fiel de arquivos PDF da Ementa -->
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -32,7 +32,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <!-- Contingência de Storage para imagens de materiais; a chave é publicável. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261129-modo-dia-v2">
+  <link rel="stylesheet" href="/styles.css?v=20261129-ux-v3">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -206,6 +206,10 @@
             <svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
             <span>Ementa</span>
           </button>
+          <button class="topbar-utility-action topbar-theme-toggle" id="topbarThemeToggle" type="button" onclick="toggleTheme()" aria-pressed="false" aria-label="Mudar para o modo Dia" title="Mudar para o modo Dia">
+            <svg class="topbar-utility-icon" id="topbarThemeIcon" viewBox="0 0 24 24" aria-hidden="true" data-keep-svg="true"><circle cx="12" cy="12" r="5"/></svg>
+            <span class="topbar-utility-label">Dia/Noite</span>
+          </button>
           <button class="btn-help-icon" onclick="openCurrentTabHelp()" title="Ajuda sobre esta tela">
             ?
           </button>
@@ -246,6 +250,14 @@
                 </select>
               </div>
               <div class="user-dropdown-divider"></div>
+              <button class="user-dropdown-item user-dropdown-mobile-only" type="button" onclick="toggleUserProfileDropdown(event); openSyllabusModal()">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                <span>Ementa da faculdade</span>
+              </button>
+              <button class="user-dropdown-item user-dropdown-mobile-only" type="button" onclick="toggleUserProfileDropdown(event); openDoubtsDrawer()">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                <span>Caderno de Dúvidas</span>
+              </button>
               <button class="user-dropdown-item" onclick="openMedicalOnboardingModal(true)">
                 <svg class="icon" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                 <span>Editar Perfil Médico</span>
@@ -744,14 +756,14 @@
                   </div>
                 </div>
 
-                <button class="btn-outline-action" id="fcPrintFlashcardsBtn" onclick="openFlashcardPrintModal()" title="Imprimir os flashcards desta matéria com linhas pautadas para resposta escrita" style="font-weight: 700;">
+                <button class="btn-outline-action study-secondary-action" id="fcPrintFlashcardsBtn" onclick="openFlashcardPrintModal()" title="Imprimir os flashcards desta matéria com linhas pautadas para resposta escrita" style="font-weight: 700;">
                   🖨️ Imprimir Flashcards
                 </button>
                 <button class="btn-outline-action" id="fcUploadMaterialBtn" onclick="openImportStudyMaterialModal('flashcards')" title="Fazer upload de apostila ou material didático para transformar em Flashcards e Quizzes com IA" style="font-weight: 700; border-color: rgba(0, 229, 255, 0.45); color: var(--neon);">
                   📤 Upload de Material
                 </button>
 
-                <button class="btn-outline-action" id="fcChangeDisciplineBtn" onclick="openChangeMaterialDisciplineModal()" title="Mover este slide para outra disciplina da ementa">
+                <button class="btn-outline-action study-secondary-action" id="fcChangeDisciplineBtn" onclick="openChangeMaterialDisciplineModal()" title="Mover este slide para outra disciplina da ementa">
                   🔄 Trocar Disciplina
                 </button>
 
@@ -771,7 +783,13 @@
                      ⋮ Opções ▾
                    </button>
                    <div class="dropdown-menu-list" id="fcStudyMoreMenu" style="right: 0; left: auto; min-width: 220px;">
-                     <div class="dropdown-item" onclick="openActiveReadingDoc()">
+                     <div class="dropdown-item" onclick="openFlashcardPrintModal()">
+                       🖨️ Imprimir Flashcards
+                     </div>
+                     <div class="dropdown-item" onclick="if (document.getElementById('fcChangeDisciplineBtn')?.disabled) { showToast('Nenhum material vinculado a esta disciplina para mover'); } else { openChangeMaterialDisciplineModal(); }">
+                      🔄 Trocar Disciplina
+                    </div>
+                    <div class="dropdown-item" onclick="openActiveReadingDoc()">
                        📖 Ler Apostila dos Slides
                      </div>
                      <div class="dropdown-item" onclick="auditCurrentSubjectRedundancy()">
@@ -1016,12 +1034,12 @@
                 </button>
 
                 <!-- BANCO GLOBAL DA MATÉRIA -->
-                <button class="btn-outline-action" id="qzGlobalBankBtn" onclick="startGlobalSubjectQuiz()" title="Sortear simulado rápido com questões de todos os materiais desta matéria">
+                <button class="btn-outline-action study-secondary-action" id="qzGlobalBankBtn" onclick="startGlobalSubjectQuiz()" title="Sortear simulado rápido com questões de todos os materiais desta matéria">
                   🎲 Banco Global
                 </button>
 
                 <!-- IMPRIMIR QUIZ (PROVA / CADERNO) -->
-                <button class="btn-outline-action" id="qzPrintQuizBtn" onclick="openQuizPrintModal()" title="Imprimir este quiz (Múltipla Escolha com alternativas ou Discursivo com linhas pautadas)" style="font-weight: 700;">
+                <button class="btn-outline-action study-secondary-action" id="qzPrintQuizBtn" onclick="openQuizPrintModal()" title="Imprimir este quiz (Múltipla Escolha com alternativas ou Discursivo com linhas pautadas)" style="font-weight: 700;">
                   🖨️ Imprimir Quiz
                 </button>
 
@@ -1036,11 +1054,11 @@
                 </button>
 
                 <!-- CENTRAL DE DESAFIOS PvP -->
-                <button class="btn-outline-action" id="qzPvpBtn" style="border-color: rgba(255, 68, 68, 0.45); color: var(--danger-ink, #ff6666);" onclick="openPvpChallengeModal()" title="Batalha rápida PvP contra colega de turma ou Residente IA">
+                <button class="btn-outline-action study-secondary-action" id="qzPvpBtn" style="border-color: rgba(255, 68, 68, 0.45); color: var(--danger-ink, #ff6666);" onclick="openPvpChallengeModal()" title="Batalha rápida PvP contra colega de turma ou Residente IA">
                   ⚔️ Desafio PvP
                 </button>
 
-                <button class="btn-outline-action" id="qzChangeDisciplineBtn" onclick="openChangeMaterialDisciplineModal()" title="Mover este slide para outra disciplina da ementa">
+                <button class="btn-outline-action study-secondary-action" id="qzChangeDisciplineBtn" onclick="openChangeMaterialDisciplineModal()" title="Mover este slide para outra disciplina da ementa">
                   🔄 Trocar Disciplina
                 </button>
 
@@ -1064,6 +1082,9 @@
                     </div>
                     <div class="dropdown-item" onclick="openPvpChallengeModal()">
                       ⚔️ Central de Desafios (PvP)
+                    </div>
+                    <div class="dropdown-item" onclick="if (document.getElementById('qzChangeDisciplineBtn')?.disabled) { showToast('Nenhum material vinculado a esta disciplina para mover'); } else { openChangeMaterialDisciplineModal(); }">
+                      🔄 Trocar Disciplina
                     </div>
                     <div class="dropdown-item" onclick="openActiveReadingDoc()">
                       📖 Ler Apostila dos Slides
@@ -4298,14 +4319,14 @@
   <!-- =========================================================
        JAVASCRIPT: TEMA, SIMILARIDADE LOCAL, WAZE & DRIVE
        ========================================================= -->
-  <script defer src="/academic-report-renderer.js?v=20261129-modo-dia-v2"></script>
+  <script defer src="/academic-report-renderer.js?v=20261129-ux-v3"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
-  <script defer src="/admin-image-repair.js?v=20261129-modo-dia-v2"></script>
+  <script defer src="/admin-image-repair.js?v=20261129-ux-v3"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261006-linear-level-curve-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261024-frames-v1"></script>
-  <script defer src="/app.min.js?v=20261129-modo-dia-v2"></script>
+  <script defer src="/app.min.js?v=20261129-ux-v3"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
