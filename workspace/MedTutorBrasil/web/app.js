@@ -21701,24 +21701,42 @@ Retorne EXCLUSIVAMENTE um JSON:
     window.removeExactMaterialDuplicates = removeExactMaterialDuplicates;
 
     // Exclusão de materiais sem nenhum caractere de texto (somente dev/admin).
-    // Mantém os que têm figuras (material só de imagens) e os que ainda têm
-    // texto na cópia deste aparelho (podem ser reenviados à nuvem).
+    // Regra de segurança: na dúvida, NÃO exclui. Um material só é considerado
+    // vazio quando a leitura direta do servidor comprova que não há texto: sem
+    // texto no documento, sem caracteres declarados, sem nenhum chunk gravado,
+    // sem texto na cópia do aparelho e sem figuras. Qualquer falha de leitura,
+    // chunk existente ou contagem declarada maior que zero mantém o material
+    // (pode ter texto que só não carregou).
+    async function inspectCloudMaterialEmptiness(docRef, data) {
+      const rootText = String(data.conteudo_md || data.markdownText || data.text || '');
+      if (rootText.trim()) return { status: 'texto' };
+      if ((Number(data.conteudo_caracteres) || 0) > 0) return { status: 'nao_carregou', reason: `declara ${data.conteudo_caracteres} caracteres` };
+      if ((Number(data.conteudo_chunks) || 0) > 0) return { status: 'nao_carregou', reason: `declara ${data.conteudo_chunks} parte(s) de texto` };
+      let chunks;
+      try {
+        chunks = await docRef.collection('conteudo_chunks').limit(1).get({ source: 'server' });
+      } catch (error) {
+        return { status: 'nao_carregou', reason: `falha ao ler as partes do texto (${error?.message || 'erro'})` };
+      }
+      if (!chunks.empty) return { status: 'nao_carregou', reason: 'há partes de texto gravadas' };
+      return { status: 'vazio' };
+    }
+
     async function findEmptyCloudMaterials() {
       const uid = MedTutorFirebaseService.getUserId();
       const colRef = firestoreDb.collection('users').doc(uid).collection('materiais_estudo');
-      const snapshot = await colRef.get();
+      // Leitura direta do servidor: o cache local do Firestore pode estar incompleto.
+      const snapshot = await colRef.get({ source: 'server' });
       const empty = [];
       const keptWithImages = [];
       const keptLocalText = [];
+      const keptNotLoaded = [];
       for (const doc of snapshot.docs) {
         const data = doc.data() || {};
         const name = data.nome || data.name || doc.id;
-        let text = String(data.conteudo_md || data.markdownText || data.text || '');
-        if (!text.trim() && (Number(data.conteudo_chunks) > 0 || data.conteudo_armazenamento === 'chunks_v1')) {
-          try { text = await MedTutorFirebaseService.readMaterialTextChunks(doc.ref, Number(data.conteudo_chunks) || 0); }
-          catch (error) { text = ''; }
-        }
-        if (text.trim()) continue;
+        const check = await inspectCloudMaterialEmptiness(doc.ref, data);
+        if (check.status === 'texto') continue;
+        if (check.status === 'nao_carregou') { keptNotLoaded.push(`${name} (${check.reason})`); continue; }
         const local = Array.isArray(chatDriveMaterials) ? chatDriveMaterials.find(m => m.id === doc.id) : null;
         const localText = String(local?.markdownText || local?.conteudo_md || local?.text || '');
         if (localText.trim()) { keptLocalText.push(name); continue; }
@@ -21727,7 +21745,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         if (images > 0) { keptWithImages.push(name); continue; }
         empty.push({ id: doc.id, name, subject: data.disciplina || data.subject || '' });
       }
-      return { empty, keptWithImages, keptLocalText, total: snapshot.size };
+      return { empty, keptWithImages, keptLocalText, keptNotLoaded, total: snapshot.size };
     }
 
     var emptyMaterialCleanupRunning = false;
@@ -21741,42 +21759,56 @@ Retorne EXCLUSIVAMENTE um JSON:
         showToast('⚠️ Entre novamente na conta Firebase antes de auditar materiais na nuvem.');
         return;
       }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        showToast('⚠️ Sem conexão: a varredura precisa ler a nuvem diretamente.');
+        return;
+      }
       emptyMaterialCleanupRunning = true;
       try {
         showToast('🔎 Procurando materiais sem texto na nuvem...');
         const result = await findEmptyCloudMaterials();
         const notes = [
+          result.keptNotLoaded.length ? `${result.keptNotLoaded.length} parecem vazios, mas têm sinal de texto que não carregou, e foram mantidos.` : '',
           result.keptWithImages.length ? `${result.keptWithImages.length} sem texto mas com figuras foram mantidos.` : '',
           result.keptLocalText.length ? `${result.keptLocalText.length} sem texto na nuvem, mas com texto neste aparelho, foram mantidos.` : ''
         ].filter(Boolean).join(' ');
         console.info('[Materiais vazios] Resultado da varredura:', result);
         if (!result.empty.length) {
-          showToast(`✅ Nenhum material sem texto entre ${result.total}. ${notes}`.trim());
+          showToast(`✅ Nenhum material comprovadamente vazio entre ${result.total}. ${notes}`.trim());
           return;
         }
         const list = result.empty.map(item => `• ${item.name}${item.subject ? ` (${item.subject})` : ''}`).join('\n');
-        const confirmed = await appConfirm(`${result.empty.length} material(is) sem nenhum caractere de texto e sem figuras:\n\n${list}\n\n${notes}\n\nA exclusão é permanente (nuvem e aparelho).`, {
+        const confirmed = await appConfirm(`${result.empty.length} material(is) comprovadamente sem nenhum caractere de texto, sem partes de texto gravadas e sem figuras:\n\n${list}\n\n${notes}\n\nA exclusão é permanente (nuvem e aparelho).`, {
           title: 'Excluir materiais vazios?',
           confirmLabel: `Excluir ${result.empty.length}`,
           tone: 'danger'
         });
         if (!confirmed) return;
+        const colRef = firestoreDb.collection('users').doc(MedTutorFirebaseService.getUserId()).collection('materiais_estudo');
         let removed = 0;
+        const spared = [];
         for (const item of result.empty) {
           try {
+            // Confere de novo, direto no servidor, logo antes de excluir.
+            const fresh = await colRef.doc(item.id).get({ source: 'server' });
+            if (!fresh.exists) continue;
+            const recheck = await inspectCloudMaterialEmptiness(fresh.ref, fresh.data() || {});
+            const freshImages = (Array.isArray(fresh.data()?.figuras_clinicas) ? fresh.data().figuras_clinicas : []).length;
+            if (recheck.status !== 'vazio' || freshImages > 0) { spared.push(item.name); continue; }
             await MedTutorFirebaseService.deleteMaterial(item.id);
             removed += 1;
           } catch (error) {
-            console.warn('[Materiais vazios] Falha ao excluir:', item.name, error);
+            spared.push(item.name);
+            console.warn('[Materiais vazios] Mantido por falha na conferência/exclusão:', item.name, error);
           }
         }
         if (typeof renderCurriculumGrid === 'function') renderCurriculumGrid();
         if (typeof renderSlideSelectors === 'function') renderSlideSelectors();
         if (typeof renderChatDriveVerticalList === 'function') renderChatDriveVerticalList();
-        showToast(`🗑️ ${removed} de ${result.empty.length} material(is) vazio(s) excluído(s).`);
+        showToast(`🗑️ ${removed} de ${result.empty.length} material(is) vazio(s) excluído(s).${spared.length ? ` ${spared.length} mantido(s) na conferência final.` : ''}`);
       } catch (error) {
         console.error('[Materiais vazios] Falha na varredura:', error);
-        showToast(`⚠️ Não foi possível concluir a varredura: ${error?.message || 'erro'}`);
+        showToast(`⚠️ Varredura interrompida; nada foi excluído: ${error?.message || 'erro'}`);
       } finally {
         emptyMaterialCleanupRunning = false;
       }
