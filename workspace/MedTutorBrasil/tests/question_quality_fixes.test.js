@@ -130,6 +130,23 @@ const { hasLengthCue, balanceAlternativeLengths } = require('../src/modules/quiz
   assert.strictEqual(service.isSharedQuestionStemValid('Qual é a distinção técnica formal entre a Queixa Principal (QP) e a História da Doença Atual (HDA)?'), true);
   console.log('  [PASS] Banco de estilo sem fatos de outras aulas; queixa registrada no caso é barrada');
 
+  // 11. Roteiro de simulação: cabeçalho administrativo sai, dados do paciente simulado são barrados.
+  const header = '--- - **Exercício – Anamnese:** Caracterização de um Sintoma – Roteiro do MÉDICO (A) - **Disciplina:** Habilidades e Atitudes Profissionais II\nDisciplina: HAP II\nO período de incubação da doença é de 7 dias.';
+  const stripped = service.stripAdministrativeHeaderFields(header);
+  assert(!/Habilidades|HAP II/.test(stripped), 'campo Disciplina sai');
+  assert(/Caracterização de um Sintoma/.test(stripped) && /período de incubação da doença é de 7 dias/.test(stripped), 'texto didático fica');
+  assert.strictEqual(service.isAnamnesisSimulationScript(header), true);
+  [
+    'Durante a investigação da dor torácica, para quais regiões anatômicas o paciente relata que a dor irradia?',
+    'Segundo o relato registrado na queixa principal do paciente com dor torácica, há quantos dias iniciou-se a dor no peito?',
+    'Qual dado de identificação pessoal e sociodemográfica do paciente simulado descreve explicitamente a sua ocupação profissional?'
+  ].forEach(stem => assert.strictEqual(service.isSharedQuestionStemValid(stem), false, stem));
+  [
+    'Um paciente relata dor em aperto que irradia para o braço esquerdo. Qual atributo semiológico descreve a expressão em aperto?',
+    'Na etapa de identificação de uma anamnese médica, quais dados sociodemográficos devem ser colhidos do paciente?'
+  ].forEach(stem => assert.strictEqual(service.isSharedQuestionStemValid(stem), true, stem));
+  console.log('  [PASS] Roteiro de simulação: sem cabeçalho administrativo e sem dado do paciente simulado');
+
   // 9. Lote todo recusado: uma nova tentativa recebe o motivo das recusas antes do 422.
   const { GoogleGenerativeAI } = require('@google/generative-ai');
   const originalGetModel = GoogleGenerativeAI.prototype.getGenerativeModel;

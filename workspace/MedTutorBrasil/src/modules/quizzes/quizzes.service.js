@@ -393,7 +393,29 @@ function asksCaseOnlyDatum(stem) {
   // "Qual é a queixa principal registrada textualmente no relato clínico?": pede o
   // que um paciente específico disse, não um conceito.
   const caseRecordDatum = /\bqual\s+(?:[eé]\s+|era\s+|foi\s+)?(?:a|o)\s+(?:queixa\s+principal|hist[oó]ria\s+da\s+doen[cç]a\s+atual|HDA|QP|frase|relato|resposta)\b[^?]{0,80}\b(?:registrad|relatad|descrit|referid|declarad|transcrit|anotad|textualmente|literalmente|no\s+relato|no\s+prontu[aá]rio|no\s+caso)/i.test(clean);
-  return vignetteNumber || namedPatient || identificationDatum || reportedByThePatient || caseRecordDatum;
+  // "Para onde o paciente relata que a dor irradia?", "Segundo o relato, há quantos
+  // dias...": a pergunta (não a vinheta) pede o que o paciente do roteiro disse.
+  const questionClause = clean.split(/(?<=[.!:])\s+/).pop() || clean;
+  const asksWhatThePatientSaid = /\b(?:o|a)\s+paciente\s+(?:relata|relatou|descreve|descreveu|informa|informou|refere|referiu|declara|declarou)\b|\bsegundo\s+o\s+relato\b|\bdescreve\s+textualmente\b|\bno\s+quadro\s+cl[ií]nico\s+apresentado\b/i.test(questionClause)
+    && /\b(?:qual|quais|para\s+onde|onde|como|quant[oa]s|h[aá]\s+quant)/i.test(questionClause);
+  const simulatedPatientDatum = /\bpaciente\s+simulad[oa]\b/i.test(clean)
+    && /\b(?:profiss|ocupa[cç]|idade|nome|estado\s+civil|naturalidade|reside|resid[eê]ncia|sexo)/i.test(clean)
+    && !/\b(?:quais|deve[mn]?\s+ser)\b/i.test(clean);
+  return vignetteNumber || namedPatient || identificationDatum || reportedByThePatient || caseRecordDatum || asksWhatThePatientSaid || simulatedPatientDatum;
+}
+
+const ADMIN_HEADER_LABEL = '(?:disciplinas?|curso|professor(?:\\(a\\)|a|es)?|docentes?|turma|per[ií]odo|semestre|m[oó]dulo|eixo(?:\\s+curricular)?|unidade\\s+curricular|institui[cç][aã]o|faculdade|universidade|data|carga\\s+hor[aá]ria|coordena[cç][aã]o|coordenador(?:\\(a\\)|a)?)';
+
+// Remove só campos "Rótulo: valor" de cabeçalho (com ou sem markdown em negrito);
+// o texto didático fica intacto.
+function stripAdministrativeHeaderFields(text) {
+  const field = new RegExp(`(^|\\n|\\s-\\s)[ \\t]*(?:[-*•][ \\t]*)?(?:\\*\\*|__)?${ADMIN_HEADER_LABEL}[ \\t]*(?:\\*\\*|__)?[ \\t]*:[ \\t]*(?:\\*\\*|__)?[^\\n]{0,160}?(?=\\s-\\s(?:\\*\\*|__)|\\n|$)`, 'gi');
+  return String(text || '').replace(field, '$1').replace(/\n{3,}/g, '\n\n');
+}
+
+function isAnamnesisSimulationScript(text) {
+  const head = String(text || '').slice(0, 6000);
+  return /\broteiro\s+d[oa]\s+(?:m[ée]dic[oa]|paciente|entrevistador|avaliador|aluno)\b|\bpaciente\s+simulad[oa]\b|\bexerc[ií]cio\s*[–—-]?\s*anamnese\b|\bsimula[cç][aã]o\s+de\s+(?:anamnese|consulta|atendimento)\b/i.test(head);
 }
 
 const STYLE_BANK_STOPWORDS = new Set(['quai', 'qual', 'porque', 'durante', 'diferenca', 'principal', 'principai', 'paciente']);
@@ -1156,7 +1178,10 @@ ${source}`;
     candidates.sort((a, b) => b.length - a.length);
     // Corrige ligaduras "fi" perdidas na extração do PDF antes de tudo, para que
     // prompt, evidência e questões reaproveitadas usem o mesmo texto limpo.
-    const materialText = repairPdfLigatures(candidates[0] || '');
+    // Cabeçalho administrativo (Disciplina:, Professor:, Turma:...) sai antes da IA
+    // ler: com ele no texto, ela pergunta "qual é a disciplina associada...".
+    const materialText = stripAdministrativeHeaderFields(repairPdfLigatures(candidates[0] || ''));
+    const isSimulationScript = isAnamnesisSimulationScript(materialText);
 
     const quantidade = payload.quantidade || payload.amount || payload.total || 5;
     const requestedDifficulty = ['iniciante', 'intermediario', 'avancado', 'super_dificil'].includes(payload.difficulty)
@@ -1314,6 +1339,17 @@ QUESTÕES AUTORAIS DA FONTE:
 Reaproveite integralmente, sem paráfrase ou divisão, cada questão marcada como PENDENTE. Preserve caso, dados e foco. Retire do campo pergunta somente comandos de múltipla escolha e mantenha as alternativas em campos separados para a questão continuar utilizável como flashcard. Preencha indice_questao_fonte com o índice indicado. Não descarte nenhuma pendente. Questões já presentes no deck não devem ser copiadas de novo; use-as como inspiração.
 ` : '';
 
+    const simulationScriptInstructions = isSimulationScript ? `
+MATERIAL DE SIMULAÇÃO DE ANAMNESE (roteiro do médico/paciente):
+Este material é um roteiro de treino de entrevista, não uma aula. O objetivo do aluno é aprender a TÉCNICA de anamnese e o significado semiológico dos achados.
+- Transforme as respostas do paciente simulado em vinhetas curtas e pergunte o conceito. Exemplos do formato desejado:
+  • "Um paciente descreve a dor torácica como 'em aperto, como um peso'. Qual atributo semiológico da dor essa descrição caracteriza?" (resposta: caráter ou qualidade)
+  • "Na caracterização de um sintoma, qual atributo é investigado com a pergunta 'o que faz a dor melhorar?'" (resposta: fatores de alívio)
+  • "Por que o entrevistador deve usar perguntas abertas antes das fechadas ao caracterizar um sintoma?"
+- NÃO pergunte o que este paciente específico disse ou tem (nome, profissão, há quantos dias, para onde a dor dele irradia, como ele descreveu a queixa). Coloque esses dados no enunciado e pergunte o atributo, a técnica ou o significado clínico.
+- NÃO pergunte sobre as instruções logísticas do exercício (papel do aluno, ordem de apresentação, agradecimento final).
+` : '';
+
     const scienceBasedInstructions = generationMode === 'science_based' ? `
 MODO SCIENCE BASED ATIVO:
 O texto integral foi varrido e os trechos abaixo foram amostrados ao longo das seções/páginas. Construa questões para recuperação ativa e aprendizagem duradoura em uma progressão coerente, sem impor proporções numéricas fixas:
@@ -1336,6 +1372,8 @@ Crie ${totalQuestoes} questões de avaliação formativa a partir das seções/p
 ${coverageInstructions}
 
 ${curatedModeInstructions}
+
+${simulationScriptInstructions}
 
 ${scienceBasedInstructions}
 
@@ -2278,3 +2316,5 @@ module.exports.buildReusedQuestionStem = buildReusedQuestionStem;
 module.exports.isSharedQuestionStemValid = isSharedQuestionStemValid;
 module.exports.buildRejectedBatchFeedback = buildRejectedBatchFeedback;
 module.exports.filterStyleBankByMaterial = filterStyleBankByMaterial;
+module.exports.stripAdministrativeHeaderFields = stripAdministrativeHeaderFields;
+module.exports.isAnamnesisSimulationScript = isAnamnesisSimulationScript;
