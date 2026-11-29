@@ -1793,6 +1793,7 @@
         let candidateGroups = 0;
         const plans = [];
         const hashUpdates = [];
+        const skippedUnreadable = [];
         let sameSourceDifferentContent = 0;
         const readCompleteText = async item => {
           const expectedChunks = Number(item.data.conteudo_chunks) || 0;
@@ -1836,28 +1837,40 @@
               if (!sourceGroups.get(sourceHash).includes(item)) sourceGroups.get(sourceHash).push(item);
             });
           });
-          for (const sourceItems of sourceGroups.values()) {
-            if (sourceItems.length < 2) continue;
-            for (const item of sourceItems) {
+          // Um material com texto ilegível fica fora da comparação (nunca é
+          // removido nem usado como principal); os demais seguem auditados.
+          const loadText = async item => {
+            if (item.unreadable) return false;
+            if (item.text) return true;
+            try {
               item.text = await readCompleteText(item);
               item.contentHash = await sha256Hex(item.text);
+              return true;
+            } catch (readError) {
+              item.unreadable = true;
+              item.text = null;
+              skippedUnreadable.push(item.data.nome || item.doc.id);
+              console.warn('[Firestore] Auditoria: material ignorado (texto ilegível):', item.data.nome || item.doc.id, readError?.message || readError);
+              return false;
             }
-            if (new Set(sourceItems.map(item => item.contentHash)).size > 1) sameSourceDifferentContent++;
+          };
+          for (const sourceItems of sourceGroups.values()) {
+            if (sourceItems.length < 2) continue;
+            for (const item of sourceItems) await loadText(item);
+            const readable = sourceItems.filter(item => !item.unreadable);
+            if (new Set(readable.map(item => item.contentHash)).size > 1) sameSourceDifferentContent++;
           }
 
           for (const item of items) {
             const expandedItem = expanded.find(candidate => candidate.doc.id === item.doc.id);
-            if (!expandedItem.contentHash || !expandedItem.text) {
-              expandedItem.text = await readCompleteText(expandedItem);
-              expandedItem.contentHash = await sha256Hex(expandedItem.text);
-            }
+            if (!(await loadText(expandedItem))) continue;
             if (expandedItem.data.content_sha256 !== expandedItem.contentHash) {
               hashUpdates.push({ item: expandedItem, contentHash: expandedItem.contentHash });
             }
           }
 
           const hashBuckets = new Map();
-          expanded.forEach(item => {
+          expanded.filter(item => !item.unreadable).forEach(item => {
             if (!hashBuckets.has(item.contentHash)) hashBuckets.set(item.contentHash, []);
             hashBuckets.get(item.contentHash).push(item);
           });
@@ -1944,8 +1957,8 @@
           if (removedIds.size) failure.message = `Limpeza parcial: ${removedIds.size} cópia(s) removida(s) antes da falha. ${failure.message || failure}`;
           throw failure;
         }
-        console.info('[Firestore] Auditoria de duplicatas concluída.', { candidateGroups, backfilled: hashUpdates.length, sameSourceDifferentContent, removed: removedIds.size, uid });
-        return { candidateGroups, backfilled: hashUpdates.length, sameSourceDifferentContent, removed: removedIds.size };
+        console.info('[Firestore] Auditoria de duplicatas concluída.', { candidateGroups, backfilled: hashUpdates.length, sameSourceDifferentContent, removed: removedIds.size, skippedUnreadable, uid });
+        return { candidateGroups, backfilled: hashUpdates.length, sameSourceDifferentContent, removed: removedIds.size, skippedUnreadable };
       },
 
       // Salva os Materiais de Estudo em users/{userId}/materiais_estudo/{materialId}
@@ -2261,9 +2274,9 @@
         if (typeof MedTutorLocalDB !== 'undefined') {
           try {
             await MedTutorLocalDB.set('materials', uid, chatDriveMaterials || []);
-            await MedTutorLocalDB.delete('academic_reports', `${uid}_${targetId}`);
+            await MedTutorLocalDB.remove('academic_reports', `${uid}_${targetId}`);
             if (targetName && targetName !== targetId) {
-              await MedTutorLocalDB.delete('academic_reports', `${uid}_${targetName}`);
+              await MedTutorLocalDB.remove('academic_reports', `${uid}_${targetName}`);
             }
           } catch (e) {
             console.warn('[IndexedDB] Erro ao remover material do localDB:', e);
@@ -2305,10 +2318,10 @@
             for (const item of deletedItems) {
               const id = item.id || item.name;
               if (id) {
-                await MedTutorLocalDB.delete('academic_reports', `${uid}_${id}`);
+                await MedTutorLocalDB.remove('academic_reports', `${uid}_${id}`);
               }
               if (item.name && item.name !== id) {
-                await MedTutorLocalDB.delete('academic_reports', `${uid}_${item.name}`);
+                await MedTutorLocalDB.remove('academic_reports', `${uid}_${item.name}`);
               }
             }
           } catch (e) {
@@ -21673,7 +21686,8 @@ Retorne EXCLUSIVAMENTE um JSON:
         renderCurriculumGrid();
         if (typeof renderSlideSelectors === 'function') renderSlideSelectors();
         if (typeof renderChatDriveVerticalList === 'function') renderChatDriveVerticalList();
-        const details = `${result.backfilled || 0} material(is) antigo(s) receberam marcador de conteúdo.${result.sameSourceDifferentContent ? ` ${result.sameSourceDifferentContent} grupo(s) do mesmo arquivo com texto diferente foram preservados.` : ''}`;
+        const skipped = Array.isArray(result.skippedUnreadable) ? result.skippedUnreadable : [];
+        const details = `${result.backfilled || 0} material(is) antigo(s) receberam marcador de conteúdo.${result.sameSourceDifferentContent ? ` ${result.sameSourceDifferentContent} grupo(s) do mesmo arquivo com texto diferente foram preservados.` : ''}${skipped.length ? ` ${skipped.length} material(is) com texto vazio/incompleto na nuvem ficaram de fora (veja o console).` : ''}`;
         showToast(result.removed > 0
           ? `✅ ${result.removed} cópia(s) idêntica(s) removida(s). ${details}`
           : `✅ Auditoria concluída: nenhuma cópia integral idêntica para remover. ${details}`);
