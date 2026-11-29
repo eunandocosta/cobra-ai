@@ -6102,6 +6102,7 @@
 
     function openUploadMaterialModal() { openGeneralUploadModal(); }
     function closeModals() { 
+      subjectMaterialSelection = null;
       document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('active')); 
       pendingUploadAction = null;
     }
@@ -21707,44 +21708,102 @@ Retorne EXCLUSIVAMENTE um JSON:
       updateSubjectFilterMenus();
     }
 
+    // Seleção de várias aulas no modal da disciplina. Clicar em "Excluir" numa
+    // aula liga o modo de seleção com ela marcada; a barra exclui todas juntas.
+    var subjectMaterialSelection = null;
+
+    function startSubjectMaterialSelection(materialId, subjectName) {
+      if (!materialId) return;
+      subjectMaterialSelection = { subject: subjectName || currentStudySubject || '', ids: new Set([String(materialId)]) };
+      openSubjectDetailModal(subjectMaterialSelection.subject);
+    }
+
+    function toggleSubjectMaterialSelection(materialId, checked) {
+      if (!subjectMaterialSelection || !materialId) return;
+      if (checked) subjectMaterialSelection.ids.add(String(materialId));
+      else subjectMaterialSelection.ids.delete(String(materialId));
+      updateSubjectMaterialSelectionBar();
+    }
+
+    function selectAllSubjectMaterials(checked) {
+      if (!subjectMaterialSelection) return;
+      document.querySelectorAll('#modalSubjectMaterialsList .material-select-box').forEach(box => {
+        box.checked = !!checked;
+        if (checked) subjectMaterialSelection.ids.add(box.dataset.materialId);
+        else subjectMaterialSelection.ids.delete(box.dataset.materialId);
+      });
+      updateSubjectMaterialSelectionBar();
+    }
+
+    function cancelSubjectMaterialSelection() {
+      const subject = subjectMaterialSelection?.subject;
+      subjectMaterialSelection = null;
+      if (subject) openSubjectDetailModal(subject);
+    }
+
+    function updateSubjectMaterialSelectionBar() {
+      const count = subjectMaterialSelection ? subjectMaterialSelection.ids.size : 0;
+      const label = document.getElementById('materialSelectionCount');
+      if (label) label.textContent = `${count} aula(s) selecionada(s)`;
+      const btn = document.getElementById('materialSelectionDeleteBtn');
+      if (btn) {
+        btn.disabled = count === 0;
+        btn.textContent = `🗑️ Excluir ${count}`;
+      }
+      const all = document.getElementById('materialSelectionAll');
+      const boxes = document.querySelectorAll('#modalSubjectMaterialsList .material-select-box');
+      if (all) all.checked = boxes.length > 0 && [...boxes].every(box => box.checked);
+    }
+
+    function deleteSelectedSubjectMaterials() {
+      if (!subjectMaterialSelection || !subjectMaterialSelection.ids.size) return;
+      deleteMaterialsFromSubject([...subjectMaterialSelection.ids], subjectMaterialSelection.subject);
+    }
+
     async function deleteMaterialFromSubject(materialIdOrName, subjectName) {
       if (!materialIdOrName) return;
-      let targetName = materialIdOrName;
+      return deleteMaterialsFromSubject([materialIdOrName], subjectName);
+    }
+
+    async function deleteMaterialsFromSubject(materialIds, subjectName) {
+      const requested = (Array.isArray(materialIds) ? materialIds : [materialIds]).map(id => String(id || '')).filter(Boolean);
+      if (!requested.length) return;
       let targetSubject = subjectName || currentStudySubject || '';
+      const library = Array.isArray(chatDriveMaterials) ? chatDriveMaterials : [];
+      const byId = new Map();
+      requested.forEach(key => {
+        const found = library.find(m => m.id === key || m.name === key || m.originalFileName === key);
+        const id = found?.id || key;
+        if (!byId.has(id)) byId.set(id, { id, key, name: found?.name || key });
+        if (found?.subject && !targetSubject) targetSubject = found.subject;
+      });
+      const targets = [...byId.values()];
+      const subjectSuffix = targetSubject ? ` da matéria "${targetSubject}"` : '';
 
-      if (typeof chatDriveMaterials !== 'undefined' && Array.isArray(chatDriveMaterials)) {
-        const found = chatDriveMaterials.find(m => m.id === materialIdOrName || m.name === materialIdOrName || m.originalFileName === materialIdOrName);
-        if (found) {
-          if (found.name) targetName = found.name;
-          if (found.subject && !targetSubject) targetSubject = found.subject;
-        }
-      }
-
-      const confirmed = await appConfirm(`"${targetName}"${targetSubject ? ` da matéria "${targetSubject}"` : ''} será removido junto com o slide, as análises pedagógicas e os relatórios acadêmicos associados. Esta ação não pode ser desfeita.`, { title: 'Excluir este conteúdo?', confirmLabel: 'Excluir', tone: 'danger' });
+      const confirmed = targets.length === 1
+        ? await appConfirm(`"${targets[0].name}"${subjectSuffix} será removido junto com o slide, as análises pedagógicas e os relatórios acadêmicos associados. Esta ação não pode ser desfeita.`, { title: 'Excluir este conteúdo?', confirmLabel: 'Excluir', tone: 'danger' })
+        : await appConfirm(`${targets.length} aulas${subjectSuffix} serão removidas junto com os slides, as análises pedagógicas e os relatórios acadêmicos associados:\n\n${targets.slice(0, 12).map(t => `• ${t.name}`).join('\n')}${targets.length > 12 ? `\n• e mais ${targets.length - 12}` : ''}\n\nEsta ação não pode ser desfeita.`, { title: `Excluir ${targets.length} aulas?`, confirmLabel: `Excluir ${targets.length}`, tone: 'danger' });
       if (!confirmed) return;
 
-      // A aula sai da tela na hora; IndexedDB, Firestore e o banco de questões
+      // As aulas saem da tela na hora; IndexedDB, Firestore e o banco de questões
       // são atualizados em segundo plano (antes, tudo era aguardado antes de
       // redesenhar e ainda disparava um salvamento completo de todos os
       // materiais, o que travava o Safari).
-      const foundMaterial = Array.isArray(chatDriveMaterials)
-        ? chatDriveMaterials.find(m => m.id === materialIdOrName || m.name === materialIdOrName || m.originalFileName === materialIdOrName)
-        : null;
-      const targetId = foundMaterial?.id || String(materialIdOrName);
+      const targetIds = new Set(targets.map(t => t.id));
       if (Array.isArray(chatDriveMaterials)) {
-        chatDriveMaterials = chatDriveMaterials.filter(m => m.id !== targetId);
+        chatDriveMaterials = chatDriveMaterials.filter(m => !targetIds.has(m.id));
         if (typeof window !== 'undefined') window.chatDriveMaterials = chatDriveMaterials;
       }
 
       let questionsChanged = false;
       if (typeof sharedQuestionsBank !== 'undefined' && Array.isArray(sharedQuestionsBank)) {
+        const names = new Set(targets.map(t => t.name).filter(Boolean));
+        const keys = new Set(targets.flatMap(t => [t.id, t.key]).filter(Boolean));
         const before = sharedQuestionsBank.length;
         sharedQuestionsBank = sharedQuestionsBank.filter(q => {
           if (!q) return false;
-          const matchesMaterial = (
-            (targetName && (q.slideName === targetName || q.materialName === targetName || q.nome_material === targetName)) ||
-            (materialIdOrName && (q.materialId === materialIdOrName || q.materialId === targetId || q.slideName === materialIdOrName || q.materialName === materialIdOrName || q.nome_material === materialIdOrName))
-          );
+          const matchesMaterial = names.has(q.slideName) || names.has(q.materialName) || names.has(q.nome_material)
+            || keys.has(q.materialId) || keys.has(q.slideName) || keys.has(q.materialName) || keys.has(q.nome_material);
           if (matchesMaterial) {
             if (targetSubject && (q.subject || q.disciplina)) {
               return !isSameCurriculumSubject(q.subject || q.disciplina, targetSubject);
@@ -21764,11 +21823,13 @@ Retorne EXCLUSIVAMENTE um JSON:
           .forEach(key => delete subjectGenerationStatus[key]);
       }
 
+      subjectMaterialSelection = null;
       const modal = document.getElementById('subjectDetailModal');
       if (modal && modal.classList.contains('active') && targetSubject) {
         openSubjectDetailModal(targetSubject);
       }
-      showToast(`🗑️ "${targetName}" excluído. Sincronizando com a nuvem...`);
+      const label = targets.length === 1 ? `"${targets[0].name}" excluído` : `${targets.length} aulas excluídas`;
+      showToast(`🗑️ ${label}. Sincronizando com a nuvem...`);
 
       // Telas fora do modal são redesenhadas no próximo quadro, sem bloquear o clique.
       setTimeout(() => {
@@ -21781,19 +21842,22 @@ Retorne EXCLUSIVAMENTE um JSON:
         if (typeof updateSubjectFilterMenus === 'function') updateSubjectFilterMenus();
       }, 0);
 
-      const requestId = AppRequestFeedback.startOperation('Excluindo aula', `Removendo "${targetName}" da nuvem...`);
+      const requestId = AppRequestFeedback.startOperation(targets.length === 1 ? 'Excluindo aula' : 'Excluindo aulas', `Removendo ${label.replace(/ excluídas?$| excluído$/, '')} da nuvem...`);
       setTimeout(async () => {
         try {
-          if (typeof MedTutorFirebaseService !== 'undefined' && typeof MedTutorFirebaseService.deleteMaterial === 'function') {
-            await MedTutorFirebaseService.deleteMaterial(targetId);
+          // Uma de cada vez: cada exclusão grava a lápide e apaga as partes do texto.
+          for (const target of targets) {
+            if (typeof MedTutorFirebaseService !== 'undefined' && typeof MedTutorFirebaseService.deleteMaterial === 'function') {
+              await MedTutorFirebaseService.deleteMaterial(target.id);
+            }
           }
           if (questionsChanged) saveSharedQuestionsBank();
           saveChatDriveMaterialsSummary();
-          AppRequestFeedback.finishOperation(requestId, 'Aula excluída', `"${targetName}" foi removido do aparelho e da nuvem.`);
+          AppRequestFeedback.finishOperation(requestId, targets.length === 1 ? 'Aula excluída' : 'Aulas excluídas', `${label} do aparelho e da nuvem.`);
         } catch (error) {
           console.error('[Materiais] Falha ao excluir aula na nuvem:', error);
           AppRequestFeedback.failOperation(requestId, 'excluir aula', error);
-          showToast('⚠️ A aula saiu da tela, mas a exclusão na nuvem falhou. Recarregue e tente de novo.');
+          showToast('⚠️ As aulas saíram da tela, mas a exclusão na nuvem falhou. Recarregue e tente de novo.');
         }
       }, 50);
     }
@@ -28904,7 +28968,23 @@ ${rawText}`;
               : '⚡ Motor Local Free Tier (Custo Zero)';
           }
 
-          materialsList.innerHTML = materials.map((m, idx) => {
+          const selection = subjectMaterialSelection && isSameCurriculumSubject(subjectMaterialSelection.subject, subjectName)
+            ? subjectMaterialSelection : null;
+          if (!selection) subjectMaterialSelection = null;
+          else {
+            const visibleIds = new Set(materials.map(m => String(m.id || m.name)));
+            [...selection.ids].forEach(id => { if (!visibleIds.has(id)) selection.ids.delete(id); });
+          }
+          const selectionBar = selection ? `
+            <div class="material-selection-bar" style="position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid rgba(255, 82, 82, 0.45); border-radius: 10px; background: var(--bg-surface);">
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; cursor: pointer;">
+                <input type="checkbox" id="materialSelectionAll" onchange="selectAllSubjectMaterials(this.checked)" style="width: 18px; height: 18px;"> Todas
+              </label>
+              <span id="materialSelectionCount" style="font-size: 12px; color: var(--text-secondary); flex: 1 1 auto;">${selection.ids.size} aula(s) selecionada(s)</span>
+              <button type="button" class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="cancelSubjectMaterialSelection()">Cancelar</button>
+              <button type="button" id="materialSelectionDeleteBtn" class="btn-outline-action danger" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="deleteSelectedSubjectMaterials()" ${selection.ids.size ? '' : 'disabled'}>🗑️ Excluir ${selection.ids.size}</button>
+            </div>` : '';
+          materialsList.innerHTML = selectionBar + materials.map((m, idx) => {
             const step = m.learningOrder || (idx + 1);
             const total = materials.length;
             const icon = m.pedagogicalIcon || '📄';
@@ -28918,9 +28998,14 @@ ${rawText}`;
             const borderStyle = isQO
               ? 'border: 1px solid rgba(255, 230, 0, 0.35);'
               : 'border: 1px solid var(--border);';
+            const selectionKey = String(m.id || m.name);
+            const selectionBox = selection
+              ? `<input type="checkbox" class="material-select-box" data-material-id="${escapeHtml(selectionKey)}" ${selection.ids.has(selectionKey) ? 'checked' : ''} onchange="toggleSubjectMaterialSelection(this.dataset.materialId, this.checked)" aria-label="Selecionar ${escapeHtml(m.name)}" style="width: 20px; height: 20px; flex-shrink: 0; cursor: pointer;">`
+              : '';
             return `
             <div class="learning-step-card ${isQO ? 'questions-only-item' : ''}" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: var(--bg-surface); ${borderStyle} border-radius: 10px; gap: 10px; flex-wrap: wrap; transition: all 0.2s ease;">
               <div style="display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 150px;">
+                ${selectionBox}
                 <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 8px; background: rgba(0, 229, 255, 0.1); border: 1px solid rgba(0, 229, 255, 0.25); color: var(--neon); font-weight: 800; font-size: 13px; flex-shrink: 0;" title="Etapa ${step} de ${total} na sequência pedagógica">
                   ${step}
                 </div>
@@ -28963,13 +29048,14 @@ ${rawText}`;
                 <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openChangeMaterialDisciplineModal('${safeName}', '${safeSubj}')" title="Mover este slide para outra disciplina da grade">
                   🔄 Mover
                 </button>
-                <button class="btn-outline-action danger" style="padding: 4px 8px; font-size: 11px;" onclick="deleteMaterialFromSubject('${safeMatId}', '${safeSubj}')" title="Excluir este conteúdo da matéria">
+                <button class="btn-outline-action danger" style="padding: 4px 8px; font-size: 11px;" onclick="startSubjectMaterialSelection('${safeMatId}', '${safeSubj}')" title="Selecionar aulas para excluir">
                   🗑️ Excluir
                 </button>
               </div>
             </div>
             `;
           }).join('');
+          if (selection) updateSubjectMaterialSelectionBar();
         } else {
           materialsContainer.style.display = 'none';
         }
