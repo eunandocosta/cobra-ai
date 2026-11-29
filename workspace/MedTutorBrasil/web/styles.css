@@ -13058,3 +13058,54 @@
 :root[data-theme="light"] .chat-report-pdf-card { background: linear-gradient(135deg, rgba(30, 58, 138, 0.08) 0%, var(--bg-card) 100%); }
 :root[data-theme="light"] .chat-booklet-card { background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, var(--bg-card) 100%); }
 :root[data-theme="light"] .chat-model-popover { background: var(--bg-card); }
+
+/* Modo Dia: seleção = conteúdo colorido (no escuro a seleção é a borda neon;
+   no claro a borda some no fundo, então o item selecionado ganha fundo
+   verde-claro, texto e ícone em verde e ícone preenchido). */
+:root[data-theme="light"] {
+  --sel-bg: rgba(0, 132, 58, 0.15);
+  --sel-bg-hover: rgba(0, 132, 58, 0.22);
+}
+:root[data-theme="light"] :is(
+  .mode-btn.active, .nav-link.active, .sidebar-submenu-item.active, .challenges-subnav-btn.active,
+  .classmates-tab-btn.active, .gamification-modal-tab.active, .gamification-frame-tab.active,
+  .curated-study-toolbar-btn.active, .curation-action-btn.active, .curation-filter-btn.active,
+  .curriculum-sidebar-item.active, .dropdown-menu-item.active, .chat-history-item.active,
+  .chat-booklet-tab.active, .btn-line-option.active, .quiz-print-format-card.active,
+  .eligible-q-item.selected, .eligible-question-item.selected, .chat-drive-vertical-item.selected,
+  .questions-only-item.selected, .gamification-frame-option.is-selected, .btn-outline-action.is-active-filter,
+  .pill-chip.active, .study-mode-btn.active
+) {
+  background: var(--sel-bg) !important;
+  color: var(--neon) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  font-weight: 700;
+}
+:root[data-theme="light"] :is(
+  .mode-btn.active, .nav-link.active, .sidebar-submenu-item.active, .challenges-subnav-btn.active,
+  .classmates-tab-btn.active, .gamification-modal-tab.active, .curated-study-toolbar-btn.active,
+  .curation-filter-btn.active, .curriculum-sidebar-item.active, .eligible-q-item.selected,
+  .eligible-question-item.selected, .btn-outline-action.is-active-filter
+) :is(.material-symbol-font, .icon) {
+  color: var(--neon) !important;
+  font-variation-settings: 'FILL' 1;
+}
+:root[data-theme="light"] .btn-outline-action.is-active-filter { color: var(--neon) !important; }
+
+/* Foguete da Curadoria: no claro, marcado = botão verde cheio com ícone branco */
+:root[data-theme="light"] .btn-curate-inline.curated {
+  background: var(--neon);
+  border-color: var(--neon);
+  color: #FFFFFF;
+  box-shadow: 0 2px 8px var(--neon-glow);
+}
+:root[data-theme="light"] .btn-curate-inline.curated .material-symbol-font { color: #FFFFFF; font-variation-settings: 'FILL' 1; }
+:root[data-theme="light"] .btn-curate-inline.curated:hover { background: var(--neon-hover); border-color: var(--neon-hover); color: #FFFFFF; }
+/* Não marcado: ícone visível (cinza escuro), sem parecer desativado */
+:root[data-theme="light"] .btn-curate-inline:not(.curated) { color: var(--text-secondary); background: var(--bg-surface); }
+
+/* Botões principais no claro: fundo verde-claro um pouco mais forte para se
+   destacarem sem depender só da borda */
+:root[data-theme="light"] .btn-outline-action.primary { background: var(--sel-bg); border-color: transparent; color: var(--neon); }
+:root[data-theme="light"] .btn-outline-action.primary:hover { background: var(--sel-bg-hover); color: var(--neon); border-color: transparent; }
