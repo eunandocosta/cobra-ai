@@ -50,3 +50,13 @@ console.log('  [PASS] Botões de ordenação com IA ligados ao novo fluxo');
   assert(/start \+= 8/.test(fn), 'envia em lotes de 8');
   console.log('  [PASS] Revisão dos nomes das aulas restrita a dev/admin e com confirmação');
 }
+
+// Exclusão e auditoria de duplicatas.
+{
+  assert(!/MedTutorLocalDB\.delete\(/.test(app), 'MedTutorLocalDB não tem delete(); usa remove()');
+  const audit = app.slice(app.indexOf('async removeExactCloudMaterialDuplicates('), app.indexOf('async syncMissingMaterials('));
+  assert(/skippedUnreadable\.push\(/.test(audit), 'material ilegível é registrado e ignorado');
+  assert(/expanded\.filter\(item => !item\.unreadable\)\.forEach/.test(audit), 'ilegível nunca entra na comparação (não é removido nem principal)');
+  assert(/return \{[^}]*skippedUnreadable \}/.test(audit), 'auditoria informa os ignorados');
+  console.log('  [PASS] Auditoria de duplicatas continua quando um material está ilegível');
+}
