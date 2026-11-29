@@ -12996,3 +12996,26 @@
 :root[data-theme="light"] .btn-outline-action.is-active-filter { color: var(--danger-ink); }
 :root[data-theme="light"] #quizExamTimer.is-ending { color: var(--danger-ink) !important; }
 :root[data-theme="light"] .medical-image-zoom-hint { background: rgba(255, 255, 255, 0.92); color: var(--text-primary); border-color: var(--border); }
+
+/* Modo Dia equilibrado: só os cartões de estudo ficam brancos. Fundo, barra
+   lateral, cabeçalho e painéis internos ganham um cinza-esverdeado suave para
+   reduzir o brilho e guiar o olhar para o conteúdo. */
+:root[data-theme="light"] {
+  --bg-base: #E6ECE9;
+  --bg-surface: #F1F5F3;
+  --bg-card: #FCFDFC;
+  --bg-elevated: #E9EFEC;
+  --nav-bg: #EEF3F0;
+  --border: #D3DDD8;
+  --text-primary: #16201B;
+  --text-secondary: #46544E;
+  --light-card-bg: #FCFDFC;
+  --light-field-bg: #FFFFFF;
+  --light-shadow: 0 4px 18px rgba(16, 40, 28, 0.07);
+}
+:root[data-theme="light"] .topbar,
+:root[data-theme="light"] .mobile-bottom-nav { background: var(--nav-bg); }
+:root[data-theme="light"] .sidebar { border-right-color: var(--border); }
+:root[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+:root[data-theme="light"] textarea,
+:root[data-theme="light"] select { background-color: #FFFFFF; }
