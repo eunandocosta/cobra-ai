@@ -21710,15 +21710,22 @@ Retorne EXCLUSIVAMENTE um JSON:
     async function inspectCloudMaterialEmptiness(docRef, data) {
       const rootText = String(data.conteudo_md || data.markdownText || data.text || '');
       if (rootText.trim()) return { status: 'texto' };
-      if ((Number(data.conteudo_caracteres) || 0) > 0) return { status: 'nao_carregou', reason: `declara ${data.conteudo_caracteres} caracteres` };
-      if ((Number(data.conteudo_chunks) || 0) > 0) return { status: 'nao_carregou', reason: `declara ${data.conteudo_chunks} parte(s) de texto` };
+      const declaredChars = Number(data.conteudo_caracteres) || 0;
+      const declaredChunks = Number(data.conteudo_chunks) || 0;
+      // Lê TODAS as partes direto do servidor. Falha de leitura = mantém.
       let chunks;
       try {
-        chunks = await docRef.collection('conteudo_chunks').limit(1).get({ source: 'server' });
+        chunks = await docRef.collection('conteudo_chunks').get({ source: 'server' });
       } catch (error) {
         return { status: 'nao_carregou', reason: `falha ao ler as partes do texto (${error?.message || 'erro'})` };
       }
-      if (!chunks.empty) return { status: 'nao_carregou', reason: 'há partes de texto gravadas' };
+      const chunkText = chunks.docs.map(doc => String(doc.data()?.texto || '')).join('');
+      if (chunkText.trim()) return { status: 'texto' };
+      if (declaredChars > 0 || declaredChunks > 0) {
+        // Declara texto, mas o servidor confirmou que as partes não existem ou
+        // estão vazias: o texto se perdeu no envio. Excluível após confirmação.
+        return { status: 'perdido', reason: `declara ${declaredChunks || 'alguma'} parte(s)/${declaredChars} caractere(s), mas ${chunks.size ? 'as partes gravadas estão vazias' : 'nenhuma parte existe no servidor'}` };
+      }
       return { status: 'vazio' };
     }
 
@@ -21737,13 +21744,14 @@ Retorne EXCLUSIVAMENTE um JSON:
         const check = await inspectCloudMaterialEmptiness(doc.ref, data);
         if (check.status === 'texto') continue;
         if (check.status === 'nao_carregou') { keptNotLoaded.push(`${name} (${check.reason})`); continue; }
+        const lost = check.status === 'perdido';
         const local = Array.isArray(chatDriveMaterials) ? chatDriveMaterials.find(m => m.id === doc.id) : null;
         const localText = String(local?.markdownText || local?.conteudo_md || local?.text || '');
         if (localText.trim()) { keptLocalText.push(name); continue; }
         const images = (Array.isArray(data.figuras_clinicas) ? data.figuras_clinicas : []).length
           + (Array.isArray(local?.clinicalImages) ? local.clinicalImages : []).length;
         if (images > 0) { keptWithImages.push(name); continue; }
-        empty.push({ id: doc.id, name, subject: data.disciplina || data.subject || '' });
+        empty.push({ id: doc.id, name, subject: data.disciplina || data.subject || '', lost, reason: check.reason || '' });
       }
       return { empty, keptWithImages, keptLocalText, keptNotLoaded, total: snapshot.size };
     }
@@ -21777,8 +21785,14 @@ Retorne EXCLUSIVAMENTE um JSON:
           showToast(`✅ Nenhum material comprovadamente vazio entre ${result.total}. ${notes}`.trim());
           return;
         }
-        const list = result.empty.map(item => `• ${item.name}${item.subject ? ` (${item.subject})` : ''}`).join('\n');
-        const confirmed = await appConfirm(`${result.empty.length} material(is) comprovadamente sem nenhum caractere de texto, sem partes de texto gravadas e sem figuras:\n\n${list}\n\n${notes}\n\nA exclusão é permanente (nuvem e aparelho).`, {
+        const describe = item => `• ${item.name}${item.subject ? ` (${item.subject})` : ''}`;
+        const emptyList = result.empty.filter(item => !item.lost).map(describe).join('\n');
+        const lostList = result.empty.filter(item => item.lost).map(item => `${describe(item)}\n   ${item.reason}`).join('\n');
+        const sections = [
+          emptyList ? `Sem nenhum caractere de texto:\n${emptyList}` : '',
+          lostList ? `Texto perdido (o servidor confirmou que as partes de texto não existem ou estão vazias; reenvie o arquivo original se quiser manter a aula):\n${lostList}` : ''
+        ].filter(Boolean).join('\n\n');
+        const confirmed = await appConfirm(`${result.empty.length} material(is) sem texto e sem figuras:\n\n${sections}\n\n${notes}\n\nA exclusão é permanente (nuvem e aparelho).`, {
           title: 'Excluir materiais vazios?',
           confirmLabel: `Excluir ${result.empty.length}`,
           tone: 'danger'
@@ -21794,7 +21808,7 @@ Retorne EXCLUSIVAMENTE um JSON:
             if (!fresh.exists) continue;
             const recheck = await inspectCloudMaterialEmptiness(fresh.ref, fresh.data() || {});
             const freshImages = (Array.isArray(fresh.data()?.figuras_clinicas) ? fresh.data().figuras_clinicas : []).length;
-            if (recheck.status !== 'vazio' || freshImages > 0) { spared.push(item.name); continue; }
+            if (!['vazio', 'perdido'].includes(recheck.status) || freshImages > 0) { spared.push(item.name); continue; }
             await MedTutorFirebaseService.deleteMaterial(item.id);
             removed += 1;
           } catch (error) {
