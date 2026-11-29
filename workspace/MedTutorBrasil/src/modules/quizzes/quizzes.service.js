@@ -382,8 +382,15 @@ function extractAuthoredQuestionStructure(value) {
 // do caso do material, não um conceito médico.
 function asksCaseOnlyDatum(stem) {
   const clean = String(stem || '');
-  return /\b\d{1,3}\s*anos\b/i.test(clean)
+  const vignetteNumber = /\b\d{1,3}\s*anos\b/i.test(clean)
     && /\b(?:com\s+quant[oa]s|h[aá]\s+quanto\s+tempo|quant[oa]s\s+(?:dias|horas|semanas|meses|anos)|qual\s+(?:era|[eé])\s+(?:a|o)\s+(?:idade|valor|press[aã]o|frequ[eê]ncia|temperatura))\b/i.test(clean);
+  // "Qual é a queixa principal relatada pela paciente Maria Helena?": paciente com
+  // nome próprio só existe no caso do material.
+  const namedPatient = /\b(?:paciente|sr\.?|sra\.?|senhor|senhora|dona)\s+\p{Lu}\p{Ll}{2,}/u.test(clean);
+  // Dados de identificação de um paciente do caso (profissão, estado civil...).
+  const identificationDatum = /\b(?:profiss[aã]o|ocupa[cç][aã]o|estado\s+civil|naturalidade|proced[eê]ncia|religi[aã]o|escolaridade)\s+(?:declarad|relatad|informad|referid)[oa]|\bqual\s+(?:[eé]\s+|era\s+)?(?:a|o)\s+(?:profiss[aã]o|ocupa[cç][aã]o|estado\s+civil|naturalidade|proced[eê]ncia|religi[aã]o|escolaridade|idade|sexo)\s+d[oa]\s+paciente\b/i.test(clean);
+  const reportedByThePatient = /\b(?:relatad|referid|declarad|informad)[oa]\s+pel[oa]\s+paciente\b/i.test(clean);
+  return vignetteNumber || namedPatient || identificationDatum || reportedByThePatient;
 }
 
 function isSharedQuestionStemValid(stem) {
@@ -394,6 +401,9 @@ function isSharedQuestionStemValid(stem) {
   if (/\b(definid[oa] na aula|tema (?:cl[ií]nico )?principal da aula|da disciplina de|na aula de|no slide|na apostila|no material de estudo|conforme a aula|ministrad[oa] na aula|abordad[oa] na aula)\b/i.test(clean)) return false;
   if (/\b(?:no|do|na|da|segundo|conforme|mencionad[oa]\s+no)\s+caso\s*\d*\b/i.test(clean)) return false;
   if (referencesSourceDocument(clean)) return false;
+  // "Qual é a disciplina associada ao exercício de anamnese...?": pergunta sobre a
+  // grade do curso, não sobre medicina.
+  if (/\b(?:qual|que|a\s+que)\s+(?:[eé]\s+)?(?:a\s+)?disciplina\b|\bdisciplina\s+(?:associad|relacionad|respons[aá]vel|vinculad)/i.test(clean)) return false;
   if (asksCaseOnlyDatum(clean)) return false;
   if (/\bqual\s+(?:[eé]\s+)?(?:a\s+)?idade\s+(?:do|da|de|dos|das)?\s*paciente\b/i.test(clean)) return false;
   if (/\bqual\s+[eé]\s+a\s+idade\b/i.test(clean)) return false;
@@ -737,6 +747,7 @@ DIRETRIZES FUNDAMENTAIS DE LEITURA E GERAÇÃO POR SEÇÕES:
     - As 4 alternativas devem ter extensão, formato e refinamento técnico homogêneos. A correta NÃO pode ser a mais longa nem a mais detalhada: escreva os distratores com o mesmo número aproximado de palavras e o mesmo nível de detalhe (mecanismo, número, termo técnico) da correta.
 12. ANCORAGEM CLÍNICA NOS CASOS DO MATERIAL (REGRAS ANTI-DECOREBA):
     - Se o material contiver relatos de pacientes ou vinhetas clínicas, descreva os achados médicos relevantes diretamente no enunciado (ex.: "Um paciente apresenta perda progressiva do campo visual bitemporal...").
+    - É EXPRESSAMENTE PROIBIDO, em qualquer nível (inclusive Iniciante), perguntar dados de um paciente do material: nome, profissão, idade, sexo, queixa principal relatada, dias de evolução ou valores do caso. Também é proibido perguntar qual disciplina, aula ou exercício trata do assunto. Cobre o conceito médico que o caso ilustra.
     - É EXPRESSAMENTE PROIBIDO perguntar a idade exata, o sexo, a profissão ou a numeração do caso isoladamente (ex.: NUNCA pergunte "Qual é a idade do paciente no Caso 2?", "Qual a profissão do paciente?"). A pergunta DEVE cobrar raciocínio médico (etiologia, fisiopatologia, diagnóstico diferencial, exame de escolha ou conduta).
     - Se uma questão citar "no Caso 1", "no Caso 2" ou outro rótulo, recupere os achados correspondentes no material e incorpore o contexto clínico ao enunciado; não se limite a apagar a referência. Se o contexto não existir ou não puder ser associado com segurança, descarte somente essa questão, nunca o lote inteiro.
     - O campo secao_origem deve ser um tema anatômico ou clínico específico (ex.: 'Pares Cranianos e Sensibilidade Lingual', 'Hemorragia Subaracnóidea'), NUNCA títulos vazios de sumário como 'Fundamentos Etiopatogênicos'.

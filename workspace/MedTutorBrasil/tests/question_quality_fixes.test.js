@@ -49,6 +49,16 @@ const { hasLengthCue, balanceAlternativeLengths } = require('../src/modules/quiz
   assert.strictEqual(service.isSharedQuestionStemValid('Quais escores clínicos são citados no material para estratificar o risco na dor torácica?'), false);
   assert.strictEqual(service.isSharedQuestionStemValid('Um paciente masculino, 56 anos, comparece queixando-se de tosse e falta de ar com quantos dias de evolução clínica inicial?'), false);
   assert.strictEqual(service.isSharedQuestionStemValid('Em um paciente de 60 anos com dor retroesternal em repouso há 40 minutos, qual exame deve ser feito em até 10 minutos?'), true, 'vinheta com conceito continua válida');
+  [
+    'Qual é a disciplina associada ao exercício de anamnese sobre dor abdominal na Clínica Médica?',
+    'Qual é a profissão declarada pela paciente Maria Helena no contexto do atendimento por dor abdominal?',
+    'Qual é a queixa principal relatada pela paciente Maria Helena ao buscar atendimento médico?',
+    'Qual é a profissão do paciente atendido com dor torácica no pronto-socorro?'
+  ].forEach(stem => assert.strictEqual(service.isSharedQuestionStemValid(stem), false, stem));
+  [
+    'Qual dado da identificação na anamnese registra a profissão e a procedência do paciente?',
+    'Por que a Queixa Principal deve ser registrada com as palavras do próprio paciente?'
+  ].forEach(stem => assert.strictEqual(service.isSharedQuestionStemValid(stem), true, stem));
   console.log('  [PASS] Menções ao material e dados de caso isolados são barrados');
 
   // 5. Detector de "dor sem doença" não pega perguntas que já nomeiam o quadro.

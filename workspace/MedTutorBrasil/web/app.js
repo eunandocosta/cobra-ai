@@ -8827,7 +8827,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         if (this.active === 0) this.render({ state: 'error', title: `Falha ao ${title.toLowerCase()}`, message: this.last.error, showSupport: true });
       },
 
-      finish(requestId, url, method, response) {
+      finish(requestId, url, method, response, serverReason = null) {
         this.active = Math.max(0, this.active - 1);
         const ok = Boolean(response?.ok);
         const status = Number(response?.status) || 0;
@@ -8838,7 +8838,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
           method,
           status: ok ? `concluída (HTTP ${status})` : `falhou (HTTP ${status || 'sem resposta'})`,
           at: new Date().toISOString(),
-          error: ok ? '' : `HTTP ${status || 'sem resposta'}`
+          error: ok ? '' : [`HTTP ${status || 'sem resposta'}`, serverReason?.code, serverReason?.details].filter(Boolean).join(' · ')
         };
         if (this.active > 0) return;
         window.clearTimeout(this.quietTimer);
@@ -8849,7 +8849,9 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         }
         this.render(ok
           ? { state: 'success', title: 'Solicitação concluída', message: `${this.last.route} finalizada com sucesso.` }
-          : { state: 'error', title: 'Não foi possível concluir a solicitação', message: `${this.last.route} retornou HTTP ${status || 'sem resposta'}.`, showSupport: true });
+          : { state: 'error', title: 'Não foi possível concluir a solicitação', message: serverReason?.details
+            ? `${this.last.route}: ${serverReason.details}`
+            : `${this.last.route} retornou HTTP ${status || 'sem resposta'}.`, showSupport: true });
       },
 
       fail(requestId, url, method, error) {
@@ -8936,7 +8938,16 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         const requestId = AppRequestFeedback.start(url, method);
         try {
           const response = await nativeFetch(input, init);
-          AppRequestFeedback.finish(requestId, url, method, response);
+          // Em erro, o servidor explica o motivo em `details` (ex.: aula sem texto
+          // importado). Lemos uma cópia da resposta para não consumir a original.
+          let serverReason = null;
+          if (!response.ok) {
+            try {
+              const body = await response.clone().json();
+              serverReason = { details: String(body?.details || body?.error || '').slice(0, 300), code: String(body?.code || '').slice(0, 60) };
+            } catch (_) { serverReason = null; }
+          }
+          AppRequestFeedback.finish(requestId, url, method, response, serverReason);
           return response;
         } catch (error) {
           AppRequestFeedback.fail(requestId, url, method, error);
