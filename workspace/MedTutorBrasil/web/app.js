@@ -17202,6 +17202,12 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     function saveChatDriveMaterials() {
       const cloudSave = saveAllChatDriveMaterialsToCloud();
+      saveChatDriveMaterialsSummary();
+      return cloudSave;
+    }
+
+    // Só o resumo leve no localStorage, sem salvamento completo na nuvem.
+    function saveChatDriveMaterialsSummary() {
       try {
         const safeSummary = chatDriveMaterials.map(m => ({
           id: m.id,
@@ -17217,7 +17223,6 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         }));
         localStorage.setItem('medtutor_chat_materials_summary', JSON.stringify(safeSummary));
       } catch (e) {}
-      return cloudSave;
     }
 
     function healQuestionsBankIntegrity(questions) {
@@ -21616,42 +21621,38 @@ Retorne EXCLUSIVAMENTE um JSON:
       const confirmed = await appConfirm(`"${targetName}"${targetSubject ? ` da matéria "${targetSubject}"` : ''} será removido junto com o slide, as análises pedagógicas e os relatórios acadêmicos associados. Esta ação não pode ser desfeita.`, { title: 'Excluir este conteúdo?', confirmLabel: 'Excluir', tone: 'danger' });
       if (!confirmed) return;
 
-      const requestId = AppRequestFeedback.startOperation('Excluindo aula', `Removendo "${targetName}" do dispositivo e da nuvem...`);
-      try {
+      // A aula sai da tela na hora; IndexedDB, Firestore e o banco de questões
+      // são atualizados em segundo plano (antes, tudo era aguardado antes de
+      // redesenhar e ainda disparava um salvamento completo de todos os
+      // materiais, o que travava o Safari).
+      const foundMaterial = Array.isArray(chatDriveMaterials)
+        ? chatDriveMaterials.find(m => m.id === materialIdOrName || m.name === materialIdOrName || m.originalFileName === materialIdOrName)
+        : null;
+      const targetId = foundMaterial?.id || String(materialIdOrName);
+      if (Array.isArray(chatDriveMaterials)) {
+        chatDriveMaterials = chatDriveMaterials.filter(m => m.id !== targetId);
+        if (typeof window !== 'undefined') window.chatDriveMaterials = chatDriveMaterials;
+      }
 
-        if (typeof MedTutorFirebaseService !== 'undefined' && typeof MedTutorFirebaseService.deleteMaterial === 'function') {
-          await MedTutorFirebaseService.deleteMaterial(materialIdOrName);
-        } else if (typeof chatDriveMaterials !== 'undefined') {
-          chatDriveMaterials = chatDriveMaterials.filter(m => m.id !== materialIdOrName && m.name !== materialIdOrName && m.originalFileName !== materialIdOrName);
-        }
-
-        if (typeof sharedQuestionsBank !== 'undefined' && Array.isArray(sharedQuestionsBank)) {
-          sharedQuestionsBank = sharedQuestionsBank.filter(q => {
-            if (!q) return false;
-            const matchesMaterial = (
-              (targetName && (q.slideName === targetName || q.materialName === targetName || q.nome_material === targetName)) ||
-              (materialIdOrName && (q.materialId === materialIdOrName || q.slideName === materialIdOrName || q.materialName === materialIdOrName || q.nome_material === materialIdOrName))
-            );
-            if (matchesMaterial) {
-              if (targetSubject && (q.subject || q.disciplina)) {
-                return !isSameCurriculumSubject(q.subject || q.disciplina, targetSubject);
-              }
-              return false;
+      let questionsChanged = false;
+      if (typeof sharedQuestionsBank !== 'undefined' && Array.isArray(sharedQuestionsBank)) {
+        const before = sharedQuestionsBank.length;
+        sharedQuestionsBank = sharedQuestionsBank.filter(q => {
+          if (!q) return false;
+          const matchesMaterial = (
+            (targetName && (q.slideName === targetName || q.materialName === targetName || q.nome_material === targetName)) ||
+            (materialIdOrName && (q.materialId === materialIdOrName || q.materialId === targetId || q.slideName === materialIdOrName || q.materialName === materialIdOrName || q.nome_material === materialIdOrName))
+          );
+          if (matchesMaterial) {
+            if (targetSubject && (q.subject || q.disciplina)) {
+              return !isSameCurriculumSubject(q.subject || q.disciplina, targetSubject);
             }
-            return true;
-          });
-          saveSharedQuestionsBank();
-        }
-
-        saveChatDriveMaterials();
-
-      if (typeof renderSlideSelectors === 'function') renderSlideSelectors();
-      if (typeof renderChatDriveVerticalList === 'function') renderChatDriveVerticalList();
-      if (typeof updateChatAttachedBar === 'function') updateChatAttachedBar();
-      if (typeof renderSharedStudyItems === 'function') renderSharedStudyItems();
-      if (typeof renderCurriculumGrid === 'function') renderCurriculumGrid();
-      if (typeof renderSceBars === 'function') renderSceBars();
-      if (typeof updateSubjectFilterMenus === 'function') updateSubjectFilterMenus();
+            return false;
+          }
+          return true;
+        });
+        questionsChanged = sharedQuestionsBank.length !== before;
+      }
 
       // Remover o último material também remove o status antigo, evitando que
       // uma disciplina vazia reapareça por dados de geração obsoletos.
@@ -21665,14 +21666,34 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (modal && modal.classList.contains('active') && targetSubject) {
         openSubjectDetailModal(targetSubject);
       }
+      showToast(`🗑️ "${targetName}" excluído. Sincronizando com a nuvem...`);
 
-        showToast(`🗑️ Conteúdo "${targetName}" excluído com sucesso!`);
-        AppRequestFeedback.finishOperation(requestId, 'Aula excluída', `"${targetName}" foi removido com sucesso.`);
-      } catch (error) {
-        console.error('[Materiais] Falha ao excluir aula:', error);
-        AppRequestFeedback.failOperation(requestId, 'excluir aula', error);
-        showToast('⚠️ Não foi possível excluir esta aula.');
-      }
+      // Telas fora do modal são redesenhadas no próximo quadro, sem bloquear o clique.
+      setTimeout(() => {
+        if (typeof renderSlideSelectors === 'function') renderSlideSelectors();
+        if (typeof renderChatDriveVerticalList === 'function') renderChatDriveVerticalList();
+        if (typeof updateChatAttachedBar === 'function') updateChatAttachedBar();
+        if (typeof renderSharedStudyItems === 'function') renderSharedStudyItems();
+        if (typeof renderCurriculumGrid === 'function') renderCurriculumGrid();
+        if (typeof renderSceBars === 'function') renderSceBars();
+        if (typeof updateSubjectFilterMenus === 'function') updateSubjectFilterMenus();
+      }, 0);
+
+      const requestId = AppRequestFeedback.startOperation('Excluindo aula', `Removendo "${targetName}" da nuvem...`);
+      setTimeout(async () => {
+        try {
+          if (typeof MedTutorFirebaseService !== 'undefined' && typeof MedTutorFirebaseService.deleteMaterial === 'function') {
+            await MedTutorFirebaseService.deleteMaterial(targetId);
+          }
+          if (questionsChanged) saveSharedQuestionsBank();
+          saveChatDriveMaterialsSummary();
+          AppRequestFeedback.finishOperation(requestId, 'Aula excluída', `"${targetName}" foi removido do aparelho e da nuvem.`);
+        } catch (error) {
+          console.error('[Materiais] Falha ao excluir aula na nuvem:', error);
+          AppRequestFeedback.failOperation(requestId, 'excluir aula', error);
+          showToast('⚠️ A aula saiu da tela, mas a exclusão na nuvem falhou. Recarregue e tente de novo.');
+        }
+      }, 50);
     }
 
     async function removeExactMaterialDuplicates() {

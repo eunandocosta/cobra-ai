@@ -80,3 +80,14 @@ console.log('  [PASS] Botões de ordenação com IA ligados ao novo fluxo');
   assert(fn.indexOf("['vazio', 'perdido'].includes(recheck.status)") > 0 && fn.indexOf("['vazio', 'perdido'].includes(recheck.status)") < fn.indexOf('deleteMaterial(item.id)'), 'confere de novo no servidor logo antes de excluir');
   console.log('  [PASS] Exclusão de materiais vazios restrita a dev/admin, com confirmação');
 }
+
+// Exclusão de aula: sai da tela na hora, nuvem em segundo plano.
+{
+  const fn = app.slice(app.indexOf('async function deleteMaterialFromSubject('), app.indexOf('function saveChatDriveMaterials()') > 0 ? app.length : app.length);
+  const body = fn.slice(0, fn.indexOf('\n    }\n') + 6);
+  assert(body.indexOf('chatDriveMaterials = chatDriveMaterials.filter(m => m.id !== targetId)') < body.indexOf('openSubjectDetailModal(targetSubject)'), 'remove da memória e redesenha antes da nuvem');
+  assert(body.indexOf('openSubjectDetailModal(targetSubject)') < body.indexOf('await MedTutorFirebaseService.deleteMaterial(targetId)'), 'a exclusão na nuvem não bloqueia a tela');
+  assert(!/saveChatDriveMaterials\(\)/.test(body), 'não dispara o salvamento completo de todos os materiais');
+  assert(/if \(questionsChanged\) saveSharedQuestionsBank\(\)/.test(body), 'só salva as questões se alguma saiu');
+  console.log('  [PASS] Exclusão de aula imediata, sem salvamento completo');
+}
