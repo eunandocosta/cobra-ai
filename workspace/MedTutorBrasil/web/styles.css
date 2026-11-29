@@ -12869,3 +12869,30 @@
 :root[data-theme="light"] .home-metric-icon { background: var(--bg-elevated); }
 :root[data-theme="light"] .home-metric-card:hover { box-shadow: 0 6px 16px rgba(16, 40, 28, 0.10); border-color: var(--border-accent); }
 :root[data-theme="light"] .mobile-nav-btn.active { background: var(--neon-subtle); }
+
+/* Botão rápido Dia/Noite no cabeçalho */
+.topbar-theme-toggle .topbar-utility-icon { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.topbar-actions > .topbar-theme-toggle .topbar-utility-label { display: none; }
+.topbar-actions > .topbar-theme-toggle { width: 40px; min-width: 40px; padding: 0; justify-content: center; }
+
+/* Celular: Ementa e Caderno de Dúvidas saem do cabeçalho e vão para o menu do perfil */
+.user-profile-dropdown .user-dropdown-mobile-only { display: none; }
+@media (max-width: 600px) {
+  .topbar-actions > #btnTopbarSyllabus,
+  .topbar-actions > #btnOpenDoubts { display: none !important; }
+  .user-profile-dropdown .user-dropdown-mobile-only { display: flex; }
+}
+
+/* Flashcards/Quizzes: ações secundárias ficam só no menu "Opções";
+   "Gerar Estudo" fica em destaque como ação principal. */
+.study-buttons-group > .study-secondary-action { display: none !important; }
+.study-buttons-group > .btn-outline-action.primary:first-child {
+  font-size: 14px;
+  min-height: 48px;
+  box-shadow: 0 6px 18px var(--neon-glow);
+}
+
+/* Cor única para a ação principal: o verde do app (antes "Enviar Desafio"
+   era um degradê ciano que destoava). */
+.btn-primary-action { background: var(--neon); box-shadow: 0 4px 18px var(--neon-glow); }
+.btn-primary-action:hover { background: var(--neon-hover); box-shadow: 0 6px 22px var(--neon-glow); filter: none; }

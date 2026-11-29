@@ -5065,7 +5065,21 @@
     }
 
     // 1. Controle de Tema (Dia / Noite)
-    let currentTheme = localStorage.getItem('medtutor_theme') === 'light' ? 'light' : 'dark';
+    // Sem escolha salva, o app segue o tema do aparelho (claro/escuro).
+    const THEME_SUN_SVG = '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>';
+    const THEME_MOON_SVG = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+    function getSavedThemePreference() {
+      try {
+        const saved = localStorage.getItem('medtutor_theme');
+        return saved === 'light' || saved === 'dark' ? saved : '';
+      } catch (e) { return ''; }
+    }
+    function getSystemTheme() {
+      try {
+        return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      } catch (e) { return 'dark'; }
+    }
+    let currentTheme = getSavedThemePreference() || getSystemTheme();
     document.documentElement.setAttribute('data-theme', currentTheme);
     function updateThemeSettingsControl() {
       const isDark = currentTheme === 'dark';
@@ -5073,28 +5087,42 @@
       const description = document.getElementById('themeSettingsDescription');
       const icon = document.getElementById('themeIcon');
       const toggle = document.getElementById('themeSettingsToggle');
+      const followsSystem = !getSavedThemePreference();
       if (label) label.textContent = isDark ? 'Ativar modo claro' : 'Ativar modo escuro';
-      if (description) description.textContent = 'Modo atual: ' + (isDark ? 'Noite' : 'Dia');
+      if (description) description.textContent = 'Modo atual: ' + (isDark ? 'Noite' : 'Dia') + (followsSystem ? ' (igual ao aparelho)' : '');
       if (toggle) toggle.setAttribute('aria-pressed', String(!isDark));
-      if (icon) icon.innerHTML = isDark
-        ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'
-        : '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>';
+      // O ícone mostra o modo para o qual o botão leva.
+      if (icon) icon.innerHTML = isDark ? THEME_MOON_SVG : THEME_SUN_SVG;
+      const topbarToggle = document.getElementById('topbarThemeToggle');
+      const topbarIcon = document.getElementById('topbarThemeIcon');
+      const nextLabel = isDark ? 'Mudar para o modo Dia' : 'Mudar para o modo Noite';
+      if (topbarIcon) topbarIcon.innerHTML = isDark ? THEME_SUN_SVG : THEME_MOON_SVG;
+      if (topbarToggle) {
+        topbarToggle.setAttribute('aria-label', nextLabel);
+        topbarToggle.setAttribute('title', nextLabel);
+        topbarToggle.setAttribute('aria-pressed', String(!isDark));
+      }
+      const menuThemeLabel = document.getElementById('menuThemeToggleLabel');
+      if (menuThemeLabel) menuThemeLabel.textContent = nextLabel;
     }
     function toggleTheme() {
       currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', currentTheme);
-      
-      const themeIcon = document.getElementById('themeIcon');
-
-      if (currentTheme === 'dark') {
-        themeIcon.innerHTML = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
-      } else {
-        themeIcon.innerHTML = '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>';
-      }
-      localStorage.setItem('medtutor_theme', currentTheme);
+      try { localStorage.setItem('medtutor_theme', currentTheme); } catch (e) {}
       updateThemeSettingsControl();
       showToast('Tema alternado para Modo ' + (currentTheme === 'dark' ? 'Noite (Preto)' : 'Dia (Branco)'));
     }
+    try {
+      const systemThemeQuery = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)');
+      const onSystemThemeChange = () => {
+        if (getSavedThemePreference()) return;
+        currentTheme = getSystemTheme();
+        document.documentElement.setAttribute('data-theme', currentTheme);
+        updateThemeSettingsControl();
+      };
+      if (systemThemeQuery && systemThemeQuery.addEventListener) systemThemeQuery.addEventListener('change', onSystemThemeChange);
+      else if (systemThemeQuery && systemThemeQuery.addListener) systemThemeQuery.addListener(onSystemThemeChange);
+    } catch (e) {}
     updateThemeSettingsControl();
 
     // 2. Navegação entre Abas
