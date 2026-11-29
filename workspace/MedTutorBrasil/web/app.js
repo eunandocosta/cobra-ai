@@ -10478,11 +10478,11 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
 
         if (statusBadgeEl) {
           if (this.isBudgetCapExceeded()) {
-            statusBadgeEl.innerHTML = '🛡️ <strong style="color: #ff4444;">Teto Atingido: Redirecionado para Motor Local 100% gratuito</strong>';
+            statusBadgeEl.innerHTML = '🛡️ <strong style="color: var(--danger-ink, #ff4444);">Teto Atingido: Redirecionado para Motor Local 100% gratuito</strong>';
           } else if (pct >= 80) {
-            statusBadgeEl.innerHTML = '⚠️ <strong style="color: #ffbb00;">Atenção: Teto quase atingido (' + pct.toFixed(0) + '%)</strong>';
+            statusBadgeEl.innerHTML = '⚠️ <strong style="color: var(--warn-ink, #ffbb00);">Atenção: Teto quase atingido (' + pct.toFixed(0) + '%)</strong>';
           } else {
-            statusBadgeEl.innerHTML = '🟢 <span style="color: #00ff66;">Dentro do limite (Gemini Flash-Lite ativo)</span>';
+            statusBadgeEl.innerHTML = '🟢 <span style="color: var(--neon, #00FF66);">Dentro do limite (Gemini Flash-Lite ativo)</span>';
           }
         }
       },
@@ -10841,7 +10841,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         overlay = document.createElement('div');
         overlay.id = 'studyGenerationOverlay';
         overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:rgba(4,12,24,.72);backdrop-filter:blur(4px);';
-        overlay.innerHTML = `<div role="status" aria-live="polite" style="width:min(420px,calc(100vw - 40px));padding:26px;border:1px solid rgba(0,229,255,.38);border-radius:16px;background:#101b2d;color:#f4f8ff;box-shadow:0 20px 70px rgba(0,0,0,.4);text-align:center;"><div class="loader-spinner" style="width:36px;height:36px;margin:0 auto 16px;border:3px solid rgba(255,255,255,.22);border-top-color:#00e5ff;border-radius:50%;animation:spin .8s linear infinite;"></div><strong id="studyGenerationTitle">Preparando…</strong><p id="studyGenerationDetail" style="margin:9px 0 8px;color:#b8c6dc;font-size:13px;"></p><small id="studyGenerationElapsed" style="display:block;margin-bottom:14px;color:#8292aa;font-size:11px;">Tempo decorrido: 0 s</small><div style="height:7px;background:#26354d;border-radius:8px;overflow:hidden;"><div id="studyGenerationProgressBar" style="height:100%;width:0;background:linear-gradient(90deg,#00e5ff,#00ff9d);transition:width .25s ease;"></div></div><div id="studyGenerationActions" style="display:none;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:16px;"><button id="studyGenerationActionPrimary" type="button" style="padding:9px 14px;border:1px solid #00e5ff;border-radius:8px;background:#10283a;color:#eaf8ff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button><button id="studyGenerationActionSecondary" type="button" style="padding:9px 14px;border:1px solid #52657a;border-radius:8px;background:#172131;color:#eaf8ff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button></div></div>`;
+        overlay.innerHTML = `<div role="status" aria-live="polite" style="width:min(420px,calc(100vw - 40px));padding:26px;border:1px solid rgba(0,229,255,.38);border-radius:16px;background:var(--notice-bg, #101b2d);color:var(--notice-ink, #f4f8ff);box-shadow:0 20px 70px rgba(0,0,0,.4);text-align:center;"><div class="loader-spinner" style="width:36px;height:36px;margin:0 auto 16px;border:3px solid rgba(255,255,255,.22);border-top-color:#00e5ff;border-radius:50%;animation:spin .8s linear infinite;"></div><strong id="studyGenerationTitle">Preparando…</strong><p id="studyGenerationDetail" style="margin:9px 0 8px;color:#b8c6dc;font-size:13px;"></p><small id="studyGenerationElapsed" style="display:block;margin-bottom:14px;color:#8292aa;font-size:11px;">Tempo decorrido: 0 s</small><div style="height:7px;background:#26354d;border-radius:8px;overflow:hidden;"><div id="studyGenerationProgressBar" style="height:100%;width:0;background:linear-gradient(90deg,#00e5ff,#00ff9d);transition:width .25s ease;"></div></div><div id="studyGenerationActions" style="display:none;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:16px;"><button id="studyGenerationActionPrimary" type="button" style="padding:9px 14px;border:1px solid var(--cyan-ink, #00e5ff);border-radius:8px;background:var(--notice-btn-bg, #10283a);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button><button id="studyGenerationActionSecondary" type="button" style="padding:9px 14px;border:1px solid var(--notice-btn2-border, #52657a);border-radius:8px;background:var(--notice-btn2-bg, #172131);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button></div></div>`;
         document.body.appendChild(overlay);
         studyProcessingTimer = window.setInterval(() => {
           const elapsed = document.getElementById('studyGenerationElapsed');
@@ -16725,8 +16725,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             </p>
             <div style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px;">
               ${descIndex.sections.map(s => `
-                <div style="background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 6px 10px;">
-                  <div style="font-size: 11.5px; font-weight: 700; color: #ffffff; display: flex; align-items: center; gap: 6px;">
+                <div style="background: var(--soft-surface, rgba(255, 255, 255, 0.02)); border: 1px solid var(--soft-border, rgba(255, 255, 255, 0.06)); border-radius: 8px; padding: 6px 10px;">
+                  <div style="font-size: 11.5px; font-weight: 700; color: var(--ink-on-surface, #ffffff); display: flex; align-items: center; gap: 6px;">
                     <span>${s.icon}</span>
                     <span style="color: var(--neon);">${s.number}.</span>
                     <span>${escapeHtml(s.title)}</span>
@@ -16738,7 +16738,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
               `).join('')}
             </div>
             ${descIndex.keyConcepts && descIndex.keyConcepts.length > 0 ? `
-              <div style="display: flex; flex-wrap: wrap; gap: 5px; align-items: center; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 8px;">
+              <div style="display: flex; flex-wrap: wrap; gap: 5px; align-items: center; border-top: 1px solid var(--soft-border, rgba(255,255,255,0.06)); padding-top: 8px;">
                 <span style="font-size: 10px; color: var(--text-muted); font-weight: 700;">Termos & Entidades Clínicas:</span>
                 ${descIndex.keyConcepts.map(c => `
                   <span style="font-size: 9.5px; font-weight: 600; color: var(--neon); background: rgba(0, 229, 255, 0.1); border: 1px solid rgba(0, 229, 255, 0.2); padding: 2px 6px; border-radius: 4px;">
@@ -16752,7 +16752,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
       const compStats = matList[0]?.compressionStats;
       const compBadgeHtml = compStats ? `
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 6px 10px; background: rgba(0, 255, 102, 0.08); border: 1px solid rgba(0, 255, 102, 0.25); border-radius: 6px; font-size: 11px; color: #00ff66;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 6px 10px; background: rgba(0, 255, 102, 0.08); border: 1px solid rgba(0, 255, 102, 0.25); border-radius: 6px; font-size: 11px; color: var(--neon, #00FF66);">
           <span>⚡ <strong>Pipeline Otimizado (WebP + Markdown):</strong> De ${compStats.originalSizeMB.toFixed(1)} MB para ${compStats.compressedSizeKB} KB (${compStats.reductionPercent}% de redução de peso e tokens) • ${compStats.imageCount} figuras clínicas preservadas</span>
           <span style="background: rgba(0, 255, 102, 0.15); padding: 1px 6px; border-radius: 4px; font-weight: 700; font-size: 10px;">&lt; 300KB</span>
         </div>
@@ -16778,13 +16778,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
                 <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px;">
                   <div style="display: flex; justify-content: space-between; font-size: 10.5px; color: var(--neon); font-weight: 600;">
                     <span>${escapeHtml(img.clinicalLabel || img.title || 'Figura do material')}</span>
-                    <span style="color: #00ff66;">Material original</span>
+                    <span style="color: var(--neon, #00FF66);">Material original</span>
                   </div>
-                  <div style="background: #000; border-radius: 4px; min-height: 120px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid rgba(255,255,255,0.08);">
+                  <div style="background: #000; border-radius: 4px; min-height: 120px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--soft-border, rgba(255,255,255,0.08));">
                     ${(img.imageUrl || img.thumbnailUrl || img.src) && !(img.imageUrl || img.thumbnailUrl || img.src).includes('placeholder') ? `<img src="${escapeHtml(img.imageUrl || img.thumbnailUrl || img.src)}" alt="${escapeHtml(img.title || img.clinicalLabel || 'Figura do material')}" loading="lazy" style="max-width: 100%; max-height: 140px; object-fit: contain;">` : `
                       <div style="text-align: center; color: var(--text-muted); font-size: 11px; padding: 10px;">
                         <span style="font-size: 24px; display: block; margin-bottom: 2px;">🩻</span>
-                        <strong style="color: #ffffff;">${escapeHtml(img.title)}</strong>
+                        <strong style="color: var(--ink-on-surface, #ffffff);">${escapeHtml(img.title)}</strong>
                         <div style="font-size: 9.5px; color: var(--text-secondary); margin-top: 2px;">WebP Diagnóstico • ${img.width}x${img.height}px</div>
                       </div>
                     `}
@@ -17082,7 +17082,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           ${status ? `<div style="font-size: 10.5px; color: var(--text-secondary);">${safe(status)}</div>` : ''}
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px;">
             <!-- Quantidade Recomendada -->
-            <div style="background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(0, 229, 255, 0.2); border-left: 3px solid var(--neon); border-radius: 8px; padding: 8px 10px;">
+            <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.25)); border: 1px solid rgba(0, 229, 255, 0.2); border-left: 3px solid var(--neon); border-radius: 8px; padding: 8px 10px;">
               <div style="font-size: 10px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">
                 🎯 Quantidade Recomendada:
               </div>
@@ -17095,11 +17095,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             </div>
 
             <!-- Estratégia Recomendada -->
-            <div style="background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(0, 255, 102, 0.2); border-left: 3px solid #00ff66; border-radius: 8px; padding: 8px 10px;">
+            <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.25)); border: 1px solid rgba(0, 255, 102, 0.2); border-left: 3px solid #00ff66; border-radius: 8px; padding: 8px 10px;">
               <div style="font-size: 10px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">
                 ⚙️ Estratégia Recomendada:
               </div>
-              <div style="font-size: 12.5px; font-weight: 800; color: #00ff66; margin: 2px 0;">
+              <div style="font-size: 12.5px; font-weight: 800; color: var(--neon, #00FF66); margin: 2px 0;">
                 ${safe(rec.suggestedModeLabel || labels.mode[0])}
               </div>
               <div style="font-size: 10.5px; color: var(--text-muted); line-height: 1.35;">
@@ -18666,21 +18666,21 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
                                  'Esta alternativa não contempla o critério diagnóstico ou a conduta de escolha preconizada.';
         mistakeText = `O aluno marcou incorretamente a Letra ${chosenLetter} ("${chosenText}"). Motivo do erro no caso anterior: ${distractorReason}`;
         mistakeHtml = `
-          <div style="margin-top: 8px; padding: 8px 12px; background: rgba(255, 68, 68, 0.1); border-left: 3px solid var(--danger); border-radius: 6px; font-size: 12px; color: #ff6666;">
+          <div style="margin-top: 8px; padding: 8px 12px; background: rgba(255, 68, 68, 0.1); border-left: 3px solid var(--danger); border-radius: 6px; font-size: 12px; color: var(--danger-ink, #ff6666);">
             <strong>❌ Sua Resposta Marcada: Letra ${chosenLetter} (${(typeof escapeHtml === 'function') ? escapeHtml(chosenText) : chosenText})</strong><br>
             <span style="color: var(--text-primary); margin-top: 3px; display: inline-block;"><em>Análise do Erro:</em> ${(typeof escapeHtml === 'function') ? escapeHtml(distractorReason) : distractorReason}</span>
           </div>
         `;
       } else if (mistakeText) {
         mistakeHtml = `
-          <div style="margin-top: 8px; padding: 8px 12px; background: rgba(255, 170, 0, 0.1); border-left: 3px solid #ffaa00; border-radius: 6px; font-size: 12px; color: #ffbb33;">
+          <div style="margin-top: 8px; padding: 8px 12px; background: rgba(255, 170, 0, 0.1); border-left: 3px solid #ffaa00; border-radius: 6px; font-size: 12px; color: var(--warn-ink, #ffbb33);">
             <strong>⚠️ Atenção / Lacunas da Avaliação Anterior:</strong><br>
             <span style="color: var(--text-primary); margin-top: 3px; display: inline-block;">${(typeof escapeHtml === 'function') ? escapeHtml(mistakeText) : mistakeText}</span>
           </div>
         `;
       } else if (isCorrect === true) {
         mistakeHtml = `
-          <div style="margin-top: 8px; padding: 6px 12px; background: rgba(0, 255, 102, 0.08); border-left: 3px solid #00ff66; border-radius: 6px; font-size: 11.5px; color: #00ff66;">
+          <div style="margin-top: 8px; padding: 6px 12px; background: rgba(0, 255, 102, 0.08); border-left: 3px solid #00ff66; border-radius: 6px; font-size: 11.5px; color: var(--neon, #00FF66);">
             <strong>✅ Resposta Correta! A nova pergunta trabalhará casos mais desafiadores com as variantes que você adicionar.</strong>
           </div>
         `;
@@ -18741,7 +18741,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           <label class="derived-box-label" style="font-size: 11px; font-weight: 700; color: var(--neon); text-transform: uppercase;">
             📌 Novo Contexto Clínico / Variante #${boxNum}:
           </label>
-          <textarea class="derived-context-textarea" placeholder="Ex: Paciente gestante de 28 semanas com alergia grave a penicilina, ou atendimento em UBS sem tomógrafo disponível..." style="width: 100%; min-height: 56px; background: rgba(0,0,0,0.2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 12.5px; color: var(--text-primary); resize: vertical; font-family: inherit; line-height: 1.4;" onkeydown="if((event.ctrlKey || event.metaKey) && event.key === 'Enter'){ event.preventDefault(); submitDerivedQuestionWithContext(); }"></textarea>
+          <textarea class="derived-context-textarea" placeholder="Ex: Paciente gestante de 28 semanas com alergia grave a penicilina, ou atendimento em UBS sem tomógrafo disponível..." style="width: 100%; min-height: 56px; background: var(--soft-surface, rgba(0,0,0,0.2)); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 12.5px; color: var(--text-primary); resize: vertical; font-family: inherit; line-height: 1.4;" onkeydown="if((event.ctrlKey || event.metaKey) && event.key === 'Enter'){ event.preventDefault(); submitDerivedQuestionWithContext(); }"></textarea>
         </div>
         <div style="display: flex; flex-direction: column; gap: 6px; align-self: center;">
           <button class="btn-outline-action primary derived-develop-btn" type="button" onclick="developDerivedContextBox('${boxId}')" title="A IA desenvolve este contexto em um caso clínico completo, baseado no que foi escrito" style="padding: 6px 9px; font-size: 11.5px; font-weight: 700;">
@@ -19119,16 +19119,16 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
           </div>
           <div style="display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-muted); margin-top: -6px;">
             <span>0%</span>
-            <span style="color: #ffaa00;">50% (Parcial: 0,5 pt)</span>
-            <span style="color: #00ff66;">80% (Total: 1,0 pt)</span>
+            <span style="color: var(--warn-ink, #ffaa00);">50% (Parcial: 0,5 pt)</span>
+            <span style="color: var(--neon, #00FF66);">80% (Total: 1,0 pt)</span>
             <span>100%</span>
           </div>
 
           <!-- Detalhes do Raciocínio Clínico -->
           <div style="font-size: 12.5px; line-height: 1.5; display: flex; flex-direction: column; gap: 6px;">
-            <div><strong style="color: #00ff66;">✅ Acertos Clínicos:</strong> ${evalData.strengths || 'Conceitos abordados corretamente.'}</div>
-            <div><strong style="color: #ffaa00;">⚠️ Lacunas / Atenção:</strong> ${evalData.gaps || 'Sem omissões graves identificadas.'}</div>
-            <div style="font-style: italic; color: var(--text-secondary); background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border-left: 3px solid ${statusColor};">
+            <div><strong style="color: var(--neon, #00FF66);">✅ Acertos Clínicos:</strong> ${evalData.strengths || 'Conceitos abordados corretamente.'}</div>
+            <div><strong style="color: var(--warn-ink, #ffaa00);">⚠️ Lacunas / Atenção:</strong> ${evalData.gaps || 'Sem omissões graves identificadas.'}</div>
+            <div style="font-style: italic; color: var(--text-secondary); background: var(--soft-surface, rgba(0,0,0,0.2)); padding: 8px 12px; border-radius: 8px; border-left: 3px solid ${statusColor};">
               💡 ${evalData.feedback || evalData.commentary || 'Continue praticando a retenção ativa.'}
             </div>
           </div>
@@ -19878,7 +19878,7 @@ Retorne EXCLUSIVAMENTE um JSON:
                 </span>
               ` : ''}
               ${item.requer_imagem ? `
-                <span style="font-size: 10px; font-weight: 700; background: rgba(255, 170, 0, 0.15); color: #ffaa00; border: 1px solid rgba(255, 170, 0, 0.3); padding: 2px 6px; border-radius: 4px;">
+                <span style="font-size: 10px; font-weight: 700; background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.3); padding: 2px 6px; border-radius: 4px;">
                   📷 Análise Visual${item.pagina_origem_pdf ? ` (pág. ${item.pagina_origem_pdf})` : ''}
                 </span>
               ` : ''}
@@ -21627,7 +21627,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         html += `
           <div style="background: rgba(0, 255, 102, 0.08); border: 1px solid rgba(0, 255, 102, 0.3); border-radius: 12px; padding: 20px; text-align: center;">
             <div style="font-size: 26px; margin-bottom: 4px;">✅</div>
-            <strong style="color: #00ff66; font-size: 14px;">Matéria 100% Otimizada!</strong>
+            <strong style="color: var(--neon, #00FF66); font-size: 14px;">Matéria 100% Otimizada!</strong>
             <p style="color: var(--text-secondary); font-size: 12px; margin: 4px 0 0 0;">
               Nenhum conteúdo redundante ou questão duplicada identificada entre as ${questions.length} questões desta disciplina.
             </p>
@@ -23774,8 +23774,8 @@ DIRETRIZES CIRÚRGICAS:
       const indexListEl = document.getElementById('confirmSubjIndexList');
       if (indexListEl) {
         indexListEl.innerHTML = descriptiveIndex.sections.map(sec => `
-          <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 6px 10px; font-size: 11px;">
-            <div style="font-weight: 700; color: #ffffff; display: flex; align-items: center; gap: 6px;">
+          <div style="background: var(--soft-surface, rgba(255, 255, 255, 0.03)); border: 1px solid var(--soft-border, rgba(255, 255, 255, 0.08)); border-radius: 8px; padding: 6px 10px; font-size: 11px;">
+            <div style="font-weight: 700; color: var(--ink-on-surface, #ffffff); display: flex; align-items: center; gap: 6px;">
               <span>${sec.icon}</span>
               <span style="color: var(--neon);">${sec.number}.</span>
               <span>${escapeHtml(sec.title)}</span>
@@ -29234,7 +29234,7 @@ ${rawText}`;
             if (hasMaterials) {
               if (isPending) {
                 rightTag = `
-                  <span style="background: rgba(255, 170, 0, 0.15); color: #ffaa00; border: 1px solid rgba(255, 170, 0, 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">⚡ ${matCount} ${matCount === 1 ? 'aula' : 'aulas'} • Pendente</span>
+                  <span style="background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">⚡ ${matCount} ${matCount === 1 ? 'aula' : 'aulas'} • Pendente</span>
                   <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="openAcademicReportForSubject('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Gerar Relatório Acadêmico Formal (Artigo & Prova)">📄 Relatório</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openDisciplineReviewModal('${escapedName}')" title="Usar texto/TXT/PDF como tema e complementar apenas com materiais pertinentes desta disciplina">📖 Gerar revisão</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="synchronizeSubjectQuestions('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Ler todos os arquivos enviados desta disciplina e criar os primeiros Quiz e Flashcards">🔄 Sincronizar Questões</button>
@@ -29242,7 +29242,7 @@ ${rawText}`;
                 `;
               } else {
                 rightTag = `
-                  <span style="background: rgba(0, 255, 102, 0.15); color: #00ff66; border: 1px solid rgba(0, 255, 102, 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">🟢 ${matCount} ${matCount === 1 ? 'aula' : 'aulas'}</span>
+                  <span style="background: rgba(0, 255, 102, 0.15); color: var(--neon, #00FF66); border: 1px solid rgba(0, 255, 102, 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">🟢 ${matCount} ${matCount === 1 ? 'aula' : 'aulas'}</span>
                   <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="openAcademicReportForSubject('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Ver Relatório Acadêmico Formal (Artigo & Prova)">📄 Relatório</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openDisciplineReviewModal('${escapedName}')" title="Usar texto/TXT/PDF como tema e complementar apenas com materiais pertinentes desta disciplina">📖 Gerar revisão</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openSubjectInTab('${matchedSubjectKey.replace(/'/g, "\\'")}', 'quizzes')" title="Ver Quizzes desta disciplina">📝 Quizzes</button>
@@ -29280,7 +29280,7 @@ ${rawText}`;
                     </span>
                   </div>
                   <div style="font-size: 12px; color: var(--text-muted); font-weight: 600;">
-                    ${catSubjCount} ${catSubjCount === 1 ? 'disciplina' : 'disciplinas'} neste período ${activeCountInPeriod > 0 ? `• <strong style="color: #00ff66;">${activeCountInPeriod} com aulas ativas</strong>` : ''}
+                    ${catSubjCount} ${catSubjCount === 1 ? 'disciplina' : 'disciplinas'} neste período ${activeCountInPeriod > 0 ? `• <strong style="color: var(--neon, #00FF66);">${activeCountInPeriod} com aulas ativas</strong>` : ''}
                   </div>
                 </div>
                 <button class="btn-outline-action primary" type="button" onclick="analyzeSemesterSubjectNames('${escapedSelectedPeriodId}')" title="Ler os materiais deste semestre no Firestore e sugerir a disciplina correta com base no conteúdo">
@@ -33681,7 +33681,7 @@ Linha 04: __________________________________________________
             </div>
 
             ${q.vignette ? `
-              <div class="quiz-vignette-box" style="margin-bottom: 8px; background: rgba(0, 0, 0, 0.2); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 8px 10px;">
+              <div class="quiz-vignette-box" style="margin-bottom: 8px; background: var(--soft-surface, rgba(0, 0, 0, 0.2)); border: 1px solid var(--soft-border, rgba(255, 255, 255, 0.08)); border-radius: 8px; padding: 8px 10px;">
                 <strong style="color: #38bdf8; font-size: 11px; text-transform: uppercase; display: block; margin-bottom: 4px;">
                   📋 Caso Clínico & História:
                 </strong>
@@ -33749,7 +33749,7 @@ Linha 04: __________________________________________________
 
           <!-- Conteúdo da Aba 1: Apostila Completa -->
           <div class="chat-booklet-pane active" id="bkl-pane-apostila-${bookletId}" data-pane="apostila" style="font-size: 13.5px; line-height: 1.6;">
-            <div style="background: rgba(0, 0, 0, 0.15); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 10px; padding: 16px; margin-top: 8px;">
+            <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.15)); border: 1px solid var(--soft-border, rgba(255, 255, 255, 0.07)); border-radius: 10px; padding: 16px; margin-top: 8px;">
               ${booklet.formattedHtml}
             </div>
           </div>
@@ -33878,7 +33878,7 @@ Linha 04: __________________________________________________
           </div>
           <div style="margin-bottom: 6px;">${(typeof formatInlineMd === 'function') ? formatInlineMd(q.explanation || 'Conforme diretrizes clínicas.') : (q.explanation || 'Conforme diretrizes clínicas.')}</div>
           ${q.tripartite?.pearl ? `
-            <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.1); font-size: 11.5px; color: #34d399;">
+            <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--soft-border, rgba(255, 255, 255, 0.1)); font-size: 11.5px; color: #34d399;">
               💡 <strong>Pérola de Prova / ENARE:</strong> ${(typeof formatInlineMd === 'function') ? formatInlineMd(q.tripartite.pearl) : q.tripartite.pearl}
             </div>
           ` : ''}
@@ -35296,7 +35296,7 @@ ${textSample}
             </div>
             <div style="display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 11px; flex-wrap: wrap;">
               ${file.folderPath && file.folderPath !== '/' ? `<span style="background: rgba(0, 229, 255, 0.12); color: var(--neon); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 600;">📁 ${escapeHtml(file.folderPath)}</span>` : ''}
-              ${file.compressionStats ? `<span style="background: rgba(0, 255, 102, 0.12); color: #00ff66; border: 1px solid rgba(0, 255, 102, 0.25); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700;" title="Arquivo otimizado: de ${file.compressionStats.originalSizeMB.toFixed(1)}MB para ${file.compressionStats.compressedSizeKB}KB">⚡ -${file.compressionStats.reductionPercent}% (WebP+MD)</span>` : ''}
+              ${file.compressionStats ? `<span style="background: rgba(0, 255, 102, 0.12); color: var(--neon, #00FF66); border: 1px solid rgba(0, 255, 102, 0.25); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700;" title="Arquivo otimizado: de ${file.compressionStats.originalSizeMB.toFixed(1)}MB para ${file.compressionStats.compressedSizeKB}KB">⚡ -${file.compressionStats.reductionPercent}% (WebP+MD)</span>` : ''}
               ${file.learningOrder ? `<span style="background: rgba(100, 108, 255, 0.15); color: #8c9eff; border: 1px solid rgba(140, 158, 255, 0.3); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700;" title="${escapeHtml(file.pedagogicalRationale || file.pedagogicalPhaseName || '')}">${file.pedagogicalIcon || '🎯'} Passo ${file.learningOrder} • ${escapeHtml(file.pedagogicalPhaseName || '')}</span>` : ''}
               ${isQuestionsOnly
                 ? `<span class="questions-only-tag">📋 Banco de Questões</span>`
