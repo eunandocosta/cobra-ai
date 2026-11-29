@@ -27746,6 +27746,155 @@ ${rawText}`;
     }
     window.reoptimizeCurrentSubjectWithAiFreeTier = reoptimizeCurrentSubjectWithAiFreeTier;
 
+    // Revisão dos nomes das aulas (somente desenvolvedor/admin): a IA lê o
+    // conteúdo já enviado e sugere um nome; nada é renomeado sem revisão.
+    var subjectNameReviewRunning = false;
+
+    function buildMaterialNameReviewHtml(suggestions) {
+      const rows = suggestions.map((item, index) => {
+        const changed = item.suggestedName !== item.currentName;
+        return `<div class="name-review-row" style="display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:start;padding:8px 0;border-top:1px solid var(--border);">
+          <input type="checkbox" class="name-review-check" data-index="${index}" ${changed ? 'checked' : ''} aria-label="Renomear esta aula" style="margin-top:4px;">
+          <div style="min-width:0;">
+            <div style="font-size:11px;color:var(--text-secondary);overflow-wrap:anywhere;">Atual: ${escapeHtml(item.currentName)}</div>
+            <input type="text" class="app-dialog-input name-review-input" data-index="${index}" maxlength="120" value="${escapeHtml(item.suggestedName)}" style="margin:4px 0;width:100%;">
+            ${item.reason ? `<div style="font-size:11px;color:var(--text-secondary);">${escapeHtml(item.reason)}</div>` : ''}
+          </div>
+        </div>`;
+      }).join('');
+      return `<div class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="nameReviewTitle" style="width:min(100%,720px);">
+        <h3 class="app-dialog-title" id="nameReviewTitle">✏️ Revisar nomes das aulas</h3>
+        <p class="app-dialog-message">Marque as aulas que devem ser renomeadas. Você pode editar a sugestão antes de aplicar.</p>
+        <div class="name-review-list">${rows}</div>
+        <div class="app-dialog-actions"><button type="button" class="app-dialog-button app-dialog-cancel" data-action="cancel">Cancelar</button><button type="button" class="app-dialog-button app-dialog-confirm" data-action="apply">Renomear selecionadas</button></div>
+      </div>`;
+    }
+
+    function openMaterialNameReviewDialog(suggestions) {
+      return new Promise(resolve => {
+        const overlay = document.createElement('div');
+        overlay.className = 'app-dialog-overlay';
+        overlay.innerHTML = buildMaterialNameReviewHtml(suggestions);
+        document.body.appendChild(overlay);
+        overlay.addEventListener('click', event => {
+          const action = event.target?.dataset?.action;
+          if (!action) return;
+          if (action === 'cancel') { overlay.remove(); resolve([]); return; }
+          const picked = [...overlay.querySelectorAll('.name-review-check:checked')].map(check => {
+            const index = Number(check.dataset.index);
+            const input = overlay.querySelector(`.name-review-input[data-index="${index}"]`);
+            return { ...suggestions[index], suggestedName: String(input?.value || '').trim() };
+          }).filter(item => item.suggestedName.length >= 2 && item.suggestedName !== item.currentName);
+          overlay.remove();
+          resolve(picked);
+        });
+      });
+    }
+
+    async function applyMaterialRenames(renames) {
+      const applied = [];
+      renames.forEach(item => {
+        const mat = Array.isArray(chatDriveMaterials) ? chatDriveMaterials.find(m => m.id === item.id) : null;
+        if (!mat) return;
+        const name = item.suggestedName.slice(0, 250);
+        mat.name = name;
+        mat.nome = name;
+        mat.title = name;
+        mat.topic = name;
+        applied.push(mat);
+      });
+      if (!applied.length) return 0;
+      const uid = MedTutorFirebaseService?.getUserId?.() || '';
+      try {
+        if (uid && typeof MedTutorLocalDB !== 'undefined') await MedTutorLocalDB.set('materials', uid, chatDriveMaterials);
+      } catch (cacheError) {
+        console.warn('[Nomes das aulas] Cache local não atualizado:', cacheError);
+      }
+      // Grava só o nome na nuvem (sem reenviar o texto) e atualiza o registro
+      // de envio, para o próximo salvamento não reescrever essas aulas.
+      if (firestoreDb && uid && MedTutorFirebaseService.hasAuthenticatedCloudSession?.(uid)) {
+        const colRef = firestoreDb.collection('users').doc(uid).collection('materiais_estudo');
+        const batch = firestoreDb.batch();
+        applied.forEach(mat => batch.set(colRef.doc(mat.id), { nome: mat.name, atualizadoEm: new Date().toISOString() }, { merge: true }));
+        await batch.commit();
+        const registry = getFirestoreSyncRegistry(uid, 'materiais');
+        applied.forEach(mat => {
+          const markdown = String(mat.markdownText || mat.conteudo_md || mat.text || '');
+          if (registry[mat.id] && markdown) registry[mat.id] = materialFirestoreFingerprint(mat, markdown);
+        });
+        saveFirestoreSyncRegistry(uid, 'materiais', registry);
+        await MedTutorFirebaseService.markCloudDataRevision(uid);
+      }
+      return applied.length;
+    }
+
+    async function reviewSubjectMaterialNamesWithAi() {
+      if (!isBetaDeveloperUser()) {
+        showToast('⚠️ Recurso disponível apenas para desenvolvedor ou admin.');
+        return;
+      }
+      const subjectName = (typeof currentDetailedSubjectName === 'string' && currentDetailedSubjectName) || currentStudySubject;
+      if (!subjectName || subjectNameReviewRunning) return;
+      const mats = getMaterialsForSubject(subjectName);
+      const withText = mats.map(mat => ({ id: mat.id, currentName: mat.name || mat.nome || mat.id, sample: String(mat.markdownText || mat.conteudo_md || mat.text || '').slice(0, 3000) }))
+        .filter(item => item.sample.trim().length >= 200);
+      if (!withText.length) {
+        showToast('⚠️ Nenhuma aula desta disciplina tem texto salvo neste aparelho para analisar.');
+        return;
+      }
+      subjectNameReviewRunning = true;
+      const suggestions = [];
+      const failures = [];
+      try {
+        for (let start = 0; start < withText.length; start += 8) {
+          const chunk = withText.slice(start, start + 8);
+          setStudyGenerationProgress({
+            title: 'Revisando nomes das aulas',
+            current: start,
+            total: withText.length,
+            detail: `Lendo o conteúdo das aulas ${start + 1} a ${start + chunk.length} de ${withText.length}.`
+          });
+          try {
+            const response = await fetch('/api/quizzes/sugerir-nomes', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ subject: subjectName, materials: chunk })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data?.details || data?.error || `HTTP ${response.status}`);
+            suggestions.push(...(Array.isArray(data?.suggestions) ? data.suggestions : []));
+          } catch (error) {
+            console.warn('[Nomes das aulas] Falha num lote:', error);
+            failures.push(error?.message || 'falha');
+          }
+        }
+      } finally {
+        setStudyGenerationProgress({ done: true });
+        subjectNameReviewRunning = false;
+      }
+      if (!suggestions.length) {
+        showToast(`⚠️ A IA não sugeriu nomes${failures.length ? `: ${failures[0]}` : '.'}`);
+        return;
+      }
+      const skipped = mats.length - withText.length;
+      if (skipped > 0 || failures.length) {
+        showToast(`ℹ️ ${skipped > 0 ? `${skipped} aula(s) sem texto neste aparelho ficaram de fora. ` : ''}${failures.length ? `${failures.length} lote(s) falharam.` : ''}`.trim());
+      }
+      const picked = await openMaterialNameReviewDialog(suggestions);
+      if (!picked.length) return;
+      try {
+        const count = await applyMaterialRenames(picked);
+        showToast(`✅ ${count} aula(s) renomeada(s).`);
+      } catch (error) {
+        console.error('[Nomes das aulas] Falha ao salvar:', error);
+        showToast(`⚠️ Os nomes mudaram neste aparelho, mas não foram salvos na nuvem: ${error?.message || 'erro'}`);
+      }
+      if (typeof openSubjectDetailModal === 'function') openSubjectDetailModal(subjectName);
+      if (typeof renderSlideSelectors === 'function') renderSlideSelectors();
+      if (typeof renderChatDriveVerticalList === 'function') renderChatDriveVerticalList();
+    }
+    window.reviewSubjectMaterialNamesWithAi = reviewSubjectMaterialNamesWithAi;
+
     const MedTutorPedagogicalEngine = {
       extractExplicitClassNumber,
       getPedagogicalPhaseDefinition: (p) => PEDAGOGICAL_PHASES[p],
@@ -28579,6 +28728,8 @@ ${rawText}`;
         delAllBtn.style.display = (matCount > 0) ? 'inline-flex' : 'none';
         delAllBtn.onclick = () => deleteSubjectAllMaterials(subjectName);
       }
+      const reviewNamesBtn = document.getElementById('modalSubjectReviewNamesBtn');
+      if (reviewNamesBtn) reviewNamesBtn.style.display = (matCount > 0 && isBetaDeveloperUser()) ? 'inline-flex' : 'none';
       const delAllHeaderBtn = document.getElementById('modalSubjectDeleteAllHeaderBtn');
       if (delAllHeaderBtn) {
         delAllHeaderBtn.style.display = (matCount > 0) ? 'inline-flex' : 'none';

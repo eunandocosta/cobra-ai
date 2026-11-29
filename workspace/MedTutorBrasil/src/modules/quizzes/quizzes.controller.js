@@ -135,6 +135,18 @@ class QuizzesController {
     }
   }
 
+  async suggestMaterialNames(req, res) {
+    try {
+      const access = await resolveBetaAccess(req);
+      if (!access.isDeveloper) return res.status(403).json({ error: 'Somente desenvolvedor ou admin pode revisar nomes das aulas.' });
+      return res.json(await quizzesService.suggestMaterialNames(req.body || {}));
+    } catch (err) {
+      console.error('❌ [Nomes das aulas] Falha ao sugerir nomes:', err);
+      const status = err.statusCode === 400 || err.statusCode === 413 ? err.statusCode : 502;
+      return res.status(status).json({ error: 'Não foi possível sugerir nomes com a IA.', details: clientErrorMessage(err) });
+    }
+  }
+
   async sequenceMaterials(req, res) {
     try {
       return res.json(await quizzesService.sequenceMaterials(req.body || {}));
