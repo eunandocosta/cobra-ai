@@ -60,3 +60,17 @@ console.log('  [PASS] Botões de ordenação com IA ligados ao novo fluxo');
   assert(/return \{[^}]*skippedUnreadable \}/.test(audit), 'auditoria informa os ignorados');
   console.log('  [PASS] Auditoria de duplicatas continua quando um material está ilegível');
 }
+
+// Exclusão de materiais vazios (somente dev/admin).
+{
+  assert(/id="btnRemoveEmptyMaterials" hidden onclick="removeEmptyMaterials\(\)"/.test(html), 'botão começa oculto');
+  assert(/emptyCleanupBtn\.hidden = !\['developer', 'admin'\]\.includes\(/.test(app), 'botão aparece só para dev/admin');
+  const finder = app.slice(app.indexOf('async function findEmptyCloudMaterials('), app.indexOf('var emptyMaterialCleanupRunning'));
+  assert(/readMaterialTextChunks\(/.test(finder), 'confere os chunks antes de considerar vazio');
+  assert(/if \(localText\.trim\(\)\) \{ keptLocalText\.push/.test(finder), 'mantém quem tem texto no aparelho');
+  assert(/if \(images > 0\) \{ keptWithImages\.push/.test(finder), 'mantém material só de imagens');
+  const fn = app.slice(app.indexOf('async function removeEmptyMaterials('), app.indexOf('window.removeEmptyMaterials'));
+  assert(/if \(!isBetaDeveloperUser\(\)\)/.test(fn), 'recusa quem não é dev/admin');
+  assert(fn.indexOf('await appConfirm(') < fn.indexOf('deleteMaterial(item.id)'), 'só exclui após confirmação');
+  console.log('  [PASS] Exclusão de materiais vazios restrita a dev/admin, com confirmação');
+}

@@ -986,6 +986,7 @@
       background: var(--neon-subtle);
     }
 
+    #btnRemoveEmptyMaterials[hidden] { display: none !important; }
     .btn-outline-action {
       background: transparent;
       border: 1px solid var(--border);

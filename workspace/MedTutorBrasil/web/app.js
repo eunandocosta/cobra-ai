@@ -900,6 +900,8 @@
       },
 
       updateUserTopbarUI() {
+        const emptyCleanupBtn = document.getElementById('btnRemoveEmptyMaterials');
+        if (emptyCleanupBtn) emptyCleanupBtn.hidden = !['developer', 'admin'].includes(this.userProfile?.role || '');
         const name = (this.userProfile && this.userProfile.nome) || (this.currentUser && this.currentUser.displayName) || 'Estudante';
         const period = (this.userProfile && this.userProfile.periodo_atual) || '5º Período';
         const school = (this.userProfile && this.userProfile.faculdade) || 'Medicina';
@@ -21697,6 +21699,89 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
     }
     window.removeExactMaterialDuplicates = removeExactMaterialDuplicates;
+
+    // Exclusão de materiais sem nenhum caractere de texto (somente dev/admin).
+    // Mantém os que têm figuras (material só de imagens) e os que ainda têm
+    // texto na cópia deste aparelho (podem ser reenviados à nuvem).
+    async function findEmptyCloudMaterials() {
+      const uid = MedTutorFirebaseService.getUserId();
+      const colRef = firestoreDb.collection('users').doc(uid).collection('materiais_estudo');
+      const snapshot = await colRef.get();
+      const empty = [];
+      const keptWithImages = [];
+      const keptLocalText = [];
+      for (const doc of snapshot.docs) {
+        const data = doc.data() || {};
+        const name = data.nome || data.name || doc.id;
+        let text = String(data.conteudo_md || data.markdownText || data.text || '');
+        if (!text.trim() && (Number(data.conteudo_chunks) > 0 || data.conteudo_armazenamento === 'chunks_v1')) {
+          try { text = await MedTutorFirebaseService.readMaterialTextChunks(doc.ref, Number(data.conteudo_chunks) || 0); }
+          catch (error) { text = ''; }
+        }
+        if (text.trim()) continue;
+        const local = Array.isArray(chatDriveMaterials) ? chatDriveMaterials.find(m => m.id === doc.id) : null;
+        const localText = String(local?.markdownText || local?.conteudo_md || local?.text || '');
+        if (localText.trim()) { keptLocalText.push(name); continue; }
+        const images = (Array.isArray(data.figuras_clinicas) ? data.figuras_clinicas : []).length
+          + (Array.isArray(local?.clinicalImages) ? local.clinicalImages : []).length;
+        if (images > 0) { keptWithImages.push(name); continue; }
+        empty.push({ id: doc.id, name, subject: data.disciplina || data.subject || '' });
+      }
+      return { empty, keptWithImages, keptLocalText, total: snapshot.size };
+    }
+
+    var emptyMaterialCleanupRunning = false;
+    async function removeEmptyMaterials() {
+      if (!isBetaDeveloperUser()) {
+        showToast('⚠️ Recurso disponível apenas para desenvolvedor ou admin.');
+        return;
+      }
+      if (emptyMaterialCleanupRunning) return;
+      if (!firestoreDb || !MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(MedTutorFirebaseService.getUserId())) {
+        showToast('⚠️ Entre novamente na conta Firebase antes de auditar materiais na nuvem.');
+        return;
+      }
+      emptyMaterialCleanupRunning = true;
+      try {
+        showToast('🔎 Procurando materiais sem texto na nuvem...');
+        const result = await findEmptyCloudMaterials();
+        const notes = [
+          result.keptWithImages.length ? `${result.keptWithImages.length} sem texto mas com figuras foram mantidos.` : '',
+          result.keptLocalText.length ? `${result.keptLocalText.length} sem texto na nuvem, mas com texto neste aparelho, foram mantidos.` : ''
+        ].filter(Boolean).join(' ');
+        console.info('[Materiais vazios] Resultado da varredura:', result);
+        if (!result.empty.length) {
+          showToast(`✅ Nenhum material sem texto entre ${result.total}. ${notes}`.trim());
+          return;
+        }
+        const list = result.empty.map(item => `• ${item.name}${item.subject ? ` (${item.subject})` : ''}`).join('\n');
+        const confirmed = await appConfirm(`${result.empty.length} material(is) sem nenhum caractere de texto e sem figuras:\n\n${list}\n\n${notes}\n\nA exclusão é permanente (nuvem e aparelho).`, {
+          title: 'Excluir materiais vazios?',
+          confirmLabel: `Excluir ${result.empty.length}`,
+          tone: 'danger'
+        });
+        if (!confirmed) return;
+        let removed = 0;
+        for (const item of result.empty) {
+          try {
+            await MedTutorFirebaseService.deleteMaterial(item.id);
+            removed += 1;
+          } catch (error) {
+            console.warn('[Materiais vazios] Falha ao excluir:', item.name, error);
+          }
+        }
+        if (typeof renderCurriculumGrid === 'function') renderCurriculumGrid();
+        if (typeof renderSlideSelectors === 'function') renderSlideSelectors();
+        if (typeof renderChatDriveVerticalList === 'function') renderChatDriveVerticalList();
+        showToast(`🗑️ ${removed} de ${result.empty.length} material(is) vazio(s) excluído(s).`);
+      } catch (error) {
+        console.error('[Materiais vazios] Falha na varredura:', error);
+        showToast(`⚠️ Não foi possível concluir a varredura: ${error?.message || 'erro'}`);
+      } finally {
+        emptyMaterialCleanupRunning = false;
+      }
+    }
+    window.removeEmptyMaterials = removeEmptyMaterials;
 
     async function deleteSubjectAllMaterials(subjectName) {
       const target = subjectName || (typeof currentDetailedSubjectName !== 'undefined' ? currentDetailedSubjectName : '') || currentStudySubject;
