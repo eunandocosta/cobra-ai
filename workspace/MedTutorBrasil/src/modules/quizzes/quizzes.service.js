@@ -2,6 +2,7 @@ const { GoogleGenerativeAI, SchemaType } = require('@google/generative-ai');
 const crypto = require('crypto');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
 const { GENERAL_FLASH_MODELS, generateContentWithFallback } = require('../../shared/gemini-model-fallback');
+const { reviewGeneratedQuestions } = require('./question-review');
 const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('./visual-reference.guard');
 const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument } = require('./vague-stem.rewrite');
 const { repairPdfLigatures } = require('./pdf-ligature.repair');
@@ -452,6 +453,7 @@ const REJECTION_REASON_TEXT = {
 function describeRejectionReason(reason) {
   const value = String(reason || '');
   if (value.startsWith('evidence:')) return 'resposta não sustentada por um trecho literal do conteúdo';
+  if (value.startsWith('ai_review:')) return `recusada na revisão: ${value.slice('ai_review:'.length).replace(/_/g, ' ')}`;
   return REJECTION_REASON_TEXT[value] || 'não passou na validação';
 }
 
@@ -690,6 +692,10 @@ const questionsSchema = {
         type: SchemaType.STRING,
         description: "Nome ou tema da seção temática do material da qual esta questão foi extraída"
       },
+      objetivo_aprendizagem: {
+        type: SchemaType.STRING,
+        description: "Antes de escrever a pergunta: o que o aluno deve saber ou saber fazer em medicina, em uma frase com verbo (ex.: 'Reconhecer a irradiação da dor anginosa para o braço esquerdo e a mandíbula'). Nunca sobre o documento, a disciplina ou um paciente específico."
+      },
       evidencia_fonte: {
         type: SchemaType.STRING,
         description: "Trecho literal curto do conteúdo fornecido que sustenta diretamente o conceito cobrado e a resposta correta. Não use conhecimento externo nem outra questão como evidência."
@@ -714,6 +720,7 @@ const questionsSchema = {
       "indice_questao_fonte",
       "nivel_dificuldade",
       "secao_origem",
+      "objetivo_aprendizagem",
       "evidencia_fonte",
       "eixo_aprendizagem"
     ]
@@ -1377,6 +1384,18 @@ ${simulationScriptInstructions}
 
 ${scienceBasedInstructions}
 
+COMO PENSAR CADA QUESTÃO (objetivo primeiro, pergunta depois):
+a) Leia o trecho da seção e escreva em objetivo_aprendizagem o que um estudante de medicina deve saber ou saber fazer depois de estudá-lo (ex.: "Explicar por que a dor visceral da cólica biliar é mal localizada").
+b) Se o trecho não ensina medicina (cabeçalho, instrução do exercício, dados de um paciente, logística), não pergunte sobre ele: escolha um objetivo médico de outro trecho do conteúdo.
+c) Escreva a pergunta que só acerta quem domina esse objetivo. Os fatos de um paciente do material entram no enunciado como vinheta; a pergunta cobra o conceito.
+
+EXEMPLOS DE QUESTÕES BOAS (copie o formato, nunca o conteúdo; os fatos vêm só do conteúdo abaixo):
+- Iniciante: "Qual é a resposta semiológica esperada na pesquisa do sinal de Murphy durante a inspiração profunda?" (um fato, com a estrutura nomeada)
+- Iniciante: "Na caracterização de um sintoma, qual atributo é investigado com a pergunta 'o que faz a dor melhorar'?"
+- Intermediário: "Por que a dor inicial da cólica biliar é percebida no epigástrio, enquanto o sinal de Murphy indica dor somática no hipocôndrio direito?" (uma relação causa→efeito)
+- Intermediário: "Qual é a diferença entre a queixa principal e a história da doença atual no registro da anamnese?"
+- Avançado: "Um paciente descreve dor retroesternal em aperto que surge ao subir escadas e cede com repouso em poucos minutos. Que mecanismo explica o alívio com o repouso?" (vinheta curta + aplicação de um conceito)
+
 METODOLOGIA OBRIGATÓRIA:
 1. Ignore cabeçalhos institucionais e curriculares (nome da disciplina, eixo, módulo, unidade, semestre), sumários, numeração de páginas/slides, nomes de docentes ou títulos vazios. O título de cada seção serve só para localizar o trecho: nunca pergunte sobre o título em si; pergunte sobre o conteúdo médico que está dentro da seção.
 2. Divida o conteúdo nas suas seções temáticas conceituais reais.
@@ -1600,12 +1619,23 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
         }
         return valid;
       });
+      // Revisão pela IA do que passou nas regras (questões autorais do professor
+      // ficam de fora). Só descarta, e só pelos motivos listados.
+      const review = await reviewGeneratedQuestions(questoesNormalizadas, {
+        genAI,
+        modelOptions: { generationConfig: { temperature: 0, responseMimeType: 'application/json' } },
+        generateWithFallback: (ai, options, reviewPrompt) => generateContentWithFallback(ai, options, reviewPrompt, GENERAL_FLASH_MODELS, (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload))),
+        shouldReview: question => question?.origem_pergunta !== 'reaproveitada_da_fonte'
+      });
+      validationDiagnostics.rejected.ai_review = review.dropped.length;
+      review.dropped.forEach(entry => markCandidateRejected(entry.question.__auditIndex, `ai_review:${entry.reason}`));
+      const questoesRevisadas = review.kept;
       const letterToIndex = { A: 0, B: 1, C: 2, D: 3 };
       const getCorrectAnswer = question => {
         const correctIdx = letterToIndex[question?.gabarito] ?? 0;
         return question?.texto_resposta_correta || question?.alternativas?.[correctIdx] || '';
       };
-      const questoesUnicas = questoesNormalizadas.filter((question, index, all) => {
+      const questoesUnicas = questoesRevisadas.filter((question, index, all) => {
         // A redação original pendente tem precedência: não pode ser removida
         // pelo filtro genérico de redundância depois de ter sido validada.
         if (question.origem_pergunta === 'reaproveitada_da_fonte') return true;
@@ -1703,6 +1733,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
             pearl: q.perola_clinica || ''
           },
           learningFocus: 'material_base',
+          learningObjective: String(q.objetivo_aprendizagem || '').trim(),
           difficultyLevel: actualDifficulty,
           cognitiveLevel: actualDifficulty,
           cognitive_level: actualDifficulty,

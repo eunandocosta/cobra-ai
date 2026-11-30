@@ -147,6 +147,34 @@ const { hasLengthCue, balanceAlternativeLengths } = require('../src/modules/quiz
   ].forEach(stem => assert.strictEqual(service.isSharedQuestionStemValid(stem), true, stem));
   console.log('  [PASS] Roteiro de simulação: sem cabeçalho administrativo e sem dado do paciente simulado');
 
+  // 12. Revisão pela IA: só descarta pelos motivos listados; falha na chamada mantém tudo.
+  const { reviewGeneratedQuestions } = require('../src/modules/quizzes/question-review');
+  const reviewInput = [
+    { pergunta: 'Qual é a disciplina associada ao roteiro de anamnese?', alternativas: ['a', 'b', 'c', 'd'], gabarito: 'A' },
+    { pergunta: 'Por que a dor visceral da cólica biliar é percebida no epigástrio?', alternativas: ['a', 'b', 'c', 'd'], gabarito: 'B' },
+    { pergunta: 'Qual atributo da dor é investigado ao perguntar o que a melhora?', alternativas: ['a', 'b', 'c', 'd'], gabarito: 'C' },
+    { pergunta: 'Questão autoral do professor sobre o caso 1?', alternativas: ['a', 'b', 'c', 'd'], gabarito: 'D', origem_pergunta: 'reaproveitada_da_fonte' }
+  ];
+  let reviewPromptSeen = '';
+  const reviewed = await reviewGeneratedQuestions(reviewInput, {
+    genAI: {}, modelOptions: {},
+    shouldReview: question => question.origem_pergunta !== 'reaproveitada_da_fonte',
+    generateWithFallback: async (ai, options, prompt) => {
+      reviewPromptSeen = prompt;
+      return { result: { response: { text: () => JSON.stringify({ revisoes: [
+        { indice: 0, veredito: 'descartar', motivo: 'sobre_material' },
+        { indice: 1, veredito: 'manter', motivo: '' },
+        { indice: 2, veredito: 'descartar', motivo: 'achei fraca' }
+      ] }) } } };
+    }
+  });
+  assert.deepStrictEqual(reviewed.kept.map(q => q.gabarito), ['B', 'C', 'D'], 'só a pergunta sobre o material sai; motivo fora da lista não descarta');
+  assert.strictEqual(reviewed.dropped[0].reason, 'sobre_material');
+  assert(!reviewPromptSeen.includes('Questão autoral do professor'), 'questão autoral não vai para a revisão');
+  const failOpen = await reviewGeneratedQuestions(reviewInput, { genAI: {}, modelOptions: {}, generateWithFallback: async () => { throw new Error('429'); } });
+  assert.strictEqual(failOpen.kept.length, 4, 'falha na revisão mantém as questões');
+  console.log('  [PASS] Revisão pela IA descarta só pelos motivos listados e não bloqueia se falhar');
+
   // 9. Lote todo recusado: uma nova tentativa recebe o motivo das recusas antes do 422.
   const { GoogleGenerativeAI } = require('@google/generative-ai');
   const originalGetModel = GoogleGenerativeAI.prototype.getGenerativeModel;
