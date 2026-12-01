@@ -390,7 +390,10 @@ function asksCaseOnlyDatum(stem) {
   const namedPatient = /\b(?:paciente|sr\.?|sra\.?|senhor|senhora|dona)\s+\p{Lu}\p{Ll}{2,}/u.test(clean);
   // Dados de identificação de um paciente do caso (profissão, estado civil...).
   const identificationDatum = /\b(?:profiss[aã]o|ocupa[cç][aã]o|estado\s+civil|naturalidade|proced[eê]ncia|religi[aã]o|escolaridade)\s+(?:declarad|relatad|informad|referid)[oa]|\bqual\s+(?:[eé]\s+|era\s+)?(?:a|o)\s+(?:profiss[aã]o|ocupa[cç][aã]o|estado\s+civil|naturalidade|proced[eê]ncia|religi[aã]o|escolaridade|idade|sexo)\s+d[oa]\s+paciente\b/i.test(clean);
-  const reportedByThePatient = /\b(?:relatad|referid|declarad|informad)[oa]\s+pel[oa]\s+paciente\b/i.test(clean);
+  // Só na pergunta: numa vinheta ("dor referida pela paciente. Qual é...?") o relato
+  // é contexto, não o que se pergunta.
+  const lastClause = clean.split(/(?<=[.!:])\s+/).pop() || clean;
+  const reportedByThePatient = /\b(?:relatad|referid|declarad|informad)[oa]\s+pel[oa]\s+paciente\b/i.test(lastClause);
   // "Qual é a queixa principal registrada textualmente no relato clínico?": pede o
   // que um paciente específico disse, não um conceito.
   const caseRecordDatum = /\bqual\s+(?:[eé]\s+|era\s+|foi\s+)?(?:a|o)\s+(?:queixa\s+principal|hist[oó]ria\s+da\s+doen[cç]a\s+atual|HDA|QP|frase|relato|resposta)\b[^?]{0,80}\b(?:registrad|relatad|descrit|referid|declarad|transcrit|anotad|textualmente|literalmente|no\s+relato|no\s+prontu[aá]rio|no\s+caso)/i.test(clean);
@@ -417,6 +420,54 @@ function stripAdministrativeHeaderFields(text) {
 function isAnamnesisSimulationScript(text) {
   const head = String(text || '').slice(0, 6000);
   return /\broteiro\s+d[oa]\s+(?:m[ée]dic[oa]|paciente|entrevistador|avaliador|aluno)\b|\bpaciente\s+simulad[oa]\b|\bexerc[ií]cio\s*[–—-]?\s*anamnese\b|\bsimula[cç][aã]o\s+de\s+(?:anamnese|consulta|atendimento)\b/i.test(head);
+}
+
+// A escala do Bloom proíbe caso clínico no Iniciante e conduta no Avançado. No
+// estilo ENARE/ENAMED isso é trocado já na instrução de sistema: sem esta troca o
+// modelo seguia a regra de sistema e o Iniciante saía sem caso clínico.
+// A escala do Bloom proíbe caso clínico no Iniciante e conduta no Avançado. No
+// estilo ENARE/ENAMED isso é trocado já na instrução de sistema: sem esta troca o
+// modelo seguia a regra de sistema e o Iniciante saía sem caso clínico.
+const CLINICAL_CASE_SYSTEM_OVERRIDE = `
+14. ESTILO CASO CLÍNICO (ENARE/ENAMED) — quando o pedido indicar este estilo, ele SUBSTITUI a regra 2 (escala pedagógica), a regra 7 e as proibições de caso clínico, diagnóstico e conduta:
+   - TODA questão, em TODOS os níveis (inclusive iniciante), começa por uma vinheta clínica com paciente sem nome, idade, sexo e achados.
+   - A vinheta é NECESSÁRIA: quem ler só a frase da pergunta, sem a vinheta, não consegue responder. A resposta sai de combinar pelo menos dois dados do caso.
+   - O nível define o RACIOCÍNIO e o TIPO DE RESPOSTA:
+     • iniciante → RECONHECER: o nome do achado, sinal ou quadro que os dados da vinheta formam.
+     • intermediario → EXPLICAR: o mecanismo que produz um dado da vinheta, ou a síndrome que o conjunto configura.
+     • avancado → DECIDIR: o diagnóstico entre hipóteses próximas, o achado esperado em exame, o exame indicado ou a conduta — nunca um mecanismo. Só cobre conduta ou exame que a fonte traga.
+   - O conceito e a resposta correta continuam sustentados por evidencia_fonte literal.
+`;
+
+// Padrão ENARE/ENAMED: toda questão parte de um caso clínico, e o nível muda o
+// raciocínio pedido (reconhecer → explicar → decidir), não só o tamanho do texto.
+// Este bloco substitui, para este estilo, as restrições de vinheta do Bloom.
+function buildClinicalCaseStyleInstructions(examStyle) {
+  const focus = examStyle === 'enamed'
+    ? 'Padrão ENAMED (MEC/DCNs): priorize atenção primária, urgência e conduta de primeira linha quando a fonte trouxer.'
+    : 'Padrão ENARE (FGV/Residência): casos clínicos completos que exigem raciocínio anatomofisiopatológico.';
+  return `
+ESTILO DA PROVA: CASO CLÍNICO (${examStyle.toUpperCase()}) — ESTE BLOCO SUBSTITUI as restrições sobre vinheta, caso clínico, diagnóstico e conduta da escala pedagógica, da regra 7 e do item 3 da metodologia.
+${focus}
+
+1. Toda questão começa por uma VINHETA CLÍNICA: paciente sem nome, com idade e sexo, queixa com tempo de evolução, achados do exame físico e, quando a fonte trouxer, sinais vitais ou exames complementares. Os dados do paciente podem ser criados para ilustrar, mas têm de ser coerentes com o que a fonte descreve. O conceito cobrado e a resposta correta continuam vindo do conteúdo (evidencia_fonte literal).
+2. A VINHETA TEM DE SER NECESSÁRIA. Teste antes de escrever: cubra a vinheta e leia só a frase da pergunta. Se der para responder, a questão está errada. Por isso:
+   - a vinheta descreve achados com palavras comuns ou valores; ela NÃO escreve o nome do diagnóstico, do sinal ou do mecanismo cobrado;
+   - a frase da pergunta se refere ao caso ("neste paciente", "o quadro descrito", "o achado do exame") e não traz a definição da resposta;
+   - a resposta exige combinar PELO MENOS DOIS dados da vinheta;
+   - PROIBIDO: descrever uma manobra e perguntar o nome dela; terminar a vinheta com uma pergunta geral que dispensa o caso ("qual a definição de…", "o que caracteriza…", "qual a função de…").
+3. O NÍVEL MUDA O RACIOCÍNIO E O TIPO DE RESPOSTA (o mesmo conceito nunca vira a mesma resposta em níveis diferentes):
+   • iniciante — RECONHECER. Vinheta curta (3 a 5 dados) e clássica, sem dado que confunda. Pergunta: qual achado, sinal ou quadro esses dados formam. Resposta: o nome do achado, sinal ou quadro. Distratores: achados ou quadros que teriam outros dados.
+   • intermediario — EXPLICAR. Vinheta com 5 a 7 dados. Pergunta: por que um dado do caso acontece (mecanismo) ou qual síndrome o conjunto configura. Resposta: um mecanismo ou uma síndrome, nunca só o nome de um achado. Distratores: mecanismos reais que explicariam outro dado, não este.
+   • avancado — DECIDIR. Vinheta completa (história, exame físico e um dado complementar ou evolução), com pelo menos um dado que DIFERENCIA o quadro de um diagnóstico próximo. Pergunta: diagnóstico mais provável, achado esperado em um exame, exame indicado ou próxima conduta SE a fonte trouxer conduta. A resposta é uma decisão, NUNCA um mecanismo nem uma definição. Distratores: diagnósticos ou condutas plausíveis para o mesmo quadro, cada um descartado por um dado do caso (explique qual em analise_distratores).
+     Se o trecho não traz diagnóstico, exame nem conduta, a decisão é PREVER: qual achado se espera encontrar em outra parte do exame ou da anamnese deste paciente, ou qual hipótese, entre próximas, os dados sustentam — sempre com os termos da fonte. Nunca recue para mecanismo ou para o nome de um sinal já descrito na vinheta.
+4. Escreva a resposta correta com os termos do material (os mesmos de evidencia_fonte): a resposta precisa ser reconhecível no texto.
+5. Nunca pergunte um dado que está escrito na própria vinheta (idade, tempo de evolução, valor de exame).
+6. Exemplos de formato (o conteúdo vem só do material):
+   • iniciante: "Homem de 61 anos, etilista, nota aumento do volume abdominal há 2 meses. Ao exame, o abdome é globoso, a macicez à percussão muda de lugar quando ele vira de lado e o piparote se transmite ao flanco oposto. Que achado o exame físico demonstra?" (resposta: ascite)
+   • intermediario: "Homem de 58 anos, hipertenso e tabagista, tem dor retroesternal em aperto ao subir escadas, irradiada para o braço esquerdo, que cede com repouso em 5 minutos. Ao exame em repouso, sem alterações. Qual mecanismo explica que a dor surja no esforço e ceda no repouso?" (resposta: desequilíbrio entre oferta e demanda de oxigênio do miocárdio)
+   • avancado: "Mulher de 52 anos com febre de 38,6 °C, icterícia e dor no hipocôndrio direito há 2 dias. Exame: PA 90x60 mmHg, confusa. Leucócitos 18.000/mm³, bilirrubina direta elevada. Qual é a hipótese diagnóstica mais provável?" (resposta: colangite aguda grave; distratores: colecistite aguda, hepatite aguda, coledocolitíase sem infecção)
+`;
 }
 
 const STYLE_BANK_STOPWORDS = new Set(['quai', 'qual', 'porque', 'durante', 'diferenca', 'principal', 'principai', 'paciente']);
@@ -1046,8 +1097,10 @@ Para cada aula devolva: id (exato), step (1 a ${materials.length}, sem repetir),
       : [{ name: payload.materialName || 'Material de estudo', text: payload.materialText || payload.text || '' }];
     const materials = suppliedMaterials.map((material, index) => ({
       name: String(material?.name || `Material ${index + 1}`).slice(0, 160),
-      text: String(material?.text || '').trim()
+      text: String(material?.text || '').trim(),
+      totalChars: Math.max(0, Math.round(Number(material?.totalChars) || 0))
     })).filter(material => material.text.length >= 80).slice(0, 8);
+    const totalMaterials = Math.max(materials.length, Math.round(Number(payload.totalMaterials) || 0));
 
     if (!materials.length) {
       const error = new Error('Não há amostra de texto suficiente para sugerir a estratégia de estudo.');
@@ -1062,9 +1115,12 @@ Para cada aula devolva: id (exato), step (1 a ${materials.length}, sem repetir),
       throw error;
     }
 
-    const source = materials.map((material, index) =>
-      `MATERIAL ${index + 1}: ${material.name}\n${material.text}`
-    ).join('\n\n');
+    const source = [
+      totalMaterials > materials.length ? `O pedido cobre ${totalMaterials} materiais; abaixo vão amostras de ${materials.length} deles.` : '',
+      ...materials.map((material, index) =>
+        `MATERIAL ${index + 1}: ${material.name}${material.totalChars > material.text.length ? ` (texto completo: ${material.totalChars.toLocaleString('pt-BR')} caracteres; abaixo, uma amostra de ${material.text.length.toLocaleString('pt-BR')})` : ''}\n${material.text}`
+      )
+    ].filter(Boolean).join('\n\n');
     const genAI = getGenAI();
     const modelOptions = {
       generationConfig: {
@@ -1091,7 +1147,7 @@ Baseie as decisões no conteúdo efetivamente presente, não no nome do arquivo 
 - generationMode: sections quando a cobertura de tópicos/seções é a melhor escolha; curated quando for importante selecionar conceitos de maior rendimento e equilibrar base/reconhecimento/tratamento somente se houver conteúdo de tratamento; science_based quando a progressão de pré-requisitos, relações conceituais e aplicação sustentar aprendizagem cumulativa.
 - examStyle: enare apenas se o material realmente enfatizar raciocínio clínico/casos; caso contrário bloom.
 - difficulty: use balanced como padrão; escolha um único nível apenas quando o material ou o pedido explícito justificar claramente.
-- suggestedCount: de 5 a 30, proporcional à diversidade conceitual observada nos trechos, sem inflar contagem por tamanho bruto.
+- suggestedCount: quantas questões o material INTEIRO sustenta, no mínimo 5 e sem teto fixo: uma por conceito distinto que valha cobrar. As amostras são trechos distribuídos; use o tamanho do texto completo e o número de materiais informados para estimar o todo. Referência: uma aula de cerca de 20 mil caracteres costuma ter de 10 a 20 conceitos cobráveis; quando o pedido cobre vários materiais, some as aulas. Não conte o mesmo conceito duas vezes.
 - confidence: 0–100, considerando que são amostras e não leitura integral.
 - rationale: uma frase curta em português explicando a escolha, sem HTML.
 
@@ -1127,7 +1183,12 @@ ${source}`;
     const examStyle = recommendation.examStyle === 'enare' ? 'enare' : 'bloom';
     const difficulty = ['balanced', 'iniciante', 'intermediario', 'avancado'].includes(recommendation.difficulty)
       ? recommendation.difficulty : 'balanced';
-    const suggestedCount = Math.max(5, Math.min(30, Math.round(Number(recommendation.suggestedCount) || 10)));
+    // A IA vê só amostras e tende a sugerir pouco para materiais grandes; o tamanho
+    // real dá um piso (cerca de uma questão a cada 2 mil caracteres). Teto só de segurança.
+    const sampledChars = materials.reduce((total, material) => total + Math.max(material.totalChars, material.text.length), 0);
+    const estimatedChars = sampledChars * (totalMaterials / materials.length);
+    const sizeFloor = Math.round(estimatedChars / 2000);
+    const suggestedCount = Math.max(5, Math.min(100, Math.max(sizeFloor, Math.round(Number(recommendation.suggestedCount) || 10))));
     const confidence = Math.max(0, Math.min(100, Math.round(Number(recommendation.confidence) || 0)));
     const rationale = String(recommendation.rationale || '').replace(/[<>]/g, '').trim().slice(0, 360);
 
@@ -1191,6 +1252,8 @@ ${source}`;
     const isSimulationScript = isAnamnesisSimulationScript(materialText);
 
     const quantidade = payload.quantidade || payload.amount || payload.total || 5;
+    // Estilo da prova escolhido no formulário. Até aqui só o Bloom existia no servidor.
+    const examStyle = ['enare', 'enamed'].includes(payload.examStyle) ? payload.examStyle : 'bloom';
     const requestedDifficulty = ['iniciante', 'intermediario', 'avancado', 'super_dificil'].includes(payload.difficulty)
       ? payload.difficulty
       : 'balanced';
@@ -1263,8 +1326,11 @@ ${source}`;
     }
     const parsedTotal = Number(quantidade);
     const requestedTotal = Number.isSafeInteger(parsedTotal) && parsedTotal > 0 ? parsedTotal : 5;
+    // No estilo caso clínico, as questões do professor viram inspiração para casos,
+    // não cópia literal: copiadas, elas ocupavam o lote sem nenhuma vinheta.
     const authoredQuestionsMissingFromDeck = authoredSourceQuestions
       .map((question, index) => ({ question, index: index + 1 }))
+      .filter(() => examStyle === 'bloom')
       .filter(sourceQuestion => !previousQuestions.some(existingQuestion =>
         areQuestionsTooSimilar(sourceQuestion.question, existingQuestion)
       ));
@@ -1313,7 +1379,7 @@ ${source}`;
     // Um único caminho de configuração: se não houver modelo exclusivo de quiz,
     // usa os modelos já validados no .env, sem cair em nome fixo desatualizado.
     const quizModelOptions = {
-      systemInstruction: SYSTEM_INSTRUCTION,
+      systemInstruction: examStyle === 'bloom' ? SYSTEM_INSTRUCTION : `${SYSTEM_INSTRUCTION}\n${CLINICAL_CASE_SYSTEM_OVERRIDE}`,
       generationConfig: {
         temperature: 0.2,
         topP: 0.8,
@@ -1345,6 +1411,8 @@ Registre o eixo correspondente em eixo_aprendizagem. Não invente tratamento par
 QUESTÕES AUTORAIS DA FONTE:
 Reaproveite integralmente, sem paráfrase ou divisão, cada questão marcada como PENDENTE. Preserve caso, dados e foco. Retire do campo pergunta somente comandos de múltipla escolha e mantenha as alternativas em campos separados para a questão continuar utilizável como flashcard. Preencha indice_questao_fonte com o índice indicado. Não descarte nenhuma pendente. Questões já presentes no deck não devem ser copiadas de novo; use-as como inspiração.
 ` : '';
+
+    const examStyleInstructions = examStyle === 'bloom' ? '' : buildClinicalCaseStyleInstructions(examStyle);
 
     const simulationScriptInstructions = isSimulationScript ? `
 MATERIAL DE SIMULAÇÃO DE ANAMNESE (roteiro do médico/paciente):
@@ -1382,6 +1450,8 @@ ${curatedModeInstructions}
 
 ${simulationScriptInstructions}
 
+${examStyleInstructions}
+
 ${scienceBasedInstructions}
 
 COMO PENSAR CADA QUESTÃO (objetivo primeiro, pergunta depois):
@@ -1400,9 +1470,12 @@ METODOLOGIA OBRIGATÓRIA:
 1. Ignore cabeçalhos institucionais e curriculares (nome da disciplina, eixo, módulo, unidade, semestre), sumários, numeração de páginas/slides, nomes de docentes ou títulos vazios. O título de cada seção serve só para localizar o trecho: nunca pergunte sobre o título em si; pergunte sobre o conteúdo médico que está dentro da seção.
 2. Divida o conteúdo nas suas seções temáticas conceituais reais.
 3. DIFICULDADE PEDIDA PELO ALUNO: ${difficultyInstructions}
-   - Iniciante = um fato explícito e direto, sem vinheta ou decisão clínica, mas sempre nomeando a doença, síndrome ou estrutura de que trata.
+${examStyle === 'bloom' ? `   - Iniciante = um fato explícito e direto, sem vinheta ou decisão clínica, mas sempre nomeando a doença, síndrome ou estrutura de que trata.
    - Intermediário = uma relação simples causa→efeito, estrutura→função ou comparação direta, sem vinheta e sem conduta.
-   - Avançado = aplicação limitada de um conceito explícito a uma situação descrita no próprio enunciado; não é definição nem lista para decorar, não é prova de residência e não pode exigir diagnóstico diferencial, conduta, protocolos, cálculos ou várias etapas.
+   - Avançado = aplicação limitada de um conceito explícito a uma situação descrita no próprio enunciado; não é definição nem lista para decorar, não é prova de residência e não pode exigir diagnóstico diferencial, conduta, protocolos, cálculos ou várias etapas.` : `   - Em TODOS os níveis a questão começa por uma vinheta clínica (paciente sem nome, idade, sexo, achados) e só se responde interpretando os dados dela.
+   - Iniciante = RECONHECER: a resposta é o nome do achado, sinal ou quadro que os dados da vinheta formam juntos.
+   - Intermediário = EXPLICAR: a resposta é o MECANISMO que produz um dado da vinheta, ou a SÍNDROME que o conjunto configura.
+   - Avançado = DECIDIR: a resposta é o diagnóstico entre hipóteses próximas, o achado esperado em exame, o exame indicado ou a conduta trazida pela fonte.`}
    - Retorne as questões na mesma ordem dessa sequência e registre o mesmo nível no campo nivel_dificuldade.
 4. Cada enunciado deve cobrar somente UM objetivo de aprendizagem e ter uma resposta principal inequívoca.
 5. Não repita questões do deck. Exceção: questões autorais listadas como PENDENTE são obrigatórias e devem ser reaproveitadas integralmente; não as descarte por semelhança de resposta. Questões marcadas como JÁ NO DECK servem para evitar redundância e inspirar abordagens diferentes.
@@ -1419,7 +1492,7 @@ ${customInstructions}
 ` : ''}
 
 ${authoredSourceQuestions.length ? `--- QUESTÕES AUTORAIS DO PROFESSOR NO MATERIAL ---
-${authoredSourceQuestions.map((question, index) => `${index + 1}. [${authoredQuestionsMissingFromDeck.some(pending => pending.index === index + 1) ? 'PENDENTE — REAPROVEITAR' : 'JÁ NO DECK — NÃO DUPLICAR'}] ${question}`).join('\n')}
+${authoredSourceQuestions.map((question, index) => `${index + 1}. [${examStyle !== 'bloom' ? 'INSPIRAÇÃO — TRANSFORME O CONCEITO EM CASO CLÍNICO' : authoredQuestionsMissingFromDeck.some(pending => pending.index === index + 1) ? 'PENDENTE — REAPROVEITAR' : 'JÁ NO DECK — NÃO DUPLICAR'}] ${question}`).join('\n')}
 (Para cada pendente, mantenha a redação original no campo pergunta exceto comandos de múltipla escolha; informe o índice correspondente. Inclua questões inspiradas adicionais.)
 --- FIM DAS QUESTÕES AUTORAIS ---
 ` : ''}
@@ -1625,7 +1698,8 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
         genAI,
         modelOptions: { generationConfig: { temperature: 0, responseMimeType: 'application/json' } },
         generateWithFallback: (ai, options, reviewPrompt) => generateContentWithFallback(ai, options, reviewPrompt, GENERAL_FLASH_MODELS, (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload))),
-        shouldReview: question => question?.origem_pergunta !== 'reaproveitada_da_fonte'
+        shouldReview: question => question?.origem_pergunta !== 'reaproveitada_da_fonte',
+        clinicalCaseStyle: examStyle !== 'bloom'
       });
       validationDiagnostics.rejected.ai_review = review.dropped.length;
       review.dropped.forEach(entry => markCandidateRejected(entry.question.__auditIndex, `ai_review:${entry.reason}`));

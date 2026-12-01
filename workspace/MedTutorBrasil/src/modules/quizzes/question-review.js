@@ -15,18 +15,30 @@ const REVIEW_REASONS = {
   enunciado_incompleto: 'o enunciado não diz de que doença, estrutura ou situação fala'
 };
 
-function buildReviewPrompt(items) {
-  return `Você revisa questões de medicina para estudantes de graduação. Para cada questão, decida "manter" ou "descartar".
+// Estilo ENARE/ENAMED: o caso clínico tem de ser necessário e o avançado tem de
+// pedir uma decisão. São motivos "brandos": se descartariam o lote inteiro, as
+// questões voltam, para não trocar uma questão fraca por um erro de geração.
+const CLINICAL_CASE_REVIEW_REASONS = {
+  caso_decorativo: 'a vinheta clínica é decorativa: dá para responder lendo só a frase da pergunta, ou a vinheta descreve a própria resposta (ex.: descreve a manobra e pergunta o nome dela)',
+  avancado_sem_decisao: 'questão de nível avancado cuja resposta não é uma decisão (diagnóstico, achado esperado em exame, exame indicado ou conduta), e sim um mecanismo, uma definição ou o nome de um sinal descrito'
+};
 
+function reviewReasonsFor(clinicalCaseStyle) {
+  return clinicalCaseStyle ? { ...REVIEW_REASONS, ...CLINICAL_CASE_REVIEW_REASONS } : REVIEW_REASONS;
+}
+
+function buildReviewPrompt(items, { clinicalCaseStyle = false } = {}) {
+  return `Você revisa questões de medicina para estudantes de graduação. Para cada questão, decida "manter" ou "descartar".
+${clinicalCaseStyle ? '\nEstas questões seguem o padrão ENARE: toda questão parte de um caso clínico, e o nível muda o raciocínio (iniciante reconhece, intermediario explica, avancado decide).\n' : ''}
 Descarte SOMENTE se houver um destes problemas, e diga qual:
-${Object.entries(REVIEW_REASONS).map(([code, text]) => `- ${code}: ${text}`).join('\n')}
+${Object.entries(reviewReasonsFor(clinicalCaseStyle)).map(([code, text]) => `- ${code}: ${text}`).join('\n')}
 
 Na dúvida, mantenha. Uma questão simples, mas correta e sobre medicina, deve ser mantida.
 Exemplos que devem ser DESCARTADOS: "Qual é a disciplina associada ao roteiro de anamnese?" (sobre_material); "Qual é a profissão da paciente Maria Helena?" (dado_de_paciente); "Para onde o paciente relata que a dor irradia?" (dado_de_paciente).
 Exemplos que devem ser MANTIDOS: "Um paciente descreve a dor torácica como 'em aperto'. Qual atributo semiológico essa descrição caracteriza?"; "Por que a dor visceral da cólica biliar é percebida no epigástrio?".
 
 QUESTÕES:
-${items.map(item => `[${item.indice}] ${item.pergunta}
+${items.map(item => `[${item.indice}]${clinicalCaseStyle && item.nivel ? ` (nível: ${item.nivel})` : ''} ${item.pergunta}
     alternativas: ${item.alternativas.map((option, index) => `${'ABCD'[index]}) ${option}`).join(' | ')}
     correta: ${item.gabarito}${item.objetivo ? `\n    objetivo declarado: ${item.objetivo}` : ''}`).join('\n')}
 
@@ -46,7 +58,8 @@ function parseReview(text) {
  * @returns {Promise<{kept: object[], dropped: {question: object, reason: string}[]}>}
  */
 async function reviewGeneratedQuestions(questions, deps) {
-  const { genAI, modelOptions, generateWithFallback, shouldReview = () => true } = deps || {};
+  const { genAI, modelOptions, generateWithFallback, shouldReview = () => true, clinicalCaseStyle = false } = deps || {};
+  const reasons = reviewReasonsFor(clinicalCaseStyle);
   const list = Array.isArray(questions) ? questions : [];
   const items = list
     .map((question, index) => ({
@@ -54,14 +67,15 @@ async function reviewGeneratedQuestions(questions, deps) {
       pergunta: String(question?.pergunta || ''),
       alternativas: Array.isArray(question?.alternativas) ? question.alternativas.map(String) : [],
       gabarito: String(question?.gabarito || ''),
-      objetivo: String(question?.objetivo_aprendizagem || '').slice(0, 200)
+      objetivo: String(question?.objetivo_aprendizagem || '').slice(0, 200),
+      nivel: String(question?.nivel_dificuldade || '')
     }))
     .filter(item => item.pergunta && shouldReview(list[item.indice]));
   if (!items.length || !genAI || !generateWithFallback) return { kept: list, dropped: [] };
 
   let verdicts;
   try {
-    const generated = await generateWithFallback(genAI, modelOptions, buildReviewPrompt(items));
+    const generated = await generateWithFallback(genAI, modelOptions, buildReviewPrompt(items, { clinicalCaseStyle }));
     const parsed = parseReview(generated.result.response.text());
     verdicts = Array.isArray(parsed?.revisoes) ? parsed.revisoes : [];
   } catch (error) {
@@ -76,9 +90,14 @@ async function reviewGeneratedQuestions(questions, deps) {
     if (String(verdict?.veredito || '').toLowerCase() !== 'descartar') return;
     if (!items.some(item => item.indice === index)) return;
     // Motivo fora da lista não basta para descartar: "na dúvida, mantenha".
-    if (!Object.prototype.hasOwnProperty.call(REVIEW_REASONS, reason)) return;
+    if (!Object.prototype.hasOwnProperty.call(reasons, reason)) return;
     dropReasons.set(index, reason);
   });
+  if (list.every((question, index) => dropReasons.has(index))) {
+    dropReasons.forEach((reason, index) => {
+      if (Object.prototype.hasOwnProperty.call(CLINICAL_CASE_REVIEW_REASONS, reason)) dropReasons.delete(index);
+    });
+  }
   const kept = [];
   const dropped = [];
   list.forEach((question, index) => {
@@ -89,4 +108,4 @@ async function reviewGeneratedQuestions(questions, deps) {
   return { kept, dropped };
 }
 
-module.exports = { REVIEW_REASONS, buildReviewPrompt, reviewGeneratedQuestions };
+module.exports = { REVIEW_REASONS, CLINICAL_CASE_REVIEW_REASONS, buildReviewPrompt, reviewGeneratedQuestions };
