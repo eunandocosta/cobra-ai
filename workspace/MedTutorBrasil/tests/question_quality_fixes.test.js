@@ -175,6 +175,40 @@ const { hasLengthCue, balanceAlternativeLengths } = require('../src/modules/quiz
   assert.strictEqual(failOpen.kept.length, 4, 'falha na revisão mantém as questões');
   console.log('  [PASS] Revisão pela IA descarta só pelos motivos listados e não bloqueia se falhar');
 
+  // 13. Estilo ENARE: a revisão também descarta caso decorativo e avançado sem decisão,
+  // mas esses motivos não esvaziam o lote (voltam se descartariam tudo).
+  const enareInput = [
+    { pergunta: 'Mulher de 46 anos com dor no hipocôndrio direito. À palpação com inspiração profunda, interrompe a inspiração. Qual o nome desta manobra?', alternativas: ['a', 'b', 'c', 'd'], gabarito: 'A', nivel_dificuldade: 'iniciante' },
+    { pergunta: 'Mulher de 52 anos com febre, icterícia e dor no hipocôndrio direito, hipotensa e confusa. Qual a hipótese diagnóstica mais provável?', alternativas: ['a', 'b', 'c', 'd'], gabarito: 'B', nivel_dificuldade: 'avancado' }
+  ];
+  let enarePrompt = '';
+  const enareReview = await reviewGeneratedQuestions(enareInput, {
+    genAI: {}, modelOptions: {}, clinicalCaseStyle: true,
+    generateWithFallback: async (ai, options, prompt) => {
+      enarePrompt = prompt;
+      return { result: { response: { text: () => JSON.stringify({ revisoes: [{ indice: 0, veredito: 'descartar', motivo: 'caso_decorativo' }] }) } } };
+    }
+  });
+  assert.deepStrictEqual(enareReview.kept.map(q => q.gabarito), ['B']);
+  assert(enarePrompt.includes('avancado_sem_decisao') && enarePrompt.includes('(nível: avancado)'));
+  const bloomReview = await reviewGeneratedQuestions(enareInput, {
+    genAI: {}, modelOptions: {},
+    generateWithFallback: async (ai, options, prompt) => {
+      assert(!prompt.includes('caso_decorativo'), 'Bloom não recebe os motivos do ENARE');
+      return { result: { response: { text: () => JSON.stringify({ revisoes: [{ indice: 0, veredito: 'descartar', motivo: 'caso_decorativo' }] }) } } };
+    }
+  });
+  assert.strictEqual(bloomReview.kept.length, 2, 'no Bloom, caso_decorativo não é motivo válido');
+  const wholeBatch = await reviewGeneratedQuestions(enareInput, {
+    genAI: {}, modelOptions: {}, clinicalCaseStyle: true,
+    generateWithFallback: async () => ({ result: { response: { text: () => JSON.stringify({ revisoes: [
+      { indice: 0, veredito: 'descartar', motivo: 'caso_decorativo' },
+      { indice: 1, veredito: 'descartar', motivo: 'avancado_sem_decisao' }
+    ] }) } } })
+  });
+  assert.strictEqual(wholeBatch.kept.length, 2, 'motivos do ENARE não esvaziam o lote');
+  console.log('  [PASS] ENARE: revisão descarta caso decorativo e avançado sem decisão sem esvaziar o lote');
+
   // 9. Lote todo recusado: uma nova tentativa recebe o motivo das recusas antes do 422.
   const { GoogleGenerativeAI } = require('@google/generative-ai');
   const originalGetModel = GoogleGenerativeAI.prototype.getGenerativeModel;

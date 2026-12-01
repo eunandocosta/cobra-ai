@@ -11066,6 +11066,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
             targetSubject: metadata.subjectName || '',
             quantidade: count,
             difficulty: requestedDifficulty,
+            examStyle: ['enare', 'enamed'].includes(config.examStyle) ? config.examStyle : 'bloom',
             validateWithEvidence: isBetaEvidenceRequested(),
             previousQuestions,
             previousQuestionAnswers,
@@ -17208,7 +17209,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
       if (isSubjectWide) {
         const matCount = subjectMaterials.length || 1;
-        suggestedCount = Math.min(30, Math.max(10, matCount * 5));
+        suggestedCount = Math.min(STUDY_SUGGESTION_MAX_COUNT, Math.max(10, matCount * 5));
         countRationale = `Disciplina com ${matCount} aula(s) ativa(s). Uma bateria de ${suggestedCount} questões garante amostragem uniforme de todos os temas.`;
       } else if (charCount < 3000 && wordCount < 500) {
         suggestedCount = 5;
@@ -17287,6 +17288,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     function collectStudyRecommendationSamples(materialName, subjectName) {
       const targetSubj = subjectName || currentStudySubject || 'Disciplina';
       let materials = [];
+      let totalMaterials = 1;
       if (materialName && Array.isArray(chatDriveMaterials)) {
         const selected = chatDriveMaterials.find(material =>
           material.id === materialName || material.name === materialName || material.originalFileName === materialName ||
@@ -17298,14 +17300,20 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const all = getMaterialsForSubject(targetSubj).filter(material => getStudyRecommendationMaterialText(material).trim().length >= 80);
         const sampleCount = Math.min(6, all.length);
         materials = sampleCount ? Array.from({ length: sampleCount }, (_, index) => all[Math.floor(index * all.length / sampleCount)]) : [];
+        totalMaterials = Math.max(1, all.length);
       }
-      return materials.map(material => {
+      // O servidor só vê amostras; o tamanho real de cada material e o total de aulas
+      // deixam a quantidade sugerida acompanhar o conteúdo inteiro.
+      const samples = materials.map(material => {
         const text = getStudyRecommendationMaterialText(material);
         return {
           name: String(material.name || material.originalFileName || 'Material').slice(0, 160),
-          text: sampleStudyRecommendationText(text, materials.length === 1 ? 10500 : 1350)
+          text: sampleStudyRecommendationText(text, materials.length === 1 ? 10500 : 1350),
+          totalChars: text.length
         };
       }).filter(material => material.text.length >= 80).slice(0, 8);
+      samples.totalMaterials = totalMaterials;
+      return samples;
     }
 
     function getStudyRecommendationLabels(rec) {
@@ -17410,7 +17418,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const response = await fetch('/api/quizzes/recomendacao', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ materials }),
+          body: JSON.stringify({ materials, totalMaterials: materials.totalMaterials || materials.length }),
           signal: abortController.signal
         });
         if (!response.ok) throw new Error(`Recomendação indisponível (${response.status})`);
@@ -17420,13 +17428,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const labels = getStudyRecommendationLabels(recommendation);
         const refined = {
           ...rec,
-          suggestedCount: Math.max(5, Math.min(30, Number(recommendation.suggestedCount) || rec.suggestedCount)),
+          suggestedCount: Math.max(5, Math.min(STUDY_SUGGESTION_MAX_COUNT, Number(recommendation.suggestedCount) || rec.suggestedCount)),
           suggestedMode: ['sections', 'curated', 'science_based'].includes(recommendation.generationMode) ? recommendation.generationMode : rec.suggestedMode,
           suggestedDifficulty: ['balanced', 'iniciante', 'intermediario', 'avancado'].includes(recommendation.difficulty) ? recommendation.difficulty : 'balanced',
           suggestedExamStyle: recommendation.examStyle === 'enare' ? 'enare' : 'bloom',
           suggestedModeLabel: labels.mode[0],
           modeRationale: recommendation.rationale || labels.mode[1],
-          countRationale: `${Math.max(5, Math.min(30, Number(recommendation.suggestedCount) || rec.suggestedCount))} questões sugeridas conforme a diversidade conceitual observada nas amostras.`,
+          countRationale: `${Math.max(5, Math.min(STUDY_SUGGESTION_MAX_COUNT, Number(recommendation.suggestedCount) || rec.suggestedCount))} questões sugeridas conforme a diversidade conceitual observada nas amostras.`,
           suggestedExamStyleLabel: labels.style,
           rationale: recommendation.rationale,
           confidence: recommendation.confidence,
@@ -17503,6 +17511,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const matName = val === 'all' ? '' : val;
       openGenerateStudyModal(matName, currentStudySubject);
     }
+
+    // Teto só de segurança: a sugestão segue a quantidade de conceitos do material.
+    const STUDY_SUGGESTION_MAX_COUNT = 100;
 
     function setGenerateStudyCount(n) {
       const inputEl = document.getElementById('generateStudyQuestionsCountInput');
