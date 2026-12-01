@@ -11097,6 +11097,11 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
           logQuizCandidateAudit(failure.diagnostics?.candidates);
           return null;
         }
+        const premiumRemaining = response.headers.get('X-Premium-Quota-Remaining');
+        if (premiumRemaining === '0' && !window.__MEDTUTOR_PREMIUM_QUOTA_NOTICE__ && typeof showToast === 'function') {
+          window.__MEDTUTOR_PREMIUM_QUOTA_NOTICE__ = true;
+          showToast(`Cota mensal de ${response.headers.get('X-Premium-Quota-Limit') || ''} questões avançadas ENARE/ENAMED no modelo avançado atingida. As próximas usam o modelo padrão.`);
+        }
         const generationDiagnostics = data[0]?.__quizGenerationDiagnostics || null;
         // Em deploys graduais, o frontend novo pode falar com um backend que já
         // valida e marca a questão autoral como reaproveitada, mas ainda não
@@ -17390,6 +17395,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (styleSelect) styleSelect.value = rec.suggestedExamStyle;
       const difficultySelect = document.getElementById('generateStudyDifficultySelect');
       if (difficultySelect && rec.suggestedDifficulty) difficultySelect.value = rec.suggestedDifficulty;
+      updateGenerateStudyEngineNote();
     }
 
     async function updateStudyRecommendationUI(materialName, subjectName) {
@@ -17451,6 +17457,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (current.mode === baseline.mode) document.getElementById('generateStudyModeSelect').value = refined.suggestedMode;
         if (current.style === baseline.style) document.getElementById('generateStudyExamStyleSelect').value = refined.suggestedExamStyle;
         if (current.difficulty === baseline.difficulty) document.getElementById('generateStudyDifficultySelect').value = refined.suggestedDifficulty;
+        updateGenerateStudyEngineNote();
         renderStudyRecommendation(refined, `Gemini ${refined.model || ''} · amostra distribuída · confiança ${refined.confidence}%`);
       } catch (error) {
         if (requestId === studyRecommendationRequestId && document.getElementById('modalGenerateStudyCount')?.classList.contains('active')) {
@@ -17515,6 +17522,25 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     // Teto só de segurança: a sugestão segue a quantidade de conceitos do material.
     const STUDY_SUGGESTION_MAX_COUNT = 100;
 
+    // O aviso do motor acompanha o estilo e o nível: só o avançado ENARE/ENAMED usa o modelo caro.
+    function updateGenerateStudyEngineNote() {
+      const note = document.getElementById('generateStudyEngineNote');
+      if (!note) return;
+      const style = document.getElementById('generateStudyExamStyleSelect')?.value || 'bloom';
+      const difficulty = document.getElementById('generateStudyDifficultySelect')?.value || 'balanced';
+      const clinical = style === 'enare' || style === 'enamed';
+      const advanced = difficulty === 'avancado' || difficulty === 'super_dificil';
+      let text = '🛡️ <strong>Motor de questões (Gemini 3.5 Flash-Lite):</strong> ancoragem estrita no material do professor, com custo baixo por questão.';
+      if (clinical && advanced) {
+        text = '🏥 <strong>Motor de casos clínicos (Gemini 4 Hydrogen):</strong> casos clínicos em que o avançado pede diagnóstico, exame ou conduta. Modelo de custo maior, com cota mensal por aluno; esgotada a cota, o padrão assume.';
+      } else if (clinical && difficulty === 'balanced') {
+        text = '🏥 <strong>Motor de casos clínicos:</strong> todos os níveis com caso clínico. Iniciante e intermediário no Gemini 3.5 Flash-Lite; as questões avançadas no Gemini 4 Hydrogen, com cota mensal por aluno.';
+      } else if (clinical) {
+        text = '🏥 <strong>Motor de casos clínicos (Gemini 3.5 Flash-Lite):</strong> casos clínicos em que o nível muda o tipo de resposta. O modelo avançado só entra no nível avançado.';
+      }
+      note.innerHTML = text;
+    }
+
     function setGenerateStudyCount(n) {
       const inputEl = document.getElementById('generateStudyQuestionsCountInput');
       if (inputEl) inputEl.value = Math.max(1, Math.floor(Number(n) || 5));
@@ -17539,6 +17565,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (enabled) window.setTimeout(() => input?.focus(), 0);
     }
     window.toggleGenerateStudyCustomInstructions = toggleGenerateStudyCustomInstructions;
+    window.updateGenerateStudyEngineNote = updateGenerateStudyEngineNote;
 
     // 4.1 Persistência e Recuperação do Banco Compartilhado e Materiais
     function saveSharedQuestionsBank() {

@@ -441,9 +441,19 @@ const CLINICAL_CASE_SYSTEM_OVERRIDE = `
 
 // No teste às cegas (6 aulas do M007), o Flash-Lite punha o caso clínico mas, no
 // avançado, seguia perguntando mecanismo (19% com decisão); o Gemini 4 Hydrogen
-// chegou a 83% e a caso necessário em 81–100%. Custa ~4x, por isso só neste estilo;
-// a revisão e o Bloom continuam no Flash-Lite. Se o Hydrogen falhar, cai no Flash-Lite.
+// chegou a 83%. No ENARE ele custa ~US$ 28 por mil questões (contra ~2,5), por isso
+// só gera o nível avançado; os outros níveis, a revisão e o Bloom ficam no Flash-Lite.
+// Se o Hydrogen falhar, cai no Flash-Lite.
 const CLINICAL_CASE_QUIZ_MODELS = Object.freeze(['gemini-4-hydrogen', ...GENERAL_FLASH_MODELS]);
+const CLINICAL_CASE_ADVANCED_LEVELS = new Set(['avancado', 'super_dificil']);
+
+const PREMIUM_QUIZ_MODEL = CLINICAL_CASE_QUIZ_MODELS[0];
+
+// allowPremium = false quando a cota mensal do aluno acabou: o avançado segue no Flash-Lite.
+function quizModelsFor(examStyle, difficultyPlan, allowPremium = true) {
+  const advancedOnly = difficultyPlan.length > 0 && difficultyPlan.every(level => CLINICAL_CASE_ADVANCED_LEVELS.has(level));
+  return examStyle !== 'bloom' && advancedOnly && allowPremium ? CLINICAL_CASE_QUIZ_MODELS : GENERAL_FLASH_MODELS;
+}
 
 // Padrão ENARE/ENAMED: toda questão parte de um caso clínico, e o nível muda o
 // raciocínio pedido (reconhecer → explicar → decidir), não só o tamanho do texto.
@@ -1208,6 +1218,36 @@ ${source}`;
    * aluno na primeira falha. Lotes com ao menos uma questão válida não repetem.
    */
   async generateQuestions(payload = {}) {
+    // ENARE/ENAMED equilibrado: o avançado vai num pedido à parte (Hydrogen) e os
+    // demais níveis num pedido no Flash-Lite, em paralelo.
+    const examStyle = ['enare', 'enamed'].includes(payload.examStyle) ? payload.examStyle : 'bloom';
+    const amount = Number(payload.quantidade || payload.amount || payload.total || 5) || 5;
+    if (examStyle !== 'bloom' && (payload.difficulty || 'balanced') === 'balanced' && !payload.__difficultyPlan) {
+      const plan = buildDifficultyPlan(amount, 'balanced');
+      const advancedCount = plan.filter(level => CLINICAL_CASE_ADVANCED_LEVELS.has(level)).length;
+      if (advancedCount > 0 && advancedCount < plan.length) {
+        const offset = Number.isSafeInteger(Number(payload.sectionOffset)) && Number(payload.sectionOffset) >= 0 ? Number(payload.sectionOffset) : 0;
+        const basePlan = plan.filter(level => !CLINICAL_CASE_ADVANCED_LEVELS.has(level));
+        const [base, advanced] = await Promise.allSettled([
+          this.generateQuestionsWithRetry({ ...payload, quantidade: basePlan.length, __difficultyPlan: basePlan }),
+          this.generateQuestionsWithRetry({ ...payload, quantidade: advancedCount, difficulty: 'avancado', sectionOffset: offset + basePlan.length })
+        ]);
+        if (base.status === 'rejected' && advanced.status === 'rejected') throw base.reason;
+        const merged = [
+          ...(base.status === 'fulfilled' ? base.value : []),
+          ...(advanced.status === 'fulfilled' ? advanced.value : [])
+        ];
+        const diagnostics = base.status === 'fulfilled' ? base.value.generationDiagnostics : advanced.value.generationDiagnostics;
+        if (diagnostics) Object.defineProperty(merged, 'generationDiagnostics', { value: diagnostics, enumerable: false });
+        const premiumQuestionCount = [base, advanced].reduce((total, part) => total + (part.status === 'fulfilled' ? Number(part.value.premiumQuestionCount) || 0 : 0), 0);
+        Object.defineProperty(merged, 'premiumQuestionCount', { value: premiumQuestionCount, enumerable: false });
+        return merged;
+      }
+    }
+    return this.generateQuestionsWithRetry(payload);
+  }
+
+  async generateQuestionsWithRetry(payload = {}) {
     try {
       return await this.generateQuestionsOnce(payload);
     } catch (error) {
@@ -1347,7 +1387,9 @@ ${source}`;
       requestedTotal,
       authoredQuestionsMissingFromDeck.length + (authoredSourceQuestions.length ? 1 : 0)
     );
-    const difficultyPlan = buildDifficultyPlan(totalQuestoes, requestedDifficulty);
+    const difficultyPlan = Array.isArray(payload.__difficultyPlan) && payload.__difficultyPlan.length === totalQuestoes
+      ? payload.__difficultyPlan
+      : buildDifficultyPlan(totalQuestoes, requestedDifficulty);
     const materialSections = splitMaterialIntoQuestionSections(materialText);
     const sectionPlan = buildSectionQuestionPlan(materialSections, totalQuestoes, sectionOffset);
     const uniquePlannedSections = [...new Map(sectionPlan.map(section => [section.id, section])).values()];
@@ -1523,7 +1565,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
 `;
 
     try {
-      const generated = await generateContentWithFallback(genAI, quizModelOptions, prompt, examStyle === 'bloom' ? GENERAL_FLASH_MODELS : CLINICAL_CASE_QUIZ_MODELS, (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
+      const generated = await generateContentWithFallback(genAI, quizModelOptions, prompt, quizModelsFor(examStyle, difficultyPlan, payload.allowPremiumModel !== false), (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
       const result = generated.result;
       const quizModel = generated.modelName;
       const responseText = result.response.text();
@@ -1879,6 +1921,8 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       // Array continua compatível com clientes antigos; o controller transporta
       // este diagnóstico em um campo reservado no primeiro item da resposta.
       Object.defineProperty(formatadas, 'generationDiagnostics', { value: validationDiagnostics, enumerable: false });
+      // Quantas questões saíram do modelo caro: é o que a cota mensal desconta.
+      Object.defineProperty(formatadas, 'premiumQuestionCount', { value: quizModel === PREMIUM_QUIZ_MODEL ? formatadas.length : 0, enumerable: false });
       return formatadas;
 
     } catch (error) {
@@ -2429,3 +2473,4 @@ module.exports.buildRejectedBatchFeedback = buildRejectedBatchFeedback;
 module.exports.filterStyleBankByMaterial = filterStyleBankByMaterial;
 module.exports.stripAdministrativeHeaderFields = stripAdministrativeHeaderFields;
 module.exports.isAnamnesisSimulationScript = isAnamnesisSimulationScript;
+module.exports.quizModelsFor = quizModelsFor;

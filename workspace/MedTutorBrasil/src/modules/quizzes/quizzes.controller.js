@@ -4,6 +4,7 @@ const quizzesService = require('./quizzes.service');
 const { resolveBetaAccess } = require('../../shared/beta-access');
 const { loadEvidence } = require('../evidencias/evidencias.service');
 const { getFirebaseAuth, getFirebaseFirestore } = require('../../shared/firebase-admin');
+const clinicalCaseQuota = require('./clinical-case-quota');
 
 function curatedScopeId(value, prefix = '') {
   const normalized = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -204,7 +205,20 @@ class QuizzesController {
         return res.status(400).json({ error: 'Texto de estudo insuficiente para gerar questões.', details: 'Envie materialText, material_md, conteudo_md ou text com ao menos 20 caracteres.' });
       }
       payload.materialText = materialText;
+      // Cota do modelo caro: só pesa no ENARE/ENAMED com nível que inclui avançado.
+      const uid = req.authenticatedUser?.uid || '';
+      const usesPremium = ['enare', 'enamed'].includes(payload.examStyle) &&
+        ['avancado', 'super_dificil', 'balanced', undefined, ''].includes(payload.difficulty);
+      const quota = usesPremium ? await clinicalCaseQuota.getQuotaStatus(uid, { getDb: getFirebaseFirestore }) : null;
+      payload.allowPremiumModel = !quota || quota.remaining > 0;
       const data = await quizzesService.generateQuestions(payload);
+      if (quota && data?.premiumQuestionCount) {
+        await clinicalCaseQuota.recordPremiumQuestions(uid, data.premiumQuestionCount, { getDb: getFirebaseFirestore });
+      }
+      if (quota?.limited) {
+        res.set('X-Premium-Quota-Limit', String(quota.limit));
+        res.set('X-Premium-Quota-Remaining', String(Math.max(0, quota.remaining - (Number(data?.premiumQuestionCount) || 0))));
+      }
       const items = Array.isArray(data) ? data : (Array.isArray(data?.questions) ? data.questions : []);
       const responseData = items.map((item, index) => index === 0 && data?.generationDiagnostics
         ? { ...item, __quizGenerationDiagnostics: data.generationDiagnostics }
