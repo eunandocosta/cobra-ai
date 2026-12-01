@@ -32,7 +32,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <!-- Contingência de Storage para imagens de materiais; a chave é publicável. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261130-datas-card-v1">
+  <link rel="stylesheet" href="/styles.css?v=20261129-erro-422-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -1931,6 +1931,33 @@
       <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
         <button class="btn-outline-action" type="button" onclick="closeDisciplineReviewModal()">Cancelar</button>
         <button class="btn-outline-action primary" id="btnGenerateDisciplineReview" type="button" onclick="generateDisciplineReview()">✨ Gerar revisão</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="topicReportModal" onclick="closeTopicReportModal(event)">
+    <div class="modal-window" onclick="event.stopPropagation()" style="width:min(900px,94vw);max-height:92vh;display:flex;flex-direction:column;gap:14px;padding:20px;overflow:hidden;">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;">
+        <div>
+          <h2 style="margin:0 0 5px;font-size:19px;">🔎 Relatório por tema</h2>
+          <div id="topicReportSubject" style="color:var(--text-secondary);font-size:13px;"></div>
+        </div>
+        <button class="btn-close-modal" type="button" onclick="closeTopicReportModal()" aria-label="Fechar">
+          <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <label for="topicReportQuery" style="display:flex;flex-direction:column;gap:7px;font-size:12px;font-weight:700;">
+        O que você precisa?
+        <textarea id="topicReportQuery" maxlength="500" placeholder="Ex.: tratamento da insuficiência cardíaca com fração de ejeção reduzida" style="width:100%;min-height:70px;resize:vertical;box-sizing:border-box;padding:11px 13px;border-radius:10px;border:1px solid var(--border);background:var(--bg-input,var(--bg-surface));color:var(--text-primary);font:inherit;font-weight:400;line-height:1.5;"></textarea>
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+        <button class="btn-outline-action" id="btnSearchTopicReport" type="button" onclick="searchTopicReportMaterials()" disabled>🔎 Buscar nas matérias</button>
+      </div>
+      <div id="topicReportStatus" role="status" aria-live="polite" style="min-height:18px;color:var(--text-secondary);font-size:12px;line-height:1.5;"></div>
+      <div id="topicReportResults" style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+        <button class="btn-outline-action" type="button" onclick="closeTopicReportModal()">Cancelar</button>
+        <button class="btn-outline-action primary" id="btnGenerateTopicReport" type="button" onclick="generateTopicReport()" disabled>✨ Gerar relatório</button>
       </div>
     </div>
   </div>
@@ -4276,9 +4303,10 @@
   <!-- =========================================================
        JAVASCRIPT: TEMA, SIMILARIDADE LOCAL, WAZE & DRIVE
        ========================================================= -->
-  <script defer src="/academic-report-renderer.js?v=20261130-datas-card-v1"></script>
+  <script defer src="/academic-report-renderer.js?v=20261129-erro-422-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
-  <script defer src="/admin-image-repair.js?v=20261130-datas-card-v1"></script>
+  <script defer src="/admin-image-repair.js?v=20261129-erro-422-v1"></script>
+  <script defer src="/topic-report-search.js?v=20261130-relatorio-tema-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261006-linear-level-curve-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
