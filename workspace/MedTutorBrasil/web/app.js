@@ -11100,7 +11100,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         const premiumRemaining = response.headers.get('X-Premium-Quota-Remaining');
         if (premiumRemaining === '0' && !window.__MEDTUTOR_PREMIUM_QUOTA_NOTICE__ && typeof showToast === 'function') {
           window.__MEDTUTOR_PREMIUM_QUOTA_NOTICE__ = true;
-          showToast(`Cota mensal de ${response.headers.get('X-Premium-Quota-Limit') || ''} questões avançadas ENARE/ENAMED no modelo avançado atingida. As próximas usam o modelo padrão.`);
+          showToast(`Cota semanal de ${response.headers.get('X-Premium-Quota-Limit') || ''} questões avançadas ENARE/ENAMED no modelo avançado atingida. As próximas usam o modelo padrão.`);
         }
         const generationDiagnostics = data[0]?.__quizGenerationDiagnostics || null;
         // Em deploys graduais, o frontend novo pode falar com um backend que já
@@ -17532,9 +17532,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const advanced = difficulty === 'avancado' || difficulty === 'super_dificil';
       let text = '🛡️ <strong>Motor de questões (Gemini 3.5 Flash-Lite):</strong> ancoragem estrita no material do professor, com custo baixo por questão.';
       if (clinical && advanced) {
-        text = '🏥 <strong>Motor de casos clínicos (Gemini 4 Hydrogen):</strong> casos clínicos em que o avançado pede diagnóstico, exame ou conduta. Modelo de custo maior, com cota mensal por aluno; esgotada a cota, o padrão assume.';
+        text = '🏥 <strong>Motor de casos clínicos (Gemini 4 Hydrogen):</strong> casos clínicos em que o avançado pede diagnóstico, exame ou conduta. Modelo de custo maior, com cota semanal por aluno; esgotada a cota, o padrão assume.';
       } else if (clinical && difficulty === 'balanced') {
-        text = '🏥 <strong>Motor de casos clínicos:</strong> todos os níveis com caso clínico. Iniciante e intermediário no Gemini 3.5 Flash-Lite; as questões avançadas no Gemini 4 Hydrogen, com cota mensal por aluno.';
+        text = '🏥 <strong>Motor de casos clínicos:</strong> todos os níveis com caso clínico. Iniciante e intermediário no Gemini 3.5 Flash-Lite; as questões avançadas no Gemini 4 Hydrogen, com cota semanal por aluno.';
       } else if (clinical) {
         text = '🏥 <strong>Motor de casos clínicos (Gemini 3.5 Flash-Lite):</strong> casos clínicos em que o nível muda o tipo de resposta. O modelo avançado só entra no nível avançado.';
       }

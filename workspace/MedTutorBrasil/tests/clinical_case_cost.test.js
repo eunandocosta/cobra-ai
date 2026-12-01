@@ -41,7 +41,7 @@ const quota = require('../src/modules/quizzes/clinical-case-quota');
   }
   console.log('  [PASS] ENARE equilibrado separa o avançado e soma o uso do modelo caro');
 
-  // 3. Cota mensal: sem usuário não há cota; esgotada ou com falha de leitura, fecha.
+  // 3. Cota semanal: sem usuário não há cota; esgotada ou com falha de leitura, fecha.
   const store = new Map();
   const fakeDb = {
     collection: () => ({ doc: id => ({
@@ -51,18 +51,20 @@ const quota = require('../src/modules/quizzes/clinical-case-quota');
   };
   const now = new Date('2026-12-15T12:00:00Z');
   assert.strictEqual((await quota.getQuotaStatus('', { getDb: () => fakeDb, now })).remaining, Infinity);
-  store.set('aluno_2026-12', { enareAdvancedQuestions: 97 });
+  assert.strictEqual(quota.weekKey(now), '2026-W51');
+  store.set('aluno_2026-W51', { enareAdvancedQuestions: 97 });
   const status = await quota.getQuotaStatus('aluno', { getDb: () => fakeDb, now });
   assert.deepStrictEqual([status.limit, status.used, status.remaining], [100, 97, 3]);
-  store.set('aluno_2026-12', { enareAdvancedQuestions: 100 });
+  store.set('aluno_2026-W51', { enareAdvancedQuestions: 100 });
   assert.strictEqual((await quota.getQuotaStatus('aluno', { getDb: () => fakeDb, now })).remaining, 0);
-  assert.strictEqual((await quota.getQuotaStatus('aluno', { getDb: () => fakeDb, now: new Date('2027-01-02T12:00:00Z') })).remaining, 100, 'a cota renova no mês seguinte');
+  assert.strictEqual((await quota.getQuotaStatus('aluno', { getDb: () => fakeDb, now: new Date('2026-12-21T12:00:00Z') })).remaining, 100, 'a cota renova na semana seguinte');
+  assert.strictEqual(quota.weekKey(new Date('2027-01-01T12:00:00Z')), '2026-W53');
   const broken = await quota.getQuotaStatus('aluno', { getDb: () => { throw new Error('firestore fora'); }, now });
   assert.strictEqual(broken.remaining, 0, 'falha na leitura fecha a cota');
-  process.env.ENARE_ADVANCED_MONTHLY_QUOTA = '40';
-  assert.strictEqual(quota.monthlyQuota(), 40);
-  delete process.env.ENARE_ADVANCED_MONTHLY_QUOTA;
-  console.log('  [PASS] Cota mensal por aluno, configurável, renova por mês e fecha se o Firestore falhar');
+  process.env.ENARE_ADVANCED_WEEKLY_QUOTA = '40';
+  assert.strictEqual(quota.weeklyQuota(), 40);
+  delete process.env.ENARE_ADVANCED_WEEKLY_QUOTA;
+  console.log('  [PASS] Cota semanal por aluno, configurável, renova por semana e fecha se o Firestore falhar');
 
   console.log('✅ Custo do ENARE/ENAMED sob controle.');
 })().catch(error => { console.error(error); process.exit(1); });

@@ -1,29 +1,35 @@
 'use strict';
 
-// Cota mensal de questões ENARE/ENAMED avançadas geradas com o modelo caro
+// Cota semanal de questões ENARE/ENAMED avançadas geradas com o modelo caro
 // (Gemini 4 Hydrogen). Esgotada a cota, o avançado continua sendo gerado, mas
 // no Flash-Lite. Sem usuário autenticado (portão de acesso desligado, em
 // desenvolvimento) não há cota. Se o Firestore falhar, a cota fecha: o risco
 // de gastar sem controle é maior que o de gerar um lote no modelo padrão.
 
-const DEFAULT_MONTHLY_QUOTA = 100;
+const DEFAULT_WEEKLY_QUOTA = 100;
 const COLLECTION = 'quiz_premium_usage';
 
-function monthlyQuota() {
-  const value = Number(process.env.ENARE_ADVANCED_MONTHLY_QUOTA);
-  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : DEFAULT_MONTHLY_QUOTA;
+function weeklyQuota() {
+  const value = Number(process.env.ENARE_ADVANCED_WEEKLY_QUOTA);
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : DEFAULT_WEEKLY_QUOTA;
 }
 
-function monthKey(now = new Date()) {
-  return now.toISOString().slice(0, 7);
+// Semana ISO (segunda a domingo, UTC), ex.: "2026-W49".
+function weekKey(now = new Date()) {
+  const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const day = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((date - yearStart) / 86400000 + 1) / 7);
+  return `${date.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
 
 function usageRef(db, uid, now) {
-  return db.collection(COLLECTION).doc(`${uid}_${monthKey(now)}`);
+  return db.collection(COLLECTION).doc(`${uid}_${weekKey(now)}`);
 }
 
 async function getQuotaStatus(uid, { getDb, now = new Date() } = {}) {
-  const limit = monthlyQuota();
+  const limit = weeklyQuota();
   if (!uid) return { limited: false, limit, used: 0, remaining: Infinity };
   try {
     const snapshot = await usageRef(getDb(), uid, now).get();
@@ -42,7 +48,7 @@ async function recordPremiumQuestions(uid, count, { getDb, now = new Date() } = 
     const { FieldValue } = require('firebase-admin/firestore');
     await usageRef(getDb(), uid, now).set({
       uid,
-      month: monthKey(now),
+      week: weekKey(now),
       enareAdvancedQuestions: FieldValue.increment(amount),
       updatedAtMs: now.getTime()
     }, { merge: true });
@@ -51,4 +57,4 @@ async function recordPremiumQuestions(uid, count, { getDb, now = new Date() } = 
   }
 }
 
-module.exports = { DEFAULT_MONTHLY_QUOTA, monthlyQuota, monthKey, getQuotaStatus, recordPremiumQuestions };
+module.exports = { DEFAULT_WEEKLY_QUOTA, weeklyQuota, weekKey, getQuotaStatus, recordPremiumQuestions };

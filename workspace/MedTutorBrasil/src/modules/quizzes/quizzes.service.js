@@ -449,7 +449,7 @@ const CLINICAL_CASE_ADVANCED_LEVELS = new Set(['avancado', 'super_dificil']);
 
 const PREMIUM_QUIZ_MODEL = CLINICAL_CASE_QUIZ_MODELS[0];
 
-// allowPremium = false quando a cota mensal do aluno acabou: o avançado segue no Flash-Lite.
+// allowPremium = false quando a cota semanal do aluno acabou: o avançado segue no Flash-Lite.
 function quizModelsFor(examStyle, difficultyPlan, allowPremium = true) {
   const advancedOnly = difficultyPlan.length > 0 && difficultyPlan.every(level => CLINICAL_CASE_ADVANCED_LEVELS.has(level));
   return examStyle !== 'bloom' && advancedOnly && allowPremium ? CLINICAL_CASE_QUIZ_MODELS : GENERAL_FLASH_MODELS;
@@ -1921,7 +1921,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       // Array continua compatível com clientes antigos; o controller transporta
       // este diagnóstico em um campo reservado no primeiro item da resposta.
       Object.defineProperty(formatadas, 'generationDiagnostics', { value: validationDiagnostics, enumerable: false });
-      // Quantas questões saíram do modelo caro: é o que a cota mensal desconta.
+      // Quantas questões saíram do modelo caro: é o que a cota semanal desconta.
       Object.defineProperty(formatadas, 'premiumQuestionCount', { value: quizModel === PREMIUM_QUIZ_MODEL ? formatadas.length : 0, enumerable: false });
       return formatadas;
 
