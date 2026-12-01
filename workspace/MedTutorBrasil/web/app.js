@@ -21493,8 +21493,11 @@ Retorne EXCLUSIVAMENTE um JSON:
       const structure = plainText(item.topic || item.disease || item.subject, 'Tema/estrutura em estudo');
       const functionOrMechanism = plainText(item.flashcard?.back || item.reference_answer || item.explanation || item.justificativa, 'Relacione a imagem ao mecanismo descrito na questão.');
       const consequence = plainText(item.tripartite?.correctReason || item.explanation || item.justificativa, 'Explique qual alteração funcional essa estrutura pode produzir.');
-      const imgTag = style => `<img src="${escapeHtml(image.thumbnailUrl || image.imageUrl)}" alt="${title}" loading="lazy" data-question-id="${escapeHtml(item.id || '')}" data-page="${escapeHtml(String(image.page || ''))}" onerror="handleStudyImageError(this)" style="${style}">`;
-      const figureStyle = 'margin: 12px 0 4px; padding: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-surface);';
+      const imgTag = (style, extra = '') => `<img src="${escapeHtml(image.thumbnailUrl || image.imageUrl)}" alt="${title}" loading="lazy" data-question-id="${escapeHtml(item.id || '')}" data-page="${escapeHtml(String(image.page || ''))}" data-full-src="${escapeHtml(image.imageUrl)}" onerror="handleStudyImageError(this)" style="${style}"${extra}>`;
+      const figureStyle = 'position: relative; margin: 12px 0 4px; padding: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-surface);';
+      // Botão de ampliar: abre exatamente o que está visível (com tarja na
+      // frente, página limpa no verso), para a ampliação não entregar a resposta.
+      const zoomButton = `<button type="button" class="study-image-zoom-btn" onclick="openStudyImageZoom(this, event)" aria-label="Ampliar imagem" title="Ampliar imagem" style="position: absolute; top: 14px; right: 14px; z-index: 2; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 1px solid rgba(255,255,255,0.35); border-radius: 8px; background: rgba(20, 24, 34, 0.72); color: #fff; cursor: zoom-in; -webkit-tap-highlight-color: transparent;"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>`;
       const captionStyle = 'font-size: 10.5px; color: var(--text-secondary); margin-top: 6px; line-height: 1.45;';
       if (asStimulus) {
         // Na frente, a página só aparece com a tarja sobre o que entrega a
@@ -21511,15 +21514,97 @@ Retorne EXCLUSIVAMENTE um JSON:
         const boxes = normalizeAnswerMaskBoxes(mask.boxes).map(box => `<span aria-hidden="true" style="position: absolute; top: ${box.top / 10}%; left: ${box.left / 10}%; width: ${(box.right - box.left) / 10}%; height: ${(box.bottom - box.top) / 10}%; background: #404554; border-radius: 3px; color: #fff; font: 700 12px/1 sans-serif; display: flex; align-items: center; padding-left: 6px; box-sizing: border-box; overflow: hidden;">?</span>`).join('');
         const hiddenNote = boxes ? ' As partes que entregam a resposta estão cobertas.' : '';
         return `<figure style="${figureStyle} text-align: center;">
-        <span style="position: relative; display: inline-block; max-width: 100%; line-height: 0;">${imgTag('display: block; max-width: 100%; max-height: 260px; width: auto; height: auto; border-radius: 6px; background: #fff;')}${boxes}</span>
+        <span data-study-image-zoom-source style="position: relative; display: inline-block; max-width: 100%; line-height: 0;">${imgTag('display: block; max-width: 100%; max-height: 260px; width: auto; height: auto; border-radius: 6px; background: #fff;')}${boxes}</span>${zoomButton}
         <figcaption style="${captionStyle} text-align: left;">Use a figura do material como estímulo para responder.${hiddenNote} A página completa aparece após a correção.</figcaption>
       </figure>`;
       }
       const caption = `🖼️ <strong>O que observar:</strong> ${title}. <strong>Estrutura/tema:</strong> ${structure}. <strong>Função/mecanismo:</strong> ${functionOrMechanism}. <strong>Se alterada:</strong> ${consequence}. <span style="opacity:.8">Fonte: ${source}</span>`;
       return `<figure style="${figureStyle}">
-        ${imgTag('display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 6px; background: #fff;')}
+        ${imgTag('display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 6px; background: #fff;', ' data-study-image-zoom-source')}${zoomButton}
         <figcaption style="${captionStyle}">${caption}</figcaption>
       </figure>`;
+    }
+
+    // Modal da imagem ampliada. Copia o que o card mostra (imagem e tarjas),
+    // então a frente continua sem a resposta. Fecha no X, clicando fora da
+    // imagem ou com Esc. Fica no <body> para não herdar o giro 3D do flashcard.
+    var studyImageZoomState = null;
+    function ensureStudyImageZoomStyles() {
+      if (typeof document === 'undefined' || document.getElementById('studyImageZoomStyles')) return;
+      const style = document.createElement('style');
+      style.id = 'studyImageZoomStyles';
+      style.textContent = `
+        .study-image-zoom { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center; padding: calc(56px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)); background: rgba(8, 10, 16, 0.9); box-sizing: border-box; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; cursor: zoom-out; animation: studyImageZoomIn .16s ease-out; }
+        .study-image-zoom-stage { position: relative; display: inline-block; max-width: 100%; max-height: 100%; line-height: 0; cursor: default; }
+        .study-image-zoom-stage img { display: block !important; width: auto !important; height: auto !important; max-width: min(100%, 1400px) !important; max-height: calc(100dvh - 88px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important; object-fit: contain !important; border-radius: 8px !important; background: #fff !important; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+        @supports not (height: 100dvh) { .study-image-zoom-stage img { max-height: calc(100vh - 88px) !important; } }
+        .study-image-zoom-stage > span[aria-hidden="true"] { font-size: clamp(12px, 2.2vw, 20px) !important; }
+        .study-image-zoom-close { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 1px solid rgba(255,255,255,.35); border-radius: 50%; background: rgba(30, 34, 46, .85); color: #fff; font: 400 28px/1 sans-serif; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .study-image-zoom-close:focus-visible, .study-image-zoom-btn:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 2px; }
+        @keyframes studyImageZoomIn { from { opacity: 0; } to { opacity: 1; } }
+        @media (prefers-reduced-motion: reduce) { .study-image-zoom { animation: none; } }
+      `;
+      document.head.appendChild(style);
+    }
+
+    function openStudyImageZoom(button, event) {
+      if (event) { event.preventDefault(); event.stopPropagation(); }
+      const source = button?.closest('figure')?.querySelector('[data-study-image-zoom-source]');
+      if (!source) return;
+      closeStudyImageZoom();
+      ensureStudyImageZoomStyles();
+      const stage = document.createElement('div');
+      stage.className = 'study-image-zoom-stage';
+      const copy = source.cloneNode(true);
+      // A cópia some com o modal; quem renova link vencido é a imagem do card.
+      const images = copy.tagName === 'IMG' ? [copy] : [...copy.querySelectorAll('img')];
+      images.forEach(img => {
+        img.removeAttribute('onerror');
+        img.removeAttribute('loading');
+        img.removeAttribute('style');
+        const fullSrc = img.getAttribute('data-full-src');
+        // Com tarja, a cópia mantém o mesmo arquivo para as caixas caírem no lugar.
+        if (fullSrc && copy.tagName === 'IMG') img.src = fullSrc;
+      });
+      if (copy.tagName === 'IMG') stage.appendChild(copy);
+      else { copy.removeAttribute('style'); [...copy.childNodes].forEach(node => stage.appendChild(node)); }
+      const overlay = document.createElement('div');
+      overlay.className = 'study-image-zoom';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('aria-label', 'Imagem ampliada');
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'study-image-zoom-close';
+      close.setAttribute('aria-label', 'Fechar imagem ampliada');
+      close.innerHTML = '&times;';
+      overlay.appendChild(stage);
+      overlay.appendChild(close);
+      overlay.addEventListener('click', clickEvent => {
+        clickEvent.stopPropagation();
+        if (!stage.contains(clickEvent.target)) closeStudyImageZoom();
+      });
+      const onKey = keyEvent => {
+        if (keyEvent.key === 'Escape' || keyEvent.key === 'Esc') { keyEvent.preventDefault(); keyEvent.stopPropagation(); closeStudyImageZoom(); }
+      };
+      document.addEventListener('keydown', onKey, true);
+      const previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      document.body.appendChild(overlay);
+      studyImageZoomState = { overlay, onKey, previousOverflow, returnFocus: button };
+      try { close.focus({ preventScroll: true }); } catch (_) { close.focus(); }
+    }
+
+    function closeStudyImageZoom() {
+      const state = studyImageZoomState;
+      if (!state) return;
+      studyImageZoomState = null;
+      document.removeEventListener('keydown', state.onKey, true);
+      state.overlay.remove();
+      document.body.style.overflow = state.previousOverflow;
+      if (state.returnFocus && document.contains(state.returnFocus)) {
+        try { state.returnFocus.focus({ preventScroll: true }); } catch (_) { /* foco é opcional */ }
+      }
     }
 
     // Caminho do arquivo dentro do bucket a partir de uma URL assinada do Supabase.

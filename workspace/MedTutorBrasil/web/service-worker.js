@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medtutor-static-v218';
+const CACHE_NAME = 'medtutor-static-v219';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -13,7 +13,7 @@ const APP_SHELL = [
   '/gamification-rules.js?v=20261006-linear-level-curve-v1',
   '/gamification-frames.js?v=20261025-light-v1',
   '/announcement-prompt.js?v=20261005-consent-prompt-v1',
-  '/app.min.js?v=20261201-referencias-v1',
+  '/app.min.js?v=20261201-ampliar-imagem-v2',
   '/manifest.webmanifest',
   '/icons/medtutor-icon.svg?v=20261005-ecg-v1'
 ];
