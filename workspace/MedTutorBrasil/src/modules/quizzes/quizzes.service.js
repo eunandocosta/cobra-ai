@@ -439,6 +439,12 @@ const CLINICAL_CASE_SYSTEM_OVERRIDE = `
    - O conceito e a resposta correta continuam sustentados por evidencia_fonte literal.
 `;
 
+// No teste às cegas (6 aulas do M007), o Flash-Lite punha o caso clínico mas, no
+// avançado, seguia perguntando mecanismo (19% com decisão); o Gemini 4 Hydrogen
+// chegou a 83% e a caso necessário em 81–100%. Custa ~4x, por isso só neste estilo;
+// a revisão e o Bloom continuam no Flash-Lite. Se o Hydrogen falhar, cai no Flash-Lite.
+const CLINICAL_CASE_QUIZ_MODELS = Object.freeze(['gemini-4-hydrogen', ...GENERAL_FLASH_MODELS]);
+
 // Padrão ENARE/ENAMED: toda questão parte de um caso clínico, e o nível muda o
 // raciocínio pedido (reconhecer → explicar → decidir), não só o tamanho do texto.
 // Este bloco substitui, para este estilo, as restrições de vinheta do Bloom.
@@ -1517,7 +1523,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
 `;
 
     try {
-      const generated = await generateContentWithFallback(genAI, quizModelOptions, prompt, GENERAL_FLASH_MODELS, (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
+      const generated = await generateContentWithFallback(genAI, quizModelOptions, prompt, examStyle === 'bloom' ? GENERAL_FLASH_MODELS : CLINICAL_CASE_QUIZ_MODELS, (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
       const result = generated.result;
       const quizModel = generated.modelName;
       const responseText = result.response.text();
