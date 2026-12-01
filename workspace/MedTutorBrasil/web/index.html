@@ -2443,7 +2443,7 @@
             <label for="generateStudyExamStyleSelect" style="display: block; font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 4px;">
               Formato / Estilo da Prova:
             </label>
-            <select id="generateStudyExamStyleSelect" class="study-nav-select" style="width: 100%; font-size: 12px; padding: 7px 10px; height: 38px;">
+            <select id="generateStudyExamStyleSelect" onchange="updateGenerateStudyEngineNote()" class="study-nav-select" style="width: 100%; font-size: 12px; padding: 7px 10px; height: 38px;">
               <option value="bloom" selected>🎓 Acadêmico (Taxonomia de Bloom)</option>
               <option value="enare">🏥 Padrão ENARE (FGV / Residência)</option>
               <option value="enamed">🩺 Padrão ENAMED (Avaliação MEC / DCNs)</option>
@@ -2454,7 +2454,7 @@
             <label for="generateStudyDifficultySelect" style="display: block; font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 4px;">
               Nível das questões:
             </label>
-            <select id="generateStudyDifficultySelect" class="study-nav-select" style="width: 100%; font-size: 12px; padding: 7px 10px; height: 38px;">
+            <select id="generateStudyDifficultySelect" onchange="updateGenerateStudyEngineNote()" class="study-nav-select" style="width: 100%; font-size: 12px; padding: 7px 10px; height: 38px;">
               <option value="balanced" selected>📖 Balanceado, baseado no material (recomendado)</option>
               <option value="iniciante">🟢 Iniciante (compreensão direta)</option>
               <option value="intermediario">🟡 Intermediário (relações do conteúdo)</option>
@@ -2488,8 +2488,8 @@
           <div style="font-size: 10.5px; color: var(--text-muted); margin-top: 4px;">As instruções serão enviadas ao Gemini junto com o material. Sem limite de caracteres.</div>
         </div>
 
-        <div style="background: rgba(0, 229, 255, 0.05); border: 1px solid rgba(0, 229, 255, 0.2); border-radius: 8px; padding: 10px 12px; font-size: 11px; color: var(--text-secondary); line-height: 1.45;">
-          🛡️ <strong>Motor Pedagógico MedCopilot AI (Gemini 3.5 Flash-Lite):</strong> Ancoragem estrita no PDF/slide do professor, geração de questões de alto rendimento e flashcards com custo ultrabaixo (~US$ 0,0001 por questão), inspeção visual mapeada, alternativas com Fisher-Yates e resposta discursiva padrão (<code>reference_answer</code>).
+        <div id="generateStudyEngineNote" style="background: rgba(0, 229, 255, 0.05); border: 1px solid rgba(0, 229, 255, 0.2); border-radius: 8px; padding: 10px 12px; font-size: 11px; color: var(--text-secondary); line-height: 1.45;">
+          🛡️ <strong>Motor de questões (Gemini 3.5 Flash-Lite):</strong> ancoragem estrita no material do professor, com custo baixo por questão.
         </div>
       </div>
 
@@ -4311,7 +4311,7 @@
   <script defer src="/gamification-rules.js?v=20261006-linear-level-curve-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261024-frames-v1"></script>
-  <script defer src="/app.min.js?v=20261201-enare-caso-v3"></script>
+  <script defer src="/app.min.js?v=20261201-enare-cota-v2"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
