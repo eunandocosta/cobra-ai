@@ -19,7 +19,7 @@ const path = require('node:path');
   // Bloco do prompt: referências numeradas e instrução de não alterar o material.
   const block = buildEvidenceBlock([{ title: 'Troponina no IAM', journal: 'NEJM', year: '2020', url: 'https://pubmed.ncbi.nlm.nih.gov/1/' }]);
   assert.match(block, /Não altere o material original/);
-  assert.match(block, /\[1\] Troponina no IAM — NEJM \(2020\)/);
+  assert.match(block, /\[1\] TROPONINA\.\.\. \(2020\)\. Troponina no IAM — NEJM/);
   assert.equal(buildEvidenceBlock([]), '', 'sem artigos, nada entra no prompt');
 
   // Busca: resultado da Europe PMC normalizado (simulado; a rede não é usada no teste).

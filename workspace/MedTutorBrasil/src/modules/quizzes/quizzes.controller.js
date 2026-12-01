@@ -2,7 +2,7 @@
 const { clientErrorMessage } = require('../../shared/http-error');
 const quizzesService = require('./quizzes.service');
 const { resolveBetaAccess } = require('../../shared/beta-access');
-const { loadEvidence } = require('../evidencias/evidencias.service');
+const { loadEvidence, creditQuestion } = require('../evidencias/evidencias.service');
 const { getFirebaseAuth, getFirebaseFirestore } = require('../../shared/firebase-admin');
 const clinicalCaseQuota = require('./clinical-case-quota');
 
@@ -180,6 +180,7 @@ class QuizzesController {
             const materialText = String(payload.materialText || payload.material_md || payload.markdownText || payload.text || '');
             const evidence = await loadEvidence({ text: materialText, title: payload.title || payload.materialName || '', subject: payload.subject || payload.disciplina || '' });
             payload.evidenceBlock = evidence.block;
+            payload.evidenceArticles = evidence.articles;
           } catch (evidenceError) {
             console.warn('[QuizzesController] Validação em bases científicas indisponível; questões seguem sem ela.', evidenceError?.message);
           }
@@ -220,7 +221,8 @@ class QuizzesController {
         res.set('X-Premium-Quota-Remaining', String(Math.max(0, quota.remaining - (Number(data?.premiumQuestionCount) || 0))));
       }
       const items = Array.isArray(data) ? data : (Array.isArray(data?.questions) ? data.questions : []);
-      const responseData = items.map((item, index) => index === 0 && data?.generationDiagnostics
+      const evidenceArticles = Array.isArray(payload.evidenceArticles) ? payload.evidenceArticles : [];
+      const responseData = items.map(item => creditQuestion(item, evidenceArticles)).map((item, index) => index === 0 && data?.generationDiagnostics
         ? { ...item, __quizGenerationDiagnostics: data.generationDiagnostics }
         : item);
       return res.json(responseData);
