@@ -36,7 +36,8 @@ function commonsPage(pageid, title, { mime = 'image/png', license = 'Public doma
 const searchResults = {
   'brain lobes': [commonsPage(1, 'Gray728.svg'), commonsPage(2, 'Four lobes animation.gif', { mime: 'image/gif' }), commonsPage(3, 'Brain NC.png', { license: 'CC BY-NC 4.0' })],
   'Gray728': [commonsPage(1, 'Gray728.svg')],
-  'insula': [commonsPage(4, 'Gray731.png'), commonsPage(5, 'Brain photo.JPG', { mime: 'image/jpeg', license: 'CC BY 2.5', artist: 'John A Beal, PhD' })]
+  'insula': [commonsPage(4, 'Gray731.png'), commonsPage(5, 'Brain photo.JPG', { mime: 'image/jpeg', license: 'CC BY 2.5', artist: 'John A Beal, PhD' })],
+  'insula opercula labeled': [commonsPage(4, 'Gray731.png'), commonsPage(6, 'Sobo 1909 633.png', { artist: 'Johannes Sobotta' })]
 };
 
 let httpCalls = 0;
@@ -62,7 +63,13 @@ function fakeGenAI(responder) {
   });
 }
 
+const refinePrompts = [];
 const responder = payload => {
+  if (typeof payload === 'string' && payload.includes('buscas NOVAS')) {
+    refinePrompts.push(payload);
+    // Repete uma busca já feita (deve ser ignorada) e propõe uma nova.
+    return { buscas: ['insula', 'insula opercula labeled'] };
+  }
   if (typeof payload === 'string') {
     return {
       figuras: [
@@ -77,8 +84,12 @@ const responder = payload => {
     assert.equal(images, 1, 'GIF animado e licença NC não chegam ao juiz');
     return { avaliacoes: [{ i: 0, nota: 9 }], escolha: 0, titulo: 'Lobos do hemisfério', legenda: 'Vista lateral com os lobos.', rotulos_pt: [{ original: 'Frontal lobe', pt: 'Lobo frontal' }, { original: '', pt: 'vazio' }] };
   }
-  // Ínsula: a melhor tem nota baixa → figura descartada.
-  return { avaliacoes: [{ i: 0, nota: 5 }, { i: 1, nota: 4 }], escolha: 0, titulo: 'x', legenda: 'x', rotulos_pt: [] };
+  if (images === 1) {
+    // Segunda rodada da ínsula: só a candidata nova chega ao juiz.
+    return { avaliacoes: [{ i: 0, nota: 9 }], escolha: 0, titulo: 'Ínsula exposta', legenda: 'Opérculos afastados.', rotulos_pt: [] };
+  }
+  // Ínsula, 1ª rodada: a melhor tem nota baixa → nova busca.
+  return { avaliacoes: [{ i: 0, nota: 5, problemas: 'rótulos só com números' }, { i: 1, nota: 4, problemas: 'foto sem rótulos' }], escolha: -1 };
 };
 
 (async () => {
@@ -93,8 +104,11 @@ const responder = payload => {
 
   const service = new IlustracoesService({ httpGet: fakeHttpGet, genAIFactory: fakeGenAI(responder) });
   const result = await service.illustrateText(TEXT, { subject: 'Neuroanatomia' });
-  assert.equal(result.figures.length, 1, 'só a figura com nota >= 7 entra');
-  const [figure] = result.figures;
+  assert.equal(result.figures.length, 2, 'só entram figuras com nota >= 7');
+  const [figure, insula] = result.figures;
+  assert.equal(insula.fileTitle, 'Sobo 1909 633.png', 'a segunda rodada de busca acha a figura que faltava');
+  assert.equal(refinePrompts.length, 1, 'nova busca só para a figura recusada');
+  assert.match(refinePrompts[0], /Gray731\.png: nota 5, rótulos só com números/, 'a nova busca sabe por que as candidatas foram recusadas');
   assert.equal(figure.fileTitle, 'Gray728.svg');
   assert.match(figure.imageUrl, /960px-/, 'usa a miniatura padrão de 960 px');
   assert.equal(figure.author, 'Henry Vandyke Carter', 'autor sem HTML');
@@ -104,10 +118,10 @@ const responder = payload => {
   assert.deepEqual(figure.labels, [{ original: 'Frontal lobe', pt: 'Lobo frontal' }], 'rótulo vazio é descartado');
   assert.equal(figure.origin, 'atlas_aberto');
   assert.ok(result.usage.inputTokens > 0, 'informa o consumo de tokens');
-  assert.equal(geminiCalls.length, 3, '1 plano + 1 julgamento por figura');
+  assert.equal(geminiCalls.length, 5, '1 plano + 1 julgamento por figura + 1 nova busca e 1 novo julgamento para a recusada');
   assert.equal(geminiCalls[0].model, 'gemini-3.5-flash-lite', 'o plano usa o Flash-Lite');
   assert.equal(geminiCalls[1].model, 'gemini-3.5-flash', 'o julgamento usa o Flash com visão');
-  console.log('  [PASS] Plano, busca, julgamento olhando a imagem e descarte de nota baixa');
+  console.log('  [PASS] Plano, busca, julgamento olhando a imagem, descarte de nota baixa e segunda rodada');
 
   const callsBefore = geminiCalls.length;
   await service.illustrateText(TEXT, { subject: 'Neuroanatomia' });

@@ -207,8 +207,35 @@ ${String(text || '').slice(0, 60000)}`;
     }).filter(Boolean);
   }
 
-  async collectCandidates(figure) {
-    const seen = new Set();
+  /**
+   * Segunda rodada: quando nenhuma candidata serviu, o Flash-Lite vê o que foi
+   * buscado e por que as imagens foram recusadas e propõe buscas novas.
+   */
+  async refineQueries(figure, rejected = []) {
+    const genAI = this.genAIFactory();
+    if (!genAI) throw new Error('GEMINI_API_KEY não configurada no servidor.');
+    const prompt = `Você busca ilustrações anatômicas no Wikimedia Commons.
+Figura desejada: "${figure.title}"${figure.view ? ` (vista ${figure.view})` : ''}. Precisa mostrar: ${figure.structures.join(', ')}.
+Buscas já feitas, que não trouxeram imagem boa: ${figure.queries.join(' | ')}
+Por que as candidatas foram recusadas: ${rejected.join(' | ') || 'sem detalhes'}
+Proponha 4 buscas NOVAS em inglês, de 2 a 5 palavras cada (a busca exige todas as palavras). Prefira termos que aparecem em títulos e legendas de figuras COM RÓTULOS escritos, como "labeled", "diagram", nomes em latim das estruturas, ou "Gray's Anatomy" com o assunto. Se souber o número de outra prancha do Gray's Anatomy que sirva, inclua só "GrayNNN".
+Responda só JSON: {"buscas":[...]}`;
+    const generated = await generateContentWithFallback(genAI, {
+      generationConfig: { temperature: 0.3, responseMimeType: 'application/json', maxOutputTokens: 1024 }
+    }, prompt, GENERAL_FLASH_MODELS, (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
+    const response = generated.result.response;
+    let parsed;
+    try { parsed = parseJsonResponse(response.text()); } catch (_) { parsed = { buscas: [] }; }
+    const tried = new Set(figure.queries.map(normalizeKey));
+    const queries = (Array.isArray(parsed.buscas) ? parsed.buscas : [])
+      .map(value => plainMeta(value, 80))
+      .filter(value => value && !tried.has(normalizeKey(value)))
+      .slice(0, 4);
+    return { queries, usage: response.usageMetadata || {} };
+  }
+
+  async collectCandidates(figure, { exclude = new Set() } = {}) {
+    const seen = new Set(exclude);
     const candidates = [];
     const results = await Promise.all(figure.queries.map(query => this.searchCommons(query, 4).catch(() => [])));
     // Intercala os resultados das buscas para não encher a lista com a primeira.
@@ -261,11 +288,17 @@ Responda só JSON: {"avaliacoes":[...],"escolha":n,"titulo":"...","legenda":"...
     }, parts, IMAGE_FLASH_MODELS, (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
     const response = generated.result.response;
     let parsed;
-    try { parsed = parseJsonResponse(response.text()); } catch (_) { return { chosen: null, usage: response.usageMetadata || {}, model: generated.modelName }; }
+    try { parsed = parseJsonResponse(response.text()); } catch (_) { return { chosen: null, rejected: [], usage: response.usageMetadata || {}, model: generated.modelName }; }
     const index = Number(parsed.escolha);
-    const review = (Array.isArray(parsed.avaliacoes) ? parsed.avaliacoes : []).find(item => Number(item.i) === index);
+    const reviews = (Array.isArray(parsed.avaliacoes) ? parsed.avaliacoes : []);
+    const review = reviews.find(item => Number(item.i) === index);
     if (!Number.isInteger(index) || index < 0 || index >= usable.length || Number(review?.nota) < MIN_SCORE) {
-      return { chosen: null, usage: response.usageMetadata || {}, model: generated.modelName };
+      // Resumo do que faltou em cada candidata, para a segunda rodada de busca.
+      const rejected = reviews.map(item => {
+        const candidate = usable[Number(item?.i)]?.candidate;
+        return candidate ? `${candidate.fileTitle}: nota ${Number(item.nota) || 0}, ${plainMeta(item.problemas, 140)}` : '';
+      }).filter(Boolean).slice(0, MAX_CANDIDATES);
+      return { chosen: null, rejected, usage: response.usageMetadata || {}, model: generated.modelName };
     }
     const candidate = usable[index].candidate;
     return {
@@ -315,8 +348,20 @@ Responda só JSON: {"avaliacoes":[...],"escolha":n,"titulo":"...","legenda":"...
         if (!candidates.length) return { figure, chosen: false };
         const anchorIndex = figure.anchor ? cleanText.indexOf(figure.anchor) : -1;
         const contextText = anchorIndex >= 0 ? cleanText.slice(Math.max(0, anchorIndex - 600), anchorIndex + 600) : cleanText.slice(0, 1200);
-        const judged = await this.judgeCandidates(figure, candidates, { contextText });
+        let judged = await this.judgeCandidates(figure, candidates, { contextText });
         addUsage(judged.usage);
+        if (!judged.chosen) {
+          const refined = await this.refineQueries(figure, judged.rejected || []);
+          addUsage(refined.usage);
+          if (refined.queries.length) {
+            const exclude = new Set(candidates.map(item => item.imageUrl));
+            const more = await this.collectCandidates({ ...figure, queries: refined.queries }, { exclude });
+            if (more.length) {
+              judged = await this.judgeCandidates(figure, more, { contextText });
+              addUsage(judged.usage);
+            }
+          }
+        }
         return { figure, chosen: this.setCached(figureKey, judged.chosen || false, FIGURE_CACHE_TTL_MS) };
       } catch (error) {
         console.warn('[Ilustrações] Figura ignorada:', figure.title, error?.message || error);
