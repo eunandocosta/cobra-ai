@@ -2,6 +2,7 @@ const { GoogleGenerativeAI } = require('@google/generative-ai');
 const OpenAI = require('openai');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
 const AcademicReportRenderer = require('../../../web/academic-report-renderer');
+const { appendReferenceList } = require('../evidencias/evidencias.service');
 
 function getGenAI() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -428,7 +429,8 @@ class RelatoriosService {
     studentName,
     medicalSchool,
     figures = [],
-    evidenceBlock = ''
+    evidenceBlock = '',
+    evidenceArticles = []
   }) {
     if (!content || typeof content !== 'string' || content.trim().length < 80) {
       throw new Error('Conteúdo textual insuficiente para a síntese do tratado acadêmico (mínimo de 80 caracteres).');
@@ -614,6 +616,9 @@ REQUISITO OBRIGATÓRIO DA SEÇÃO 5:
         generatedMarkdown = await generateWithGemini();
       }
 
+      // Fontes externas: crédito no texto e lista de referências montada com os metadados da busca.
+      const credited = appendReferenceList(generatedMarkdown, Array.isArray(evidenceArticles) ? evidenceArticles : []);
+      generatedMarkdown = credited.markdown;
       const figurePlacement = applyReportFigurePlaceholders(generatedMarkdown, reportFigures);
       generatedMarkdown = normalizeReportMarkdownForPrint(figurePlacement.markdown);
       const generatedTitle = AcademicReportRenderer.extractReportTitle(generatedMarkdown, cleanTitle, cleanSubject);
@@ -637,6 +642,7 @@ REQUISITO OBRIGATÓRIO DA SEÇÃO 5:
         generatorModel,
         usage,
         hasFigures: Array.isArray(figures) && figures.length > 0,
+        references: credited.references,
         filenames,
         createdAt: new Date().toISOString()
       };

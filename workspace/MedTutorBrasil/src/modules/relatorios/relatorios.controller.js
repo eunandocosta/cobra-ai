@@ -18,6 +18,7 @@ class RelatoriosController {
           try {
             const evidence = await loadEvidence({ text: payload.content, title: payload.title, subject: payload.subject });
             payload.evidenceBlock = evidence.block;
+            payload.evidenceArticles = evidence.articles;
           } catch (evidenceError) {
             console.warn('[RelatoriosController] Validação em bases científicas indisponível; relatório segue sem ela.', evidenceError?.message);
           }
