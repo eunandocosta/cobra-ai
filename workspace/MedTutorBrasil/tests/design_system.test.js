@@ -59,12 +59,15 @@ for (const [theme, t] of [['Noite', night], ['Dia', { ...night, ...day }]]) {
 }
 console.log('  [PASS] Contraste AA em todos os pares de texto, Dia e Noite');
 
-// --- etapa 1 não muda nenhuma tela: nada no app usa as classes mt- ainda ---
-assert(!/class="[^"]*\bmt-/.test(index), 'index.html ainda não deve usar classes mt- (etapa 1)');
-assert(!/['"` ]mt-(btn|card|chip|seg|row|option|nav-item|bottom-nav|input|field|icontile|title|eyebrow|logo|link|progress)\b/.test(app), 'app.js ainda não deve usar classes mt- (etapa 1)');
+// --- as telas só usam classes mt- que existem no arquivo novo ---
+for (const m of index.matchAll(/class="([^"]*)"/g)) {
+  for (const cls of m[1].split(/\s+/).filter(c => c.startsWith('mt-'))) {
+    assert(css.includes('.' + cls), `classe ${cls} usada no index.html deve existir em design-system.css`);
+  }
+}
 assert(!/^\s*(html|body|:root|\*|[a-z]+)\s*[,{]/m.test(components), 'componentes não devem estilizar elementos soltos (só classes mt-)');
-assert(index.includes('/design-system.css?v=20261201-nova-interface-v1') && sw.includes('/design-system.css?v=20261201-nova-interface-v1'), 'o arquivo novo entra no app e no cache do PWA');
-console.log('  [PASS] Arquivo carregado sem afetar as telas atuais');
+assert(index.includes('/design-system.css?v=20261201-navegacao-v1') && sw.includes('/design-system.css?v=20261201-navegacao-v1'), 'o arquivo novo entra no app e no cache do PWA');
+console.log('  [PASS] Arquivo carregado e classes mt- usadas existem');
 
 // --- etapa 2: as telas atuais usam a paleta nova pela ponte ---
 const styles = fs.readFileSync(path.join(webDir, 'styles.css'), 'utf8');
@@ -82,6 +85,38 @@ assert(index.includes('apple-touch-icon" sizes="180x180" href="/icons/medtutor-i
 const manifest = JSON.parse(fs.readFileSync(path.join(webDir, 'manifest.webmanifest'), 'utf8'));
 assert(manifest.icons.some(i => i.sizes === '512x512' && i.type === 'image/png'), 'Android usa o PNG de 512 px');
 console.log('  [PASS] Telas atuais ligadas à paleta, fontes e logo novos');
+
+// --- etapa 3: navegação com cinco lugares iguais no computador e no celular ---
+const sidebarNav = index.slice(index.indexOf('<nav class="nav-list">'), index.indexOf('</nav>', index.indexOf('<nav class="nav-list">')));
+const bottomNav = index.slice(index.indexOf('<nav class="mobile-bottom-nav"'), index.indexOf('</nav>', index.indexOf('<nav class="mobile-bottom-nav"')));
+const places = [['home', 'Hoje'], ['study', 'Estudar'], ['curriculum', 'Matérias'], ['sce', 'Revisões'], ['challenges', 'Turma']];
+for (const [tab, label] of places) {
+  assert(sidebarNav.includes(`navigateTab('${tab}', this)`) && sidebarNav.includes(`>${label}<`), `barra lateral deve ter ${label}`);
+  assert(bottomNav.includes(`navigateTab('${tab}', this)`) && bottomNav.includes(`>${label}<`), `barra do celular deve ter ${label}`);
+}
+assert.strictEqual((bottomNav.match(/class="mobile-nav-btn/g) || []).length, 5, 'barra do celular com exatamente 5 itens');
+assert(!bottomNav.includes('openGeneralUploadModal') && !sidebarNav.includes('Público Geral') && !sidebarNav.includes('studySidebarSubmenu'), 'sem Upload na barra, sem selo e sem submenu');
+const topbarActions = index.slice(index.indexOf('<div class="topbar-actions">'), index.indexOf('<div class="user-profile-dropdown"'));
+const topbarButtons = (topbarActions.match(/<button /g) || []).length;
+assert.strictEqual(topbarButtons, 3, `topo com busca, tema e perfil (achei ${topbarButtons} botões)`);
+assert(topbarActions.includes('openAppSearch()') && topbarActions.includes('toggleTheme()') && topbarActions.includes('toggleUserProfileDropdown'), 'os três itens do topo');
+const profileMenu = index.slice(index.indexOf('<div class="user-profile-dropdown"'), index.indexOf('<!-- ÁREA DE CONTEÚDO DAS ABAS -->'));
+for (const fn of ['openGamificationModal()', 'openDoubtsDrawer()', 'openSyllabusModal()', 'openConfigModal()', 'openSupportModal()', 'openCurrentTabHelp()', 'openPdfConverterModal()', 'MedTutorAuthService.signOut()']) {
+  assert(profileMenu.includes(fn), `menu do perfil deve ter ${fn}`);
+}
+assert(!/id="topbarConfigButton"[^>]*hidden/.test(index) && !profileMenu.includes('user-dropdown-mobile-only'), 'itens do perfil valem no computador e no celular');
+const curriculumTab = index.slice(index.indexOf('<section id="tab-curriculum"'), index.indexOf('<section id="tab-sce"'));
+assert(curriculumTab.includes('id="btnUniversalUpload"') && curriculumTab.includes('Enviar aula'), 'Matérias é o lugar de enviar aula');
+assert(index.slice(index.indexOf('<section id="tab-challenges"')).includes('id="btnOpenClassmates"'), 'Amigos fica em Turma');
+for (const tab of ['flashcards', 'quizzes']) {
+  const section = index.slice(index.indexOf(`<section id="tab-${tab}"`), index.indexOf(`<section id="tab-${tab}"`) + 1400);
+  assert(section.includes('study-mode-switch') && section.includes(`handleStudySubmenuSelect('quizzes', event)`) && section.includes(`handleStudySubmenuSelect('flashcards', event)`), `Estudar (${tab}) troca entre quiz e flashcards no alto`);
+}
+assert(index.includes('id="appSearchModal"') && /function collectAppSearchResults/.test(app) && /getAllCurriculumSubjects/.test(app.slice(app.indexOf('function collectAppSearchResults'))), 'busca encontra disciplinas, aulas e funções');
+for (const icon of ['today', 'event_repeat', 'person_add']) assert(new RegExp(`icon_names=[^"]*\\b${icon}\\b`).test(index), `ícone ${icon} no subconjunto da fonte`);
+const iconNames = index.match(/icon_names=([^&"]+)/)[1].split(',');
+assert.deepStrictEqual(iconNames, [...iconNames].sort(), 'icon_names em ordem alfabética (exigência do Google Fonts)');
+console.log('  [PASS] Navegação: 5 lugares, topo com 3 itens, perfil, Estudar unificado e busca');
 
 // --- logo C: vetor puro, sem fonte, sem deformar ---
 const icons = path.join(webDir, 'icons');
