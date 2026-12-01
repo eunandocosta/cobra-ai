@@ -28050,6 +28050,38 @@ ${rawText}`;
       };
     }
 
+    // Data curta (dd/mm/aaaa) para o card da aula. Datas só com dia ("2026-03-12")
+    // não passam pelo fuso, para não voltar um dia no horário de Brasília.
+    function formatMaterialCardDate(value) {
+      const text = String(value || '').trim();
+      const dayOnly = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (dayOnly) return `${dayOnly[3]}/${dayOnly[2]}/${dayOnly[1]}`;
+      const date = new Date(text);
+      return text && !Number.isNaN(date.getTime())
+        ? date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+        : '';
+    }
+
+    // Linha de datas do card: criação do arquivo original e envio ao MedTutor.
+    function renderMaterialCardDates(material) {
+      const fileDate = formatMaterialCardDate(material?.sourceCreatedAt || material?.data_criacao_arquivo);
+      const fileOrigin = String(material?.sourceCreatedAtOrigin || material?.origem_data_criacao_arquivo || '').trim();
+      const uploadDate = formatMaterialCardDate(material?.createdAt || materialUploadTimeFromId(material?.id) || material?.criadoEm);
+      const fileTitle = fileDate
+        ? `Data de criação do arquivo original${fileOrigin ? ` (${fileOrigin})` : ''}`
+        : 'O arquivo não trazia data de criação';
+      const fileLabel = fileDate
+        ? `📅 Aula de <b style="color: var(--text-secondary);">${fileDate}</b>`
+        : '📅 Aula sem data';
+      const uploadLabel = uploadDate
+        ? `<span title="Quando você enviou o arquivo ao MedTutor">⬆️ Enviado em <b style="color: var(--text-secondary);">${uploadDate}</b></span>`
+        : '';
+      return `<div class="material-card-dates" style="display: flex; gap: 4px 12px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-muted); margin-top: 3px;">
+        <span title="${escapeHtml(fileTitle)}">${fileLabel}</span>
+        ${uploadLabel}
+      </div>`;
+    }
+
     function getMaterialContentDescription(material) {
       if (!material || typeof material !== 'object') return '';
       const index = material.descriptiveIndex || {};
@@ -29264,6 +29296,7 @@ ${rawText}`;
                   <div style="font-size: 10.5px; color: var(--text-secondary); margin-top: 1px;" title="${escapeHtml(rationale)}">
                     ${escapeHtml(contentDescription)} ${m.sizeStr ? '• ' + m.sizeStr : ''}
                   </div>
+                  ${renderMaterialCardDates(m)}
                 </div>
               </div>
               <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
