@@ -197,6 +197,87 @@ html:root[data-theme] :is(.brand-logo, .topbar-home-brand-btn, .auth-logo-badge,
   stroke: currentColor !important;
 }
 
+/* ===================== NAVEGAÇÃO (etapa 3) =====================
+   Cinco lugares iguais na barra lateral e na barra do celular; topo só com
+   busca, tema e perfil. Usa as classes atuais com os tokens --mt-*. */
+html:root[data-theme] .topbar-actions { gap: 8px; flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
+html:root[data-theme] .topbar-search-btn {
+  display: inline-flex; align-items: center; gap: 10px;
+  flex: 0 1 340px; min-width: 0; min-height: 40px; padding: 0 16px 0 12px;
+  border-radius: var(--mt-radius-pill); border: 1px solid var(--mt-line);
+  background: var(--mt-bg); color: var(--mt-ink-2);
+  font: 500 var(--mt-text-sm)/1 var(--mt-font-text); cursor: pointer; text-align: left;
+}
+html:root[data-theme] .topbar-search-btn:hover { border-color: var(--mt-brand); color: var(--mt-ink); }
+html:root[data-theme] .topbar-search-btn:focus-visible { outline: 2px solid var(--mt-focus); outline-offset: 2px; }
+html:root[data-theme] .topbar-search-btn .material-symbol-font { font-size: 20px; color: var(--mt-brand); }
+html:root[data-theme] .topbar-search-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root[data-theme] .topbar-theme-toggle { width: 40px; min-width: 40px; height: 40px; padding: 0 !important; justify-content: center; }
+html:root[data-theme] .topbar-theme-toggle .topbar-utility-label { display: none !important; }
+
+/* Menu do perfil: tudo o que saiu do topo, com rolagem se a tela for baixa */
+html:root[data-theme] .user-profile-dropdown { max-height: min(78vh, 640px); overflow-y: auto; overscroll-behavior: contain; }
+html:root[data-theme] .user-profile-dropdown .user-dropdown-item { min-height: 40px; gap: 12px; }
+html:root[data-theme] .user-profile-dropdown .user-dropdown-item[hidden] { display: none !important; }
+html:root[data-theme] .user-profile-dropdown .user-dropdown-item .material-symbol-font { font-size: 20px; color: var(--mt-ink-2); width: 20px; flex: none; }
+html:root[data-theme] .user-profile-dropdown .user-dropdown-level {
+  display: flex !important; width: calc(100% - 16px) !important; min-width: 0 !important; margin: 4px 8px;
+  box-sizing: border-box; padding: 10px 12px !important; gap: 12px; align-items: center; height: auto !important;
+}
+html:root[data-theme] .user-dropdown-level .gamification-topbar-copy { gap: 8px; }
+html:root[data-theme] .user-dropdown-level .gamification-topbar-copy strong { font-size: var(--mt-text-sm); color: var(--mt-brand); }
+html:root[data-theme] .user-dropdown-level .gamification-topbar-copy small { display: inline !important; font-size: var(--mt-text-sm); color: var(--mt-ink-2); }
+html:root[data-theme] .user-dropdown-level .gamification-topbar-copy { justify-content: flex-start !important; }
+html:root[data-theme] .user-dropdown-level .gamification-progress-track { flex: 1 1 auto; width: auto !important; min-width: 60px; height: 6px; }
+
+/* Estudar: a troca entre quiz e flashcards fica no alto, no lugar do submenu */
+html:root[data-theme] .study-mode-switch { display: inline-flex; width: fit-content; align-self: flex-start; margin: 0 0 14px; max-width: 100%; }
+html:root[data-theme] .study-mode-switch .mt-seg__item .material-symbol-font { font-size: 18px; margin-right: 6px; }
+
+/* Matérias: o único lugar para enviar aula */
+html:root[data-theme] #tab-curriculum .syllabus-hero { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+html:root[data-theme] .curriculum-hero-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+html:root[data-theme] .curriculum-hero-actions .mt-btn .material-symbol-font { font-size: 20px; margin-right: 6px; }
+
+/* Turma: Amigos fica ao lado dos desafios */
+html:root[data-theme] .challenges-subnav-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+html:root[data-theme] .challenges-friends-btn { margin-left: auto; position: relative; }
+
+/* Barra do celular com os mesmos cinco itens */
+html:root[data-theme] .mobile-nav-btn .material-symbol-font.icon { font-size: 24px; width: 24px; height: 24px; line-height: 1; }
+html:root[data-theme] .mobile-nav-btn.active .material-symbol-font.icon,
+html:root[data-theme] .nav-link.active .material-symbol-font.icon { font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 24; }
+
+/* Busca geral */
+html:root[data-theme] .app-search-overlay { align-items: flex-start; padding-top: min(12vh, 96px); }
+html:root[data-theme] .app-search-window { width: min(560px, calc(100vw - 32px)); max-width: 560px; padding: 0 !important; overflow: hidden; display: flex; flex-direction: column; max-height: min(72vh, 620px); }
+html:root[data-theme] .app-search-field { display: flex; align-items: center; gap: 10px; padding: 0 8px 0 16px; min-height: 56px; border-bottom: 1px solid var(--mt-line); color: var(--mt-ink-2); flex: none; }
+html:root[data-theme] .app-search-field input { flex: 1; min-width: 0; border: 0 !important; outline: 0; background: transparent !important; box-shadow: none !important; color: var(--mt-ink); font: 500 16px/1.3 var(--mt-font-text); padding: 0 !important; }
+html:root[data-theme] .app-search-field input::placeholder { color: var(--mt-ink-3); }
+html:root[data-theme] .app-search-close { width: 40px; height: 40px; border: 0; border-radius: var(--mt-radius-md); background: transparent; color: var(--mt-ink-2); display: grid; place-items: center; cursor: pointer; }
+html:root[data-theme] .app-search-results { overflow-y: auto; padding: 8px; }
+html:root[data-theme] .app-search-group { font: 700 var(--mt-text-xs)/1.2 var(--mt-font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--mt-ink-2); padding: 12px 10px 6px; }
+html:root[data-theme] .app-search-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 10px; border: 0; border-radius: var(--mt-radius-md); background: transparent; color: var(--mt-ink); text-align: left; cursor: pointer; }
+html:root[data-theme] .app-search-item:hover, html:root[data-theme] .app-search-item.is-active { background: var(--mt-brand-soft); }
+html:root[data-theme] .app-search-item-icon { width: 36px; height: 36px; border-radius: var(--mt-radius-md); background: var(--mt-brand-soft); color: var(--mt-brand); display: grid; place-items: center; font-size: 20px; flex: none; }
+html:root[data-theme] .app-search-item.is-active .app-search-item-icon { background: var(--mt-surface); }
+html:root[data-theme] .app-search-item-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+html:root[data-theme] .app-search-item-text strong { font: 600 var(--mt-text-md)/1.25 var(--mt-font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root[data-theme] .app-search-item-text small { font-size: var(--mt-text-sm); color: var(--mt-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root[data-theme] .app-search-empty { padding: 20px 12px; color: var(--mt-ink-2); font-size: var(--mt-text-md); margin: 0; }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (max-width: 760px) {
+  html:root[data-theme] .topbar-search-btn { flex: 0 0 40px; width: 40px; padding: 0; justify-content: center; border-color: transparent; background: transparent; }
+  html:root[data-theme] .topbar-search-label { display: none; }
+  html:root[data-theme] .study-mode-switch { display: flex; }
+  html:root[data-theme] .study-mode-switch .mt-seg__item { flex: 1; justify-content: center; }
+  html:root[data-theme] .app-search-overlay { padding-top: 12px; }
+  html:root[data-theme] .curriculum-hero-actions { width: 100%; }
+  html:root[data-theme] .curriculum-hero-actions .mt-btn { flex: 1 1 0; padding: 0 12px; }
+  html:root[data-theme] .app-search-window { max-height: calc(100dvh - 24px); }
+}
+
 /* ===================== COMPONENTES ===================== */
 
 .mt-eyebrow {

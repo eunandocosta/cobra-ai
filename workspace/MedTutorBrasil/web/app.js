@@ -950,7 +950,7 @@
         const isUniverso = facLower.includes('universo') || facLower.includes('salgado de oliveira');
         const btnSyllabus = document.getElementById('btnTopbarSyllabus');
         if (btnSyllabus) {
-          btnSyllabus.style.display = isUniverso ? 'none' : 'inline-flex';
+          btnSyllabus.hidden = isUniverso;
         }
         if (typeof renderHomeView === 'function') {
           renderHomeView();
@@ -5031,6 +5031,8 @@
       const dropdown = document.getElementById('userProfileDropdown');
       if (dropdown && container && !container.contains(e.target)) {
         dropdown.classList.remove('active');
+      } else if (dropdown && e.target.closest('#userProfileDropdown button.user-dropdown-item, #userProfileDropdown a.user-dropdown-item, #userProfileDropdown [data-closes-profile-menu]')) {
+        dropdown.classList.remove('active');
       }
     });
 
@@ -5227,27 +5229,27 @@
     }
 
     const viewTitles = {
-      home: 'Início • O que você quer fazer hoje?',
-      study: 'Estudo Ativo (Flashcards & Quizzes)',
+      home: 'Hoje',
+      study: 'Estudar',
       chat: 'Chat Científico & Revisão',
-      flashcards: 'Flashcards de Repetição Espaçada',
-      quizzes: 'Quizzes & Casos Clínicos',
-      curriculum: 'Matérias do Currículo do Estudante',
-      sce: 'SCE: Sistema de Conhecimento & Waze',
-      challenges: 'Desafios Médicos & Duelos Clínicos'
+      flashcards: 'Estudar • Flashcards',
+      quizzes: 'Estudar • Quiz e casos clínicos',
+      curriculum: 'Matérias',
+      sce: 'Revisões e plano até a prova',
+      challenges: 'Turma'
     };
 
     // Versões curtas exibidas na barra superior em telas estreitas (celular),
     // onde o título completo seria cortado pelos botões de ação.
     const viewShortTitles = {
-      home: 'Início',
-      study: 'Estudo Ativo',
+      home: 'Hoje',
+      study: 'Estudar',
       chat: 'Chat Científico',
-      flashcards: 'Flashcards',
-      quizzes: 'Quizzes',
+      flashcards: 'Estudar',
+      quizzes: 'Estudar',
       curriculum: 'Matérias',
-      sce: 'SCE',
-      challenges: 'Desafios'
+      sce: 'Revisões',
+      challenges: 'Turma'
     };
 
     function setTopbarTitle(tabId) {
@@ -5266,32 +5268,32 @@
 
     const tabHelpDescriptions = {
       home: {
-        title: 'Central de Aprendizado & Boas-Vindas',
-        text: 'Escolha o objetivo do seu dia de estudos, envie novas aulas da sua faculdade, revise pendências e acompanhe sua evolução.'
+        title: 'Hoje',
+        text: 'Mostra a próxima coisa a fazer: as revisões que vencem hoje, onde você parou e a sua meta.'
       },
       chat: {
         title: 'Chat Científico & Materiais do Drive',
         text: 'Tire dúvidas clínicas com o tutor socrático ou anexe arquivos do Google Drive da sua turma para solicitar a produção de materiais didáticos completos para leitura (com tabelas semiológicas, diferenciais clínicos e pérolas de prova).'
       },
       flashcards: {
-        title: 'Flashcards de Repetição Espaçada',
+        title: 'Estudar • Flashcards',
         text: 'Treine a retenção mnemônica de conceitos médicos por meio de cartões tradicionais ou escrevendo respostas corrigidas pela IA sem custo de tokens.'
       },
       quizzes: {
-        title: 'Quizzes & Casos Clínicos',
+        title: 'Estudar • Quiz e casos clínicos',
         text: 'Pratique raciocínio diagnóstico com questões de múltipla escolha sincronizadas com suas aulas e receba justificativas fisiopatológicas imediatas.'
       },
       curriculum: {
-        title: 'Matérias Curriculares',
-        text: 'Estruture suas disciplinas a partir do plano pedagógico oficial da sua faculdade para mensurar sua progressão em cada ciclo médico.'
+        title: 'Matérias',
+        text: 'É aqui que você envia suas aulas. Elas vão para a disciplina certa e viram questões e flashcards. Estruture suas disciplinas a partir do plano pedagógico oficial da sua faculdade para mensurar sua progressão em cada ciclo médico.'
       },
       sce: {
-        title: 'SCE & Waze de Estudos',
+        title: 'Revisões',
         text: 'Acompanhe gráficos de evolução por disciplina e conte com o recálculo automático de rota caso se atrase no cumprimento das metas da semana.'
       },
       challenges: {
-        title: 'Desafios Médicos & Banco da Faculdade',
-        text: 'Envie desafios compostos por perguntas que você já dominou em Flashcards para seus colegas de faculdade. Conforme respondem, eles avaliam se a pergunta é condizente com a matéria (👍 ou 👎), compondo o banco comunitário da faculdade.'
+        title: 'Turma',
+        text: 'Adicione amigos pelo botão Amigos. Envie desafios compostos por perguntas que você já dominou em Flashcards para seus colegas de faculdade. Conforme respondem, eles avaliam se a pergunta é condizente com a matéria (👍 ou 👎), compondo o banco comunitário da faculdade.'
       }
     };
 
@@ -5348,6 +5350,11 @@
       const qzSub = document.getElementById('navSubLinkQuizzes');
       if (fcSub) fcSub.classList.toggle('active', !isQz);
       if (qzSub) qzSub.classList.toggle('active', isQz);
+      document.querySelectorAll('.study-mode-switch [data-study-mode]').forEach(btn => {
+        const on = btn.dataset.studyMode === (isQz ? 'quizzes' : 'flashcards');
+        btn.setAttribute('aria-selected', String(on));
+        btn.classList.toggle('is-active', on);
+      });
       const navStudy = document.getElementById('navLinkStudy');
       if (navStudy) navStudy.classList.add('active');
     }
@@ -6011,6 +6018,126 @@
       const help = tabHelpDescriptions[currentTab] || tabHelpDescriptions.chat;
       openHelpModal(help.title, help.text);
     }
+
+    // Busca do topo: encontra disciplina, aula ou função do app num lugar só.
+    const APP_SEARCH_ACTIONS = [
+      { label: 'Hoje', hint: 'Revisões do dia e onde você parou', icon: 'today', run: () => navigateTab('home') },
+      { label: 'Estudar', hint: 'Quiz, casos clínicos e flashcards', icon: 'school', run: () => navigateTab('study') },
+      { label: 'Matérias', hint: 'Suas disciplinas e aulas', icon: 'menu_book', run: () => navigateTab('curriculum') },
+      { label: 'Revisões', hint: 'Calendário e plano até a prova (antigo SCE)', icon: 'event_repeat', run: () => navigateTab('sce') },
+      { label: 'Turma', hint: 'Desafios e banco da faculdade', icon: 'groups', run: () => navigateTab('challenges') },
+      { label: 'Enviar aula', hint: 'PDF, slides, Google Drive ou texto', icon: 'upload_file', run: () => { navigateTab('curriculum'); openGeneralUploadModal(); } },
+      { label: 'Amigos', hint: 'Encontrar colegas e adicionar amigos', icon: 'person_add', run: () => { navigateTab('challenges'); openClassmatesModal(); } },
+      { label: 'Caderno de Dúvidas', hint: 'Suas anotações e dúvidas', icon: 'edit_note', run: () => openDoubtsDrawer() },
+      { label: 'Ementa da faculdade', hint: 'Importar a grade da sua faculdade', icon: 'description', run: () => openSyllabusModal() },
+      { label: 'Nível e XP', hint: 'Seu progresso e como pontuar', icon: 'military_tech', run: () => openGamificationModal() },
+      { label: 'Conversor para PDF', hint: 'Transformar arquivos em PDF', icon: 'print', run: () => openPdfConverterModal() },
+      { label: 'Configurações', hint: 'Conta, aparência e preferências', icon: 'settings', run: () => openConfigModal() },
+      { label: 'Suporte', hint: 'Falar com a equipe', icon: 'support_agent', run: () => openSupportModal() }
+    ];
+    let appSearchResults = [];
+
+    function normalizeSearchText(text) {
+      return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    }
+
+    function collectAppSearchResults(query) {
+      const q = normalizeSearchText(query);
+      const matches = text => !q || normalizeSearchText(text).includes(q);
+      const results = [];
+      const subjects = typeof getAllCurriculumSubjects === 'function' ? getAllCurriculumSubjects() : [];
+      const seenSubjects = new Set();
+      subjects.forEach(subject => {
+        const name = String(subject?.name || '').trim();
+        const key = normalizeSearchText(name);
+        if (!name || seenSubjects.has(key) || !matches(name)) return;
+        seenSubjects.add(key);
+        results.push({ group: 'Disciplinas', label: name, hint: subject.period ? `${subject.period} · estudar esta disciplina` : 'Estudar esta disciplina', icon: 'menu_book', run: () => openSubjectInTab(name, 'study') });
+      });
+      if (q && typeof chatDriveMaterials !== 'undefined' && Array.isArray(chatDriveMaterials)) {
+        chatDriveMaterials.map(normalizeMaterial).forEach(material => {
+          const name = String(material?.name || '').trim();
+          const subject = String(material?.subject || '').trim();
+          if (!name || !(matches(name) || matches(material.topic))) return;
+          results.push({ group: 'Aulas', label: name, hint: subject || 'Aula enviada', icon: 'description', run: () => {
+            if (subject) selectStudySubject(subject);
+            navigateTab('study');
+            handleSlideSelectChange(name);
+          } });
+        });
+      }
+      APP_SEARCH_ACTIONS.forEach(action => {
+        if (matches(action.label) || (q && matches(action.hint))) results.push({ group: 'No app', ...action });
+      });
+      // Sem texto, mostra as funções primeiro e só algumas disciplinas: a tela nunca abre vazia.
+      if (!q) return results.filter(r => r.group === 'No app').concat(results.filter(r => r.group === 'Disciplinas').slice(0, 6));
+      return results.slice(0, 40);
+    }
+
+    function renderAppSearchResults(query) {
+      const box = document.getElementById('appSearchResults');
+      if (!box) return;
+      appSearchResults = collectAppSearchResults(query);
+      if (!appSearchResults.length) {
+        box.innerHTML = `<p class="app-search-empty">Nada encontrado para “${escapeHtml(query)}”. Tente o nome da disciplina ou da aula.</p>`;
+        return;
+      }
+      let lastGroup = '';
+      box.innerHTML = appSearchResults.map((r, i) => {
+        const head = r.group !== lastGroup ? `<div class="app-search-group">${escapeHtml(r.group)}</div>` : '';
+        lastGroup = r.group;
+        return `${head}<button type="button" class="app-search-item${i === 0 ? ' is-active' : ''}" role="option" data-index="${i}" onclick="runAppSearchResult(${i})"><span class="material-symbol-font app-search-item-icon" aria-hidden="true">${r.icon}</span><span class="app-search-item-text"><strong>${escapeHtml(r.label)}</strong><small>${escapeHtml(r.hint || '')}</small></span></button>`;
+      }).join('');
+    }
+
+    function openAppSearch() {
+      const modal = document.getElementById('appSearchModal');
+      const input = document.getElementById('appSearchInput');
+      if (!modal || !input) return;
+      document.getElementById('userProfileDropdown')?.classList.remove('active');
+      input.value = '';
+      renderAppSearchResults('');
+      modal.classList.add('active');
+      setTimeout(() => input.focus(), 30);
+    }
+
+    function closeAppSearch(event) {
+      if (event && event.target !== event.currentTarget) return;
+      document.getElementById('appSearchModal')?.classList.remove('active');
+    }
+
+    function runAppSearchResult(index) {
+      const result = appSearchResults[index];
+      if (!result) return;
+      document.getElementById('appSearchModal')?.classList.remove('active');
+      try { result.run(); } catch (error) { console.error('[MedTutor UI] Falha ao abrir resultado da busca:', error); }
+    }
+
+    function handleAppSearchKey(event) {
+      const items = [...document.querySelectorAll('#appSearchResults .app-search-item')];
+      if (event.key === 'Escape') { event.preventDefault(); closeAppSearch(); return; }
+      if (!items.length) return;
+      let current = items.findIndex(el => el.classList.contains('is-active'));
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        current = (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        items.forEach((el, i) => el.classList.toggle('is-active', i === current));
+        items[current].scrollIntoView({ block: 'nearest' });
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        runAppSearchResult(Number(items[Math.max(current, 0)].dataset.index));
+      }
+    }
+
+    document.addEventListener('keydown', event => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName || '') || event.target?.isContentEditable;
+      if ((event.key === 'k' && (event.metaKey || event.ctrlKey)) || (event.key === '/' && !typing)) {
+        if (!document.body.classList.contains('route-app') && document.body.dataset.route !== 'app') return;
+        event.preventDefault();
+        openAppSearch();
+      }
+    });
+    Object.assign(window, { openAppSearch, closeAppSearch, renderAppSearchResults, runAppSearchResult, handleAppSearchKey });
 
     function openHelpModal(title, text) {
       document.getElementById('helpModalTitle').textContent = title;
