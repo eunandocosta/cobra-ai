@@ -106,7 +106,14 @@ function extract(name) {
 
   const back = context.renderStudySupportImage(item);
   assert.match(back, /<img/);
-  assert.doesNotMatch(back, /position: absolute/, 'no verso a página aparece sem tarja');
+  assert.doesNotMatch(back, />\?<\/span>/, 'no verso a página aparece sem tarja');
+
+  // Botão de ampliar: na frente amplia a página com as tarjas; no verso, a limpa.
+  assert.match(masked, /onclick="openStudyImageZoom\(this, event\)"/, 'a frente tem botão de ampliar');
+  assert.match(masked, /<span data-study-image-zoom-source[^>]*><img[\s\S]*>\?<\/span><\/span><button/, 'na frente, a ampliação copia a imagem junto com as tarjas');
+  assert.match(back, /<img[^>]*data-study-image-zoom-source[^>]*>/, 'no verso, a ampliação copia só a imagem limpa');
+  assert.match(back, /onclick="openStudyImageZoom\(this, event\)"/, 'o verso tem botão de ampliar');
+  assert.doesNotMatch(pending, /openStudyImageZoom/, 'sem tarja pronta não há imagem para ampliar');
 
   // Pergunta editada: a tarja antiga não vale mais.
   const edited = { ...item, question: 'Outra pergunta sobre o córtex motor?' };
