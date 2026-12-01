@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=account_balance,add,analytics,arrow_back,arrow_forward,assignment,attach_file,auto_awesome,balance,biotech,bolt,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,chat,chat_bubble,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_sync,content_copy,dark_mode,delete,description,difference,edit,edit_note,emergency,emoji_events,event,expand_more,explore,favorite,flag,folder,folder_copy,folder_open,genetics,gps_fixed,groups,help,hourglass_top,image,info,inventory_2,key,library_books,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,photo_camera,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,rocket_launch,save,school,science,search,settings,shield,skip_next,smart_toy,south_east,sports_martial_arts,square,star,style,support_agent,swap_horiz,sync,thumb_down,thumb_up,timer,touch_app,tune,upload_file,visibility,warning,waving_hand&display=block" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=account_balance,account_circle,add,analytics,arrow_back,arrow_forward,assignment,attach_file,auto_awesome,balance,biotech,bolt,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,chat,chat_bubble,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_sync,content_copy,dark_mode,delete,description,difference,edit,edit_note,emergency,emoji_events,event,event_repeat,expand_more,explore,favorite,flag,folder,folder_copy,folder_open,genetics,gps_fixed,groups,help,hourglass_top,image,info,inventory_2,key,library_books,light_mode,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,person_add,photo_camera,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,rocket_launch,save,school,science,search,settings,shield,skip_next,smart_toy,south_east,sports_martial_arts,square,star,style,support_agent,swap_horiz,sync,thumb_down,thumb_up,timer,today,touch_app,tune,upload_file,visibility,warning,waving_hand&display=block" rel="stylesheet">
   <link rel="stylesheet" href="/material-icons.css?v=20261005-material-symbols-v3">
   <!-- PDF.js e Supabase são carregados pelo app.js só quando um PDF é lido ou uma imagem guardada é usada. -->
   <!-- Firebase SDK v10 (Compat) para persistência em nuvem, Firestore, Storage e Auth -->
@@ -30,7 +30,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261201-nova-interface-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261201-navegacao-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -103,7 +103,7 @@
         </a>
         <div class="brand-text" onclick="navigateTab('home')" style="cursor: pointer;" title="Ir para a tela inicial">
           <h1>MedTutor Brasil</h1>
-          <span>Estudo Ativo & Medicina</span>
+          <span>Estudo de Medicina</span>
         </div>
         <button class="sidebar-collapse-btn" type="button" onclick="toggleAppSidebar()" aria-label="Recolher menu lateral" aria-expanded="true" title="Recolher menu lateral">
           <svg class="icon sidebar-toggle-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -120,55 +120,29 @@
           <span class="nav-link-text">Chat Científico</span>
         </button>
 
-        <!-- Estudo Ativo com Submenu Dropdown Retrátil -->
-        <div class="sidebar-dropdown-group" id="studyNavGroup">
-          <button class="nav-link nav-link-dropdown-toggle" id="navLinkStudy" type="button" onclick="toggleStudySidebarDropdown(event)" title="Estudo Ativo (Flashcards & Quizzes)" aria-label="Estudo Ativo" aria-haspopup="true" aria-expanded="false">
-            <span class="material-symbol-font icon" aria-hidden="true">edit_note</span>
-            <span class="nav-link-text">Estudo Ativo</span>
-            <span class="resource-badge-tag public">Público Geral</span>
-            <span class="nav-dropdown-chevron material-symbol-font" aria-hidden="true">expand_more</span>
-          </button>
-          <div class="sidebar-submenu" id="studySidebarSubmenu" role="menu" aria-label="Opções de Estudo Ativo">
-            <button class="sidebar-submenu-item" id="navSubLinkFlashcards" type="button" onclick="handleStudySubmenuSelect('flashcards', event)" role="menuitem" title="Flashcards com repetição espaçada (SRS)">
-              <span class="material-symbol-font icon" aria-hidden="true">style</span>
-              <span class="submenu-item-text">Flashcards</span>
-            </button>
-            <button class="sidebar-submenu-item" id="navSubLinkQuizzes" type="button" onclick="handleStudySubmenuSelect('quizzes', event)" role="menuitem" title="Quizzes e casos clínicos comentados">
-              <span class="material-symbol-font icon" aria-hidden="true">quiz</span>
-              <span class="submenu-item-text">Quizzes & Casos</span>
-            </button>
-          </div>
-        </div>
-
-        <button class="nav-link" id="navLinkQuizzesCompat" onclick="navigateTab('quizzes', this)" title="Quizzes & Casos" aria-label="Quizzes & Casos" style="display: none;"></button>
-
-        <button class="nav-link" onclick="navigateTab('curriculum', this)" title="Matérias Curriculares" aria-label="Matérias Curriculares">
+        <button class="nav-link active" id="navLinkHome" onclick="navigateTab('home', this)" title="Hoje: a próxima coisa a fazer" aria-label="Hoje">
+          <span class="material-symbol-font icon" aria-hidden="true">today</span>
+          <span class="nav-link-text">Hoje</span>
+        </button>
+        <button class="nav-link" id="navLinkStudy" onclick="navigateTab('study', this)" title="Estudar: quiz, casos clínicos e flashcards" aria-label="Estudar">
+          <span class="material-symbol-font icon" aria-hidden="true">school</span>
+          <span class="nav-link-text">Estudar</span>
+        </button>
+        <button class="nav-link" id="navLinkQuizzesCompat" onclick="navigateTab('quizzes', this)" title="Quiz e casos" aria-label="Quiz e casos" style="display: none;"></button>
+        <button class="nav-link" id="navLinkCurriculum" onclick="navigateTab('curriculum', this)" title="Matérias: suas disciplinas e aulas" aria-label="Matérias">
           <span class="material-symbol-font icon" aria-hidden="true">menu_book</span>
-          <span class="nav-link-text">Matérias Curriculares</span>
-          <span class="resource-badge-tag public">Público Geral</span>
+          <span class="nav-link-text">Matérias</span>
         </button>
-        <button class="nav-link" onclick="navigateTab('sce', this)" title="SCE & Waze de Estudos" aria-label="SCE & Waze de Estudos">
-          <span class="material-symbol-font icon" aria-hidden="true">monitoring</span>
-          <span class="nav-link-text">SCE & Waze de Estudos</span>
-          <span class="resource-badge-tag public">Público Geral</span>
+        <button class="nav-link" id="navLinkSce" onclick="navigateTab('sce', this)" title="Revisões: calendário e plano até a prova" aria-label="Revisões">
+          <span class="material-symbol-font icon" aria-hidden="true">event_repeat</span>
+          <span class="nav-link-text">Revisões</span>
         </button>
-        <button class="nav-link" onclick="navigateTab('challenges', this)" title="Desafios" aria-label="Desafios">
-          <span class="material-symbol-font icon" aria-hidden="true">emoji_events</span>
-          <span class="nav-link-text">Desafios</span>
-          <span class="resource-badge-tag public">Público Geral</span>
+        <button class="nav-link" id="navLinkChallenges" onclick="navigateTab('challenges', this)" title="Turma: desafios, amigos e banco da faculdade" aria-label="Turma">
+          <span class="material-symbol-font icon" aria-hidden="true">groups</span>
+          <span class="nav-link-text">Turma</span>
         </button>
       </nav>
 
-      <div class="sidebar-footer">
-        <button class="btn-outline-action sidebar-settings-btn" onclick="openConfigModal()" title="Abrir configurações de conta, aparência e preferências" aria-label="Abrir configurações de conta, aparência e preferências">
-          <span class="material-symbol-font icon" aria-hidden="true">settings</span>
-          <span>Configurações</span>
-        </button>
-        <button class="btn-outline-action sidebar-support-btn" onclick="openSupportModal()" title="Abrir suporte e copiar o diagnóstico da última solicitação" aria-label="Abrir suporte e copiar o diagnóstico da última solicitação">
-          <span class="material-symbol-font icon" aria-hidden="true">support_agent</span>
-          <span>Suporte</span>
-        </button>
-      </div>
     </aside>
 
     <!-- VIEWPORT PRINCIPAL -->
@@ -183,36 +157,13 @@
           <span class="topbar-title-full">Início • O que você quer fazer hoje?</span><span class="topbar-title-short">Início</span>
         </div>
         <div class="topbar-actions">
-          <button class="gamification-topbar" id="gamificationTopbar" type="button" onclick="openGamificationModal()" title="Ver nível, XP e critérios de pontuação" aria-label="Progresso de gamificação">
-            <span class="gamification-topbar-copy"><strong id="gamificationLevelLabel">Nível 1</strong><small id="gamificationXpLabel">0 XP</small></span>
-            <span class="gamification-progress-track" aria-hidden="true"><span class="gamification-progress-fill" id="gamificationProgressFill"></span></span>
-          </button>
-          <button class="btn-outline-action primary" id="btnUniversalUpload" onclick="openGeneralUploadModal()" title="Fazer Upload de Materiais de Estudo (PDFs, Slides, Anotações ou Google Drive)">
-            <svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Upload de Material</span>
-          </button>
-          <button class="topbar-utility-action" id="btnOpenClassmates" type="button" onclick="openClassmatesModal()" aria-controls="modalClassmates" aria-label="Adicionar Amigos: encontrar estudantes e conectar-se" title="Adicionar Amigos: encontrar estudantes e conectar-se">
-            <svg class="topbar-utility-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM20 8v6M23 11h-6"/></svg>
-            <span class="topbar-utility-label">Amigos</span>
-            <span class="classmates-fab-badge" id="classmatesFabBadge" style="display:none">0</span>
-          </button>
-          <button class="topbar-utility-action" id="btnOpenDoubts" type="button" onclick="openDoubtsDrawer()" aria-controls="doubtsDrawer" aria-label="Abrir Caderno de Dúvidas e Anotações" title="Abrir seu caderno para registrar e consultar dúvidas e anotações">
-            <span class="material-symbol-font topbar-utility-icon" aria-hidden="true">edit_note</span>
-            <span class="topbar-utility-label">Caderno de Dúvidas</span>
-          </button>
-          <button class="btn-outline-action" id="btnTopbarSyllabus" onclick="openSyllabusModal()" title="Importar ementa da sua faculdade">
-            <svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-            <span>Ementa</span>
+          <button class="topbar-search-btn" id="btnTopbarSearch" type="button" onclick="openAppSearch()" aria-haspopup="dialog" aria-controls="appSearchModal" aria-label="Buscar matéria, aula ou função" title="Buscar matéria, aula ou função">
+            <span class="material-symbol-font" aria-hidden="true">search</span>
+            <span class="topbar-search-label">Buscar matéria, aula ou função</span>
           </button>
           <button class="topbar-utility-action topbar-theme-toggle" id="topbarThemeToggle" type="button" onclick="toggleTheme()" aria-pressed="false" aria-label="Mudar para o modo Dia" title="Mudar para o modo Dia">
             <svg class="topbar-utility-icon" id="topbarThemeIcon" viewBox="0 0 24 24" aria-hidden="true" data-keep-svg="true"><circle cx="12" cy="12" r="5"/></svg>
-            <span class="topbar-utility-label">Dia/Noite</span>
-          </button>
-          <button class="btn-help-icon" onclick="openCurrentTabHelp()" title="Ajuda sobre esta tela">
-            ?
-          </button>
-          <button class="btn-outline-action" id="topbarConfigButton" onclick="openConfigModal()" hidden>
-            <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="topbar-utility-label">Tema</span>
           </button>
 
           <!-- MENU DO USUÁRIO & PERFIL MÉDICO -->
@@ -238,6 +189,45 @@
                 </div>
               </div>
               <div class="user-dropdown-divider"></div>
+              <button class="gamification-topbar user-dropdown-level" id="gamificationTopbar" type="button" onclick="openGamificationModal()" data-closes-profile-menu title="Ver nível, XP e critérios de pontuação" aria-label="Progresso de gamificação">
+                <span class="gamification-topbar-copy"><strong id="gamificationLevelLabel">Nível 1</strong><small id="gamificationXpLabel">0 XP</small></span>
+                <span class="gamification-progress-track" aria-hidden="true"><span class="gamification-progress-fill" id="gamificationProgressFill"></span></span>
+              </button>
+              <div class="user-dropdown-divider"></div>
+              <button class="user-dropdown-item" type="button" onclick="openDoubtsDrawer()" id="btnOpenDoubts">
+                <span class="material-symbol-font icon" aria-hidden="true">edit_note</span>
+                <span>Caderno de Dúvidas</span>
+              </button>
+              <button class="user-dropdown-item" type="button" onclick="openSyllabusModal()" id="btnTopbarSyllabus">
+                <span class="material-symbol-font icon" aria-hidden="true">description</span>
+                <span>Ementa da faculdade</span>
+              </button>
+              <button class="user-dropdown-item" type="button" onclick="openMedicalOnboardingModal(true)">
+                <span class="material-symbol-font icon" aria-hidden="true">person</span>
+                <span>Editar perfil médico</span>
+              </button>
+              <button class="user-dropdown-item" type="button" onclick="openPdfConverterModal()">
+                <span class="material-symbol-font icon" aria-hidden="true">print</span>
+                <span>Conversor para PDF</span>
+              </button>
+              <button class="user-dropdown-item" type="button" onclick="syncAllDataToFirebaseCloud(true)">
+                <span class="material-symbol-font icon" aria-hidden="true">cloud_sync</span>
+                <span>Sincronizar na nuvem</span>
+              </button>
+              <div class="user-dropdown-divider"></div>
+              <button class="user-dropdown-item" type="button" onclick="openCurrentTabHelp()">
+                <span class="material-symbol-font icon" aria-hidden="true">help</span>
+                <span>Ajuda desta tela</span>
+              </button>
+              <button class="user-dropdown-item" type="button" onclick="openConfigModal()" id="topbarConfigButton">
+                <span class="material-symbol-font icon" aria-hidden="true">settings</span>
+                <span>Configurações</span>
+              </button>
+              <button class="user-dropdown-item" type="button" onclick="openSupportModal()">
+                <span class="material-symbol-font icon" aria-hidden="true">support_agent</span>
+                <span>Suporte</span>
+              </button>
+              <div class="user-dropdown-divider"></div>
               <div class="user-dropdown-item" style="display: flex; justify-content: space-between; align-items: center; cursor: default;">
                 <span style="font-size: 11.5px; color: var(--text-secondary);">Perfil de Acesso:</span>
                 <select id="userRoleQuickSelect" onchange="setUserRole(this.value)" style="background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; font-size: 11px; cursor: pointer;">
@@ -247,31 +237,6 @@
                   <option value="admin">Administrador</option>
                 </select>
               </div>
-              <div class="user-dropdown-divider"></div>
-              <button class="user-dropdown-item user-dropdown-mobile-only" type="button" onclick="toggleUserProfileDropdown(event); openSyllabusModal()">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                <span>Ementa da faculdade</span>
-              </button>
-              <button class="user-dropdown-item user-dropdown-mobile-only" type="button" onclick="toggleUserProfileDropdown(event); openDoubtsDrawer()">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                <span>Caderno de Dúvidas</span>
-              </button>
-              <button class="user-dropdown-item" onclick="openMedicalOnboardingModal(true)">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                <span>Editar Perfil Médico</span>
-              </button>
-              <button class="user-dropdown-item" onclick="openPdfConverterModal()">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                <span>Conversor para PDF</span>
-              </button>
-              <button class="user-dropdown-item" onclick="openConfigModal()" hidden>
-                <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0-.33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                <span>Configurações & Nuvem</span>
-              </button>
-              <button class="user-dropdown-item" onclick="syncAllDataToFirebaseCloud(true)">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
-                <span>Sincronizar na Nuvem</span>
-              </button>
               <div class="user-dropdown-divider" id="adminMenuDivider" hidden></div>
               <a class="user-dropdown-item admin-menu-entry" id="adminPanelMenuEntry" href="/anuncios#annAdmin" hidden>
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.7 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.8 7.5-9.5V6L12 3Z"/><path d="M9 12h6M12 9v6"/></svg>
@@ -381,12 +346,12 @@
                 </div>
 
                 <!-- Passo 2 -->
-                <div class="home-step-item" onclick="navigateTab('flashcards')">
+                <div class="home-step-item" onclick="navigateTab('study')">
                   <div class="home-step-badge">2</div>
                   <div class="home-step-body">
-                    <h3>Pratique no Estudo Ativo</h3>
+                    <h3>Pratique em Estudar</h3>
                     <p>Alterne facilmente entre Flashcards para memorização e Quizzes clínicos com gabaritos detalhados.</p>
-                    <span class="home-step-action-link">🎯 Ir para Estudo Ativo ›</span>
+                    <span class="home-step-action-link">🎯 Ir para Estudar ›</span>
                   </div>
                 </div>
 
@@ -394,9 +359,9 @@
                 <div class="home-step-item" onclick="navigateTab('sce')">
                   <div class="home-step-badge">3</div>
                   <div class="home-step-body">
-                    <h3>Fixe com o SCE (Waze)</h3>
+                    <h3>Fixe com as Revisões</h3>
                     <p>A repetição espaçada agenda suas revisões nos momentos exatos para reter o conteúdo até a prova.</p>
-                    <span class="home-step-action-link">📈 Abrir Waze de Estudos ›</span>
+                    <span class="home-step-action-link">📈 Abrir Revisões ›</span>
                   </div>
                 </div>
               </div>
@@ -412,7 +377,7 @@
               <div class="home-action-cards-grid">
                 
                 <!-- Card 1: Estudo Ativo -->
-                <div class="home-hub-card featured" onclick="navigateTab('flashcards')">
+                <div class="home-hub-card featured" onclick="navigateTab('study')">
                   <div class="home-hub-card-header">
                     <span class="home-hub-card-icon">🎯</span>
                     <div style="display: flex; gap: 6px; align-items: center;">
@@ -420,12 +385,12 @@
                       <span class="resource-access-tag public">Público Geral</span>
                     </div>
                   </div>
-                  <h3 class="home-hub-card-title">Estudo Ativo</h3>
+                  <h3 class="home-hub-card-title">Estudar</h3>
                   <p class="home-hub-card-desc">
                     Revisão focada de Flashcards e Quizzes clínicos com respostas comentadas da sua faculdade.
                   </p>
                   <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Iniciar Estudo Ativo ➔</span>
+                    <span class="home-hub-btn-label">Começar a estudar ➔</span>
                   </div>
                 </div>
 
@@ -492,7 +457,7 @@
                       <span class="resource-access-tag public">Público Geral</span>
                     </div>
                   </div>
-                  <h3 class="home-hub-card-title">SCE & Waze de Estudos</h3>
+                  <h3 class="home-hub-card-title">Revisões</h3>
                   <p class="home-hub-card-desc">
                     Seu cronograma inteligente de repetições espaçadas, linha do tempo diária e métricas de retenção.
                   </p>
@@ -697,6 +662,10 @@
 
         <!-- 2. ABA FLASHCARDS -->
         <section id="tab-flashcards" class="tab-section">
+          <div class="mt-seg study-mode-switch" role="tablist" aria-label="Jeito de estudar">
+            <button type="button" class="mt-seg__item" role="tab" data-study-mode="quizzes" aria-selected="false" onclick="handleStudySubmenuSelect('quizzes', event)"><span class="material-symbol-font" aria-hidden="true">quiz</span>Quiz e casos</button>
+            <button type="button" class="mt-seg__item" role="tab" data-study-mode="flashcards" aria-selected="true" onclick="handleStudySubmenuSelect('flashcards', event)"><span class="material-symbol-font" aria-hidden="true">style</span>Flashcards</button>
+          </div>
           
           <!-- BARRA UNIFICADA DE CONTROLE E NAVEGAÇÃO HIERÁRQUICA (PERÍODO > DISCIPLINA > SLIDE) -->
           <div class="unified-study-control-card">
@@ -809,7 +778,7 @@
                <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>
              </div>
              <h3>Nenhum Flashcard Ativo</h3>
-             <p>Selecione uma disciplina e slide acima para revisar ou utilize o botão superior <strong>Upload de Material</strong> para enviar novas aulas.</p>
+             <p>Selecione uma disciplina e slide acima para revisar ou envie novas aulas em <strong>Matérias › Enviar aula</strong>.</p>
            </div>
  
            <!-- Container do Card -->
@@ -953,6 +922,10 @@
 
         <!-- 3. ABA QUIZZES -->
         <section id="tab-quizzes" class="tab-section">
+          <div class="mt-seg study-mode-switch" role="tablist" aria-label="Jeito de estudar">
+            <button type="button" class="mt-seg__item" role="tab" data-study-mode="quizzes" aria-selected="true" onclick="handleStudySubmenuSelect('quizzes', event)"><span class="material-symbol-font" aria-hidden="true">quiz</span>Quiz e casos</button>
+            <button type="button" class="mt-seg__item" role="tab" data-study-mode="flashcards" aria-selected="false" onclick="handleStudySubmenuSelect('flashcards', event)"><span class="material-symbol-font" aria-hidden="true">style</span>Flashcards</button>
+          </div>
           <!-- BARRA UNIFICADA DE CONTROLE E NAVEGAÇÃO HIERÁRQUICA (PERÍODO > DISCIPLINA > SLIDE) -->
           <div class="unified-study-control-card">
 
@@ -1078,7 +1051,7 @@
               <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             </div>
             <h3>Nenhum Quiz Disponível</h3>
-            <p>Selecione uma disciplina e slide acima para praticar ou utilize o botão superior <strong>Upload de Material</strong> para enviar novas aulas.</p>
+            <p>Selecione uma disciplina e slide acima para praticar ou envie novas aulas em <strong>Matérias › Enviar aula</strong>.</p>
           </div>
 
           <!-- BARRA DE MODOS DE QUIZ (MODO TUTOR vs MODO SIMULADO ENARE) -->
@@ -1123,10 +1096,18 @@
         <section id="tab-curriculum" class="tab-section">
           <div class="syllabus-hero">
             <div>
-              <h2 style="font-size: 16px; font-weight: 700; margin-bottom: 4px;">Grade Curricular da Faculdade</h2>
+              <h2 style="font-size: 16px; font-weight: 700; margin-bottom: 4px;">Suas matérias</h2>
               <p style="font-size: 13px; color: var(--text-secondary);">
-                Ementa enviada pelo estudante. Use o botão <strong>Ementa</strong> no topo para importar a grade da sua faculdade.
+                Envie suas aulas aqui. Cada aula vai para a disciplina certa e vira questões e flashcards.
               </p>
+            </div>
+            <div class="curriculum-hero-actions">
+              <button type="button" class="mt-btn mt-btn--primary" id="btnUniversalUpload" onclick="openGeneralUploadModal()">
+                <span class="material-symbol-font" aria-hidden="true">upload_file</span>Enviar aula
+              </button>
+              <button type="button" class="mt-btn mt-btn--outline" onclick="openSyllabusModal()">
+                <span class="material-symbol-font" aria-hidden="true">description</span>Importar ementa
+              </button>
             </div>
           </div>
 
@@ -1178,7 +1159,7 @@
             </div>
             <h3 style="font-size: 18px; margin-bottom: 6px;">Nenhuma ementa cadastrada</h3>
             <p style="max-width: 560px; margin: 0 auto 16px auto; font-size: 13.5px; color: var(--text-secondary); line-height: 1.5;">
-              Clique em <strong>Ementa</strong> no menu superior e cole o texto da grade curricular da sua faculdade para começar.
+              Toque em <strong>Importar ementa</strong>, acima, e cole o texto da grade curricular da sua faculdade para começar.
             </p>
           </div>
 
@@ -1392,6 +1373,11 @@
                 <span>Banco da Faculdade</span>
               </button>
             </div>
+            <button class="challenges-subnav-btn challenges-friends-btn" id="btnOpenClassmates" type="button" onclick="openClassmatesModal()" aria-controls="modalClassmates" title="Encontrar colegas e adicionar amigos">
+              <span class="material-symbol-font icon" aria-hidden="true">person_add</span>
+              <span>Amigos</span>
+              <span class="classmates-fab-badge" id="classmatesFabBadge" style="display:none">0</span>
+            </button>
           </div>
 
           <!-- PAINEL 1: CRIAR NOVO DESAFIO -->
@@ -1532,35 +1518,46 @@
       </div>
 
       <!-- MOBILE BOTTOM NAV (iOS & ANDROID) -->
-      <nav class="mobile-bottom-nav">
-        <button class="mobile-nav-btn active" onclick="navigateTab('home', this)" title="Início">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-          <span>Início</span>
+      <nav class="mobile-bottom-nav" aria-label="Navegação principal">
+        <button class="mobile-nav-btn active" type="button" onclick="navigateTab('home', this)" aria-label="Hoje">
+          <span class="material-symbol-font icon" aria-hidden="true">today</span>
+          <span>Hoje</span>
         </button>
-        <button class="mobile-nav-btn" onclick="navigateTab('study', this)" title="Estudo Ativo">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-          <span>Estudo</span>
+        <button class="mobile-nav-btn" type="button" onclick="navigateTab('study', this)" aria-label="Estudar">
+          <span class="material-symbol-font icon" aria-hidden="true">school</span>
+          <span>Estudar</span>
         </button>
-        <button class="mobile-nav-btn" onclick="navigateTab('curriculum', this)" title="Matérias">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <button class="mobile-nav-btn" type="button" onclick="navigateTab('curriculum', this)" aria-label="Matérias">
+          <span class="material-symbol-font icon" aria-hidden="true">menu_book</span>
           <span>Matérias</span>
         </button>
-        <button class="mobile-nav-btn" onclick="navigateTab('sce', this)" title="SCE">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
-          <span>SCE</span>
+        <button class="mobile-nav-btn" type="button" onclick="navigateTab('sce', this)" aria-label="Revisões">
+          <span class="material-symbol-font icon" aria-hidden="true">event_repeat</span>
+          <span>Revisões</span>
         </button>
-        <button class="mobile-nav-btn" onclick="navigateTab('challenges', this)" title="Desafios">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/><path d="M9.5 6.5L21 18v3h-3L6.5 9.5"/><path d="M11 5l-6 6"/><path d="M8 8l-4-4"/><path d="M5 3L3 5"/></svg>
-          <span>Desafios</span>
-        </button>
-        <button class="mobile-nav-btn" onclick="openGeneralUploadModal()" title="Upload">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="17" x2="12" y2="15"/></svg>
-          <span>Upload</span>
+        <button class="mobile-nav-btn" type="button" onclick="navigateTab('challenges', this)" aria-label="Turma">
+          <span class="material-symbol-font icon" aria-hidden="true">groups</span>
+          <span>Turma</span>
         </button>
       </nav>
 
     </main>
 
+  </div>
+
+  <!-- =========================================================
+       BUSCA GERAL (topo): matéria, aula ou função do app
+       ========================================================= -->
+  <div class="modal-overlay app-search-overlay" id="appSearchModal" onclick="closeAppSearch(event)">
+    <div class="modal-window app-search-window" role="dialog" aria-modal="true" aria-labelledby="appSearchTitle" onclick="event.stopPropagation()">
+      <h2 class="visually-hidden" id="appSearchTitle">Buscar</h2>
+      <label class="app-search-field">
+        <span class="material-symbol-font" aria-hidden="true">search</span>
+        <input type="text" enterkeyhint="search" id="appSearchInput" placeholder="Buscar matéria, aula ou função" autocomplete="off" aria-controls="appSearchResults" oninput="renderAppSearchResults(this.value)" onkeydown="handleAppSearchKey(event)">
+        <button type="button" class="app-search-close" onclick="closeAppSearch()" aria-label="Fechar busca"><span class="material-symbol-font" aria-hidden="true">close</span></button>
+      </label>
+      <div class="app-search-results" id="appSearchResults" role="listbox" aria-label="Resultados da busca"></div>
+    </div>
   </div>
 
   <!-- =========================================================
@@ -4309,7 +4306,7 @@
   <script defer src="/gamification-rules.js?v=20261006-linear-level-curve-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261201-memoria-v2"></script>
+  <script defer src="/app.min.js?v=20261201-memoria-v3"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
