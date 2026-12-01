@@ -80,6 +80,123 @@
   --mt-shadow-float: 0 12px 32px rgba(6, 34, 58, 0.14);
 }
 
+/* ===================== PONTE PARA AS TELAS ATUAIS (etapa 2) =====================
+   As telas ainda usam os nomes antigos (--bg-base, --neon, --clin-grad...).
+   Aqui esses nomes passam a apontar para a paleta nova, nos dois temas.
+   Os seletores repetem os do bloco "ESQUEMA CLÍNICO" de styles.css: como
+   este arquivo carrega depois, eles vencem pela ordem, sem !important novo.
+   Quando as telas forem trocadas para os componentes mt- (etapas 3 e 4),
+   esta ponte e as camadas antigas de styles.css saem juntas (etapa 5). */
+:root,
+:root[data-theme="dark"],
+:root[data-theme="light"] {
+  --bg-base: var(--mt-bg);
+  --bg-surface: var(--mt-surface);
+  --bg-card: var(--mt-surface);
+  --bg-elevated: var(--mt-surface-2);
+  --nav-bg: var(--mt-surface);
+  --border: var(--mt-line);
+  --text-primary: var(--mt-ink);
+  --text-secondary: var(--mt-ink-2);
+  --text-muted: var(--mt-ink-2);
+  --neon: var(--mt-brand);
+  --neon-hover: var(--mt-brand-hover);
+  --neon-green: var(--mt-ok);
+  --success: var(--mt-ok);
+  --danger: var(--mt-bad);
+  --danger-bg: var(--mt-bad-soft);
+  --danger-ink: var(--mt-bad);
+  --warning: var(--mt-warn);
+  --warning-bg: var(--mt-warn-soft);
+  --warn-ink: var(--mt-warn);
+  --cyan-ink: var(--mt-brand);
+  --ink-on-surface: var(--mt-ink);
+  --neon-glow: transparent;
+  --neon-subtle: var(--mt-brand-soft);
+  --sel-bg: var(--mt-brand-soft);
+  --sel-bg-hover: var(--mt-brand-soft);
+  --border-accent: var(--mt-brand);
+  /* degradê vira cor sólida: o botão principal é a única coisa azul cheia */
+  --clin-grad: linear-gradient(var(--mt-brand), var(--mt-brand));
+  --clin-grad-hover: linear-gradient(var(--mt-brand-hover), var(--mt-brand-hover));
+  --clin-shadow: none;
+  --light-card-bg: var(--mt-surface);
+  --light-field-bg: var(--mt-surface);
+  --light-shadow: none;
+  --notice-bg: var(--mt-surface);
+  --notice-ink: var(--mt-ink);
+  --notice-muted: var(--mt-ink-2);
+  --notice-faint: var(--mt-ink-2);
+  --notice-border: var(--mt-line);
+  --notice-track: var(--mt-line);
+  --notice-bar: linear-gradient(90deg, var(--mt-brand), var(--mt-brand));
+  --notice-shadow: var(--mt-shadow-float);
+  --code-bg: var(--mt-surface-2);
+  --code-ink: var(--mt-ink);
+  --soft-track: var(--mt-line);
+  --soft-border: var(--mt-line);
+  --field-dim-bg: var(--mt-surface-2);
+}
+/* Trios RGB para os rgba(var(--x), alfa) espalhados pelo app:
+   --accent-rgb = cor de ação, --mt-surface-rgb = cartão, --mt-shade-rgb = sombra e véu */
+:root, :root[data-theme="dark"] { --accent-rgb: 127, 166, 255; --mt-surface-rgb: 20, 31, 45; --mt-shade-rgb: 2, 6, 12; }
+:root[data-theme="light"] { --accent-rgb: 7, 40, 155; --mt-surface-rgb: 255, 255, 255; --mt-shade-rgb: 6, 34, 58; }
+
+/* Abertura do app (PWA) e telas de sessão: fundo da paleta nova */
+html:root[data-theme] :is(.pwa-boot-splash) { background: var(--mt-bg); color: var(--mt-ink); }
+
+/* Texto: Inter no corpo; Sora em títulos, botões, menus e abas */
+body { font-family: var(--mt-font-text); }
+html:root :is(h1, h2, h3, h4, h5, h6, button, .btn-primary-action, .btn-outline-action, .nav-link, .sidebar-submenu-item, .mobile-nav-item, .topbar-title, .brand-text h1, .challenges-subnav-btn, .study-mode-btn, .mode-btn, .pill-chip, .dropdown-menu-item) {
+  font-family: var(--mt-font-display);
+}
+html:root :is(h1, h2, h3, h4) { letter-spacing: -0.01em; }
+
+/* "Letras sempre pretas no Dia" vira a tinta da paleta nova */
+html:root[data-theme="light"] :is(h1, h2, h3, h4, h5, p, label, li, td, th) { color: var(--mt-ink); }
+html:root[data-theme="light"] :is(a, .btn-outline-action, .btn-link, .text-link) { color: var(--mt-ink); }
+
+/* Topo do Início: cartão liso, sem o degradê de fundo */
+html:root[data-theme="light"] :is(.home-hero, .home-hero-card),
+html:root[data-theme="dark"] :is(.home-hero, .home-hero-card) {
+  background: var(--mt-surface) !important; /* vence o !important do bloco antigo, que sai na etapa 5 */
+}
+
+/* Cartões e faixas: superfície lisa com borda fina, sem degradê decorativo.
+   Animações de conquista (nível, recompensa) continuam com o brilho delas. */
+html:root[data-theme] :is(.home-hub-card, .home-hub-card.featured, .home-onboarding-panel, .chat-report-pdf-card, .chat-booklet-card, .exam-planner-card, .waze-banner) {
+  background: var(--mt-surface);
+  border-color: var(--mt-line);
+  box-shadow: none;
+}
+html:root[data-theme] .home-hub-card.curated { background: var(--mt-surface); border-color: var(--mt-warn); }
+html:root[data-theme] :is(.home-step-badge, .classmate-avatar, .gemini-sparkle-emblem) {
+  background: var(--mt-brand);
+  color: var(--mt-on-brand);
+  box-shadow: none;
+}
+html:root[data-theme] .commentary-pearl { background: var(--mt-warn-soft); }
+html:root[data-theme] :is(.stepper-progress-bar-fill, .semester-rename-progress-fill, .challenge-progress-fill, .home-goal-track > i, .gamification-frame-family-bar > i, #budgetCapProgressBar) {
+  background: var(--mt-brand);
+}
+html:root[data-theme] .gemini-hero-greeting {
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  color: var(--mt-brand);
+}
+html:root[data-theme] { --neon-cyan: var(--mt-brand); }
+
+/* Logo C: quadrado azul com o M branco */
+html:root[data-theme] :is(.brand-logo, .topbar-home-brand-btn, .auth-logo-badge, .auth-session-mark, .pwa-boot-mark) {
+  background: var(--mt-brand);
+  border-color: transparent;
+  color: var(--mt-on-brand);
+  box-shadow: none;
+}
+html:root[data-theme] :is(.brand-logo, .topbar-home-brand-btn, .auth-logo-badge, .auth-session-mark, .pwa-boot-mark) .icon {
+  stroke: currentColor !important;
+}
+
 /* ===================== COMPONENTES ===================== */
 
 .mt-eyebrow {

@@ -63,8 +63,25 @@ console.log('  [PASS] Contraste AA em todos os pares de texto, Dia e Noite');
 assert(!/class="[^"]*\bmt-/.test(index), 'index.html ainda não deve usar classes mt- (etapa 1)');
 assert(!/['"` ]mt-(btn|card|chip|seg|row|option|nav-item|bottom-nav|input|field|icontile|title|eyebrow|logo|link|progress)\b/.test(app), 'app.js ainda não deve usar classes mt- (etapa 1)');
 assert(!/^\s*(html|body|:root|\*|[a-z]+)\s*[,{]/m.test(components), 'componentes não devem estilizar elementos soltos (só classes mt-)');
-assert(index.includes('/design-system.css?v=20261201-design-v1') && sw.includes('/design-system.css?v=20261201-design-v1'), 'o arquivo novo entra no app e no cache do PWA');
+assert(index.includes('/design-system.css?v=20261201-nova-interface-v1') && sw.includes('/design-system.css?v=20261201-nova-interface-v1'), 'o arquivo novo entra no app e no cache do PWA');
 console.log('  [PASS] Arquivo carregado sem afetar as telas atuais');
+
+// --- etapa 2: as telas atuais usam a paleta nova pela ponte ---
+const styles = fs.readFileSync(path.join(webDir, 'styles.css'), 'utf8');
+const bridge = css.slice(css.indexOf('PONTE PARA AS TELAS ATUAIS'), css.indexOf('/* ===================== COMPONENTES'));
+for (const [legacy, token] of [['--bg-base', '--mt-bg'], ['--bg-card', '--mt-surface'], ['--neon', '--mt-brand'], ['--text-primary', '--mt-ink'], ['--border', '--mt-line']]) {
+  assert(bridge.includes(`${legacy}: var(${token})`), `${legacy} deve apontar para ${token}`);
+}
+assert(/--clin-grad: linear-gradient\(var\(--mt-brand\), var\(--mt-brand\)\)/.test(bridge), 'o degradê vira cor sólida');
+assert(!/color: #FFFFFF !important;/.test(styles.slice(styles.indexOf('ESQUEMA CLÍNICO (DIA E NOITE)'))), 'texto sobre o botão principal usa --mt-on-brand (legível no Noite)');
+assert(!/rgba\(0, 229, 255,/.test(styles + index + app), 'o ciano antigo não deve sobrar como cor fixa');
+assert(!/Plus Jakarta/.test(styles + index), 'a fonte antiga sai');
+assert(index.includes('family=Sora') && index.includes('family=Inter'), 'Sora e Inter carregadas');
+assert(index.includes('M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4') && !index.includes('M22 12h-4l-3 9L9 3l-3 9H2'), 'o logo C substitui o traçado de ECG');
+assert(index.includes('apple-touch-icon" sizes="180x180" href="/icons/medtutor-icon-180.png'), 'iPhone usa o PNG de 180 px');
+const manifest = JSON.parse(fs.readFileSync(path.join(webDir, 'manifest.webmanifest'), 'utf8'));
+assert(manifest.icons.some(i => i.sizes === '512x512' && i.type === 'image/png'), 'Android usa o PNG de 512 px');
+console.log('  [PASS] Telas atuais ligadas à paleta, fontes e logo novos');
 
 // --- logo C: vetor puro, sem fonte, sem deformar ---
 const icons = path.join(webDir, 'icons');

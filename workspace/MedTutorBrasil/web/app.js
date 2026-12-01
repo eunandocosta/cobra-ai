@@ -1024,7 +1024,7 @@
             badge.style.color = 'var(--neon)';
           } else {
             badge.textContent = '🟢 Modo Local (Anti-F5 Ativo)';
-            badge.style.background = 'rgba(0, 229, 255, 0.15)';
+            badge.style.background = 'rgba(var(--accent-rgb, 0, 229, 255), 0.15)';
             badge.style.color = 'var(--cyan-ink, #00e5ff)';
           }
         }
@@ -5850,7 +5850,7 @@
         try {
           const registration = await navigator.serviceWorker?.getRegistration?.();
           if (registration?.showNotification) {
-            await registration.showNotification(title, { body, icon: '/icons/medtutor-icon.svg?v=20261005-ecg-v1', tag: 'medtutor-daily-reminder' });
+            await registration.showNotification(title, { body, icon: '/icons/medtutor-icon-v2.svg?v=20261201-logo-c-v1', tag: 'medtutor-daily-reminder' });
             return;
           }
           new Notification(title, { body, tag: 'medtutor-daily-reminder' });
@@ -10886,7 +10886,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         overlay = document.createElement('div');
         overlay.id = 'studyGenerationOverlay';
         overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:var(--notice-overlay, rgba(4,12,24,.72));backdrop-filter:blur(4px);';
-        overlay.innerHTML = `<div role="status" aria-live="polite" style="width:min(420px,calc(100vw - 40px));padding:26px;border:1px solid var(--notice-border, rgba(0,229,255,.38));border-radius:16px;background:var(--notice-bg, #101b2d);color:var(--notice-ink, #f4f8ff);box-shadow:var(--notice-shadow, 0 20px 70px rgba(0,0,0,.4));text-align:center;"><div class="loader-spinner" style="width:36px;height:36px;margin:0 auto 16px;border:3px solid var(--notice-spinner-track, rgba(255,255,255,.22));border-top-color:var(--cyan-ink, #00e5ff);border-radius:50%;animation:spin .8s linear infinite;"></div><strong id="studyGenerationTitle">Preparando…</strong><p id="studyGenerationDetail" style="margin:9px 0 8px;color:var(--notice-muted, #b8c6dc);font-size:13px;"></p><small id="studyGenerationElapsed" style="display:block;margin-bottom:14px;color:var(--notice-faint, #8292aa);font-size:11px;">Tempo decorrido: 0 s</small><div style="height:7px;background:var(--notice-track, #26354d);border-radius:8px;overflow:hidden;"><div id="studyGenerationProgressBar" style="height:100%;width:0;background:var(--notice-bar, linear-gradient(90deg,#00e5ff,#00ff9d));transition:width .25s ease;"></div></div><div id="studyGenerationActions" style="display:none;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:16px;"><button id="studyGenerationActionPrimary" type="button" style="padding:9px 14px;border:1px solid var(--cyan-ink, #00e5ff);border-radius:8px;background:var(--notice-btn-bg, #10283a);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button><button id="studyGenerationActionSecondary" type="button" style="padding:9px 14px;border:1px solid var(--notice-btn2-border, #52657a);border-radius:8px;background:var(--notice-btn2-bg, #172131);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button></div></div>`;
+        overlay.innerHTML = `<div role="status" aria-live="polite" style="width:min(420px,calc(100vw - 40px));padding:26px;border:1px solid var(--notice-border, rgba(var(--accent-rgb,0,229,255),.38));border-radius:16px;background:var(--notice-bg, #101b2d);color:var(--notice-ink, #f4f8ff);box-shadow:var(--notice-shadow, 0 20px 70px rgba(0,0,0,.4));text-align:center;"><div class="loader-spinner" style="width:36px;height:36px;margin:0 auto 16px;border:3px solid var(--notice-spinner-track, rgba(255,255,255,.22));border-top-color:var(--cyan-ink, #00e5ff);border-radius:50%;animation:spin .8s linear infinite;"></div><strong id="studyGenerationTitle">Preparando…</strong><p id="studyGenerationDetail" style="margin:9px 0 8px;color:var(--notice-muted, #b8c6dc);font-size:13px;"></p><small id="studyGenerationElapsed" style="display:block;margin-bottom:14px;color:var(--notice-faint, #8292aa);font-size:11px;">Tempo decorrido: 0 s</small><div style="height:7px;background:var(--notice-track, #26354d);border-radius:8px;overflow:hidden;"><div id="studyGenerationProgressBar" style="height:100%;width:0;background:var(--notice-bar, linear-gradient(90deg,#00e5ff,#00ff9d));transition:width .25s ease;"></div></div><div id="studyGenerationActions" style="display:none;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:16px;"><button id="studyGenerationActionPrimary" type="button" style="padding:9px 14px;border:1px solid var(--cyan-ink, #00e5ff);border-radius:8px;background:var(--notice-btn-bg, #10283a);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button><button id="studyGenerationActionSecondary" type="button" style="padding:9px 14px;border:1px solid var(--notice-btn2-border, #52657a);border-radius:8px;background:var(--notice-btn2-bg, #172131);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button></div></div>`;
         document.body.appendChild(overlay);
         studyProcessingTimer = window.setInterval(() => {
           const elapsed = document.getElementById('studyGenerationElapsed');
@@ -13041,7 +13041,7 @@ Respeite rigorosamente estas preferências sem que o estudante precise repeti-la
             <div style="margin-top: 8px; font-size: 11px; display: flex; flex-direction: column; gap: 4px;">
               <span style="font-weight: 700; color: var(--text-muted); font-size: 10.5px;">Artigos recomendados para aprofundamento:</span>
               ${articles.slice(0, 3).map((art, idx) => `
-                <a href="${art.url}" target="_blank" rel="noopener noreferrer" style="color: var(--neon); text-decoration: none; display: flex; align-items: flex-start; gap: 5px; line-height: 1.35; padding: 3px 6px; background: rgba(0, 229, 255, 0.05); border-radius: 4px; border: 1px solid rgba(0, 229, 255, 0.15);">
+                <a href="${art.url}" target="_blank" rel="noopener noreferrer" style="color: var(--neon); text-decoration: none; display: flex; align-items: flex-start; gap: 5px; line-height: 1.35; padding: 3px 6px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.05); border-radius: 4px; border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.15);">
                   <span>📄 [${idx + 1}]</span>
                   <span><strong>${escapeHtml(art.title)}</strong> <em style="color: var(--text-secondary);">(${escapeHtml(art.journalTitle || 'Indexado')} ${art.pubYear || ''})</em> ↗</span>
                 </a>
@@ -13727,7 +13727,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             <!-- SEÇÃO: EXPLICAÇÃO DIDÁTICA E DESDOBRAMENTO COMPLETO DO CONTEÚDO DOS MATERIAIS -->
             <div class="academic-section">
               <h2>Explicação Didática Aprofundada & Desdobramento dos Conteúdos da Aula</h2>
-              <div class="academic-material-unpacked" style="background: rgba(0, 229, 255, 0.03); border-left: 4px solid var(--neon-cyan, #00e5ff); padding: 18px 24px; border-radius: 0 10px 10px 0; margin-bottom: 24px; font-size: 14px; line-height: 1.75; color: #1e293b;">
+              <div class="academic-material-unpacked" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.03); border-left: 4px solid var(--neon-cyan, #00e5ff); padding: 18px 24px; border-radius: 0 10px 10px 0; margin-bottom: 24px; font-size: 14px; line-height: 1.75; color: #1e293b;">
                 ${(typeof formatAITextToHTML === 'function') ? formatAITextToHTML(normalizeMaterialMarkdownForReport(materialContent)) : escapeHtml(normalizeMaterialMarkdownForReport(materialContent)).replace(/\n/g, '<br>')}
               </div>
             </div>
@@ -15012,7 +15012,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             <!-- SEÇÃO 2: CONTEÚDO INTEGRAL DESDOBRADO DA AULA -->
             <div class="academic-section">
               <h2>2. Explicação Didática Aprofundada & Desdobramento dos Conteúdos da Aula</h2>
-              <div class="academic-material-unpacked" style="background: rgba(0, 229, 255, 0.03); border-left: 4px solid var(--neon-cyan, #00e5ff); padding: 18px 24px; border-radius: 0 10px 10px 0; margin-bottom: 24px; font-size: 14px; line-height: 1.75; color: #1e293b;">
+              <div class="academic-material-unpacked" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.03); border-left: 4px solid var(--neon-cyan, #00e5ff); padding: 18px 24px; border-radius: 0 10px 10px 0; margin-bottom: 24px; font-size: 14px; line-height: 1.75; color: #1e293b;">
                 ${(typeof formatAITextToHTML === 'function') ? formatAITextToHTML(normalizeMaterialMarkdownForReport(materialContent)) : escapeHtml(normalizeMaterialMarkdownForReport(materialContent)).replace(/\n/g, '<br>')}
               </div>
             </div>
@@ -16972,12 +16972,12 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
       const descIndexHtml = descIndex ? `
           <!-- ÍNDICE DESCRITIVO DA AULA -->
-          <div class="doc-descriptive-index-box" style="margin: 12px 0 16px 0; background: rgba(0, 229, 255, 0.04); border: 1px solid rgba(0, 229, 255, 0.25); border-radius: 12px; padding: 14px 16px;">
+          <div class="doc-descriptive-index-box" style="margin: 12px 0 16px 0; background: rgba(var(--accent-rgb, 0, 229, 255), 0.04); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 12px; padding: 14px 16px;">
             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
               <span style="font-size: 11px; font-weight: 700; color: var(--neon); text-transform: uppercase; letter-spacing: 0.4px; display: flex; align-items: center; gap: 6px;">
                 <span>📑</span> Índice Descritivo do Material Analisado
               </span>
-              <span style="font-size: 10px; font-weight: 700; color: var(--neon); background: rgba(0, 229, 255, 0.15); padding: 2px 7px; border-radius: 6px;">
+              <span style="font-size: 10px; font-weight: 700; color: var(--neon); background: rgba(var(--accent-rgb, 0, 229, 255), 0.15); padding: 2px 7px; border-radius: 6px;">
                 ${descIndex.sections.length} Eixos Temáticos
               </span>
             </div>
@@ -17002,7 +17002,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
               <div style="display: flex; flex-wrap: wrap; gap: 5px; align-items: center; border-top: 1px solid var(--soft-border, rgba(255,255,255,0.06)); padding-top: 8px;">
                 <span style="font-size: 10px; color: var(--text-muted); font-weight: 700;">Termos & Entidades Clínicas:</span>
                 ${descIndex.keyConcepts.map(c => `
-                  <span style="font-size: 9.5px; font-weight: 600; color: var(--neon); background: rgba(0, 229, 255, 0.1); border: 1px solid rgba(0, 229, 255, 0.2); padding: 2px 6px; border-radius: 4px;">
+                  <span style="font-size: 9.5px; font-weight: 600; color: var(--neon); background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.2); padding: 2px 6px; border-radius: 4px;">
                     ${escapeHtml(c)}
                   </span>
                 `).join('')}
@@ -17350,7 +17350,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           ${status ? `<div style="font-size: 10.5px; color: var(--text-secondary);">${safe(status)}</div>` : ''}
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px;">
             <!-- Quantidade Recomendada -->
-            <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.25)); border: 1px solid rgba(0, 229, 255, 0.2); border-left: 3px solid var(--neon); border-radius: 8px; padding: 8px 10px;">
+            <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.25)); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.2); border-left: 3px solid var(--neon); border-radius: 8px; padding: 8px 10px;">
               <div style="font-size: 10px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">
                 🎯 Quantidade Recomendada:
               </div>
@@ -17831,8 +17831,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
       if (statsEl) statsEl.textContent = '⏳ Carregando...';
       if (alertEl) {
-        alertEl.style.background = 'rgba(0, 229, 255, 0.08)';
-        alertEl.style.borderColor = 'rgba(0, 229, 255, 0.3)';
+        alertEl.style.background = 'rgba(var(--accent-rgb, 0, 229, 255), 0.08)';
+        alertEl.style.borderColor = 'rgba(var(--accent-rgb, 0, 229, 255), 0.3)';
         alertEl.innerHTML = `⏳ <strong>Consultando o Cloud Firestore:</strong> Recuperando texto original autêntico armazenado na nuvem...`;
       }
       if (textareaEl) {
@@ -20151,14 +20151,14 @@ Retorne EXCLUSIVAMENTE um JSON:
                   Público Geral
                 </span>
               `}
-              <span style="font-size: 10px; font-weight: 700; background: rgba(0, 229, 255, 0.12); color: var(--neon); border: 1px solid rgba(0, 229, 255, 0.3); padding: 2px 6px; border-radius: 4px;">
+              <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); padding: 2px 6px; border-radius: 4px;">
                 ${styleLabel}
               </span>
               <span style="font-size: 10px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;">
                 ${diffLabel}
               </span>
               ${['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
-                <span style="font-size: 10px; font-weight: 700; background: rgba(0, 229, 255, 0.10); color: var(--neon); border: 1px solid rgba(0, 229, 255, 0.28); padding: 2px 6px; border-radius: 4px;">
+                <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px;">
                   ${{ base: 'Base', reconhecimento: 'Reconhecimento', tratamento: 'Tratamento' }[item.learningAxis || item.eixo_aprendizagem]}
                 </span>
               ` : ''}
@@ -20595,7 +20595,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           <div style="margin-top: 8px; display: flex; flex-direction: column; gap: 4px;">
             <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">Artigos indexados recomendados:</span>
             ${item.evidence.articles.slice(0, 2).map((art, aIdx) => `
-              <a href="${art.url}" target="_blank" rel="noopener noreferrer" style="color: var(--neon); font-size: 11px; text-decoration: none; display: flex; align-items: flex-start; gap: 5px; line-height: 1.35; padding: 3px 6px; background: rgba(0, 229, 255, 0.05); border-radius: 4px; border: 1px solid rgba(0, 229, 255, 0.15);">
+              <a href="${art.url}" target="_blank" rel="noopener noreferrer" style="color: var(--neon); font-size: 11px; text-decoration: none; display: flex; align-items: flex-start; gap: 5px; line-height: 1.35; padding: 3px 6px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.05); border-radius: 4px; border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.15);">
                 <span>📄 [${aIdx + 1}]</span>
                 <span><strong>${escapeHtml(art.title)}</strong> <em style="color: var(--text-secondary);">(${escapeHtml(art.journalTitle || 'Indexado')} ${art.pubYear || ''})</em> ↗</span>
               </a>
@@ -20642,7 +20642,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           </div>` : (isCorrect ? '' : '<div class="commentary-distractors"><div class="commentary-title">🔴 Análise dos Distratores</div><p>Não há justificativas específicas disponíveis para as alternativas desta questão.</p></div>')}
 
           <!-- 4. Evidências Científicas & Bases Indexadas -->
-          <div class="commentary-evidence" style="margin-top: 10px; padding: 10px 12px; background: rgba(0, 229, 255, 0.04); border: 1px dashed rgba(0, 229, 255, 0.25); border-radius: 8px;">
+          <div class="commentary-evidence" style="margin-top: 10px; padding: 10px 12px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.04); border: 1px dashed rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 8px;">
             <div style="font-size: 11px; font-weight: 700; color: var(--text-secondary); margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px;">
               <span style="display: flex; align-items: center; gap: 5px;">
                 <span>📚</span> <strong>Evidências Científicas Indexadas & Leituras Complementares:</strong>
@@ -22095,7 +22095,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         <div style="margin-bottom: 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
             <div>
-              <span style="font-size: 10px; font-weight: 700; color: var(--neon); background: rgba(0, 229, 255, 0.12); padding: 2px 6px; border-radius: 4px;">MATÉRIA AUDITADA</span>
+              <span style="font-size: 10px; font-weight: 700; color: var(--neon); background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); padding: 2px 6px; border-radius: 4px;">MATÉRIA AUDITADA</span>
               <h3 style="font-size: 16px; margin: 4px 0 0 0;">${targetSubject}</h3>
             </div>
             ${pairs.length > 0 ? `
@@ -24352,7 +24352,7 @@ DIRETRIZES CIRÚRGICAS:
       if (indexTagsEl) {
         if (descriptiveIndex.keyConcepts && descriptiveIndex.keyConcepts.length > 0) {
           indexTagsEl.innerHTML = descriptiveIndex.keyConcepts.map(c => `
-            <span style="background: rgba(0, 229, 255, 0.12); color: var(--neon); border: 1px solid rgba(0, 229, 255, 0.25); border-radius: 6px; padding: 2px 7px; font-size: 10px; font-weight: 600;">
+            <span style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 6px; padding: 2px 7px; font-size: 10px; font-weight: 600;">
               ${escapeHtml(c)}
             </span>
           `).join('');
@@ -26670,7 +26670,7 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
               
               <div class="drive-file-text">
                 <span class="drive-file-name" title="${file.name}">
-                  ${file.folderPath && file.folderPath !== '/' ? `<span style="background: rgba(0, 229, 255, 0.12); color: var(--neon); border: 1px solid rgba(0, 229, 255, 0.3); font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-right: 6px; font-weight: 600; display: inline-block;">📁 ${file.folderPath}</span>` : ''}
+                  ${file.folderPath && file.folderPath !== '/' ? `<span style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-right: 6px; font-weight: 600; display: inline-block;">📁 ${file.folderPath}</span>` : ''}
                   ${file.name} 
                   <strong style="color: var(--text-muted); font-size: 11px;">(${file.sizeStr} • ${file.disease || file.date})</strong>
                 </span>
@@ -29535,7 +29535,7 @@ ${rawText}`;
         if (topics.length > 0) {
           topics.forEach(t => {
             const chip = document.createElement('span');
-            chip.style.cssText = 'font-size: 10px; background: rgba(0, 229, 255, 0.1); color: var(--neon); padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(0, 229, 255, 0.2);';
+            chip.style.cssText = 'font-size: 10px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); color: var(--neon); padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.2);';
             chip.textContent = t;
             topicsList.appendChild(chip);
           });
@@ -29599,7 +29599,7 @@ ${rawText}`;
             <div class="learning-step-card ${isQO ? 'questions-only-item' : ''}" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: var(--bg-surface); ${borderStyle} border-radius: 10px; gap: 10px; flex-wrap: wrap; transition: all 0.2s ease;">
               <div style="display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 150px;">
                 ${selectionBox}
-                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 8px; background: rgba(0, 229, 255, 0.1); border: 1px solid rgba(0, 229, 255, 0.25); color: var(--neon); font-weight: 800; font-size: 13px; flex-shrink: 0;" title="Etapa ${step} de ${total} na sequência pedagógica">
+                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 8px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); color: var(--neon); font-weight: 800; font-size: 13px; flex-shrink: 0;" title="Etapa ${step} de ${total} na sequência pedagógica">
                   ${step}
                 </div>
                 <div style="flex: 1; min-width: 0;">
@@ -29805,7 +29805,7 @@ ${rawText}`;
           });
 
           let cycleColor = 'var(--neon)';
-          let cycleBg = 'rgba(0, 229, 255, 0.12)';
+          let cycleBg = 'rgba(var(--accent-rgb, 0, 229, 255), 0.12)';
           if (selectedCat.cycle === 'clinico') {
             cycleColor = 'var(--neon-green, #00ff66)';
             cycleBg = 'rgba(var(--accent-rgb, 0, 255, 102), 0.12)';
@@ -35891,7 +35891,7 @@ ${textSample}
               >${fileIconHtml} ${escapeHtml(file.name)}</span>
             </div>
             <div style="display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 11px; flex-wrap: wrap;">
-              ${file.folderPath && file.folderPath !== '/' ? `<span style="background: rgba(0, 229, 255, 0.12); color: var(--neon); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 600;">📁 ${escapeHtml(file.folderPath)}</span>` : ''}
+              ${file.folderPath && file.folderPath !== '/' ? `<span style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 600;">📁 ${escapeHtml(file.folderPath)}</span>` : ''}
               ${file.compressionStats ? `<span style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.12); color: var(--neon, #00FF66); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.25); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700;" title="Arquivo otimizado: de ${file.compressionStats.originalSizeMB.toFixed(1)}MB para ${file.compressionStats.compressedSizeKB}KB">⚡ -${file.compressionStats.reductionPercent}% (WebP+MD)</span>` : ''}
               ${file.learningOrder ? `<span style="background: rgba(100, 108, 255, 0.15); color: var(--model-ink, #8c9eff); border: 1px solid rgba(140, 158, 255, 0.3); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700;" title="${escapeHtml(file.pedagogicalRationale || file.pedagogicalPhaseName || '')}">${file.pedagogicalIcon || '🎯'} Passo ${file.learningOrder} • ${escapeHtml(file.pedagogicalPhaseName || '')}</span>` : ''}
               ${isQuestionsOnly
