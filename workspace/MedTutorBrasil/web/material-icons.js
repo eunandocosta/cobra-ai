@@ -23,7 +23,7 @@
     ['⏭️', 'skip_next'], ['🤖', 'smart_toy'], ['🌐', 'public'], ['📢', 'campaign'], ['✉️', 'mail'],
     ['🏅', 'military_tech'], ['↔', 'swap_horiz'], ['🌙', 'dark_mode'], ['🩻', 'radiology'], ['🫀', 'cardiology'],
     ['📍', 'location_on'], ['📎', 'attach_file'], ['❓', 'help'], ['➡️', 'arrow_forward'], ['👁️', 'visibility'],
-    ['✕', 'close'], ['→', 'arrow_forward'], ['←', 'arrow_back']
+    ['✕', 'close'], ['→', 'arrow_forward'], ['←', 'arrow_back'], ['📈', 'monitoring']
   ]).entries()].sort((a, b) => b[0].length - a[0].length);
 
   const iconUiSelector = [
@@ -31,6 +31,8 @@
     '.pill', '[class*="-pill"]', '.toast-popup', '.toast', '.empty-state-icon', '.empty-state-notice',
     '.finish-badge', '.modal-head', '.waze-title', '.topbar-title', '.reading-doc-badge', '.learning-step-pill',
     '.support-modal-icon', '.auth-session-mark', '.level-up-heading', '.gamification-level-mark', 'label',
+    '.home-metric-icon', '.home-onboarding-kicker', '.home-step-action-link', '.home-hub-card-icon', '.hint-icon',
+    '.gemini-card-icon', '.study-focus-pill', '.resource-badge-tag', '.home-meta-kicker', '.home-goal-kicker',
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6'
   ].join(',');
   const contentSelectors = [
@@ -60,7 +62,7 @@
   ];
 
   function shouldPreserveSvg(svg) {
-    return Boolean(svg.closest('.profile-frame-svg, .brand-logo, .brand-mark, .cta-mark, .footer-brand, .auth-logo-badge, .pwa-boot-mark, .google-icon, .sidebar-toggle-icon, .topbar-utility-icon, .chat-message, .chat-response, .message-content, .report-content, .report-preview, .report-body, .flashcard-question, .flashcard-answer, .quiz-question, .quiz-explanation, .study-material-content'));
+    return Boolean(svg.closest('.profile-frame-svg, .brand-logo, .topbar-home-brand-btn, .auth-session-mark, .brand-mark, .cta-mark, .footer-brand, .auth-logo-badge, .pwa-boot-mark, .google-icon, .sidebar-toggle-icon, .topbar-utility-icon, .chat-message, .chat-response, .message-content, .report-content, .report-preview, .report-body, .flashcard-question, .flashcard-answer, .quiz-question, .quiz-explanation, .study-material-content'));
   }
 
   function inferIconName(element) {

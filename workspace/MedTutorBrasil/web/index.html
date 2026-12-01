@@ -7,19 +7,19 @@
     try { var t = localStorage.getItem('medtutor_theme'); if (t !== 'light' && t !== 'dark') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#1C6DB5">
+  <meta name="theme-color" content="#07289B">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="MedTutor">
   <title>MedTutor Brasil - Assistente Inteligente para Medicina</title>
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/icons/medtutor-icon.svg?v=20261005-ecg-v1" type="image/svg+xml">
-  <link rel="shortcut icon" href="/icons/medtutor-icon.svg?v=20261005-ecg-v1" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/icons/medtutor-icon.svg?v=20261005-ecg-v1">
+  <link rel="icon" href="/icons/medtutor-icon-v2.svg?v=20261201-logo-c-v1" type="image/svg+xml">
+  <link rel="shortcut icon" href="/icons/medtutor-icon-v2.svg?v=20261201-logo-c-v1" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/medtutor-icon-180.png?v=20261201-logo-c-v1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=account_balance,add,analytics,arrow_back,arrow_forward,assignment,attach_file,auto_awesome,balance,biotech,bolt,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,chat,chat_bubble,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_sync,content_copy,dark_mode,delete,description,difference,edit,edit_note,emergency,emoji_events,event,expand_more,explore,favorite,flag,folder,folder_copy,folder_open,genetics,gps_fixed,groups,help,hourglass_top,image,info,inventory_2,key,library_books,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,photo_camera,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,rocket_launch,save,school,science,search,settings,shield,skip_next,smart_toy,south_east,sports_martial_arts,square,star,style,support_agent,swap_horiz,sync,thumb_down,thumb_up,timer,touch_app,tune,upload_file,visibility,warning,waving_hand&display=block" rel="stylesheet">
   <link rel="stylesheet" href="/material-icons.css?v=20261005-material-symbols-v3">
   <!-- PDF.js da Mozilla para descompressão e extração de texto fiel de arquivos PDF da Ementa -->
@@ -32,8 +32,8 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <!-- Contingência de Storage para imagens de materiais; a chave é publicável. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261129-erro-422-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261201-design-v1">
+  <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261201-nova-interface-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -91,7 +91,7 @@
 <body class="route-resolving" data-route="resolving">
 
   <div class="pwa-boot-splash" id="pwaBootSplash" aria-hidden="true">
-    <div class="pwa-boot-mark" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div>
+    <div class="pwa-boot-mark" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/></svg></div>
     <strong>MedTutor Brasil</strong>
     <span>Preparando seu espaço de estudo</span>
   </div>
@@ -102,7 +102,7 @@
     <aside class="sidebar" id="appSidebar">
       <div class="brand">
         <a class="brand-logo" href="#home" onclick="navigateTab('home'); return false;" aria-label="Ir para a tela inicial do MedTutor" title="Início • O que quer fazer hoje?">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/></svg>
         </a>
         <div class="brand-text" onclick="navigateTab('home')" style="cursor: pointer;" title="Ir para a tela inicial">
           <h1>MedTutor Brasil</h1>
@@ -180,7 +180,7 @@
       <!-- Topbar -->
       <header class="topbar">
         <button class="topbar-home-brand-btn" type="button" onclick="navigateTab('home')" title="Início • O que você quer fazer hoje?" aria-label="Início do MedTutor">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/></svg>
         </button>
         <div class="topbar-title" id="currentViewTitle" title="Início • O que você quer fazer hoje?">
           <span class="topbar-title-full">Início • O que você quer fazer hoje?</span><span class="topbar-title-short">Início</span>
@@ -324,7 +324,7 @@
               <!-- MÉTRICAS RÁPIDAS DO DIA -->
               <div class="home-quick-metrics-grid">
                 <div class="home-metric-card" onclick="navigateTab('flashcards')" title="Ir para revisões de hoje">
-                  <div class="home-metric-icon due">🟠</div>
+                  <div class="home-metric-icon due">📅</div>
                   <div class="home-metric-info">
                     <span class="home-metric-label">Revisões de Hoje</span>
                     <strong class="home-metric-val" id="homeMetricDueCount">0 cards</strong>
@@ -760,7 +760,7 @@
                 <button class="btn-outline-action study-secondary-action" id="fcPrintFlashcardsBtn" onclick="openFlashcardPrintModal()" title="Imprimir os flashcards desta matéria com linhas pautadas para resposta escrita" style="font-weight: 700;">
                   🖨️ Imprimir Flashcards
                 </button>
-                <button class="btn-outline-action" id="fcUploadMaterialBtn" onclick="openImportStudyMaterialModal('flashcards')" title="Fazer upload de apostila ou material didático para transformar em Flashcards e Quizzes com IA" style="font-weight: 700; border-color: rgba(0, 229, 255, 0.45); color: var(--neon);">
+                <button class="btn-outline-action" id="fcUploadMaterialBtn" onclick="openImportStudyMaterialModal('flashcards')" title="Fazer upload de apostila ou material didático para transformar em Flashcards e Quizzes com IA" style="font-weight: 700; border-color: rgba(var(--accent-rgb, 0, 229, 255), 0.45); color: var(--neon);">
                   📤 Upload de Material
                 </button>
 
@@ -821,7 +821,7 @@
              <!-- BARRA DE STATUS DA FILA SRS (SUPERMEMO SM-2 / ANKI) -->
              <div class="srs-deck-status-bar" style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 8px 14px; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
                <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                 <span id="srsBadgeNew" style="background: rgba(0, 229, 255, 0.12); color: var(--neon); border: 1px solid rgba(0, 229, 255, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">
+                 <span id="srsBadgeNew" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">
                    🔵 Não feitos: 0
                  </span>
                  <span id="srsBadgeDue" style="background: rgba(255, 153, 0, 0.12); color: var(--warn-ink, #ff9900); border: 1px solid rgba(255, 153, 0, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">
@@ -854,7 +854,7 @@
                        <span class="resource-badge-tag partner" id="fcCuratedBadge" style="display: none;">🏛️ Curadoria</span>
                        <button type="button" class="btn-outline-action btn-curate-inline" id="fcCurateToggleBtn" onclick="toggleCurrentCardCuration()" title="Selecionar ou remover este card da Curadoria da Instituição" style="display: none; padding: 2px 7px; font-size: 10px;">🏛️ Salvar na Curadoria</button>
                        <span id="fcDifficultyBadge" style="display: none; font-size: 10px; background: var(--bg-surface); color: var(--text-secondary); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px; font-weight: 700;"></span>
-                       <span id="fcLearningAxisBadge" style="display: none; font-size: 10px; background: rgba(0, 229, 255, 0.10); color: var(--neon); border: 1px solid rgba(0, 229, 255, 0.28); padding: 2px 6px; border-radius: 4px; font-weight: 700;"></span>
+                       <span id="fcLearningAxisBadge" style="display: none; font-size: 10px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px; font-weight: 700;"></span>
                        <span id="fcMaterialInspirationBadge" style="display: none; font-size: 10px; background: rgba(183, 148, 246, 0.14); color: var(--purple-ink, #c4b5fd); border: 1px solid rgba(196, 181, 253, 0.35); padding: 2px 6px; border-radius: 4px; font-weight: 700;">✦ Inspiração do material</span>
                        <span id="fcModelBadge" style="display: none; font-size: 10px; background: rgba(140, 158, 255, 0.15); color: var(--model-ink, #8c9eff); border: 1px solid rgba(140, 158, 255, 0.3); padding: 2px 6px; border-radius: 4px; font-weight: 700;">✨ Gemini 3.5 Flash-Lite</span>
                        <span id="fcVisualBadge" style="display: none; font-size: 10px; background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.3); padding: 2px 6px; border-radius: 4px; font-weight: 700;">📷 Inspeção Visual</span>
@@ -1012,7 +1012,7 @@
                   </div>
                 </div>
 
-                <button class="btn-outline-action" id="qzUploadMaterialBtn" onclick="openImportStudyMaterialModal('quizzes')" title="Fazer upload de apostila ou material didático para transformar em Quizzes e Flashcards com IA" style="font-weight: 700; border-color: rgba(0, 229, 255, 0.45); color: var(--neon);">
+                <button class="btn-outline-action" id="qzUploadMaterialBtn" onclick="openImportStudyMaterialModal('quizzes')" title="Fazer upload de apostila ou material didático para transformar em Quizzes e Flashcards com IA" style="font-weight: 700; border-color: rgba(var(--accent-rgb, 0, 229, 255), 0.45); color: var(--neon);">
                   📤 Upload de Material
                 </button>
 
@@ -1105,7 +1105,7 @@
 
               <!-- CONTROLES DO MODO SIMULADO (CRONÔMETRO + FINALIZAR) -->
               <div id="quizExamControls" style="display: none; align-items: center; gap: 10px;">
-                <span id="quizExamTimer" style="font-size: 12.5px; font-weight: 700; color: var(--neon); background: rgba(0, 229, 255, 0.1); border: 1px solid rgba(0, 229, 255, 0.3); padding: 4px 10px; border-radius: 6px;">
+                <span id="quizExamTimer" style="font-size: 12.5px; font-weight: 700; color: var(--neon); background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); padding: 4px 10px; border-radius: 6px;">
                   ⏱️ 00:00
                 </span>
                 <button class="btn-outline-action primary" onclick="finishExamMode()" style="font-weight: 700; font-size: 11.5px; padding: 5px 12px;">
@@ -1821,7 +1821,7 @@
     <div class="modal-window" onclick="event.stopPropagation()" style="max-width: 530px;">
       <div class="modal-head">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <div style="width: 36px; height: 36px; border-radius: 10px; background: rgba(0, 229, 255, 0.15); display: flex; align-items: center; justify-content: center; color: var(--neon); font-size: 19px;">
+          <div style="width: 36px; height: 36px; border-radius: 10px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.15); display: flex; align-items: center; justify-content: center; color: var(--neon); font-size: 19px;">
             🎓
           </div>
           <div>
@@ -1841,7 +1841,7 @@
           Você gostaria de <strong>indicar o semestre/período</strong> para este lote de <span id="drivePromptFileCount" style="color: var(--neon); font-weight: 700;">aulas</span> do Google Drive?
         </p>
 
-        <div style="background: rgba(0, 229, 255, 0.06); border: 1px solid rgba(0, 229, 255, 0.25); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px;">
+        <div style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.06); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px;">
           <div style="font-size: 11px; font-weight: 700; color: var(--neon); margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
             <span>💡</span> DIRECIONAMENTO CIRÚRGICO:
           </div>
@@ -2123,12 +2123,12 @@
         </div>
 
         <!-- CONTROLE DE GASTOS, TETO (BUDGET CAP) & CONTEXT CACHING -->
-        <div style="padding: 14px; background: rgba(0, 229, 255, 0.04); border-radius: 12px; border: 1px solid rgba(0, 229, 255, 0.25);">
+        <div style="padding: 14px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.04); border-radius: 12px; border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25);">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
             <div style="font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; color: var(--neon);">
               <span>💸 Controle de Gastos, Teto & Context Caching</span>
             </div>
-            <span id="expenseTrackerSessionActionsBadge" style="font-size: 11px; background: rgba(0, 229, 255, 0.15); color: var(--neon); padding: 2px 8px; border-radius: 6px; font-weight: 700;">0 ações</span>
+            <span id="expenseTrackerSessionActionsBadge" style="font-size: 11px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.15); color: var(--neon); padding: 2px 8px; border-radius: 6px; font-weight: 700;">0 ações</span>
           </div>
           <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 10px; line-height: 1.4;">
             Monitoramento em tempo real de tokens consumidos, custos por ação e trava de segurança (Budget Cap). Ao atingir o limite, o sistema bloqueia chamadas externas e redireciona 100% para o Motor Local gratuito.
@@ -2323,7 +2323,7 @@
         </button>
       </div>
       <div style="display: flex; gap: 8px; align-items: center; margin: 6px 0 14px 0; flex-wrap: wrap;">
-        <span id="modalSubjectPeriodBadge" class="disease-tag" style="background: rgba(0, 229, 255, 0.12); color: var(--neon); font-size: 11px; font-weight: 700;">Período</span>
+        <span id="modalSubjectPeriodBadge" class="disease-tag" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); font-size: 11px; font-weight: 700;">Período</span>
         <span id="modalSubjectCycleBadge" class="disease-tag" style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.12); color: var(--neon, #00FF66); font-size: 11px; font-weight: 700;">Ciclo</span>
         <span id="modalSubjectMaterialsBadge" class="disease-tag" style="background: rgba(255, 255, 255, 0.08); color: var(--text-secondary); font-size: 11px;">0 Aulas</span>
       </div>
@@ -2349,7 +2349,7 @@
             </div>
           </div>
           <div style="display: flex; align-items: center; gap: 6px;">
-            <span id="modalSubjectLearningOrderBadge" style="font-size: 10px; background: rgba(0, 229, 255, 0.1); color: var(--neon); padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(0, 229, 255, 0.25); font-weight: 700;">
+            <span id="modalSubjectLearningOrderBadge" style="font-size: 10px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); color: var(--neon); padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); font-weight: 700;">
               ⚡ Motor IA Free Tier Ativo
             </span>
             <button class="btn-outline-action" style="padding: 2px 8px; font-size: 10px;" onclick="reoptimizeCurrentSubjectWithAiFreeTier('cronologica')" title="Data de criação do arquivo primeiro; depois, ordem pedagógica definida pela IA">
@@ -2400,7 +2400,7 @@
       </p>
 
       <!-- SUGESTÃO PEDAGÓGICA INTELIGENTE BASEADA NO DOCUMENTO LIDO -->
-      <div id="generateStudyRecommendationCard" style="background: rgba(0, 229, 255, 0.05); border: 1px solid rgba(0, 229, 255, 0.25); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px;">
+      <div id="generateStudyRecommendationCard" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.05); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
           <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--neon);">
             <span>💡</span>
@@ -2415,7 +2415,7 @@
           <!-- Preenchido dinamicamente via JS ao abrir o modal -->
         </div>
 
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 2px; border-top: 1px dashed rgba(0, 229, 255, 0.15); padding-top: 8px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 2px; border-top: 1px dashed rgba(var(--accent-rgb, 0, 229, 255), 0.15); padding-top: 8px;">
           <span style="font-size: 10.5px; color: var(--text-muted);">
             Otimizado para evitar redundâncias e cobrir os tópicos essenciais
           </span>
@@ -2489,7 +2489,7 @@
           <div style="font-size: 10.5px; color: var(--text-muted); margin-top: 4px;">As instruções serão enviadas ao Gemini junto com o material. Sem limite de caracteres.</div>
         </div>
 
-        <div id="generateStudyEngineNote" style="background: rgba(0, 229, 255, 0.05); border: 1px solid rgba(0, 229, 255, 0.2); border-radius: 8px; padding: 10px 12px; font-size: 11px; color: var(--text-secondary); line-height: 1.45;">
+        <div id="generateStudyEngineNote" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.05); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.2); border-radius: 8px; padding: 10px 12px; font-size: 11px; color: var(--text-secondary); line-height: 1.45;">
           🛡️ <strong>Motor de questões (Gemini 3.5 Flash-Lite):</strong> ancoragem estrita no material do professor, com custo baixo por questão.
         </div>
       </div>
@@ -2523,14 +2523,14 @@
       </p>
 
       <!-- REFERÊNCIA DA PERGUNTA ORIGINAL -->
-      <div id="derivedOriginalRefCard" style="background: rgba(0, 229, 255, 0.04); border: 1px solid rgba(0, 229, 255, 0.25); border-radius: 12px; padding: 14px; margin-bottom: 16px; max-height: 170px; overflow-y: auto;">
+      <div id="derivedOriginalRefCard" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.04); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 12px; padding: 14px; margin-bottom: 16px; max-height: 170px; overflow-y: auto;">
         <div style="font-size: 11px; font-weight: 700; color: var(--neon); text-transform: uppercase; margin-bottom: 4px;">📖 Pergunta & Explicação de Origem:</div>
         <div id="derivedOriginalRefText" style="font-size: 12.5px; color: var(--text-primary); line-height: 1.45;"></div>
       </div>
 
       <!-- BOTÃO CENTRAL DE ADICIONAR CONTEXTO -->
       <div style="display: flex; justify-content: center; margin-bottom: 16px;">
-        <button class="btn-outline-action primary" type="button" onclick="addDerivedContextBox()" style="padding: 10px 22px; font-weight: 700; font-size: 13px; border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 229, 255, 0.15); display: flex; align-items: center; gap: 6px;">
+        <button class="btn-outline-action primary" type="button" onclick="addDerivedContextBox()" style="padding: 10px 22px; font-weight: 700; font-size: 13px; border-radius: 10px; box-shadow: 0 4px 14px rgba(var(--accent-rgb, 0, 229, 255), 0.15); display: flex; align-items: center; gap: 6px;">
           <svg class="icon" viewBox="0 0 24 24" style="width: 16px; height: 16px;"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           Adicionar Contexto
         </button>
@@ -2572,7 +2572,7 @@
       <!-- Metadados do Material e Badges -->
       <div class="validate-modal-meta" style="display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px 0; align-items: center; justify-content: space-between;">
         <div class="validate-modal-meta-items" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-          <span id="validateModalMaterialNameBadge" style="background: rgba(0, 229, 255, 0.12); color: var(--neon); border: 1px solid rgba(0, 229, 255, 0.3); padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700;">
+          <span id="validateModalMaterialNameBadge" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700;">
             📄 Material: ...
           </span>
           <span id="validateModalSubjectBadge" style="background: rgba(255, 255, 255, 0.05); color: var(--text-secondary); border: 1px solid var(--border); padding: 4px 8px; border-radius: 6px; font-size: 11.5px;">
@@ -2588,7 +2588,7 @@
       </div>
 
       <!-- Alerta Informativo / Status -->
-      <div id="validateModalQualityAlert" style="margin-bottom: 10px; padding: 10px 14px; border-radius: 8px; font-size: 12px; line-height: 1.45; background: rgba(0, 229, 255, 0.08); border: 1px solid rgba(0, 229, 255, 0.3); color: var(--text-primary);">
+      <div id="validateModalQualityAlert" style="margin-bottom: 10px; padding: 10px 14px; border-radius: 8px; font-size: 12px; line-height: 1.45; background: rgba(var(--accent-rgb, 0, 229, 255), 0.08); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); color: var(--text-primary);">
         ⏳ <strong>Consultando o Cloud Firestore:</strong> Recuperando texto original autêntico da aula...
       </div>
 
@@ -2732,7 +2732,7 @@
         </div>
 
         <!-- Box Informativo do Reconhecimento por IA -->
-        <div style="background: rgba(0, 229, 255, 0.05); border: 1px solid rgba(0, 229, 255, 0.2); border-radius: 8px; padding: 10px 12px; font-size: 11px; color: var(--text-secondary); line-height: 1.45;">
+        <div style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.05); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.2); border-radius: 8px; padding: 10px 12px; font-size: 11px; color: var(--text-secondary); line-height: 1.45;">
           🧠 <strong>Reconhecimento Automático de Conteúdo por IA:</strong><br>
           • <strong>Apenas Perguntas:</strong> reaproveita integralmente enunciados, alternativas e gabarito.<br>
           • <strong>Apenas Texto:</strong> formula novas questões e flashcards no padrão ENARE/Residência.<br>
@@ -2740,7 +2740,7 @@
         </div>
 
         <!-- Painel de Progresso Durante o Processamento -->
-        <div id="importStudyProgressBox" style="display: none; background: var(--soft-surface, rgba(0, 0, 0, 0.35)); border: 1px solid rgba(0, 229, 255, 0.3); border-radius: 10px; padding: 14px; text-align: center;">
+        <div id="importStudyProgressBox" style="display: none; background: var(--soft-surface, rgba(0, 0, 0, 0.35)); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); border-radius: 10px; padding: 14px; text-align: center;">
           <div style="font-size: 12.5px; font-weight: 700; color: var(--neon); margin-bottom: 6px;" id="importStudyProgressStatus">
             Extraindo texto do arquivo...
           </div>
@@ -2890,7 +2890,7 @@
         <small style="display: block; font-size: 11px; color: var(--text-muted); margin-top: 4px;">Com uma disciplina escolhida, todos os arquivos deste envio vão para ela, sem perguntar um a um.</small>
       </div>
 
-      <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; user-select: none; margin-top: 14px; padding: 11px 12px; background: rgba(0, 229, 255, 0.05); border: 1px solid rgba(0, 229, 255, 0.25); border-radius: 10px;">
+      <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; user-select: none; margin-top: 14px; padding: 11px 12px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.05); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 10px;">
         <input type="checkbox" id="universalUploadVisualAssociationCheckbox" style="margin-top: 3px; width: 16px; height: 16px; accent-color: var(--neon); cursor: pointer;">
         <span style="font-size: 11.5px; color: var(--text-secondary); line-height: 1.4;"><strong style="color: var(--text-primary); display: block; font-size: 12.5px;">Interpretar páginas visuais com Gemini</strong>Para slides/PDFs com marcos anatômicos e pouco texto. Ao marcar, você autoriza enviar somente as imagens/páginas extraídas ao Gemini para gerar associações didáticas e perguntas de recuperação. O arquivo será salvo com essas imagens.</span>
       </label>
@@ -2908,7 +2908,7 @@
        ========================================================= -->
   <div class="modal-overlay" id="modalPreloadMaterialsProgress" onclick="cancelUploadQueue()">
     <div class="modal-window" onclick="event.stopPropagation()" style="max-width: 480px; text-align: center; padding: 26px 22px;">
-      <div style="width: 52px; height: 52px; border-radius: 14px; background: rgba(0, 229, 255, 0.15); display: inline-flex; align-items: center; justify-content: center; color: var(--neon); font-size: 26px; margin-bottom: 14px;">
+      <div style="width: 52px; height: 52px; border-radius: 14px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.15); display: inline-flex; align-items: center; justify-content: center; color: var(--neon); font-size: 26px; margin-bottom: 14px;">
         ⚡
       </div>
       <h3 style="font-size: 16px; margin: 0 0 6px 0; color: var(--ink-on-surface, #ffffff);">Mapeando Aulas e Gerando Sugestões</h3>
@@ -2926,7 +2926,7 @@
         <span id="preloadMaterialsPercentageLabel" style="color: var(--neon);">0%</span>
       </div>
 
-      <div id="preloadMaterialsCurrentFile" style="margin-top: 14px; font-size: 11.5px; color: var(--neon); background: rgba(0, 229, 255, 0.08); border: 1px solid rgba(0, 229, 255, 0.2); border-radius: 8px; padding: 6px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+      <div id="preloadMaterialsCurrentFile" style="margin-top: 14px; font-size: 11.5px; color: var(--neon); background: rgba(var(--accent-rgb, 0, 229, 255), 0.08); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.2); border-radius: 8px; padding: 6px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
         Analisando arquivo...
       </div>
 
@@ -2945,7 +2945,7 @@
     <div class="modal-window" onclick="event.stopPropagation()" style="max-width: 620px; max-height: 92vh;">
       <div class="modal-head">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <div style="width: 32px; height: 32px; border-radius: 10px; background: rgba(0, 229, 255, 0.15); display: flex; align-items: center; justify-content: center; color: var(--neon);">
+          <div style="width: 32px; height: 32px; border-radius: 10px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.15); display: flex; align-items: center; justify-content: center; color: var(--neon);">
             <svg class="icon" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
           </div>
           <div>
@@ -2961,7 +2961,7 @@
       </div>
 
       <!-- Barra de Progresso da Fila (Item X de Y) -->
-      <div id="confirmQueueProgressBarContainer" style="display: none; background: rgba(0, 229, 255, 0.06); border: 1px solid rgba(0, 229, 255, 0.25); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px;">
+      <div id="confirmQueueProgressBarContainer" style="display: none; background: rgba(var(--accent-rgb, 0, 229, 255), 0.06); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
           <span style="font-size: 11px; font-weight: 700; color: var(--neon); text-transform: uppercase; letter-spacing: 0.3px;" id="confirmQueueCounterLabel">
             📋 Processando Material 1 de 1
@@ -2978,7 +2978,7 @@
             Pular Este Item
           </button>
           <div style="display: flex; align-items: center; gap: 6px;">
-            <span id="confirmQueueTargetSemesterBadge" style="display: none; font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: rgba(0, 229, 255, 0.15); color: var(--neon); border: 1px solid rgba(0, 229, 255, 0.3);">
+            <span id="confirmQueueTargetSemesterBadge" style="display: none; font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.15); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3);">
               🎓 5º Período
             </span>
             <button id="btnAllocateAllQueueItems" class="btn-outline-action" style="font-size: 11px; padding: 4px 12px; height: 28px; background: rgba(var(--accent-rgb, 0, 255, 102), 0.12); border-color: var(--neon, #00ff66); color: var(--neon, #00FF66); font-weight: 700; display: inline-flex; align-items: center; gap: 4px;" onclick="allocateAllPendingQueueItems()">
@@ -3003,7 +3003,7 @@
       </div>
 
       <!-- RENOMEAÇÃO DO MATERIAL (TÍTULO ADEQUADO AO CONTEÚDO) -->
-      <div style="background: var(--bg-surface); border: 1.5px solid rgba(0, 229, 255, 0.35); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px;">
+      <div style="background: var(--bg-surface); border: 1.5px solid rgba(var(--accent-rgb, 0, 229, 255), 0.35); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px;">
         <label for="confirmSubjMaterialTitleInput" style="font-size: 11px; font-weight: 700; color: var(--neon); display: flex; align-items: center; gap: 6px; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.3px;">
           <span>✏️</span> Título Adequado do Material (Conteúdo Reconhecido):
         </label>
@@ -3014,10 +3014,10 @@
       </div>
 
       <!-- FLUXO 1: SUGESTÃO INTELIGENTE (1 CLIQUE PARA PROSSEGUIR) -->
-      <div class="confirm-subject-suggestion-card" style="background: linear-gradient(135deg, rgba(0, 229, 255, 0.08), rgba(var(--accent-rgb, 0, 255, 102), 0.04)); border: 1.5px solid rgba(0, 229, 255, 0.35); border-radius: 16px; padding: 16px; position: relative; margin-bottom: 12px;">
+      <div class="confirm-subject-suggestion-card" style="background: linear-gradient(135deg, rgba(var(--accent-rgb, 0, 229, 255), 0.08), rgba(var(--accent-rgb, 0, 255, 102), 0.04)); border: 1.5px solid rgba(var(--accent-rgb, 0, 229, 255), 0.35); border-radius: 16px; padding: 16px; position: relative; margin-bottom: 12px;">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px;">
           <div style="display: flex; align-items: center; gap: 6px;">
-            <span style="font-size: 10px; font-weight: 700; background: rgba(0, 229, 255, 0.2); color: var(--neon); padding: 3px 8px; border-radius: 6px; letter-spacing: 0.3px;">
+            <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.2); color: var(--neon); padding: 3px 8px; border-radius: 6px; letter-spacing: 0.3px;">
               🎯 DESTINO SUGERIDO PELA IA
             </span>
             <span id="confirmSubjCycleBadge" style="font-size: 10px; font-weight: 700; background: rgba(255, 255, 255, 0.08); color: var(--text-secondary); padding: 3px 6px; border-radius: 6px;">
@@ -3035,7 +3035,7 @@
 
         <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 10px; flex-wrap: wrap;">
           <span style="font-size: 11px; color: var(--text-muted);">Tema / Afecção:</span>
-          <span id="confirmSubjDetectedTopic" style="font-size: 11px; font-weight: 700; color: var(--neon); background: rgba(0, 229, 255, 0.1); padding: 1px 7px; border-radius: 4px;">
+          <span id="confirmSubjDetectedTopic" style="font-size: 11px; font-weight: 700; color: var(--neon); background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); padding: 1px 7px; border-radius: 4px;">
             Psoríase & Lesões Elementares
           </span>
         </div>
@@ -3049,13 +3049,13 @@
         </div>
 
         <!-- ÍNDICE DESCRITIVO DO MATERIAL ANALISADO -->
-        <div id="confirmSubjDescriptiveIndexCard" style="background: var(--soft-surface, rgba(0, 0, 0, 0.3)); border: 1px solid rgba(0, 229, 255, 0.25); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px;">
+        <div id="confirmSubjDescriptiveIndexCard" style="background: var(--soft-surface, rgba(0, 0, 0, 0.3)); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px;">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
             <div style="font-size: 11px; font-weight: 700; color: var(--neon); display: flex; align-items: center; gap: 6px; text-transform: uppercase; letter-spacing: 0.3px;">
               <span>📑</span>
               <span>Índice Descritivo do Material Analisado</span>
             </div>
-            <span id="confirmSubjIndexModuleCount" style="font-size: 10px; font-weight: 700; background: rgba(0, 229, 255, 0.15); color: var(--neon); padding: 2px 7px; border-radius: 6px;">
+            <span id="confirmSubjIndexModuleCount" style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.15); color: var(--neon); padding: 2px 7px; border-radius: 6px;">
               5 Eixos
             </span>
           </div>
@@ -3073,7 +3073,7 @@
 
         <!-- Botão Prosseguir com Destino Sugerido & Alocar Todos -->
         <div style="display: flex; gap: 8px; align-items: stretch;">
-          <button class="btn-outline-action primary" id="btnConfirmSuggestedSubject" style="flex: 1; justify-content: center; font-size: 13px; font-weight: 700; padding: 11px; box-shadow: 0 4px 16px rgba(0, 229, 255, 0.25);" onclick="executeSaveMaterialToSubject()">
+          <button class="btn-outline-action primary" id="btnConfirmSuggestedSubject" style="flex: 1; justify-content: center; font-size: 13px; font-weight: 700; padding: 11px; box-shadow: 0 4px 16px rgba(var(--accent-rgb, 0, 229, 255), 0.25);" onclick="executeSaveMaterialToSubject()">
             ✓ Prosseguir com Destino Sugerido
           </button>
           <button class="btn-outline-action" id="btnAllocateAllSuggested" style="display: none; justify-content: center; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; padding: 11px 16px; background: rgba(var(--accent-rgb, 0, 255, 102), 0.12); border: 1.5px solid var(--neon, #00ff66); color: var(--neon, #00FF66); box-shadow: 0 4px 16px rgba(var(--accent-rgb, 0, 255, 102), 0.2); white-space: nowrap;" onclick="allocateAllPendingQueueItems()" title="Alocar e aprovar todos os materiais restantes da fila com os destinos sugeridos pela IA">
@@ -3176,7 +3176,7 @@
           </div>
         </div>
 
-        <div id="pvpPeerShareBox" style="display: none; background: rgba(0, 229, 255, 0.08); border: 1px dashed var(--neon); border-radius: 12px; padding: 12px; text-align: center;">
+        <div id="pvpPeerShareBox" style="display: none; background: rgba(var(--accent-rgb, 0, 229, 255), 0.08); border: 1px dashed var(--neon); border-radius: 12px; padding: 12px; text-align: center;">
           <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 6px;">Compartilhe este código de duelo com seu colega de turma:</div>
           <div id="pvpShareCodeText" style="font-size: 16px; font-weight: 800; color: var(--neon); letter-spacing: 2px;">MED-DUEL-8821</div>
           <button class="btn-outline-action" style="font-size: 11px; margin-top: 8px;" onclick="copyPvpShareCode()">📋 Copiar Link de Partida</button>
@@ -3435,7 +3435,7 @@
   <div id="authScreenContainer" class="auth-screen-overlay active auth-state-resolving" aria-live="polite" aria-busy="true">
     <div class="auth-session-check" id="authSessionCheck">
       <div class="auth-session-mark" aria-hidden="true">
-        <svg class="icon" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        <svg class="icon" viewBox="0 0 24 24"><path d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/></svg>
       </div>
       <span class="loader-spinner" aria-hidden="true"></span>
       <strong>Verificando sua sessão</strong>
@@ -3456,7 +3456,7 @@
       <div class="auth-brand">
         <div class="auth-logo-badge">
           <svg class="icon" style="width: 28px; height: 28px; stroke: var(--neon, #00FF66);" viewBox="0 0 24 24">
-            <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+            <path d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/>
           </svg>
         </div>
         <h1>MedTutor Brasil</h1>
@@ -3929,7 +3929,7 @@
       </div>
       <div class="challenge-player-meta">
         <span id="challengePlayerCounter">Questão 1 de 5</span>
-        <span id="challengePlayerSubject" class="disease-tag" style="background: rgba(0, 229, 255, 0.1); color: var(--neon);">Disciplina</span>
+        <span id="challengePlayerSubject" class="disease-tag" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); color: var(--neon);">Disciplina</span>
       </div>
 
       <!-- Área do Flashcard -->
@@ -4121,7 +4121,7 @@
         </div>
 
         <!-- Opções Específicas do Formato Discursivo (Linhas por Questão) -->
-        <div id="quizPrintDiscursiveOptions" style="display: none; background: rgba(0, 229, 255, 0.04); border: 1px solid rgba(0, 229, 255, 0.18); border-radius: 12px; padding: 14px 16px;">
+        <div id="quizPrintDiscursiveOptions" style="display: none; background: rgba(var(--accent-rgb, 0, 229, 255), 0.04); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.18); border-radius: 12px; padding: 14px 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
             <label style="font-size: 12.5px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
               <span>📏</span> Linhas pautadas por questão:
@@ -4311,8 +4311,8 @@
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261006-linear-level-curve-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
-  <script defer src="/material-icons.js?v=20261024-frames-v1"></script>
-  <script defer src="/app.min.js?v=20261201-ampliar-imagem-v2"></script>
+  <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
+  <script defer src="/app.min.js?v=20261201-nova-interface-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
