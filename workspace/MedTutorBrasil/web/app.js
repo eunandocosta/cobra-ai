@@ -22489,6 +22489,61 @@ Retorne EXCLUSIVAMENTE um JSON:
       deleteSubjectData(currentStudySubject);
     }
 
+    function refreshStudyViewsAfterQuestionRemoval() {
+      if (typeof currentCardIndex !== 'undefined') currentCardIndex = 0;
+      if (typeof renderSharedStudyItems === 'function') renderSharedStudyItems();
+      if (typeof renderSceBars === 'function') renderSceBars();
+      if (typeof updateSubjectFilterMenus === 'function') updateSubjectFilterMenus();
+      if (typeof renderCurriculumGrid === 'function') renderCurriculumGrid();
+    }
+
+    // Exclui de uma vez os quizzes e flashcards (o mesmo banco de perguntas) da
+    // matéria. Aulas, slides e relatórios ficam intactos: nada aqui toca em
+    // materiais_estudo. Sem matéria selecionada, vale para todas as matérias.
+    async function deleteSubjectQuestions(subjectName) {
+      const target = String(subjectName || '').trim();
+      const belongs = question => !target || isSameCurriculumSubject(question?.subject || question?.disciplina, target);
+      const removed = sharedQuestionsBank.filter(belongs);
+      const scope = target ? `da matéria "${target}"` : 'de todas as matérias';
+      if (!removed.length) {
+        showToast(`Não há quizzes nem flashcards ${scope}.`);
+        return;
+      }
+
+      const confirmed = await appConfirm(
+        `${removed.length} pergunta(s) ${scope} sairão do Quiz, dos Flashcards e das filas de revisão (é o mesmo banco).\n\nAs aulas, os slides e os relatórios continuam como estão.`,
+        { title: 'Excluir quizzes e flashcards?', confirmLabel: `Excluir ${removed.length}`, tone: 'danger' }
+      );
+      if (!confirmed) return;
+
+      const removedSet = new Set(removed);
+      const previousOrder = sharedQuestionsBank.slice();
+      sharedQuestionsBank = sharedQuestionsBank.filter(question => !removedSet.has(question));
+      Object.keys(subjectGenerationStatus || {})
+        .filter(key => !target || isSameCurriculumSubject(key, target))
+        .forEach(key => { if (subjectGenerationStatus[key]) subjectGenerationStatus[key].questionsCount = 0; });
+      saveSharedQuestionsBank();
+      refreshStudyViewsAfterQuestionRemoval();
+
+      showUndoToast(`🗑️ ${removed.length} pergunta(s) excluída(s). As aulas foram mantidas.`, () => {
+        const currentIds = new Set(sharedQuestionsBank.map(question => question.id));
+        const kept = new Set(sharedQuestionsBank);
+        // Volta na ordem original; o que foi criado depois fica no fim.
+        sharedQuestionsBank = [
+          ...previousOrder.filter(question => kept.has(question) || (removedSet.has(question) && !currentIds.has(question.id))),
+          ...sharedQuestionsBank.filter(question => !previousOrder.includes(question))
+        ];
+        Object.keys(subjectGenerationStatus || {})
+          .filter(key => !target || isSameCurriculumSubject(key, target))
+          .forEach(key => {
+            if (subjectGenerationStatus[key]) subjectGenerationStatus[key].questionsCount = sharedQuestionsBank.filter(question => isSameCurriculumSubject(question?.subject || question?.disciplina, key)).length;
+          });
+        saveSharedQuestionsBank();
+        refreshStudyViewsAfterQuestionRemoval();
+        showToast(`↩️ ${removed.length} pergunta(s) restaurada(s).`);
+      }, 10000);
+    }
+
     // ELIMINAÇÃO DE CACHE DE MATÉRIAS SEM UPLOAD AO FECHAR OU ATUALIZAR
     function pruneUnuploadedSubjectsCache() {
       // Não descarte questões automaticamente ao fechar a página. Durante uma
