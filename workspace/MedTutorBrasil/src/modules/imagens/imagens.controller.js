@@ -76,6 +76,23 @@ class ImagensController {
     }
   }
 
+  async locateAnswerRevealingRegions(req, res) {
+    try {
+      const { image, question, alternatives, correctIndex, answer } = req.body || {};
+      if (!image || typeof image.data !== 'string' || typeof image.mimeType !== 'string') {
+        return res.status(400).json({ error: 'Imagem válida é obrigatória.' });
+      }
+      if (typeof question !== 'string' || (!Array.isArray(alternatives) && typeof answer !== 'string')) {
+        return res.status(400).json({ error: 'Pergunta e resposta correta são obrigatórias.' });
+      }
+      const result = await imagensService.locateAnswerRevealingRegions({ image, question, alternatives, correctIndex, answer });
+      return res.json({ success: true, ...result });
+    } catch (err) {
+      console.error('❌ [ImagensController] Erro ao marcar a tarja da resposta:', err);
+      return res.status(500).json({ error: 'Erro ao preparar a figura da questão', details: clientErrorMessage(err) });
+    }
+  }
+
   async analyzeMaterialMapping(req, res) {
     try {
       const { text, fileName, subject } = req.body || {};
