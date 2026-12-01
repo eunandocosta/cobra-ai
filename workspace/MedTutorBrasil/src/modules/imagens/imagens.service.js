@@ -144,6 +144,71 @@ Retorne JSON puro neste formato: {"items":[{"index":1,"page":1,"isVisualStudyMat
     };
   }
 
+  /**
+   * Marca, na página do material que ilustra uma questão, as regiões que
+   * entregam a resposta (linhas de texto, rótulos, células de tabela). O app
+   * cobre essas regiões com uma tarja na frente do card. Quando a própria
+   * figura é a resposta (setas de um circuito, por exemplo), figureRevealsAnswer
+   * vem true e o app só mostra a imagem depois da resposta.
+   * Coordenadas normalizadas de 0 a 1000, como o Gemini devolve box_2d.
+   */
+  async locateAnswerRevealingRegions({ image, question, alternatives, correctIndex, answer }) {
+    const genAI = getGenAI();
+    if (!genAI) throw new Error('GEMINI_API_KEY não configurada no servidor.');
+    const mimeType = String(image?.mimeType || 'image/jpeg').toLowerCase();
+    const data = String(image?.data || '').replace(/^data:[^;]+;base64,/, '');
+    if (!/^image\/(?:jpeg|jpg|png|webp)$/i.test(mimeType) || !data || data.length > 1_700_000) {
+      throw new Error('Imagem inválida ou acima do limite seguro de análise.');
+    }
+    const stem = String(question || '').trim().slice(0, 1500);
+    const options = (Array.isArray(alternatives) ? alternatives : []).map(value => String(value || '').trim().slice(0, 600)).filter(Boolean).slice(0, 6);
+    const correct = Number(correctIndex);
+    const hasOptions = options.length >= 2 && Number.isInteger(correct) && correct >= 0 && correct < options.length;
+    // Flashcard sem alternativas: basta a resposta esperada.
+    const expected = String(answer || '').trim().slice(0, 1500);
+    if (stem.length < 10 || (!hasOptions && expected.length < 2)) {
+      throw new Error('Pergunta e resposta correta são obrigatórias.');
+    }
+    const letters = 'ABCDEF';
+    const answerBlock = hasOptions
+      ? `${options.map((option, index) => `${letters[index]}) ${option}`).join('\n')}\nResposta correta: ${letters[correct]}) ${options[correct]}`
+      : `Resposta esperada: ${expected}`;
+    const prompt = `Esta página de aula vai aparecer como ilustração ao lado da questão abaixo. Ela deve ilustrar o tema SEM entregar a resposta.
+Pergunta: ${stem}
+${answerBlock}
+
+Marque as regiões MÍNIMAS da imagem (linhas de texto, rótulos, legendas, células de tabela) que permitiriam a um estudante acertar a resposta só lendo a página. Inclua frases que digam a resposta com outras palavras. Não marque títulos genéricos nem a figura em si, a menos que um rótulo nela entregue a resposta.
+Se, mesmo cobrindo textos e rótulos, o próprio desenho continuar mostrando a resposta (por exemplo setas de um circuito ou a posição de uma estrutura), marque figura_entrega_resposta=true.
+Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}],"figura_entrega_resposta":false} com coordenadas de 0 a 1000. Lista vazia se nada na página entrega a resposta.`;
+    const modelOptions = { generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 4096 } };
+    const generated = await generateContentWithFallback(genAI, modelOptions, [
+      { text: prompt },
+      { inlineData: { mimeType, data } }
+    ], IMAGE_FLASH_MODELS, (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
+    const response = generated.result.response;
+    const raw = response.text().replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (_) { throw new Error('O Gemini retornou as regiões da tarja em formato inválido.'); }
+    const clamp = value => Math.max(0, Math.min(1000, Math.round(Number(value) || 0)));
+    const boxes = (Array.isArray(parsed?.regioes) ? parsed.regioes : [])
+      .map(region => Array.isArray(region?.box_2d) && region.box_2d.length === 4 ? region.box_2d.map(clamp) : null)
+      .filter(box => box && box[2] > box[0] && box[3] > box[1])
+      .slice(0, 20)
+      // Objeto, não array aninhado: o Firestore recusa arrays dentro de arrays.
+      .map(([top, left, bottom, right]) => ({ top, left, bottom, right }));
+    const usage = response.usageMetadata || {};
+    return {
+      model: generated.modelName,
+      boxes,
+      figureRevealsAnswer: parsed?.figura_entrega_resposta === true,
+      usage: {
+        inputTokens: Number(usage.promptTokenCount) || 0,
+        outputTokens: (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0),
+        cachedTokens: Number(usage.cachedContentTokenCount) || 0
+      }
+    };
+  }
+
   async analyzeMaterialMapping({ text, fileName = 'Material', subject = '' }) {
     const genAI = getGenAI();
     if (!genAI) throw new Error('GEMINI_API_KEY não configurada no servidor.');

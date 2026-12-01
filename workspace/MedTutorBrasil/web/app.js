@@ -1480,7 +1480,16 @@
         caption: String(image.caption || '').slice(0, 600),
         page: Number(image.page) || null,
         visibleStructures: Array.isArray(image.visibleStructures) ? image.visibleStructures.slice(0, 20).map(String) : [],
-        visualAssociation: String(image.visualAssociation || '').slice(0, 1500)
+        visualAssociation: String(image.visualAssociation || '').slice(0, 1500),
+        // Tarja da resposta: caixas como objetos (o Firestore recusa arrays aninhados).
+        answerMask: image.answerMask && typeof image.answerMask.key === 'string' ? {
+          key: image.answerMask.key.slice(0, 40),
+          boxes: (Array.isArray(image.answerMask.boxes) ? image.answerMask.boxes : []).slice(0, 20).map(box => ({
+            top: Number(box?.top) || 0, left: Number(box?.left) || 0, bottom: Number(box?.bottom) || 0, right: Number(box?.right) || 0
+          })),
+          figureRevealsAnswer: image.answerMask.figureRevealsAnswer === true,
+          model: String(image.answerMask.model || '').slice(0, 60)
+        } : null
       }, 8000);
     }
 
@@ -20604,6 +20613,7 @@ Retorne EXCLUSIVAMENTE um JSON:
             </div>
             ${evidenceArticlesHtml}
           </div>
+          ${getStudyImageAnswerMask(item)?.boxes?.length || getStudyImageAnswerMask(item)?.figureRevealsAnswer ? renderStudySupportImage(item) : ''}
 
           <!-- Botão para Gerar Pergunta Derivada com Novo Contexto -->
           <div style="margin-top: 14px; display: flex; justify-content: flex-end;">
@@ -21249,6 +21259,102 @@ Retorne EXCLUSIVAMENTE um JSON:
       return item?.medicalImage || item?.image || (Array.isArray(item?.medicalImages) ? item.medicalImages[0] : null);
     }
 
+    // Tarja da resposta: a página do material ilustra a pergunta, mas o Gemini
+    // marca as linhas/rótulos que entregam a resposta e o card as cobre. A tarja
+    // vale para uma pergunta e uma resposta: se o texto mudar, é refeita.
+    function studyImageAnswerMaskKey(item) {
+      const options = Array.isArray(item?.quizOptions) ? item.quizOptions : (Array.isArray(item?.alternativas) ? item.alternativas : []);
+      const correctIndex = typeof resolveQuizCorrectIndex === 'function' ? resolveQuizCorrectIndex(item) : -1;
+      const answer = correctIndex >= 0 ? options[correctIndex] : (item?.flashcard?.back || item?.reference_answer || item?.answer || '');
+      const source = `${item?.question || item?.pergunta || ''}|${answer || ''}|${getStudySupportImage(item)?.imageUrl || ''}`;
+      let hash = 0;
+      for (let index = 0; index < source.length; index++) hash = (hash * 31 + source.charCodeAt(index)) | 0;
+      return `m1-${(hash >>> 0).toString(36)}`;
+    }
+
+    function getStudyImageAnswerMask(item) {
+      const mask = getStudySupportImage(item)?.answerMask;
+      return mask && mask.key === studyImageAnswerMaskKey(item) ? mask : null;
+    }
+
+    // Caixas de 0 a 1000 vindas do servidor; descarta o que não for número.
+    function normalizeAnswerMaskBoxes(boxes) {
+      const clamp = value => Math.max(0, Math.min(1000, Math.round(Number(value) || 0)));
+      return (Array.isArray(boxes) ? boxes : [])
+        .map(box => ({ top: clamp(box?.top), left: clamp(box?.left), bottom: clamp(box?.bottom), right: clamp(box?.right) }))
+        .filter(box => box.bottom > box.top && box.right > box.left)
+        .slice(0, 20);
+    }
+
+    var studyImageAnswerMaskRequests = new Map();
+    function ensureStudyImageAnswerMask(item) {
+      const image = getStudySupportImage(item);
+      const imageUrl = String(image?.imageUrl || image?.thumbnailUrl || '');
+      if (!image || !/^https?:\/\//i.test(imageUrl)) return Promise.resolve(null);
+      const existing = getStudyImageAnswerMask(item);
+      if (existing) return Promise.resolve(existing);
+      const key = studyImageAnswerMaskKey(item);
+      if (studyImageAnswerMaskRequests.has(key)) return studyImageAnswerMaskRequests.get(key);
+      const request = (async () => {
+        const options = Array.isArray(item.quizOptions) ? item.quizOptions : (Array.isArray(item.alternativas) ? item.alternativas : []);
+        const correctIndex = typeof resolveQuizCorrectIndex === 'function' ? resolveQuizCorrectIndex(item) : -1;
+        const plain = value => String(value || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        const imageResponse = await fetch(imageUrl, { mode: 'cors', credentials: 'omit' });
+        if (!imageResponse.ok) throw new Error(`Figura indisponível (HTTP ${imageResponse.status}).`);
+        const visionImage = await makeVisionSafeImage(await blobToDataUrl(await imageResponse.blob()));
+        const response = await fetch('/api/imagens/tarja-resposta', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            image: visionImage,
+            question: plain(item.question || item.pergunta),
+            alternatives: correctIndex >= 0 ? options.map(plain) : undefined,
+            correctIndex: correctIndex >= 0 ? correctIndex : undefined,
+            answer: plain(item.flashcard?.back || item.reference_answer || item.answer || item.resposta)
+          })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !Array.isArray(result.boxes)) throw new Error(result.details || result.error || `HTTP ${response.status}`);
+        if (typeof AppExpenseTracker !== 'undefined') {
+          AppExpenseTracker.recordAction({
+            actionName: 'Tarja da resposta na figura da questão',
+            model: result.model || 'gemini-3.5-flash',
+            inputTokens: Number(result.usage?.inputTokens) || 0,
+            outputTokens: Number(result.usage?.outputTokens) || 0,
+            cachedTokens: Number(result.usage?.cachedTokens) || 0
+          });
+        }
+        image.answerMask = {
+          key,
+          boxes: normalizeAnswerMaskBoxes(result.boxes),
+          figureRevealsAnswer: result.figureRevealsAnswer === true,
+          model: String(result.model || '')
+        };
+        if (typeof saveSharedQuestionsBank === 'function') saveSharedQuestionsBank();
+        return image.answerMask;
+      })().catch(error => {
+        console.warn('[Tarja da resposta] Figura mantida para depois da resposta:', error?.message || error);
+        return null;
+      }).finally(() => {
+        // Uma falha libera nova tentativa na próxima vez que a questão aparecer.
+        setTimeout(() => studyImageAnswerMaskRequests.delete(key), 30_000);
+      });
+      studyImageAnswerMaskRequests.set(key, request);
+      return request;
+    }
+
+    // A frente do card mostra a figura só depois que a tarja estiver pronta;
+    // enquanto isso, um aviso ocupa o lugar e é trocado quando ela chega.
+    function scheduleStudyImageAnswerMask(item) {
+      ensureStudyImageAnswerMask(item).then(mask => {
+        if (typeof document === 'undefined') return;
+        document.querySelectorAll('[data-answer-mask-pending]').forEach(slot => {
+          if (slot.getAttribute('data-answer-mask-pending') !== String(item.id || '')) return;
+          slot.outerHTML = mask ? renderStudySupportImage(item, { asStimulus: true }) : '';
+        });
+      });
+    }
+
     function normalizeVisualMatchText(value) {
       return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     }
@@ -21305,6 +21411,9 @@ Retorne EXCLUSIVAMENTE um JSON:
         item.requer_imagem = true;
         item.pagina_origem_pdf = item.medicalImage.page || item.pagina_origem_pdf || null;
         item.imageOrigin = 'material_enviado';
+        // Já prepara a tarja da resposta, para a figura estar pronta quando o
+        // aluno abrir a questão.
+        if (typeof ensureStudyImageAnswerMask === 'function') ensureStudyImageAnswerMask(item);
         attached++;
       });
       if (attached) console.info(`[Imagens do material] ${attached} questão(ões) receberam figura(s) do material correspondente.`);
@@ -21339,12 +21448,32 @@ Retorne EXCLUSIVAMENTE um JSON:
       const structure = plainText(item.topic || item.disease || item.subject, 'Tema/estrutura em estudo');
       const functionOrMechanism = plainText(item.flashcard?.back || item.reference_answer || item.explanation || item.justificativa, 'Relacione a imagem ao mecanismo descrito na questão.');
       const consequence = plainText(item.tripartite?.correctReason || item.explanation || item.justificativa, 'Explique qual alteração funcional essa estrutura pode produzir.');
-      const caption = asStimulus
-        ? 'Use a figura do material como estímulo para responder. A identificação e a explicação aparecem após a correção.'
-        : `🖼️ <strong>O que observar:</strong> ${title}. <strong>Estrutura/tema:</strong> ${structure}. <strong>Função/mecanismo:</strong> ${functionOrMechanism}. <strong>Se alterada:</strong> ${consequence}. <span style="opacity:.8">Fonte: ${source}</span>`;
-      return `<figure style="margin: 12px 0 4px; padding: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-surface);">
-        <img src="${escapeHtml(image.thumbnailUrl || image.imageUrl)}" alt="${title}" loading="lazy" data-question-id="${escapeHtml(item.id || '')}" data-page="${escapeHtml(String(image.page || ''))}" onerror="handleStudyImageError(this)" style="display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 6px; background: #fff;">
-        <figcaption style="font-size: 10.5px; color: var(--text-secondary); margin-top: 6px; line-height: 1.45;">${caption}</figcaption>
+      const imgTag = style => `<img src="${escapeHtml(image.thumbnailUrl || image.imageUrl)}" alt="${title}" loading="lazy" data-question-id="${escapeHtml(item.id || '')}" data-page="${escapeHtml(String(image.page || ''))}" onerror="handleStudyImageError(this)" style="${style}">`;
+      const figureStyle = 'margin: 12px 0 4px; padding: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-surface);';
+      const captionStyle = 'font-size: 10.5px; color: var(--text-secondary); margin-top: 6px; line-height: 1.45;';
+      if (asStimulus) {
+        // Na frente, a página só aparece com a tarja sobre o que entrega a
+        // resposta. Sem tarja pronta, a figura espera; se o próprio desenho é a
+        // resposta, ela fica para o verso.
+        const mask = getStudyImageAnswerMask(item);
+        if (!mask) {
+          scheduleStudyImageAnswerMask(item);
+          return `<div data-answer-mask-pending="${escapeHtml(String(item.id || ''))}" style="${figureStyle} ${captionStyle} text-align: center;">🖼️ Preparando a figura do material sem a resposta…</div>`;
+        }
+        if (mask.figureRevealsAnswer) {
+          return `<div style="${figureStyle} ${captionStyle}">🖼️ A figura do material entrega a resposta e aparece depois da correção.</div>`;
+        }
+        const boxes = normalizeAnswerMaskBoxes(mask.boxes).map(box => `<span aria-hidden="true" style="position: absolute; top: ${box.top / 10}%; left: ${box.left / 10}%; width: ${(box.right - box.left) / 10}%; height: ${(box.bottom - box.top) / 10}%; background: #404554; border-radius: 3px; color: #fff; font: 700 12px/1 sans-serif; display: flex; align-items: center; padding-left: 6px; box-sizing: border-box; overflow: hidden;">?</span>`).join('');
+        const hiddenNote = boxes ? ' As partes que entregam a resposta estão cobertas.' : '';
+        return `<figure style="${figureStyle} text-align: center;">
+        <span style="position: relative; display: inline-block; max-width: 100%; line-height: 0;">${imgTag('display: block; max-width: 100%; max-height: 260px; width: auto; height: auto; border-radius: 6px; background: #fff;')}${boxes}</span>
+        <figcaption style="${captionStyle} text-align: left;">Use a figura do material como estímulo para responder.${hiddenNote} A página completa aparece após a correção.</figcaption>
+      </figure>`;
+      }
+      const caption = `🖼️ <strong>O que observar:</strong> ${title}. <strong>Estrutura/tema:</strong> ${structure}. <strong>Função/mecanismo:</strong> ${functionOrMechanism}. <strong>Se alterada:</strong> ${consequence}. <span style="opacity:.8">Fonte: ${source}</span>`;
+      return `<figure style="${figureStyle}">
+        ${imgTag('display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 6px; background: #fff;')}
+        <figcaption style="${captionStyle}">${caption}</figcaption>
       </figure>`;
     }
 
