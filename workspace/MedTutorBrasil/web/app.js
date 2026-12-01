@@ -16304,6 +16304,206 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.generateDisciplineReview = generateDisciplineReview;
     window.retryDisciplineReviewQuiz = retryDisciplineReviewQuiz;
 
+    // =========================================================
+    // RELATÓRIO POR TEMA: disciplina + pergunta → matérias → relatório
+    // A busca roda no aparelho (TopicReportSearch) sobre todas as matérias da
+    // disciplina; só os trechos das matérias que o estudante confirmar vão
+    // para /api/relatorios/consulta.
+    // =========================================================
+    let topicReportContext = { subject: '', materials: [], materialsLoaded: false, ranking: null };
+    let topicReportLoadSequence = 0;
+
+    async function openTopicReportModal(subjectName) {
+      const subject = String(subjectName || '').trim();
+      const modal = document.getElementById('topicReportModal');
+      const subjectEl = document.getElementById('topicReportSubject');
+      const statusEl = document.getElementById('topicReportStatus');
+      const resultsEl = document.getElementById('topicReportResults');
+      const searchButton = document.getElementById('btnSearchTopicReport');
+      const generateButton = document.getElementById('btnGenerateTopicReport');
+      if (!modal || !subject) return;
+      const loadId = ++topicReportLoadSequence;
+      const isCurrentLoad = () => loadId === topicReportLoadSequence;
+      topicReportContext = { subject, materials: [], materialsLoaded: false, ranking: null };
+      if (subjectEl) subjectEl.textContent = `Disciplina: ${subject}`;
+      if (resultsEl) resultsEl.innerHTML = '';
+      if (searchButton) searchButton.disabled = true;
+      if (generateButton) generateButton.disabled = true;
+      if (statusEl) statusEl.textContent = '⏳ Carregando as matérias desta disciplina…';
+      modal.classList.add('active');
+      setTimeout(() => document.getElementById('topicReportQuery')?.focus(), 50);
+      try {
+        const result = await MedTutorFirebaseService.getAuthoritativeSubjectText(subject, {
+          strict: true,
+          onProgress: progress => {
+            if (isCurrentLoad() && statusEl && progress?.message) statusEl.textContent = `⏳ ${progress.message}`;
+          }
+        });
+        if (!isCurrentLoad()) return;
+        if (result?.source === 'auth_required') throw new Error('Entre na conta que contém as matérias desta disciplina.');
+        topicReportContext.materials = Array.isArray(result?.materials) ? result.materials : [];
+        topicReportContext.materialsLoaded = true;
+        if (statusEl) {
+          statusEl.textContent = topicReportContext.materials.length
+            ? `✅ ${topicReportContext.materials.length} matéria(s) carregada(s). Escreva o que você precisa e toque em Buscar.`
+            : '⚠️ Nenhuma matéria com texto foi encontrada nesta disciplina.';
+        }
+        if (searchButton) searchButton.disabled = !topicReportContext.materials.length;
+      } catch (error) {
+        if (!isCurrentLoad()) return;
+        console.error('[Relatório por tema] Falha ao carregar matérias:', error);
+        if (statusEl) statusEl.innerHTML = `⚠️ Não foi possível carregar as matérias: ${escapeHtml(error.message || 'erro no Firestore')}. <button id="retryTopicReportMaterials" class="btn-outline-action" type="button">🔁 Tentar novamente</button>`;
+        document.getElementById('retryTopicReportMaterials')?.addEventListener('click', () => openTopicReportModal(subject));
+      }
+    }
+
+    function closeTopicReportModal(event) {
+      if (event && event.target !== event.currentTarget) return;
+      document.getElementById('topicReportModal')?.classList.remove('active');
+    }
+
+    async function fetchTopicReportExpansion(subject, query) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 15000) : null;
+      try {
+        const response = await fetch('/api/relatorios/consulta/termos', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subject, query }),
+          signal: controller?.signal
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.details || result.error || `HTTP ${response.status}`);
+        return Array.isArray(result.concepts) ? result.concepts : [];
+      } catch (error) {
+        // A ampliação só melhora a busca; sem ela, buscamos pelas palavras digitadas.
+        console.warn('[Relatório por tema] Busca sem sinônimos da IA:', error?.message || error);
+        return [];
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    function updateTopicReportSelectionSummary() {
+      const generateButton = document.getElementById('btnGenerateTopicReport');
+      const statusEl = document.getElementById('topicReportStatus');
+      const ranking = topicReportContext.ranking;
+      if (!ranking) return;
+      const checked = [...document.querySelectorAll('#topicReportResults input[data-topic-material]:checked')]
+        .map(input => ranking.materials[Number(input.dataset.topicMaterial)]).filter(Boolean);
+      const chars = checked.reduce((sum, material) => sum + material.chars, 0);
+      const limit = window.TopicReportSearch?.MAX_TOTAL_CHARS || 400000;
+      if (generateButton) generateButton.disabled = !checked.length || chars > limit;
+      if (statusEl) {
+        statusEl.textContent = !checked.length
+          ? 'Marque pelo menos uma matéria para gerar o relatório.'
+          : chars > limit
+            ? `⚠️ Os trechos marcados somam ${chars.toLocaleString('pt-BR')} caracteres (limite ${limit.toLocaleString('pt-BR')}). Desmarque algumas matérias.`
+            : `${checked.length} matéria(s) marcada(s), ${checked.reduce((sum, material) => sum + material.passages.length, 0)} trecho(s). Só esses trechos serão enviados para a IA.`;
+      }
+    }
+
+    async function searchTopicReportMaterials() {
+      const { subject, materials, materialsLoaded } = topicReportContext;
+      const query = String(document.getElementById('topicReportQuery')?.value || '').replace(/\s+/g, ' ').trim();
+      const statusEl = document.getElementById('topicReportStatus');
+      const resultsEl = document.getElementById('topicReportResults');
+      const searchButton = document.getElementById('btnSearchTopicReport');
+      const generateButton = document.getElementById('btnGenerateTopicReport');
+      if (!materialsLoaded || !resultsEl) return;
+      if (query.length < 3) {
+        if (statusEl) statusEl.textContent = '⚠️ Escreva pelo menos 3 caracteres sobre o que você precisa.';
+        return;
+      }
+      if (!window.TopicReportSearch) {
+        if (statusEl) statusEl.textContent = '⚠️ O módulo de busca não carregou. Recarregue a página.';
+        return;
+      }
+      if (searchButton) { searchButton.disabled = true; searchButton.textContent = '⏳ Buscando…'; }
+      if (generateButton) generateButton.disabled = true;
+      if (statusEl) statusEl.textContent = '⏳ Ampliando a pergunta com sinônimos e siglas…';
+      try {
+        const expansions = await fetchTopicReportExpansion(subject, query);
+        if (statusEl) statusEl.textContent = `⏳ Procurando em ${materials.length} matéria(s)…`;
+        const ranking = window.TopicReportSearch.rankMaterials(query, materials, { expansions });
+        ranking.query = query;
+        topicReportContext.ranking = ranking;
+        const found = ranking.materials.filter(material => material.relevant);
+        const conceptsHtml = ranking.concepts.map(concept => `<span title="${escapeHtml(concept.terms.join(' • '))}" style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:999px;border:1px solid var(--border);font-size:11px;">${escapeHtml(concept.label)}</span>`).join('');
+        const rows = ranking.materials.map((material, index) => material.relevant ? `
+          <label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-surface);cursor:pointer;">
+            <input type="checkbox" data-topic-material="${index}" checked style="margin-top:3px;">
+            <span style="flex:1;min-width:0;">
+              <strong style="font-size:13px;">${escapeHtml(material.name)}</strong>
+              <span style="display:block;font-size:11px;color:var(--text-secondary);margin:2px 0 4px;">${material.matchingPassages} trecho(s) pertinente(s) de ${material.totalPassages}${material.truncated ? ' • só os mais pertinentes serão enviados' : ''}</span>
+              <span style="display:block;font-size:12px;color:var(--text-secondary);line-height:1.45;overflow-wrap:anywhere;">${escapeHtml(material.preview)}${material.preview.length >= 280 ? '…' : ''}</span>
+            </span>
+          </label>` : '').join('');
+        const missing = ranking.materials.length - found.length;
+        resultsEl.innerHTML = `
+          <div style="font-size:12px;color:var(--text-secondary);">Conceitos procurados: ${conceptsHtml || '—'}</div>
+          ${rows || '<div style="padding:12px;border:1px dashed var(--border);border-radius:10px;font-size:13px;">Nenhuma matéria desta disciplina trata disso. Tente outras palavras ou uma sigla.</div>'}
+          ${missing > 0 && found.length ? `<div style="font-size:11px;color:var(--text-secondary);">${missing} matéria(s) sem relação com a pergunta ficaram de fora.</div>` : ''}`;
+        resultsEl.querySelectorAll('input[data-topic-material]').forEach(input => input.addEventListener('change', updateTopicReportSelectionSummary));
+        console.info('[Relatório por tema] Busca concluída', { disciplina: subject, conceitos: ranking.concepts.length, encontradas: found.length, total: materials.length });
+        if (found.length) updateTopicReportSelectionSummary();
+        else if (statusEl) statusEl.textContent = '';
+      } catch (error) {
+        console.error('[Relatório por tema] Busca falhou:', error);
+        if (statusEl) statusEl.textContent = `❌ A busca falhou: ${error.message}`;
+      } finally {
+        if (searchButton) { searchButton.disabled = false; searchButton.textContent = '🔎 Buscar nas matérias'; }
+      }
+    }
+
+    async function generateTopicReport() {
+      const { subject, ranking } = topicReportContext;
+      const statusEl = document.getElementById('topicReportStatus');
+      const button = document.getElementById('btnGenerateTopicReport');
+      if (!ranking) return;
+      const selected = [...document.querySelectorAll('#topicReportResults input[data-topic-material]:checked')]
+        .map(input => ranking.materials[Number(input.dataset.topicMaterial)])
+        .filter(material => material && material.passages.length);
+      if (!selected.length) { updateTopicReportSelectionSummary(); return; }
+      if (button) { button.disabled = true; button.textContent = '⏳ Gerando relatório…'; }
+      if (statusEl) statusEl.textContent = `⏳ Lendo os trechos de ${selected.length} matéria(s) e montando o relatório. Pode levar alguns minutos.`;
+      try {
+        const response = await fetch('/api/relatorios/consulta', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subject,
+            query: ranking.query,
+            concepts: ranking.concepts,
+            materials: selected.map(material => ({ id: material.id, name: material.name, passages: material.passages }))
+          })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.details || result.error || `Falha HTTP ${response.status}`);
+        const reader = document.getElementById('readerModal');
+        const titleEl = document.getElementById('readerModalTitle');
+        const subtitleEl = document.getElementById('readerModalSubtitle');
+        const contentEl = document.getElementById('readerModalContent');
+        if (!reader || !contentEl) throw new Error('A janela de leitura não está disponível.');
+        activeAcademicReportData = result;
+        if (titleEl) titleEl.textContent = result.title || `Relatório por tema • ${subject}`;
+        if (subtitleEl) subtitleEl.textContent = `“${ranking.query}” • ${result.coverage?.documents || selected.length} matéria(s), ${result.coverage?.passages || '—'} trecho(s) • ${result.generatorEngine || ''} ${result.generatorModel || ''}`;
+        contentEl.innerHTML = `<div class="academic-article-container">${window.AcademicReportRenderer.render(result.markdown || '', { title: result.title, subject })}</div>`;
+        document.getElementById('topicReportModal')?.classList.remove('active');
+        reader.classList.add('active');
+      } catch (error) {
+        console.error('[Relatório por tema] Geração falhou.', { disciplina: subject, erro: error.message });
+        if (statusEl) statusEl.textContent = `❌ Não foi possível gerar: ${error.message}`;
+      } finally {
+        if (button) { button.disabled = false; button.textContent = '✨ Gerar relatório'; }
+      }
+    }
+
+    window.openTopicReportModal = openTopicReportModal;
+    window.closeTopicReportModal = closeTopicReportModal;
+    window.searchTopicReportMaterials = searchTopicReportMaterials;
+    window.generateTopicReport = generateTopicReport;
+
     // O navegador usa document.title como nome sugerido do PDF ("Salvar como
     // PDF") e no cabeçalho da impressão. Troca pelo título do relatório só
     // durante a impressão e restaura o título do app depois.
@@ -29276,6 +29476,7 @@ ${rawText}`;
                   <span style="background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">⚡ ${matCount} ${matCount === 1 ? 'aula' : 'aulas'} • Pendente</span>
                   <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="openAcademicReportForSubject('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Gerar Relatório Acadêmico Formal (Artigo & Prova)">📄 Relatório</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openDisciplineReviewModal('${escapedName}')" title="Usar texto/TXT/PDF como tema e complementar apenas com materiais pertinentes desta disciplina">📖 Gerar revisão</button>
+                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openTopicReportModal('${escapedName}')" title="Escreva o que você precisa: o app acha as matérias desta disciplina que tratam disso e junta tudo em um relatório">🔎 Relatório por tema</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="synchronizeSubjectQuestions('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Ler todos os arquivos enviados desta disciplina e criar os primeiros Quiz e Flashcards">🔄 Sincronizar Questões</button>
                   <button class="btn-outline-action danger" style="padding: 4px 10px; font-size: 11px;" onclick="deleteSubjectAllMaterials('${escapedName}')" title="Excluir todas as aulas de ${escapedName}">🗑️ Excluir Aulas</button>
                 `;
@@ -29284,6 +29485,7 @@ ${rawText}`;
                   <span style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.15); color: var(--neon, #00FF66); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">🟢 ${matCount} ${matCount === 1 ? 'aula' : 'aulas'}</span>
                   <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="openAcademicReportForSubject('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Ver Relatório Acadêmico Formal (Artigo & Prova)">📄 Relatório</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openDisciplineReviewModal('${escapedName}')" title="Usar texto/TXT/PDF como tema e complementar apenas com materiais pertinentes desta disciplina">📖 Gerar revisão</button>
+                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openTopicReportModal('${escapedName}')" title="Escreva o que você precisa: o app acha as matérias desta disciplina que tratam disso e junta tudo em um relatório">🔎 Relatório por tema</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openSubjectInTab('${matchedSubjectKey.replace(/'/g, "\\'")}', 'quizzes')" title="Ver Quizzes desta disciplina">📝 Quizzes</button>
                   <button class="btn-outline-action danger" style="padding: 4px 10px; font-size: 11px;" onclick="deleteSubjectAllMaterials('${escapedName}')" title="Excluir todas as aulas de ${escapedName}">🗑️ Excluir Aulas</button>
                 `;
