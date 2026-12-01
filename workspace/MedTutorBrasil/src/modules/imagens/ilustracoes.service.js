@@ -253,7 +253,8 @@ Depois escolha a melhor ("escolha": número, ou -1 se nenhuma tiver nota >= ${MI
 Responda só JSON: {"avaliacoes":[...],"escolha":n,"titulo":"...","legenda":"...","rotulos_pt":[...]}` }];
     usable.forEach((item, index) => {
       parts.push({ text: `Imagem ${index}:` });
-      parts.push({ inlineData: item.image });
+      // fileUri: imagem que o próprio Gemini busca pela URL (usado em testes).
+      parts.push(item.image.fileUri ? { fileData: { mimeType: item.image.mimeType, fileUri: item.image.fileUri } } : { inlineData: item.image });
     });
     const generated = await generateContentWithFallback(genAI, {
       generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 8192 }
