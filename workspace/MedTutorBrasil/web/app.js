@@ -6801,11 +6801,8 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         md += `## 5. Conclusão & Síntese Prática de Conduta\n\n`;
         md += `O domínio completo de **${tema}** requer alinhamento permanente entre fisiopatologia básica e tomadas de decisão sob protocolos formais. Em exames de alta concorrência, priorize a identificação rápida dos sinais de alerta vermelho, critérios de gravidade e regras mnemônicas validadas.\n\n`;
 
-        // 6. Referências Bibliográficas
-        md += `## 6. Referências Bibliográficas & Evidências Indexadas (Padrão ABNT NBR 6023)\n\n`;
-        md += `1. CONSELHO FEDERAL DE MEDICINA (CFM). **Diretrizes e Resoluções Clínicas Oficiais**. Brasília: CFM, 2024.\n`;
-        md += `2. MINISTÉRIO DA SAÚDE. **Protocolos Clínicos e Diretrizes Terapêuticas (PCDT)**. Brasília: Conitec / MS, 2024. [SciELO Brasil]\n`;
-        md += `3. WORLD HEALTH ORGANIZATION (WHO). **International Guidelines and Clinical Standards**. Genebra: WHO, 2024. [PubMed: 38102914]\n`;
+        // Sem lista fixa de referências: a anterior citava CFM/MS/OMS genéricos e um PMID
+        // (38102914) que é de um relato de caso de carcinoma renal, sem relação com o tema.
 
         return md.trim();
       },
