@@ -11805,6 +11805,38 @@ ${cleanText}
       return filtered;
     }
 
+    // Devolve um filtro de perguntas para a "matéria específica / slide"
+    // escolhida no 3º seletor. Usado pela listagem e pela exclusão em lote.
+    function questionMatchesSlideFilter(slideFilter) {
+      if (!slideFilter || slideFilter === 'all') return () => true;
+      const selectedMaterial = (chatDriveMaterials || []).find(material => {
+        const normalized = normalizeMaterial(material);
+        return normalizeStudyComparisonText(normalized.name || normalized.id) === normalizeStudyComparisonText(slideFilter);
+      });
+      return q => {
+        if (selectedMaterial) {
+          const linkedMaterial = typeof findStudyMaterialForQuestion === 'function' ? findStudyMaterialForQuestion(q) : null;
+          if (linkedMaterial) return String(linkedMaterial.id) === String(selectedMaterial.id);
+          const questionMaterial = normalizeStudyComparisonText(q.slideName || q.materialName || '');
+          // Pergunta sem aula associada não pertence a nenhuma aula (antes, um
+          // campo vazio da aula, como originalFileName, "casava" com ela).
+          if (!questionMaterial) return false;
+          return [selectedMaterial.name, selectedMaterial.originalFileName, selectedMaterial.id]
+            .some(value => value && normalizeStudyComparisonText(value) === questionMaterial);
+        }
+        if (q.slideName === slideFilter) return true;
+        if (q.materialName === slideFilter) return true;
+        const sLower = slideFilter.toLowerCase();
+        const dLower = (q.disease || '').toLowerCase();
+        if (sLower.includes('psori') && dLower.includes('psor')) return true;
+        if (sLower.includes('liquen') && dLower.includes('liquen')) return true;
+        if (sLower.includes('tegument') && dLower.includes('barreira')) return true;
+        if (sLower.includes('les') && dLower.includes('les')) return true;
+        if (sLower.includes('atop') && dLower.includes('atop')) return true;
+        return false;
+      };
+    }
+
     function getFilteredQuestions() {
       ensureCurrentSubjectValid();
       // Reforços legados eram cópias do mesmo cartão após "Repetir". Mantemos o
@@ -11815,29 +11847,7 @@ ${cleanText}
         list = list.filter(q => isSameCurriculumSubject(q.subject || q.disciplina, currentStudySubject));
       }
       if (currentQuizSlideFilter && currentQuizSlideFilter !== 'all') {
-        const selectedMaterial = (chatDriveMaterials || []).find(material => {
-          const normalized = normalizeMaterial(material);
-          return normalizeStudyComparisonText(normalized.name || normalized.id) === normalizeStudyComparisonText(currentQuizSlideFilter);
-        });
-        list = list.filter(q => {
-          if (selectedMaterial) {
-            const linkedMaterial = typeof findStudyMaterialForQuestion === 'function' ? findStudyMaterialForQuestion(q) : null;
-            if (linkedMaterial) return String(linkedMaterial.id) === String(selectedMaterial.id);
-            const questionMaterial = normalizeStudyComparisonText(q.slideName || q.materialName || '');
-            return [selectedMaterial.name, selectedMaterial.originalFileName, selectedMaterial.id]
-              .some(value => normalizeStudyComparisonText(value) === questionMaterial);
-          }
-          if (q.slideName === currentQuizSlideFilter) return true;
-          if (q.materialName === currentQuizSlideFilter) return true;
-          const sLower = currentQuizSlideFilter.toLowerCase();
-          const dLower = (q.disease || '').toLowerCase();
-          if (sLower.includes('psori') && dLower.includes('psor')) return true;
-          if (sLower.includes('liquen') && dLower.includes('liquen')) return true;
-          if (sLower.includes('tegument') && dLower.includes('barreira')) return true;
-          if (sLower.includes('les') && dLower.includes('les')) return true;
-          if (sLower.includes('atop') && dLower.includes('atop')) return true;
-          return false;
-        });
+        list = list.filter(questionMatchesSlideFilter(currentQuizSlideFilter));
       }
       if (currentDiseaseFilter && currentDiseaseFilter !== 'all') {
         list = list.filter(q => (q.disease === currentDiseaseFilter) || (q.subject && q.subject.includes(currentDiseaseFilter)));
@@ -22500,11 +22510,17 @@ Retorne EXCLUSIVAMENTE um JSON:
     // Exclui de uma vez os quizzes e flashcards (o mesmo banco de perguntas) da
     // matéria. Aulas, slides e relatórios ficam intactos: nada aqui toca em
     // materiais_estudo. Sem matéria selecionada, vale para todas as matérias.
-    async function deleteSubjectQuestions(subjectName) {
+    async function deleteSubjectQuestions(subjectName, slideFilter = (typeof currentQuizSlideFilter !== 'undefined' ? currentQuizSlideFilter : 'all')) {
       const target = String(subjectName || '').trim();
-      const belongs = question => !target || isSameCurriculumSubject(question?.subject || question?.disciplina, target);
+      // Com uma matéria específica (slide) escolhida dentro da disciplina, só
+      // as perguntas dela saem; sem ela, as da disciplina inteira.
+      const slide = target && slideFilter && slideFilter !== 'all' ? String(slideFilter) : '';
+      const inSlide = slide ? questionMatchesSlideFilter(slide) : () => true;
+      const belongs = question => (!target || isSameCurriculumSubject(question?.subject || question?.disciplina, target)) && inSlide(question);
       const removed = sharedQuestionsBank.filter(belongs);
-      const scope = target ? `da matéria "${target}"` : 'de todas as matérias';
+      const scope = slide
+        ? `da matéria "${slide}" (disciplina "${target}")`
+        : (target ? `da disciplina "${target}" inteira` : 'de todas as disciplinas');
       if (!removed.length) {
         showToast(`Não há quizzes nem flashcards ${scope}.`);
         return;
@@ -22521,7 +22537,9 @@ Retorne EXCLUSIVAMENTE um JSON:
       sharedQuestionsBank = sharedQuestionsBank.filter(question => !removedSet.has(question));
       Object.keys(subjectGenerationStatus || {})
         .filter(key => !target || isSameCurriculumSubject(key, target))
-        .forEach(key => { if (subjectGenerationStatus[key]) subjectGenerationStatus[key].questionsCount = 0; });
+        .forEach(key => {
+          if (subjectGenerationStatus[key]) subjectGenerationStatus[key].questionsCount = sharedQuestionsBank.filter(question => isSameCurriculumSubject(question?.subject || question?.disciplina, key)).length;
+        });
       saveSharedQuestionsBank();
       refreshStudyViewsAfterQuestionRemoval();
 
