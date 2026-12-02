@@ -13604,6 +13604,36 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         // modelo. Incluímos o anexo visual diretamente no HTML para garantir
         // que relatórios também exibam imagens quando o Gemini não as citar.
         reportData.html = removeInternalReportAuthoringInstructions(reportData.html);
+
+        // Ilustrações anatômicas de atlas aberto para os trechos sem figura.
+        // As figuras do próprio material têm prioridade: a IA não propõe o que
+        // elas já mostram.
+        if (aiGeneratedArticle) {
+          try {
+            if (typeof showToast === 'function') showToast('🖼️ Buscando ilustrações anatômicas para o relatório...');
+            const illustrations = await fetchAnatomyIllustrations(aiGeneratedArticle, {
+              subject: effectiveSubject,
+              maxFigures: 6,
+              existingFigures: reportFigures.map(figure => figure.analyzedTitle || figure.pageTitle || figure.association || '').filter(Boolean)
+            });
+            if (illustrations.length) {
+              const inserted = insertAnatomyIllustrationsIntoHtml(reportData.html, illustrations);
+              reportData.html = inserted.html;
+              reportData.anatomyIllustrations = inserted.placed.map(img => ({
+                imageUrl: img.imageUrl, title: img.title, caption: img.caption, labels: img.labels || [],
+                author: img.author || '', license: img.license || '', licenseUrl: img.licenseUrl || '',
+                source: img.source || 'Wikimedia Commons', sourceUrl: img.sourceUrl || '', anchor: img.anchor || ''
+              }));
+              if (inserted.placed.length) {
+                reportData.markdown = `${reportData.markdown || ''}\n\n## Ilustrações anatômicas\n\n${inserted.placed.map((img, index) => `![${String(img.title || '').replace(/[\[\]]/g, '')}](${img.imageUrl})\n*Ilustração ${index + 1}: ${img.caption || img.title || ''} (${formatMedicalImageCreditText(img)})*`).join('\n\n')}`;
+              }
+              console.info('[Relatório MedTutor] Ilustrações anatômicas', { propostas: illustrations.length, inseridas: inserted.placed.length });
+            }
+          } catch (illustrationError) {
+            console.warn('[Relatório MedTutor] Ilustrações anatômicas indisponíveis:', illustrationError);
+          }
+        }
+
         // O apêndice mostra só as figuras que o texto não usou (o servidor
         // insere as usadas com a legenda certa), sem repetir as mesmas imagens.
         const usedFigureUrls = new Set([...String(aiGeneratedArticle || '').matchAll(/!\[[^\]]*\]\((https?:\/\/[^\s)]+)/g)].map(match => match[1]));
@@ -21611,8 +21641,11 @@ Retorne EXCLUSIVAMENTE um JSON:
     function renderStudySupportImage(item, { asStimulus = false } = {}) {
       const image = getStudySupportImage(item);
       if (!image?.imageUrl) return '';
-      const title = escapeHtml(asStimulus ? 'Figura do material' : (image.title || item.topic || 'Imagem médica de apoio'));
-      const source = escapeHtml(asStimulus ? 'Material enviado pelo estudante' : (image.source || 'Base médica verificada'));
+      // Figura de atlas aberto (Wikimedia/Gray) ou página do material do aluno.
+      const fromAtlas = !!image.author || image.origin === 'atlas_aberto' || /wikimedia/i.test(String(image.source || ''));
+      const figureNoun = fromAtlas ? 'figura de atlas' : 'figura do material';
+      const title = escapeHtml(asStimulus ? (fromAtlas ? 'Figura de atlas' : 'Figura do material') : (image.title || item.topic || 'Imagem médica de apoio'));
+      const source = fromAtlas ? formatMedicalImageCreditHtml(image) : escapeHtml(asStimulus ? 'Material enviado pelo estudante' : (image.source || 'Base médica verificada'));
       const plainText = (value, fallback) => {
         const text = String(value || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
         return escapeHtml(text ? (text.length > 220 ? `${text.slice(0, 217)}...` : text) : fallback);
@@ -21633,19 +21666,19 @@ Retorne EXCLUSIVAMENTE um JSON:
         const mask = getStudyImageAnswerMask(item);
         if (!mask) {
           scheduleStudyImageAnswerMask(item);
-          return `<div data-answer-mask-pending="${escapeHtml(String(item.id || ''))}" style="${figureStyle} ${captionStyle} text-align: center;">🖼️ Preparando a figura do material sem a resposta…</div>`;
+          return `<div data-answer-mask-pending="${escapeHtml(String(item.id || ''))}" style="${figureStyle} ${captionStyle} text-align: center;">🖼️ Preparando a ${figureNoun} sem a resposta…</div>`;
         }
         if (mask.figureRevealsAnswer) {
-          return `<div style="${figureStyle} ${captionStyle}">🖼️ A figura do material entrega a resposta e aparece depois da correção.</div>`;
+          return `<div style="${figureStyle} ${captionStyle}">🖼️ A ${figureNoun} entrega a resposta e aparece depois da correção.</div>`;
         }
         const boxes = normalizeAnswerMaskBoxes(mask.boxes).map(box => `<span aria-hidden="true" style="position: absolute; top: ${box.top / 10}%; left: ${box.left / 10}%; width: ${(box.right - box.left) / 10}%; height: ${(box.bottom - box.top) / 10}%; background: #404554; border-radius: 3px; color: #fff; font: 700 12px/1 sans-serif; display: flex; align-items: center; padding-left: 6px; box-sizing: border-box; overflow: hidden;">?</span>`).join('');
         const hiddenNote = boxes ? ' As partes que entregam a resposta estão cobertas.' : '';
         return `<figure style="${figureStyle} text-align: center;">
         <span data-study-image-zoom-source style="position: relative; display: inline-block; max-width: 100%; line-height: 0;">${imgTag('display: block; max-width: 100%; max-height: 260px; width: auto; height: auto; border-radius: 6px; background: #fff;')}${boxes}</span>${zoomButton}
-        <figcaption style="${captionStyle} text-align: left;">Use a figura do material como estímulo para responder.${hiddenNote} A página completa aparece após a correção.</figcaption>
+        <figcaption style="${captionStyle} text-align: left;">Use a ${figureNoun} como estímulo para responder.${hiddenNote} ${fromAtlas ? 'A figura completa aparece após a correção.' : 'A página completa aparece após a correção.'}${fromAtlas ? `<span style="display: block; opacity: .8; margin-top: 2px;">${source}</span>` : ''}</figcaption>
       </figure>`;
       }
-      const caption = `🖼️ <strong>O que observar:</strong> ${title}. <strong>Estrutura/tema:</strong> ${structure}. <strong>Função/mecanismo:</strong> ${functionOrMechanism}. <strong>Se alterada:</strong> ${consequence}. <span style="opacity:.8">Fonte: ${source}</span>`;
+      const caption = `🖼️ <strong>O que observar:</strong> ${title}. <strong>Estrutura/tema:</strong> ${structure}. <strong>Função/mecanismo:</strong> ${functionOrMechanism}. <strong>Se alterada:</strong> ${consequence}. ${fromAtlas ? renderMedicalImageLabelsHtml(image) : ''}<span style="opacity:.8">${fromAtlas ? source : `Fonte: ${source}`}</span>`;
       return `<figure style="${figureStyle}">
         ${imgTag('display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 6px; background: #fff;', ' data-study-image-zoom-source')}${zoomButton}
         <figcaption style="${captionStyle}">${caption}</figcaption>
@@ -33615,13 +33648,40 @@ Utilize formatação rica, tabelas em Markdown e tópicos bem delineados para fa
     // =========================================================================
     // RENDERIZADOR & VISUALIZADOR DE IMAGENS MÉDICAS (ISIC & OPEN-I NIH)
     // =========================================================================
+    // Crédito de imagem externa: autor, licença e fonte (a licença CC BY
+    // exige o nome do autor junto da imagem).
+    function formatMedicalImageCreditText(img) {
+      if (!img) return '';
+      if (img.credit) return String(img.credit);
+      return [img.author ? `Imagem: ${img.author}` : '', img.license || '', img.source || ''].filter(Boolean).join(' · ');
+    }
+
+    function formatMedicalImageCreditHtml(img) {
+      if (!img) return '';
+      const safeUrl = value => /^https?:\/\//i.test(String(value || '')) ? escapeHtml(value) : '';
+      const licenseUrl = safeUrl(img.licenseUrl);
+      const sourceUrl = safeUrl(img.sourceUrl);
+      const parts = [];
+      if (img.author) parts.push(`Imagem: ${escapeHtml(img.author)}`);
+      if (img.license) parts.push(licenseUrl ? `<a href="${licenseUrl}" target="_blank" rel="noopener noreferrer">${escapeHtml(img.license)}</a>` : escapeHtml(img.license));
+      if (img.source) parts.push(sourceUrl ? `<a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${escapeHtml(img.source)}</a>` : escapeHtml(img.source));
+      return parts.join(' · ');
+    }
+
+    // Rótulos da figura (em inglês ou latim) traduzidos para o português.
+    function renderMedicalImageLabelsHtml(img) {
+      const labels = (Array.isArray(img?.labels) ? img.labels : []).filter(label => label?.original && label?.pt);
+      if (!labels.length) return '';
+      return `<div class="anatomy-figure-labels" style="margin-top: 6pt; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 2pt 12pt; text-align: left; font-size: 9pt; color: #1e293b; background: #f1f5f9; border-radius: 4pt; padding: 5pt 8pt;">${labels.map(label => `<span><span style="color: #64748b;">${escapeHtml(label.original)}</span> = ${escapeHtml(label.pt)}</span>`).join('')}</div>`;
+    }
+
     function renderMedicalImageCardHtml(img) {
       if (!img || !img.imageUrl) return '';
       const idStr = escapeHtml(img.id || 'img-' + Date.now());
       const title = escapeHtml(img.title || 'Achado Clínico / Imagem Médica');
       const caption = escapeHtml(img.caption || '');
       const modality = escapeHtml(img.modality || 'Exame de Imagem');
-      const source = escapeHtml(img.source || 'PubMed Central / ISIC Archive');
+      const source = escapeHtml(formatMedicalImageCreditText(img) || 'PubMed Central / ISIC Archive');
       const pearl = img.clinicalPearl ? escapeHtml(img.clinicalPearl) : '';
       const imgUrl = escapeHtml(img.imageUrl);
       const thumbUrl = escapeHtml(img.thumbnailUrl || img.imageUrl);
@@ -33640,7 +33700,9 @@ Utilize formatação rica, tabelas em Markdown e tópicos bem delineados para fa
           <div class="medical-image-footer">
             <h5 class="medical-image-title">${title}</h5>
             <p class="medical-image-caption">${caption}</p>
+            ${renderMedicalImageLabelsHtml(img)}
             ${pearl ? `<div class="medical-image-pearl">${pearl}</div>` : ''}
+            <p class="medical-image-credit" style="font-size: 10.5px; color: var(--text-secondary); margin: 6px 0 0;">${formatMedicalImageCreditHtml(img)}</p>
             <div class="medical-image-actions">
               <button class="btn-image-expand" onclick="openMedicalImageLightbox('${imgUrl}', '${title.replace(/'/g, "\\'")}', '${caption.replace(/'/g, "\\'")}', '${source.replace(/'/g, "\\'")}', '${sourceUrl.replace(/'/g, "\\'")}', '${pearl.replace(/'/g, "\\'")}')">
                 🔎 Tela Cheia (Alta Definição)
@@ -33746,6 +33808,107 @@ Utilize formatação rica, tabelas em Markdown e tópicos bem delineados para fa
     // =========================================================================
     window.chatGeneratedReports = window.chatGeneratedReports || {};
 
+    // ===== Ilustrações anatômicas automáticas (Wikimedia Commons / Gray) =====
+    // Textos de anatomia sem figura recebem pranchas escolhidas pelo Gemini
+    // olhando as imagens. Cada figura entra logo depois da frase do texto que
+    // ela ilustra, com legenda, rótulos traduzidos e o crédito do autor.
+    function normalizeIllustrationAnchorText(value) {
+      return String(value || '').replace(/<[^>]*>/g, ' ').normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    }
+
+    function buildAnatomyIllustrationHtml(img, number) {
+      return `
+        <figure class="report-inline-figure anatomy-illustration" data-origin="atlas_aberto" style="margin: 14pt 0 18pt 0; text-align: center; page-break-inside: avoid; background: #f8fafc; border: 1pt solid #cbd5e1; border-radius: 6pt; padding: 10pt;">
+          <img src="${escapeHtml(img.imageUrl)}" alt="${escapeHtml(img.title || 'Ilustração anatômica')}" loading="lazy" decoding="async" style="max-width: 100%; max-height: 9.5cm; object-fit: contain; border-radius: 4pt; background: #ffffff;">
+          <figcaption style="font-size: 9.5pt; color: #1e293b; margin-top: 8pt; line-height: 1.5; text-align: left; padding: 0 4pt;">
+            <strong style="color: #1e3a8a;">Ilustração ${number}: ${escapeHtml(img.title || '')}.</strong> ${escapeHtml(img.caption || '')}
+            ${renderMedicalImageLabelsHtml(img)}
+            <span style="display: block; font-size: 8.5pt; color: #64748b; margin-top: 4pt;">${formatMedicalImageCreditHtml(img)}</span>
+          </figcaption>
+        </figure>`;
+    }
+
+    // Insere cada figura depois do bloco (parágrafo, item de lista ou título)
+    // que contém a frase-âncora; sem âncora, usa as estruturas da figura. Figura
+    // que não acha lugar fica de fora, em vez de ir para um apêndice solto.
+    function insertAnatomyIllustrationsIntoHtml(html, figures) {
+      let output = String(html || '');
+      const placed = [];
+      (Array.isArray(figures) ? figures : []).forEach(img => {
+        if (!img?.imageUrl || output.includes(img.imageUrl)) return;
+        const blocks = [];
+        const blockRegex = /<(p|li|h[2-5]|blockquote|td)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+        let match;
+        while ((match = blockRegex.exec(output)) !== null) {
+          blocks.push({ tag: match[1].toLowerCase(), start: match.index, end: match.index + match[0].length, text: normalizeIllustrationAnchorText(match[2]) });
+        }
+        const anchor = normalizeIllustrationAnchorText(img.anchor);
+        let target = null;
+        if (anchor.length >= 12) {
+          const probe = anchor.slice(0, 70);
+          target = blocks.find(block => block.text.includes(probe)) || null;
+        }
+        if (!target) {
+          const keywords = (Array.isArray(img.structures) ? img.structures : []).map(normalizeIllustrationAnchorText).filter(word => word.length > 3);
+          let best = 0;
+          blocks.forEach(block => {
+            if (block.tag === 'td') return;
+            const score = keywords.reduce((sum, word) => sum + (block.text.includes(word) ? word.length : 0), 0);
+            if (score > best) { best = score; target = block; }
+          });
+          if (best < 12) target = null;
+        }
+        if (!target) return;
+        // Dentro de lista ou tabela, a figura vai depois da lista/tabela inteira.
+        let insertAt = target.end;
+        if (target.tag === 'li' || target.tag === 'td') {
+          const closer = target.tag === 'li' ? /<\/(ul|ol)>/i : /<\/table>/i;
+          const rest = output.slice(target.end);
+          const close = rest.match(closer);
+          if (close) insertAt = target.end + close.index + close[0].length;
+        }
+        placed.push(img);
+        const figureHtml = buildAnatomyIllustrationHtml(img, placed.length);
+        output = `${output.slice(0, insertAt)}\n${figureHtml}\n${output.slice(insertAt)}`;
+      });
+      // Renumera na ordem em que aparecem no texto.
+      let counter = 0;
+      output = output.replace(/<strong style="color: #1e3a8a;">Ilustração \d+:/g, () => `<strong style="color: #1e3a8a;">Ilustração ${++counter}:`);
+      return { html: output, placed };
+    }
+
+    async function fetchAnatomyIllustrations(text, { subject = '', maxFigures = 3, existingFigures = [], timeoutMs = 90000 } = {}) {
+      const plain = String(text || '').trim();
+      if (plain.length < 80) return [];
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+      try {
+        const response = await fetch('/api/imagens/ilustrar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: plain.slice(0, 60000), subject, maxFigures, existingFigures }),
+          signal: controller?.signal
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !Array.isArray(data.figures)) throw new Error(data.details || data.error || `HTTP ${response.status}`);
+        if (typeof AppExpenseTracker !== 'undefined' && (data.usage?.inputTokens || data.usage?.outputTokens)) {
+          AppExpenseTracker.recordAction({
+            actionName: 'Ilustrações anatômicas',
+            model: 'gemini-3.5-flash',
+            inputTokens: Number(data.usage.inputTokens) || 0,
+            outputTokens: Number(data.usage.outputTokens) || 0
+          });
+        }
+        return data.figures;
+      } catch (error) {
+        console.warn('[Ilustrações] Sem ilustrações para este texto:', error?.message || error);
+        return [];
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
     /**
      * Intercala ilustrações médicas oficiais diretamente nas seções temáticas correspondentes
      */
@@ -33760,10 +33923,9 @@ Utilize formatação rica, tabelas em Markdown e tópicos bem delineados para fa
           <img src="${escapeHtml(img.imageUrl)}" alt="${escapeHtml(img.title)}" style="max-width: 100%; max-height: 9.5cm; object-fit: contain; border-radius: 4pt; border: 1pt solid #e2e8f0; background: #ffffff;">
           <figcaption style="font-size: 9.5pt; color: #1e293b; margin-top: 8pt; line-height: 1.5; text-align: justify; padding: 0 6pt;">
             <strong style="color: #1e3a8a;">Figura ${figNum}:</strong> <strong>${escapeHtml(img.title)}.</strong> ${escapeHtml(img.caption)}
+            ${renderMedicalImageLabelsHtml(img)}
             <span style="display: block; font-size: 8.5pt; color: #64748b; margin-top: 3pt;">
-              <strong>Modalidade:</strong> ${escapeHtml(img.modality || 'Ilustração Médica / Atlas')} •
-              <strong>Fonte Oficial:</strong> ${escapeHtml(img.source)} •
-              <strong>Licença:</strong> ${escapeHtml(img.license || 'Domínio Público')}
+              ${img.author ? formatMedicalImageCreditHtml(img) : `<strong>Fonte:</strong> ${escapeHtml(img.source || '')}${img.license ? ` • <strong>Licença:</strong> ${escapeHtml(img.license)}` : ''}`}
             </span>
             ${img.clinicalPearl ? `
               <div style="margin-top: 5pt; background: #eff6ff; border-left: 2.5pt solid #3b82f6; padding: 4pt 8pt; font-size: 8.5pt; color: #1e40af; border-radius: 2pt; text-align: left;">

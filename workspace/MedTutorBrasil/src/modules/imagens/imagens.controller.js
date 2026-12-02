@@ -3,6 +3,7 @@
 
 const { clientErrorMessage } = require('../../shared/http-error');
 const imagensService = require('./imagens.service');
+const ilustracoesService = require('./ilustracoes.service');
 
 class ImagensController {
   async search(req, res) {
@@ -17,6 +18,26 @@ class ImagensController {
     } catch (err) {
       console.error('❌ [ImagensController] Erro na busca de imagem:', err);
       return res.status(500).json({ error: 'Erro ao buscar imagem médica', details: clientErrorMessage(err) });
+    }
+  }
+
+  // Figuras anatômicas para um trecho de texto sem figura (Wikimedia Commons,
+  // escolhidas pelo Gemini olhando as imagens).
+  async illustrate(req, res) {
+    try {
+      const { text, subject, maxFigures, existingFigures } = req.body || {};
+      if (typeof text !== 'string' || text.trim().length < 80) {
+        return res.status(400).json({ error: 'Envie um trecho de texto com pelo menos 80 caracteres.' });
+      }
+      const result = await ilustracoesService.illustrateText(text.slice(0, 60000), {
+        subject: typeof subject === 'string' ? subject : '',
+        maxFigures: Number(maxFigures) || 3,
+        existingFigures: Array.isArray(existingFigures) ? existingFigures.slice(0, 12) : []
+      });
+      return res.json({ success: true, ...result });
+    } catch (err) {
+      console.error('❌ [ImagensController] Erro ao ilustrar o texto:', err);
+      return res.status(500).json({ error: 'Erro ao buscar ilustrações anatômicas', details: clientErrorMessage(err) });
     }
   }
 
