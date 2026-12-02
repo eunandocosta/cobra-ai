@@ -19972,7 +19972,15 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
 
       // Renderiza feedback e atualiza badge de pontuação
-      const isActiveSceCard = !options.inSceDeck || sceReviewState?.cards[sceReviewState.index]?.question === item;
+      // A correção volta depois de alguns segundos. Se o aluno trocou de card
+      // nesse meio-tempo, ela não pode aparecer sobre o card novo: fica guardada
+      // no card certo e reaparece quando ele voltar.
+      const isActiveSceCard = options.inSceDeck
+        ? sceReviewState?.cards[sceReviewState.index]?.question === item
+        : getSrsFilteredList(getFilteredQuestions())[currentCardIndex] === item;
+      if (!isActiveSceCard && notebookOutcome === 'confirm') {
+        showToast('A correção do card anterior chegou depois que você mudou de card. Volte a ele para confirmar o erro.');
+      }
       if (isActiveSceCard) {
         renderEvaluationFeedback(evaluationResult, options.feedbackId || 'aiEvaluationFeedback', { inSceDeck: options.inSceDeck === true, notebookItem: notebookOutcome ? item : null, notebookOutcome });
         if (options.inSceDeck) bindSceReviewEvaluationAnswerButton(document.getElementById('sceReviewCards'));
@@ -19990,6 +19998,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (evalBtn?.isConnected) {
         evalBtn.disabled = false;
         evalBtn.innerHTML = '<span>✨ Corrigir com IA</span>';
+        // Se o aluno já está em outro card do Caderno de Erros, mantém a trava dele.
+        if (!options.inSceDeck) updateFlashcardRetryLock(getSrsFilteredList(getFilteredQuestions())[currentCardIndex] || null);
       }
 
       const toastMsg = evaluationResult.score === 1.0

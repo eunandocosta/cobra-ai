@@ -80,3 +80,5 @@ assert(extract('updateCardDisplay').includes('showPendingFlashcardMistakeConfirm
 const pendingGuard = extract('evaluateWrittenAnswer');
 assert(/pendingFlashcardMistakeConfirmation\.has[\s\S]{0,400}showPendingFlashcardMistakeConfirmation/.test(pendingGuard), 'corrigir de novo reabre a confirmação em vez de só avisar');
 console.log('mistake_notebook (confirmação pendente): ok');
+assert(/getSrsFilteredList\(getFilteredQuestions\(\)\)\[currentCardIndex\] === item/.test(extract('evaluateWrittenAnswer')), 'correção atrasada não aparece sobre outro card');
+console.log('mistake_notebook (correção no card certo): ok');
