@@ -74,3 +74,11 @@ assert(extract('applyFlashcardSrsRating').includes("addToMistakeNotebook(item, '
 assert(index.includes("setSrsQueueFilter('mistakes')") && index.includes('id="fcMistakeBadge"'), 'fila e selo nos flashcards');
 
 console.log('mistake_notebook: ok');
+
+// Voltar a um card com erro pendente mostra de novo os botões de confirmação.
+assert(extract('updateCardDisplay').includes('showPendingFlashcardMistakeConfirmation(item)'), 'card redesenhado mostra a confirmação pendente');
+const pendingGuard = extract('evaluateWrittenAnswer');
+assert(/pendingFlashcardMistakeConfirmation\.has[\s\S]{0,400}showPendingFlashcardMistakeConfirmation/.test(pendingGuard), 'corrigir de novo reabre a confirmação em vez de só avisar');
+console.log('mistake_notebook (confirmação pendente): ok');
+assert(/getSrsFilteredList\(getFilteredQuestions\(\)\)\[currentCardIndex\] === item/.test(extract('evaluateWrittenAnswer')), 'correção atrasada não aparece sobre outro card');
+console.log('mistake_notebook (correção no card certo): ok');
