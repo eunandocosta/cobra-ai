@@ -9434,15 +9434,15 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
     // Errar no quiz (Tutor ou Simulado) traz a questão de volta para a revisão de
     // amanhã nos Flashcards e no SCE, como um "Repetir" do SRS. Acertos não mexem
     // na agenda, e vários erros no mesmo dia contam como um só.
-    function scheduleQuizMistakeReview(item, now = new Date()) {
+    function scheduleQuizMistakeReview(item, now = new Date(), source = 'quiz') {
       if (!item) return false;
       const previous = item.srs || null;
       const lastEntry = Array.isArray(previous?.history) ? previous.history[previous.history.length - 1] : null;
-      if (lastEntry?.source === 'quiz' && lastEntry.rating === 1 && getStartOfDay(new Date(lastEntry.date)).getTime() === getStartOfDay(now).getTime()) return false;
+      if (['quiz', 'flashcard-error'].includes(lastEntry?.source) && lastEntry.rating === 1 && getStartOfDay(new Date(lastEntry.date)).getTime() === getStartOfDay(now).getTime()) return false;
       const next = calculateSrsNext(previous, 1);
       // Um card que já vencia antes de amanhã não é adiado pelo erro.
       if (previous?.lastReviewed && previous.dueDate && new Date(previous.dueDate) < new Date(next.dueDate)) next.dueDate = previous.dueDate;
-      next.history[next.history.length - 1].source = 'quiz';
+      next.history[next.history.length - 1].source = source;
       item.srs = next;
       return true;
     }
@@ -12055,7 +12055,7 @@ ${cleanText}
       if (saved.period) currentStudyPeriodFilter = saved.period;
       if (saved.slide) currentQuizSlideFilter = saved.slide;
       if (saved.disease) currentDiseaseFilter = saved.disease;
-      if (['new', 'due', 'tomorrow', 'upcoming', 'all'].includes(saved.queue)) srsQueueFilter = saved.queue;
+      if (['new', 'due', 'tomorrow', 'upcoming', 'mistakes', 'all'].includes(saved.queue)) srsQueueFilter = saved.queue;
       if (Number.isInteger(saved.cardIndex) && saved.cardIndex >= 0) currentCardIndex = saved.cardIndex;
 
       if (validTabs.has(saved.tabId)) {
@@ -17916,7 +17916,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     var activeQuizSet = null;
 
     function setSrsQueueFilter(filter) {
-      const allowedFilters = new Set(['new', 'due', 'tomorrow', 'upcoming', 'all']);
+      const allowedFilters = new Set(['new', 'due', 'tomorrow', 'upcoming', 'mistakes', 'all']);
       srsQueueFilter = allowedFilters.has(filter) ? filter : 'new';
       currentCardIndex = 0;
       updateCardDisplay();
@@ -18570,10 +18570,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     function getSrsQueueCounts(baseList) {
-      const counts = { new: 0, due: 0, tomorrow: 0, upcoming: 0, curated: 0 };
+      const counts = { new: 0, due: 0, tomorrow: 0, upcoming: 0, curated: 0, mistakes: 0 };
       (baseList || []).forEach(item => {
         const key = getFlashcardQueueKey(item);
         if (counts[key] !== undefined) counts[key]++;
+        if (isInMistakeNotebook(item)) counts.mistakes++;
       });
       counts.curated = institutionCuratedStudyQuestions.filter(item => getCuratedQuestionTypes(item).flashcards).length;
       return counts;
@@ -18583,7 +18584,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const list = baseList || getFilteredQuestions();
       const selected = srsQueueFilter === 'curated'
         ? institutionCuratedStudyQuestions.filter(item => getCuratedQuestionTypes(item).flashcards)
-        : (srsQueueFilter === 'all' ? list : list.filter(item => getFlashcardQueueKey(item) === srsQueueFilter));
+        : (srsQueueFilter === 'all' ? list
+          : (srsQueueFilter === 'mistakes' ? list.filter(isInMistakeNotebook) : list.filter(item => getFlashcardQueueKey(item) === srsQueueFilter)));
       return selected.slice().sort((a, b) => {
         const aDate = a.srs?.dueDate || a.srs?.newScheduledDate || a.createdAt || '';
         const bDate = b.srs?.dueDate || b.srs?.newScheduledDate || b.createdAt || '';
@@ -18669,7 +18671,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         due: `Revisão de Hoje: ${counts.due}`,
         tomorrow: `Revisão de amanhã: ${counts.tomorrow}`,
         upcoming: `Revisão dos próximos dias: ${counts.upcoming}`,
-        curated: `🏛️ Curadoria: ${counts.curated || 0}`
+        curated: `🏛️ Curadoria: ${counts.curated || 0}`,
+        mistakes: `❌ Caderno de Erros: ${counts.mistakes || 0}`
       };
       Object.entries(labels).forEach(([key, label]) => {
         const button = document.getElementById(`srsQueue-${key}`);
@@ -18760,7 +18763,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const backEl = document.getElementById('fcBackAnswer');
         const countEl = document.getElementById('fcCounter');
         const difficultyBadge = document.getElementById('fcDifficultyBadge');
-        const emptyLabels = { new: 'Não feitos', due: 'Revisão de Hoje', tomorrow: 'Revisão de amanhã', upcoming: 'Revisão dos próximos dias' };
+        const emptyLabels = { new: 'Não feitos', due: 'Revisão de Hoje', tomorrow: 'Revisão de amanhã', upcoming: 'Revisão dos próximos dias', mistakes: 'Caderno de Erros' };
         if (countEl) countEl.textContent = `${emptyLabels[srsQueueFilter] || 'Fila'} • vazia`;
         if (difficultyBadge) difficultyBadge.style.display = 'none';
         const answerInput = document.getElementById('studentAnswerInput');
@@ -18772,7 +18775,10 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         }
         if (frontEl) frontEl.textContent = srsQueueFilter === 'new'
           ? '🎉 Não há cartões inéditos neste filtro.'
-          : '🎉 Todos os flashcards desta fila foram revisados!';
+          : (srsQueueFilter === 'mistakes' ? '🎉 Nenhum erro pendente nesta matéria.' : '🎉 Todos os flashcards desta fila foram revisados!');
+        const emptyMistakeBadge = document.getElementById('fcMistakeBadge');
+        if (emptyMistakeBadge) emptyMistakeBadge.style.display = 'none';
+        updateFlashcardRetryLock(null);
         if (backEl) backEl.innerHTML = srsQueueFilter === 'new'
           ? 'Gere novos cartões ou troque a disciplina/material para começar uma nova sessão.'
           : 'Parabéns! Seu cérebro consolidou os conceitos desta sessão. Selecione outra fila ou retorne na data de revisão.';
@@ -18818,7 +18824,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const inspired = item.materialInspired || ['reaproveitada_da_fonte', 'inspirada_na_fonte'].includes(item.sourceQuestionOrigin || item.origem_pergunta);
         materialInspirationBadge.style.display = inspired ? 'inline-block' : 'none';
       }
-      const queueNames = { new: 'Não feitos', due: 'Revisão de Hoje', tomorrow: 'Revisão de amanhã', upcoming: 'Revisão dos próximos dias' };
+      const queueNames = { new: 'Não feitos', due: 'Revisão de Hoje', tomorrow: 'Revisão de amanhã', upcoming: 'Revisão dos próximos dias', mistakes: 'Caderno de Erros' };
       if (countEl) countEl.textContent = `Card ${currentCardIndex + 1} de ${list.length} • ${queueNames[srsQueueFilter] || 'Todos os cards'}`;
       const previousButton = document.getElementById('fcPreviousButton');
       const nextButton = document.getElementById('fcNextButton');
@@ -18917,6 +18923,50 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (aiFeedback) {
         aiFeedback.style.display = 'none';
         aiFeedback.innerHTML = '';
+      }
+      const mistakeBadge = document.getElementById('fcMistakeBadge');
+      if (mistakeBadge) {
+        const inNotebook = isInMistakeNotebook(item);
+        mistakeBadge.style.display = inNotebook ? 'inline-block' : 'none';
+        if (inNotebook) mistakeBadge.textContent = `❌ Caderno de Erros • errou no ${item.errorNotebook?.source === 'flashcard' ? 'Flashcard' : 'Quiz'}`;
+      }
+      updateFlashcardRetryLock(item);
+    }
+
+    // Trava a correção do card enquanto não passam 2 minutos do erro e mostra a
+    // contagem no botão. Um só relógio para a tela inteira.
+    var flashcardRetryLockTimer = null;
+    function updateFlashcardRetryLock(item) {
+      if (flashcardRetryLockTimer) {
+        clearInterval(flashcardRetryLockTimer);
+        flashcardRetryLockTimer = null;
+      }
+      const button = document.getElementById('btnEvaluateAnswer');
+      if (!button) return;
+      const render = () => {
+        const remaining = item ? getMistakeRetryRemainingMs(item) : 0;
+        if (remaining > 0) {
+          button.disabled = true;
+          button.dataset.retryLocked = 'true';
+          button.title = 'Você errou este card há menos de 2 minutos. Estude outro card e volte depois.';
+          button.innerHTML = `<span>🔒 Corrigir em ${formatMistakeRetryCountdown(remaining)}</span>`;
+          return true;
+        }
+        if (button.dataset.retryLocked === 'true') {
+          delete button.dataset.retryLocked;
+          button.disabled = false;
+          button.title = '';
+          button.innerHTML = '<span>✨ Corrigir com IA</span>';
+        }
+        return false;
+      };
+      if (render()) {
+        flashcardRetryLockTimer = setInterval(() => {
+          if (!render()) {
+            clearInterval(flashcardRetryLockTimer);
+            flashcardRetryLockTimer = null;
+          }
+        }, 1000);
       }
     }
 
@@ -19618,12 +19668,123 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
             </div>
           </div>
 
+          ${options.notebookItem ? `<div class="mistake-notebook-slot" data-notebook-slot="${escapeHtml(targetId)}">${renderFlashcardNotebookBlock(options.notebookItem, options.notebookOutcome, targetId)}</div>` : ''}
+
           ${options.inSceDeck ? `<div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn-outline-action" style="font-size:11.5px;padding:4px 12px" type="button" data-sce-review-show-answer>🔄 Ver gabarito no card</button></div>` : `<div style="display: flex; justify-content: flex-end; margin-top: 6px; gap: 8px; flex-wrap: wrap;">
             <button class="btn-outline-action" style="font-size: 11.5px; padding: 4px 12px;" onclick="flipCardManual()">🔄 Ver Gabarito Completo no Verso</button>
             <button class="btn-outline-action primary" style="font-size: 11.5px; padding: 4px 12px;" onclick="openDerivedQuestionModalFromCurrentFlashcard()">✨ Gerar Pergunta com Novo Contexto</button>
           </div>`}
         </div>
       `;
+    }
+
+    // ===== Caderno de Erros nos Flashcards =====
+    // Uma correção abaixo de 1,0 ponto fica pendente até o aluno confirmar o erro
+    // (ou discordar). Enquanto isso, não dá para corrigir de novo e trocar a nota.
+    var pendingFlashcardMistakeConfirmation = new Set();
+
+    function findStudyItemById(itemId) {
+      const id = String(itemId ?? '');
+      return sharedQuestionsBank.find(question => String(question.id) === id)
+        || (typeof institutionCuratedStudyQuestions !== 'undefined' ? institutionCuratedStudyQuestions.find(question => String(question.id) === id) : null)
+        || null;
+    }
+
+    function formatMistakeRetryClock(item) {
+      const wrongAt = Date.parse(item?.errorNotebook?.wrongAt || '');
+      if (!Number.isFinite(wrongAt)) return '';
+      const at = new Date(wrongAt + MISTAKE_RETRY_DELAY_MS);
+      return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+    }
+
+    function renderFlashcardNotebookBlock(item, outcome, feedbackId) {
+      if (!item || !outcome) return '';
+      const idArg = jsAttrArg(item.id);
+      const fbArg = jsAttrArg(feedbackId);
+      const box = (tone, body) => `<div class="mistake-notebook-box ${tone}">${body}</div>`;
+      const previousRewrite = String(item.errorNotebook?.rewrite || '').trim();
+      const rewriteHtml = previousRewrite ? `<div class="mistake-notebook-note"><strong>Sua reescrita anterior:</strong> ${escapeHtml(previousRewrite)}</div>` : '';
+      if (outcome === 'confirm') {
+        return box('is-error', `<div><strong>Você confirma que errou?</strong></div>
+          <div class="mistake-notebook-actions"><button type="button" class="btn-outline-action danger" onclick="confirmFlashcardMistake(${idArg}, ${fbArg})">Confirmar erro</button><button type="button" class="btn-outline-action" onclick="disputeFlashcardMistake(${idArg}, ${fbArg})">Não concordo</button></div>
+          <div class="mistake-notebook-hint">Ao confirmar, o card vai para o Caderno de Erros (o mesmo do Quiz) e volta para a revisão de amanhã.</div>${rewriteHtml}`);
+      }
+      if (outcome === 'confirmed') {
+        const clock = formatMistakeRetryClock(item);
+        return box('is-error', `<div><strong>📕 Guardado no Caderno de Erros</strong></div>
+          <div>Reescreva a resposta com o que aprendeu. Ela fica salva junto do card, <b>mas não conta como acerto</b>.</div>
+          <textarea class="written-textarea mistake-notebook-rewrite" id="fcRewriteInput-${escapeHtml(feedbackId)}" maxlength="2000" placeholder="Reescreva a resposta certa com suas palavras...">${escapeHtml(previousRewrite)}</textarea>
+          <div class="mistake-notebook-actions"><button type="button" class="btn-outline-action primary" onclick="saveFlashcardRewrite(${idArg}, ${fbArg})">Salvar reescrita</button></div>
+          <div class="mistake-notebook-hint">⏱️ Para contar como acerto, volte a este card${clock ? ` a partir das <b>${clock}</b>` : ''} (2 minutos) e responda de novo sem olhar.</div>`);
+      }
+      if (outcome === 'disputed') {
+        return box('is-neutral', '<div>Certo, o card <b>não</b> foi para o Caderno de Erros.</div>');
+      }
+      if (outcome === 'removed') {
+        return box('is-ok', `<div><strong>✅ O card saiu do Caderno de Erros</strong> (no Quiz e nos Flashcards).</div>${rewriteHtml}`);
+      }
+      return '';
+    }
+
+    function refreshFlashcardNotebookSlot(item, outcome, feedbackId) {
+      document.querySelectorAll('.mistake-notebook-slot').forEach(slot => {
+        if (slot.dataset.notebookSlot === feedbackId) slot.innerHTML = renderFlashcardNotebookBlock(item, outcome, feedbackId);
+      });
+    }
+
+    function refreshMistakeNotebookViews(item) {
+      if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
+      if (typeof renderSrsQueueNavigation === 'function') renderSrsQueueNavigation(getFilteredQuestions());
+      const current = getSrsFilteredList(getFilteredQuestions())[currentCardIndex];
+      const badge = document.getElementById('fcMistakeBadge');
+      if (badge && current === item) {
+        const inNotebook = isInMistakeNotebook(item);
+        badge.style.display = inNotebook ? 'inline-block' : 'none';
+        if (inNotebook) badge.textContent = `❌ Caderno de Erros • errou no ${item.errorNotebook?.source === 'flashcard' ? 'Flashcard' : 'Quiz'}`;
+      }
+      if (current === item) updateFlashcardRetryLock(item);
+    }
+
+    function confirmFlashcardMistake(itemId, feedbackId) {
+      const item = findStudyItemById(itemId);
+      if (!item) return;
+      pendingFlashcardMistakeConfirmation.delete(String(item.id));
+      scheduleQuizMistakeReview(item, new Date(), 'flashcard-error');
+      addToMistakeNotebook(item, 'flashcard');
+      saveSharedQuestionsBank();
+      refreshFlashcardNotebookSlot(item, 'confirmed', feedbackId);
+      refreshMistakeNotebookViews(item);
+      if (typeof renderSceBars === 'function') renderSceBars();
+      showToast('📕 Erro confirmado. O card está no Caderno de Erros.');
+    }
+
+    function disputeFlashcardMistake(itemId, feedbackId) {
+      const item = findStudyItemById(itemId);
+      if (!item) return;
+      pendingFlashcardMistakeConfirmation.delete(String(item.id));
+      refreshFlashcardNotebookSlot(item, 'disputed', feedbackId);
+    }
+
+    function saveFlashcardRewrite(itemId, feedbackId) {
+      const item = findStudyItemById(itemId);
+      const input = document.getElementById(`fcRewriteInput-${feedbackId}`);
+      if (!item || !input) return;
+      const text = String(input.value || '').trim().slice(0, 2000);
+      if (!text) {
+        input.focus();
+        return;
+      }
+      if (!isInMistakeNotebook(item)) addToMistakeNotebook(item, 'flashcard');
+      item.errorNotebook.rewrite = text;
+      item.errorNotebook.rewriteAt = new Date().toISOString();
+      saveSharedQuestionsBank();
+      showToast('✍️ Reescrita salva. Ela não conta como acerto.');
+    }
+
+    if (typeof window !== 'undefined') {
+      window.confirmFlashcardMistake = confirmFlashcardMistake;
+      window.disputeFlashcardMistake = disputeFlashcardMistake;
+      window.saveFlashcardRewrite = saveFlashcardRewrite;
     }
 
     // Avaliação Semântica de Resposta Escrita (Backend Gemini 3.5 Flash-Lite + Fallback Inteligente)
@@ -19639,6 +19800,18 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       if (!options.item && list.length === 0) return;
       const item = options.item || list[currentCardIndex];
       if (!item) return;
+
+      // Card do Caderno de Erros errado há menos de 2 minutos: corrigir agora
+      // seria responder com o gabarito fresco na memória, então não vale.
+      const retryRemainingMs = getMistakeRetryRemainingMs(item);
+      if (retryRemainingMs > 0) {
+        showToast(`⏳ Você errou este card há pouco. Volte em ${formatMistakeRetryCountdown(retryRemainingMs)} para a correção valer.`);
+        return;
+      }
+      if (pendingFlashcardMistakeConfirmation.has(String(item.id))) {
+        showToast('Confirme o erro ou toque em "Não concordo" antes de corrigir de novo.');
+        return;
+      }
 
       const evalBtn = document.getElementById(options.buttonId || 'btnEvaluateAnswer');
       const feedbackBanner = document.getElementById(options.feedbackId || 'aiEvaluationFeedback');
@@ -19804,13 +19977,24 @@ Retorne EXCLUSIVAMENTE um JSON:
       item.lastStudentAnswer = answer;
       item.lastEvaluation = evaluationResult;
 
+      // Caderno de Erros: nota cheia tira o card do caderno (os 2 minutos já
+      // foram checados acima); nota menor pede a confirmação do erro.
+      let notebookOutcome = null;
+      if (evaluationResult.score >= 1) {
+        if (registerMistakeNotebookCorrect(item) === 'removed') notebookOutcome = 'removed';
+      } else {
+        pendingFlashcardMistakeConfirmation.add(String(item.id));
+        notebookOutcome = 'confirm';
+      }
+
       // Renderiza feedback e atualiza badge de pontuação
       const isActiveSceCard = !options.inSceDeck || sceReviewState?.cards[sceReviewState.index]?.question === item;
       if (isActiveSceCard) {
-        renderEvaluationFeedback(evaluationResult, options.feedbackId || 'aiEvaluationFeedback', { inSceDeck: options.inSceDeck === true });
+        renderEvaluationFeedback(evaluationResult, options.feedbackId || 'aiEvaluationFeedback', { inSceDeck: options.inSceDeck === true, notebookItem: notebookOutcome ? item : null, notebookOutcome });
         if (options.inSceDeck) bindSceReviewEvaluationAnswerButton(document.getElementById('sceReviewCards'));
       }
       saveSharedQuestionsBank();
+      if (notebookOutcome === 'removed') refreshMistakeNotebookViews(item);
       const badgeScore = document.getElementById('srsBadgeScore');
       if (badgeScore) {
         const score = window.flashcardSessionStats.totalScore;
@@ -20070,7 +20254,12 @@ Retorne EXCLUSIVAMENTE um JSON:
         item.quizStats.lastChoice = userChoice;
         item.quizStats.lastStatus = isCorrect ? 'correct' : 'incorrect';
         if (typeof userChoice === 'number') recordQuizAnswerHistory(item, isCorrect);
-        if (typeof userChoice === 'number' && !isCorrect) scheduleQuizMistakeReview(item);
+        if (typeof userChoice === 'number' && !isCorrect) {
+          scheduleQuizMistakeReview(item);
+          addToMistakeNotebook(item, 'quiz');
+        } else if (isCorrect) {
+          registerMistakeNotebookCorrect(item);
+        }
 
         // Estatística por área
         const area = item.areaLabel || 'Clínica Médica';
@@ -20561,6 +20750,14 @@ Retorne EXCLUSIVAMENTE um JSON:
         return;
       }
 
+      // Errou há menos de 2 minutos: o gabarito ainda está fresco, então a
+      // questão do Caderno de Erros só aceita nova resposta depois desse prazo.
+      const retryRemainingMs = getMistakeRetryRemainingMs(item);
+      if (retryRemainingMs > 0) {
+        showToast(`⏳ Você errou esta questão há pouco. Volte em ${formatMistakeRetryCountdown(retryRemainingMs)} para a resposta valer.`);
+        return;
+      }
+
       if (quizStudyMode === 'tutor') {
         quizTutorChoices[qId] = optIdx;
       }
@@ -20585,12 +20782,16 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (!item.quizStats) item.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
       item.quizStats.attempts++;
       if (isCorrect) item.quizStats.correct++;
-      const wasMistake = item.quizStats.lastStatus === 'incorrect';
       item.quizStats.lastChoice = optIdx;
       item.quizStats.lastStatus = isCorrect ? 'correct' : 'incorrect';
       recordQuizAnswerHistory(item, isCorrect);
-      if (!isCorrect && scheduleQuizMistakeReview(item)) showToast('🔁 Questão agendada para revisão amanhã e guardada no Caderno de Erros.');
-      else if (isCorrect && wasMistake) showToast('✅ Acertou! A questão saiu do Caderno de Erros.');
+      if (!isCorrect) {
+        const scheduled = scheduleQuizMistakeReview(item);
+        addToMistakeNotebook(item, 'quiz');
+        showToast(scheduled ? '🔁 Questão agendada para revisão amanhã e guardada no Caderno de Erros.' : '❌ Questão guardada no Caderno de Erros. Volte em 2 minutos para refazer.');
+      } else if (registerMistakeNotebookCorrect(item) === 'removed') {
+        showToast('✅ Acertou! A questão saiu do Caderno de Erros.');
+      }
       saveSharedQuestionsBank();
       updateMistakeNotebookCount();
       recordFrameCatalogQuizAnswer(item, isCorrect);
@@ -22897,11 +23098,51 @@ Retorne EXCLUSIVAMENTE um JSON:
     var pendingUploadQueue = [];
     var currentUploadQueueIndex = 0;
     var isSuperQuestionsFilterActive = false;
-    // Caderno de Erros: questões cuja última resposta foi errada. Ao acertar, a
-    // questão sai do caderno na próxima vez que a lista é montada.
+    // Caderno de Erros único do Quiz e dos Flashcards. Um erro confirmado em
+    // qualquer um dos dois guarda a questão em item.errorNotebook; ela só sai
+    // com um acerto feito pelo menos 2 minutos depois do erro, para que ver o
+    // gabarito e responder logo em seguida não conte como acerto.
     var isMistakeNotebookFilterActive = false;
+    const MISTAKE_RETRY_DELAY_MS = 2 * 60 * 1000;
+    function isInMistakeNotebook(question) {
+      if (!question) return false;
+      if (question.errorNotebook && typeof question.errorNotebook === 'object') return question.errorNotebook.active === true;
+      // Registros antigos, de antes do caderno único: vale a última resposta do quiz.
+      return question.quizStats?.lastStatus === 'incorrect';
+    }
     function isQuizMistake(question) {
-      return question?.quizStats?.lastStatus === 'incorrect';
+      return isInMistakeNotebook(question);
+    }
+    function addToMistakeNotebook(question, source, now = new Date()) {
+      if (!question) return null;
+      const previous = question.errorNotebook && question.errorNotebook.active ? question.errorNotebook : null;
+      question.errorNotebook = {
+        active: true,
+        source: source === 'flashcard' ? 'flashcard' : 'quiz',
+        since: previous?.since || now.toISOString(),
+        wrongAt: now.toISOString(),
+        rewrite: previous?.rewrite || '',
+        rewriteAt: previous?.rewriteAt || null
+      };
+      return question.errorNotebook;
+    }
+    function getMistakeRetryRemainingMs(question, now = new Date()) {
+      if (!isInMistakeNotebook(question)) return 0;
+      const wrongAt = Date.parse(question.errorNotebook?.wrongAt || '');
+      if (!Number.isFinite(wrongAt)) return 0;
+      return Math.max(0, wrongAt + MISTAKE_RETRY_DELAY_MS - now.getTime());
+    }
+    function formatMistakeRetryCountdown(ms) {
+      const totalSeconds = Math.ceil(Math.max(0, ms) / 1000);
+      return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
+    }
+    // Devolve 'removed' quando o acerto tira a questão do caderno, 'too-soon'
+    // quando o acerto veio antes dos 2 minutos e não conta, e null nos demais casos.
+    function registerMistakeNotebookCorrect(question, now = new Date()) {
+      if (!isInMistakeNotebook(question)) return null;
+      if (getMistakeRetryRemainingMs(question, now) > 0) return 'too-soon';
+      question.errorNotebook = Object.assign({}, question.errorNotebook || {}, { active: false, resolvedAt: now.toISOString() });
+      return 'removed';
     }
     var pvpBattleState = {
       active: false,
@@ -31205,7 +31446,12 @@ ${rawText}`;
       if (!item || ![1, 2, 3, 4].includes(Number(rating))) return null;
       const gamificationEvent = buildFlashcardGamificationEvent(item);
       item.srs = calculateSrsNext(item.srs, Number(rating));
+      // "Repetir" é o próprio aluno confirmando o erro. "Bom" e "Fácil" só tiram
+      // o card do Caderno de Erros se já passaram 2 minutos desde o erro.
+      if (Number(rating) === 1) addToMistakeNotebook(item, 'flashcard');
+      else if (Number(rating) >= 3) registerMistakeNotebookCorrect(item);
       saveSharedQuestionsBank();
+      if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
       if (gamificationEvent) MedTutorGamification.award(gamificationEvent);
       const ratingNames = { 1: 'Repetir', 2: 'Difícil', 3: 'Bom', 4: 'Fácil' };
       showToast(`🧠 ${ratingNames[rating]}: Próxima revisão em ${item.srs.interval} dia${item.srs.interval > 1 ? 's' : ''}.`);

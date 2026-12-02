@@ -30,7 +30,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261201-navegacao-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261202-caderno-erros-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -805,6 +805,7 @@
                  <button id="srsQueue-due" class="btn-outline-action" style="font-size: 10.5px; padding: 4px 8px;" onclick="setSrsQueueFilter('due')" aria-pressed="false">Revisão de Hoje: 0</button>
                  <button id="srsQueue-tomorrow" class="btn-outline-action" style="font-size: 10.5px; padding: 4px 8px;" onclick="setSrsQueueFilter('tomorrow')" aria-pressed="false">Revisão de amanhã: 0</button>
                  <button id="srsQueue-upcoming" class="btn-outline-action" style="font-size: 10.5px; padding: 4px 8px;" onclick="setSrsQueueFilter('upcoming')" aria-pressed="false">Revisão dos próximos dias: 0</button>
+                 <button id="srsQueue-mistakes" class="btn-outline-action" style="font-size: 10.5px; padding: 4px 8px;" onclick="setSrsQueueFilter('mistakes')" aria-pressed="false" title="Cards e questões que você errou no Quiz ou nos Flashcards">❌ Caderno de Erros: 0</button>
                </div>
              </div>
              <div id="learningGapPanel" class="learning-gap-panel" aria-live="polite"></div>
@@ -819,6 +820,7 @@
                        <span class="resource-badge-tag public" id="fcAccessBadge">Público Geral</span>
                        <span class="resource-badge-tag partner" id="fcCuratedBadge" style="display: none;">🏛️ Curadoria</span>
                        <button type="button" class="btn-outline-action btn-curate-inline" id="fcCurateToggleBtn" onclick="toggleCurrentCardCuration()" title="Selecionar ou remover este card da Curadoria da Instituição" style="display: none; padding: 2px 7px; font-size: 10px;">🏛️ Salvar na Curadoria</button>
+                       <span id="fcMistakeBadge" class="fc-mistake-badge" style="display: none;">❌ Caderno de Erros</span>
                        <span id="fcDifficultyBadge" style="display: none; font-size: 10px; background: var(--bg-surface); color: var(--text-secondary); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px; font-weight: 700;"></span>
                        <span id="fcLearningAxisBadge" style="display: none; font-size: 10px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px; font-weight: 700;"></span>
                        <span id="fcMaterialInspirationBadge" style="display: none; font-size: 10px; background: rgba(183, 148, 246, 0.14); color: var(--purple-ink, #c4b5fd); border: 1px solid rgba(196, 181, 253, 0.35); padding: 2px 6px; border-radius: 4px; font-weight: 700;">✦ Inspiração do material</span>
@@ -1002,7 +1004,7 @@
                 </button>
 
                 <!-- CADERNO DE ERROS -->
-                <button class="btn-outline-action" id="qzMistakesBtn" onclick="toggleMistakeNotebookFilter()" aria-pressed="false" title="Refazer só as questões que você errou na última tentativa">
+                <button class="btn-outline-action" id="qzMistakesBtn" onclick="toggleMistakeNotebookFilter()" aria-pressed="false" title="Refazer as questões que você errou no Quiz ou nos Flashcards">
                   ❌ Caderno de Erros (<span id="qzMistakesCount">0</span>)
                 </button>
 
@@ -4306,7 +4308,7 @@
   <script defer src="/gamification-rules.js?v=20261006-linear-level-curve-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261202-memoria-v4"></script>
+  <script defer src="/app.min.js?v=20261202-memoria-v5"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
