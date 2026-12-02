@@ -531,3 +531,4 @@ html:root[data-theme] .app-search-empty { padding: 20px 12px; color: var(--mt-in
 .mistake-notebook-hint{font-size:11px;color:var(--mt-ink-2)}
 .mistake-notebook-note{font-size:11.5px;color:var(--mt-ink-2)}
 .mistake-notebook-rewrite{min-height:70px}
+.mistake-notebook-box.is-warn{background:var(--mt-warn-soft);border-color:var(--mt-warn)}
