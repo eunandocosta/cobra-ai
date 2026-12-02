@@ -28,7 +28,7 @@ const sandbox = vm.createContext({
   getDisciplinesForPeriod: () => [],
   isSameCurriculumSubject: (a, b) => a === b
 });
-vm.runInContext(['getStartOfDay', 'normalizeVisualMatchText', 'isQuizMistake', 'isQuizCapableQuestion', 'shuffleQuestions',
+vm.runInContext(['getStartOfDay', 'normalizeVisualMatchText', 'isInMistakeNotebook', 'isQuizMistake', 'isQuizCapableQuestion', 'shuffleQuestions',
   'getExamQuestionPool', 'getExamScopeLabel', 'formatExamClock', 'examHistoryStorageKey', 'readExamHistory', 'recordExamHistory',
   'recordQuizAnswerHistory', 'getStudyTopicLabel', 'getTopicPerformance', 'getWeeklyAccuracy'].map(extractFunction).join('\n'), sandbox);
 

@@ -16,7 +16,7 @@ function extractFunction(name) {
   throw new Error(`Função ${name} sem fechamento`);
 }
 const sandbox = vm.createContext({ Date, Math, Object, Array, parseFloat });
-vm.runInContext(['getStartOfDay', 'calculateSrsNext', 'scheduleQuizMistakeReview', 'isQuizMistake'].map(extractFunction).join('\n'), sandbox);
+vm.runInContext(['getStartOfDay', 'calculateSrsNext', 'scheduleQuizMistakeReview', 'isInMistakeNotebook', 'isQuizMistake'].map(extractFunction).join('\n'), sandbox);
 const DAY = 86400000;
 
 console.log('🧪 Iniciando testes do ciclo errar → revisar → acertar...');
@@ -47,8 +47,8 @@ assert.strictEqual(sandbox.isQuizMistake({ quizStats: { lastStatus: 'correct' } 
 assert.strictEqual(sandbox.isQuizMistake({}), false);
 assert(indexHtml.includes('id="qzMistakesBtn"') && indexHtml.includes('toggleMistakeNotebookFilter()'), 'o quiz deve ter o botão do Caderno de Erros');
 assert(/if \(isMistakeNotebookFilterActive\) list = list\.filter\(isQuizMistake\);[\s\S]{0,80}updateMistakeNotebookCount\(\)/.test(appSource), 'a lista do quiz deve aplicar o Caderno de Erros');
-assert(/!isCorrect && scheduleQuizMistakeReview\(item\)/.test(appSource), 'modo Tutor deve agendar a revisão do erro');
-assert(/typeof userChoice === 'number' && !isCorrect\) scheduleQuizMistakeReview\(item\)/.test(appSource), 'Simulado deve agendar só as respondidas erradas');
+assert(/if \(!isCorrect\) \{\s*const scheduled = scheduleQuizMistakeReview\(item\);\s*addToMistakeNotebook\(item, 'quiz'\)/.test(appSource), 'modo Tutor deve agendar a revisão do erro');
+assert(/typeof userChoice === 'number' && !isCorrect\) \{\s*scheduleQuizMistakeReview\(item\);\s*addToMistakeNotebook\(item, 'quiz'\)/.test(appSource), 'Simulado deve agendar só as respondidas erradas');
 console.log('  [PASS] Caderno de Erros filtra a última resposta errada no Tutor e no Simulado');
 
 assert(!indexHtml.includes('hoje às 08:30') && !indexHtml.includes('2 Tarefas Atrasadas'), 'o SCE não pode exibir horário ou atraso fixos');
