@@ -18934,44 +18934,15 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (inNotebook) mistakeBadge.textContent = `❌ Caderno de Erros • errou no ${item.errorNotebook?.source === 'flashcard' ? 'Flashcard' : 'Quiz'}`;
       }
       updateFlashcardRetryLock(item);
-      showPendingFlashcardMistakeConfirmation(item);
     }
 
-    // Trava a correção do card enquanto não passam 2 minutos do erro e mostra a
-    // contagem no botão. Um só relógio para a tela inteira.
-    var flashcardRetryLockTimer = null;
+    // A correção fica sempre liberada. Antes dos 2 minutos do erro, ela é só
+    // treino: a dica abaixo do botão avisa que a nota não será salva.
     function updateFlashcardRetryLock(item) {
-      if (flashcardRetryLockTimer) {
-        clearInterval(flashcardRetryLockTimer);
-        flashcardRetryLockTimer = null;
-      }
       const button = document.getElementById('btnEvaluateAnswer');
       if (!button) return;
-      const render = () => {
-        const remaining = item ? getMistakeRetryRemainingMs(item) : 0;
-        if (remaining > 0) {
-          button.disabled = true;
-          button.dataset.retryLocked = 'true';
-          button.title = 'Você errou este card há menos de 2 minutos. Estude outro card e volte depois.';
-          button.innerHTML = `<span>🔒 Corrigir em ${formatMistakeRetryCountdown(remaining)}</span>`;
-          return true;
-        }
-        if (button.dataset.retryLocked === 'true') {
-          delete button.dataset.retryLocked;
-          button.disabled = false;
-          button.title = '';
-          button.innerHTML = '<span>✨ Corrigir com IA</span>';
-        }
-        return false;
-      };
-      if (render()) {
-        flashcardRetryLockTimer = setInterval(() => {
-          if (!render()) {
-            clearInterval(flashcardRetryLockTimer);
-            flashcardRetryLockTimer = null;
-          }
-        }, 1000);
-      }
+      const remaining = item ? getMistakeRetryRemainingMs(item) : 0;
+      button.title = remaining > 0 ? `Treino: até ${formatMistakeRetryClock(item)} a correção não conta como acerto.` : '';
     }
 
     function deleteCurrentCard() {
@@ -19632,6 +19603,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
         scoreBadgeText = '⚠️ Parcialmente Correta: +0,5 pt';
       }
 
+      if (options.training) scoreBadgeText = '🔁 Treino: não conta';
       const modelName = evalData.model || 'Gemini 3.5 Flash-Lite';
       const modelLabel = modelName.includes('3.5-flash-lite') ? 'Gemini 3.5 Flash-Lite' : modelName;
 
@@ -19683,9 +19655,10 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
     }
 
     // ===== Caderno de Erros nos Flashcards =====
-    // Uma correção abaixo de 1,0 ponto fica pendente até o aluno confirmar o erro
-    // (ou discordar). Enquanto isso, não dá para corrigir de novo e trocar a nota.
-    var pendingFlashcardMistakeConfirmation = new Set();
+    // Nota abaixo de 1,0 grava o erro na hora (caderno + revisão de amanhã).
+    // "Não concordo" desfaz. Responder de novo é sempre permitido, mas antes de
+    // 2 minutos do erro é treino: a nota aparece e não é salva.
+    var flashcardMistakeUndo = new Map();
 
     function findStudyItemById(itemId) {
       const id = String(itemId ?? '');
@@ -19706,26 +19679,22 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       const idArg = jsAttrArg(item.id);
       const fbArg = jsAttrArg(feedbackId);
       const box = (tone, body) => `<div class="mistake-notebook-box ${tone}">${body}</div>`;
-      const previousRewrite = String(item.errorNotebook?.rewrite || '').trim();
-      const rewriteHtml = previousRewrite ? `<div class="mistake-notebook-note"><strong>Sua reescrita anterior:</strong> ${escapeHtml(previousRewrite)}</div>` : '';
-      if (outcome === 'confirm') {
-        return box('is-error', `<div><strong>Você confirma que errou?</strong></div>
-          <div class="mistake-notebook-actions"><button type="button" class="btn-outline-action danger" onclick="confirmFlashcardMistake(${idArg}, ${fbArg})">Confirmar erro</button><button type="button" class="btn-outline-action" onclick="disputeFlashcardMistake(${idArg}, ${fbArg})">Não concordo</button></div>
-          <div class="mistake-notebook-hint">Ao confirmar, o card vai para o Caderno de Erros (o mesmo do Quiz) e volta para a revisão de amanhã.</div>${rewriteHtml}`);
+      const clock = formatMistakeRetryClock(item);
+      if (outcome === 'recorded') {
+        return box('is-error', `<div><strong>📕 Erro registrado no Caderno de Erros</strong></div>
+          <div>O card volta na revisão de amanhã. Pode responder de novo quantas vezes quiser para treinar${clock ? `; a partir das <b>${clock}</b> a resposta passa a valer` : ''}.</div>
+          <div class="mistake-notebook-actions"><button type="button" class="btn-outline-action" onclick="disputeFlashcardMistake(${idArg}, ${fbArg})">Não concordo (desfazer)</button></div>`);
       }
-      if (outcome === 'confirmed') {
-        const clock = formatMistakeRetryClock(item);
-        return box('is-error', `<div><strong>📕 Guardado no Caderno de Erros</strong></div>
-          <div>Reescreva a resposta com o que aprendeu. Ela fica salva junto do card, <b>mas não conta como acerto</b>.</div>
-          <textarea class="written-textarea mistake-notebook-rewrite" id="fcRewriteInput-${escapeHtml(feedbackId)}" maxlength="2000" placeholder="Reescreva a resposta certa com suas palavras...">${escapeHtml(previousRewrite)}</textarea>
-          <div class="mistake-notebook-actions"><button type="button" class="btn-outline-action primary" onclick="saveFlashcardRewrite(${idArg}, ${fbArg})">Salvar reescrita</button></div>
-          <div class="mistake-notebook-hint">⏱️ Para contar como acerto, volte a este card${clock ? ` a partir das <b>${clock}</b>` : ''} (2 minutos) e responda de novo sem olhar.</div>`);
+      if (outcome === 'training') {
+        return box('is-warn', `<div><strong>🔁 Treino: não conta como acerto</strong></div>
+          <div>Você errou este card há menos de 2 minutos. A nota não é salva, o card continua no Caderno de Erros e a revisão de amanhã fica mantida.</div>
+          ${clock ? `<div class="mistake-notebook-hint">Para valer, responda de novo a partir das <b>${clock}</b>.</div>` : ''}`);
       }
       if (outcome === 'disputed') {
-        return box('is-neutral', '<div>Certo, o card <b>não</b> foi para o Caderno de Erros.</div>');
+        return box('is-neutral', '<div>Certo, o erro foi desfeito e o card saiu do Caderno de Erros.</div>');
       }
       if (outcome === 'removed') {
-        return box('is-ok', `<div><strong>✅ O card saiu do Caderno de Erros</strong> (no Quiz e nos Flashcards).</div>${rewriteHtml}`);
+        return box('is-ok', '<div><strong>✅ Acertou depois de 2 min</strong></div><div>O card saiu do Caderno de Erros (no Quiz e nos Flashcards).</div>');
       }
       return '';
     }
@@ -19749,55 +19718,35 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       if (current === item) updateFlashcardRetryLock(item);
     }
 
-    function confirmFlashcardMistake(itemId, feedbackId) {
-      const item = findStudyItemById(itemId);
-      if (!item) return;
-      pendingFlashcardMistakeConfirmation.delete(String(item.id));
-      scheduleQuizMistakeReview(item, new Date(), 'flashcard-error');
-      addToMistakeNotebook(item, 'flashcard');
-      saveSharedQuestionsBank();
-      refreshFlashcardNotebookSlot(item, 'confirmed', feedbackId);
-      refreshMistakeNotebookViews(item);
-      if (typeof renderSceBars === 'function') renderSceBars();
-      showToast('📕 Erro confirmado. O card está no Caderno de Erros.');
-    }
-
-    function showPendingFlashcardMistakeConfirmation(item, feedbackId = 'aiEvaluationFeedback', inSceDeck = false) {
-      if (!item || !pendingFlashcardMistakeConfirmation.has(String(item.id)) || !item.lastEvaluation) return false;
-      const feedback = document.getElementById(feedbackId);
-      if (!feedback) return false;
-      renderEvaluationFeedback(item.lastEvaluation, feedbackId, { inSceDeck, notebookItem: item, notebookOutcome: 'confirm' });
-      if (inSceDeck) bindSceReviewEvaluationAnswerButton(document.getElementById('sceReviewCards'));
-      return true;
+    function recordFlashcardMistake(item, now = new Date()) {
+      flashcardMistakeUndo.set(String(item.id), {
+        srs: item.srs ? JSON.parse(JSON.stringify(item.srs)) : null,
+        errorNotebook: item.errorNotebook ? JSON.parse(JSON.stringify(item.errorNotebook)) : null
+      });
+      scheduleQuizMistakeReview(item, now, 'flashcard-error');
+      addToMistakeNotebook(item, 'flashcard', now);
     }
 
     function disputeFlashcardMistake(itemId, feedbackId) {
       const item = findStudyItemById(itemId);
       if (!item) return;
-      pendingFlashcardMistakeConfirmation.delete(String(item.id));
-      refreshFlashcardNotebookSlot(item, 'disputed', feedbackId);
-    }
-
-    function saveFlashcardRewrite(itemId, feedbackId) {
-      const item = findStudyItemById(itemId);
-      const input = document.getElementById(`fcRewriteInput-${feedbackId}`);
-      if (!item || !input) return;
-      const text = String(input.value || '').trim().slice(0, 2000);
-      if (!text) {
-        input.focus();
-        return;
+      const previous = flashcardMistakeUndo.get(String(item.id));
+      if (previous) {
+        if (previous.srs) item.srs = previous.srs; else delete item.srs;
+        if (previous.errorNotebook) item.errorNotebook = previous.errorNotebook;
+        else item.errorNotebook = { active: false, resolvedAt: new Date().toISOString(), disputed: true };
+        flashcardMistakeUndo.delete(String(item.id));
+      } else if (isInMistakeNotebook(item)) {
+        item.errorNotebook = Object.assign({}, item.errorNotebook || {}, { active: false, resolvedAt: new Date().toISOString(), disputed: true });
       }
-      if (!isInMistakeNotebook(item)) addToMistakeNotebook(item, 'flashcard');
-      item.errorNotebook.rewrite = text;
-      item.errorNotebook.rewriteAt = new Date().toISOString();
       saveSharedQuestionsBank();
-      showToast('✍️ Reescrita salva. Ela não conta como acerto.');
+      refreshFlashcardNotebookSlot(item, 'disputed', feedbackId);
+      refreshMistakeNotebookViews(item);
+      if (typeof renderSceBars === 'function') renderSceBars();
     }
 
     if (typeof window !== 'undefined') {
-      window.confirmFlashcardMistake = confirmFlashcardMistake;
       window.disputeFlashcardMistake = disputeFlashcardMistake;
-      window.saveFlashcardRewrite = saveFlashcardRewrite;
     }
 
     // Avaliação Semântica de Resposta Escrita (Backend Gemini 3.5 Flash-Lite + Fallback Inteligente)
@@ -19814,23 +19763,8 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       const item = options.item || list[currentCardIndex];
       if (!item) return;
 
-      // Card do Caderno de Erros errado há menos de 2 minutos: corrigir agora
-      // seria responder com o gabarito fresco na memória, então não vale.
-      const retryRemainingMs = getMistakeRetryRemainingMs(item);
-      if (retryRemainingMs > 0) {
-        showToast(`⏳ Você errou este card há pouco. Volte em ${formatMistakeRetryCountdown(retryRemainingMs)} para a correção valer.`);
-        return;
-      }
-      if (pendingFlashcardMistakeConfirmation.has(String(item.id))) {
-        // Ao sair e voltar ao card, a tela é redesenhada e os botões somem.
-        // Mostra de novo a correção com "Confirmar erro" e "Não concordo".
-        if (!showPendingFlashcardMistakeConfirmation(item, options.feedbackId || 'aiEvaluationFeedback', options.inSceDeck === true)) {
-          pendingFlashcardMistakeConfirmation.delete(String(item.id));
-        } else {
-          showToast('Confirme o erro ou toque em "Não concordo" antes de corrigir de novo.');
-          return;
-        }
-      }
+      // Errou há menos de 2 minutos: corrige normalmente, mas é só treino.
+      const isTrainingAnswer = getMistakeRetryRemainingMs(item) > 0;
 
       const evalBtn = document.getElementById(options.buttonId || 'btnEvaluateAnswer');
       const feedbackBanner = document.getElementById(options.feedbackId || 'aiEvaluationFeedback');
@@ -19982,28 +19916,31 @@ Retorne EXCLUSIVAMENTE um JSON:
         });
       }
 
-      // Atualiza estado do item e pontuação da sessão
+      // Atualiza estado do item e pontuação da sessão (treino não é salvo)
       if (!window.flashcardSessionStats) {
         window.flashcardSessionStats = { totalScore: 0, maxScore: 0, evaluatedCount: 0 };
       }
-      if (!item.lastEvaluation) {
-        window.flashcardSessionStats.totalScore += evaluationResult.score;
-        window.flashcardSessionStats.maxScore += 1.0;
-        window.flashcardSessionStats.evaluatedCount += 1;
-      } else {
-        window.flashcardSessionStats.totalScore += (evaluationResult.score - item.lastEvaluation.score);
-      }
-      item.lastStudentAnswer = answer;
-      item.lastEvaluation = evaluationResult;
-
-      // Caderno de Erros: nota cheia tira o card do caderno (os 2 minutos já
-      // foram checados acima); nota menor pede a confirmação do erro.
       let notebookOutcome = null;
-      if (evaluationResult.score >= 1) {
-        if (registerMistakeNotebookCorrect(item) === 'removed') notebookOutcome = 'removed';
+      if (isTrainingAnswer) {
+        notebookOutcome = 'training';
       } else {
-        pendingFlashcardMistakeConfirmation.add(String(item.id));
-        notebookOutcome = 'confirm';
+        if (!item.lastEvaluation) {
+          window.flashcardSessionStats.totalScore += evaluationResult.score;
+          window.flashcardSessionStats.maxScore += 1.0;
+          window.flashcardSessionStats.evaluatedCount += 1;
+        } else {
+          window.flashcardSessionStats.totalScore += (evaluationResult.score - item.lastEvaluation.score);
+        }
+        item.lastStudentAnswer = answer;
+        item.lastEvaluation = evaluationResult;
+
+        // Caderno de Erros: nota cheia tira o card do caderno; nota menor grava o erro.
+        if (evaluationResult.score >= 1) {
+          if (registerMistakeNotebookCorrect(item) === 'removed') notebookOutcome = 'removed';
+        } else {
+          recordFlashcardMistake(item);
+          notebookOutcome = 'recorded';
+        }
       }
 
       // Renderiza feedback e atualiza badge de pontuação
@@ -20013,15 +19950,13 @@ Retorne EXCLUSIVAMENTE um JSON:
       const isActiveSceCard = options.inSceDeck
         ? sceReviewState?.cards[sceReviewState.index]?.question === item
         : getSrsFilteredList(getFilteredQuestions())[currentCardIndex] === item;
-      if (!isActiveSceCard && notebookOutcome === 'confirm') {
-        showToast('A correção do card anterior chegou depois que você mudou de card. Volte a ele para confirmar o erro.');
-      }
       if (isActiveSceCard) {
-        renderEvaluationFeedback(evaluationResult, options.feedbackId || 'aiEvaluationFeedback', { inSceDeck: options.inSceDeck === true, notebookItem: notebookOutcome ? item : null, notebookOutcome });
+        renderEvaluationFeedback(evaluationResult, options.feedbackId || 'aiEvaluationFeedback', { inSceDeck: options.inSceDeck === true, notebookItem: notebookOutcome ? item : null, notebookOutcome, training: isTrainingAnswer });
         if (options.inSceDeck) bindSceReviewEvaluationAnswerButton(document.getElementById('sceReviewCards'));
       }
       saveSharedQuestionsBank();
-      if (notebookOutcome === 'removed') refreshMistakeNotebookViews(item);
+      if (notebookOutcome === 'removed' || notebookOutcome === 'recorded') refreshMistakeNotebookViews(item);
+      if (notebookOutcome === 'recorded' && typeof renderSceBars === 'function') renderSceBars();
       const badgeScore = document.getElementById('srsBadgeScore');
       if (badgeScore) {
         const score = window.flashcardSessionStats.totalScore;
@@ -20037,7 +19972,9 @@ Retorne EXCLUSIVAMENTE um JSON:
         if (!options.inSceDeck) updateFlashcardRetryLock(getSrsFilteredList(getFilteredQuestions())[currentCardIndex] || null);
       }
 
-      const toastMsg = evaluationResult.score === 1.0
+      const toastMsg = isTrainingAnswer
+        ? `🔁 Treino: ${evaluationResult.accuracy}% de acerto. Não conta como acerto (errou há menos de 2 min).`
+        : evaluationResult.score === 1.0
         ? `🎉 Resposta Totalmente Correta! (${evaluationResult.accuracy}% • +1,0 pt)`
         : (evaluationResult.score === 0.5
           ? `⚠️ Resposta Parcialmente Correta (${evaluationResult.accuracy}% • +0,5 pt)`
@@ -20779,13 +20716,10 @@ Retorne EXCLUSIVAMENTE um JSON:
         return;
       }
 
-      // Errou há menos de 2 minutos: o gabarito ainda está fresco, então a
-      // questão do Caderno de Erros só aceita nova resposta depois desse prazo.
+      // Errou há menos de 2 minutos: pode responder, mas é só treino. A resposta
+      // aparece corrigida e não é salva (nem estatística, nem caderno, nem SRS).
       const retryRemainingMs = getMistakeRetryRemainingMs(item);
-      if (retryRemainingMs > 0) {
-        showToast(`⏳ Você errou esta questão há pouco. Volte em ${formatMistakeRetryCountdown(retryRemainingMs)} para a resposta valer.`);
-        return;
-      }
+      const isTrainingAnswer = retryRemainingMs > 0;
 
       if (quizStudyMode === 'tutor') {
         quizTutorChoices[qId] = optIdx;
@@ -20806,6 +20740,12 @@ Retorne EXCLUSIVAMENTE um JSON:
           optEl.classList.add('incorrect');
         }
       });
+
+      if (isTrainingAnswer) {
+        showToast(`🔁 Treino: ${isCorrect ? 'acertou' : 'errou'}, mas não conta (você errou esta questão há menos de 2 min). Vale de novo em ${formatMistakeRetryCountdown(retryRemainingMs)}.`);
+        renderQuizFeedbackHtml(item, isCorrect, optIdx);
+        return;
+      }
 
       // Atualiza estatísticas da questão
       if (!item.quizStats) item.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
@@ -31574,6 +31514,12 @@ ${rawText}`;
 
     function applyFlashcardSrsRating(item, rating) {
       if (!item || ![1, 2, 3, 4].includes(Number(rating))) return null;
+      // Errou há menos de 2 minutos: "Difícil", "Bom" e "Fácil" seriam um acerto
+      // com o gabarito fresco na memória, então não mexem na repetição espaçada.
+      if (Number(rating) >= 2 && getMistakeRetryRemainingMs(item) > 0) {
+        showToast(`🔁 Treino: você errou este card há menos de 2 minutos. A revisão de amanhã fica mantida; a partir das ${formatMistakeRetryClock(item)} a resposta passa a valer.`);
+        return null;
+      }
       const gamificationEvent = buildFlashcardGamificationEvent(item);
       item.srs = calculateSrsNext(item.srs, Number(rating));
       // "Repetir" é o próprio aluno confirmando o erro. "Bom" e "Fácil" só tiram

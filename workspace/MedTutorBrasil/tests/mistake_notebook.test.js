@@ -64,21 +64,14 @@ assert.strictEqual(nb.isQuizMistake(migrated), false);
 
 // Ligações com a interface.
 const quizAnswer = extract('answerQuizOption');
-assert(/getMistakeRetryRemainingMs\(item\)[\s\S]*return;[\s\S]*quizStats\.attempts\+\+/.test(quizAnswer), 'quiz trava a resposta antes de registrar');
+assert(/isTrainingAnswer\) \{[\s\S]*?renderQuizFeedbackHtml[\s\S]*?return;[\s\S]*?quizStats\.attempts\+\+/.test(quizAnswer), 'quiz: antes de 2 min responde como treino, sem salvar');
 assert(quizAnswer.includes("addToMistakeNotebook(item, 'quiz')"));
 const evaluate = extract('evaluateWrittenAnswer');
-assert(evaluate.indexOf('getMistakeRetryRemainingMs(item)') < evaluate.indexOf("fetch('/api/quizzes/flashcards/corrigir'"), 'flashcard trava antes de gastar a IA');
-assert(evaluate.indexOf('pendingFlashcardMistakeConfirmation.has') < evaluate.indexOf("fetch('/api/quizzes/flashcards/corrigir'"), 'sem corrigir de novo antes de confirmar o erro');
-assert(!extract('saveFlashcardRewrite').includes('fetch('), 'reescrita não chama a IA');
-assert(extract('applyFlashcardSrsRating').includes("addToMistakeNotebook(item, 'flashcard')"), 'Repetir confirma o erro');
+assert(!/getMistakeRetryRemainingMs\(item\)[^\n]*\n[^\n]*return;/.test(evaluate), 'flashcard: correção nunca fica travada');
+assert(/if \(isTrainingAnswer\) \{\s*notebookOutcome = 'training';\s*\} else \{[\s\S]*?item\.lastEvaluation = evaluationResult;[\s\S]*?recordFlashcardMistake\(item\)/.test(evaluate), 'treino não salva nota; erro é gravado na hora');
+assert(/getSrsFilteredList\(getFilteredQuestions\(\)\)\[currentCardIndex\] === item/.test(evaluate), 'correção atrasada não aparece sobre outro card');
+const rating = extract('applyFlashcardSrsRating');
+assert(/rating\) >= 2 && getMistakeRetryRemainingMs\(item\) > 0\)[\s\S]*?return null;[\s\S]*?calculateSrsNext/.test(rating), 'Bom/Fácil antes de 2 min não salvam acerto no SRS');
+assert(rating.includes("addToMistakeNotebook(item, 'flashcard')"), 'Repetir registra o erro');
 assert(index.includes("setSrsQueueFilter('mistakes')") && index.includes('id="fcMistakeBadge"'), 'fila e selo nos flashcards');
-
-console.log('mistake_notebook: ok');
-
-// Voltar a um card com erro pendente mostra de novo os botões de confirmação.
-assert(extract('updateCardDisplay').includes('showPendingFlashcardMistakeConfirmation(item)'), 'card redesenhado mostra a confirmação pendente');
-const pendingGuard = extract('evaluateWrittenAnswer');
-assert(/pendingFlashcardMistakeConfirmation\.has[\s\S]{0,400}showPendingFlashcardMistakeConfirmation/.test(pendingGuard), 'corrigir de novo reabre a confirmação em vez de só avisar');
-console.log('mistake_notebook (confirmação pendente): ok');
-assert(/getSrsFilteredList\(getFilteredQuestions\(\)\)\[currentCardIndex\] === item/.test(extract('evaluateWrittenAnswer')), 'correção atrasada não aparece sobre outro card');
-console.log('mistake_notebook (correção no card certo): ok');
+console.log('mistake_notebook (treino antes de 2 min): ok');
