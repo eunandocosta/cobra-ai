@@ -73,7 +73,7 @@ assert(indexHtml.includes('id="homeGoalCard"') && /saveSharedQuestionsBank\(\) \
 assert(serviceWorker.includes("addEventListener('notificationclick'"), 'tocar no lembrete abre o app');
 console.log('  [PASS] Cartão da meta na Home e notificação que abre o app');
 
-assert(/\$\{questionNoteSlotHtml\(item\)\}/.test(appSource) && /renderStudySupportImage\(item\) \+ questionNoteSlotHtml\(item\)/.test(appSource), 'anotação aparece no Quiz e no verso do Flashcard');
+assert(/\$\{questionNoteSlotHtml\(item\)\}/.test(appSource) && /renderStudySupportImageOrSlot\(item\) \+ questionNoteSlotHtml\(item\)/.test(appSource), 'anotação aparece no Quiz e no verso do Flashcard');
 assert(indexHtml.includes('onclick="editCurrentCardNote()"'), 'o Flashcard tem o botão Anotar');
 assert(/if \(typeof q\.userNote === 'string'\) \{\s*payload\.userNote = q\.userNote\.slice\(0, 2000\);/.test(appSource), 'anotação vai para a nuvem, inclusive apagada');
 assert(/\$\{escapeHtml\(note\)\}/.test(appSource), 'anotação é escapada ao exibir');

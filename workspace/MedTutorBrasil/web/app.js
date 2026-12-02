@@ -18832,12 +18832,15 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (nextButton) nextButton.disabled = list.length <= 1;
       if (frontEl) frontEl.innerHTML = formatStudyRichText(visibleQuestion);
       const frontImageEl = document.getElementById('fcFrontImage');
-      if (frontImageEl) frontImageEl.innerHTML = renderStudySupportImage(item, { asStimulus: true });
+      if (frontImageEl) frontImageEl.innerHTML = renderStudySupportImageOrSlot(item, { asStimulus: true });
       if (backEl) backEl.innerHTML = formatStudyRichText(item.flashcard?.back || item.reference_answer || item.answer || '');
-      if (backEl) backEl.insertAdjacentHTML('beforeend', renderStudySupportImage(item) + questionNoteSlotHtml(item));
+      if (backEl) backEl.insertAdjacentHTML('beforeend', renderStudySupportImageOrSlot(item) + questionNoteSlotHtml(item));
 
       if (visualBadge) {
-        if (item.requer_imagem) {
+        // O selo só aparece com figura de verdade; a busca sob demanda o
+        // acende pelo data-visual-badge-for quando a figura chega.
+        visualBadge.setAttribute('data-visual-badge-for', String(item.id || ''));
+        if (getStudySupportImage(item)?.imageUrl) {
           visualBadge.style.display = 'inline-block';
           visualBadge.textContent = item.pagina_origem_pdf
             ? `📷 Imagem do material (pág. ${item.pagina_origem_pdf})`
@@ -20551,8 +20554,8 @@ Retorne EXCLUSIVAMENTE um JSON:
                   ✨ ${(item.generatorModel && item.generatorModel.includes('3.5-flash-lite')) ? 'Gemini 3.5 Flash-Lite' : (item.generatorEngine || 'Gemini 3.5 Flash-Lite')}
                 </span>
               ` : ''}
-              ${item.requer_imagem ? `
-                <span style="font-size: 10px; font-weight: 700; background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.3); padding: 2px 6px; border-radius: 4px;">
+              ${item.requer_imagem || getStudySupportImage(item)?.imageUrl ? `
+                <span data-visual-badge-for="${escapeHtml(String(item.id || ''))}" style="display: ${getStudySupportImage(item)?.imageUrl ? 'inline-block' : 'none'}; font-size: 10px; font-weight: 700; background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.3); padding: 2px 6px; border-radius: 4px;">
                   📷 Análise Visual${item.pagina_origem_pdf ? ` (pág. ${item.pagina_origem_pdf})` : ''}
                 </span>
               ` : ''}
@@ -20598,7 +20601,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           </div>
           ${questionNoteSlotHtml(item)}
 
-          ${renderStudySupportImage(item, { asStimulus: true })}
+          ${renderStudySupportImageOrSlot(item, { asStimulus: true })}
 
           <div class="quiz-options-list" id="quizOptions_${item.id}" style="${isRevealed ? 'pointer-events: none;' : ''}">
             ${(item.quizOptions || []).map((opt, optIdx) => {
@@ -21788,7 +21791,11 @@ Retorne EXCLUSIVAMENTE um JSON:
         if (typeof document === 'undefined') return;
         document.querySelectorAll('[data-answer-mask-pending]').forEach(slot => {
           if (slot.getAttribute('data-answer-mask-pending') !== String(item.id || '')) return;
-          slot.outerHTML = mask ? renderStudySupportImage(item, { asStimulus: true }) : '';
+          // Sem tarja (falha da checagem), a figura não vai para a frente, mas o
+          // aluno é avisado de que ela existe e aparece no verso/correção.
+          slot.outerHTML = mask
+            ? renderStudySupportImage(item, { asStimulus: true })
+            : `<div style="margin: 12px 0 4px; padding: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-surface); font-size: 10.5px; color: var(--text-secondary); line-height: 1.45;">🖼️ A figura desta questão aparece depois da correção.</div>`;
         });
       });
     }
@@ -21872,6 +21879,103 @@ Retorne EXCLUSIVAMENTE um JSON:
       const attached = attachMaterialImagesToStudyItems(pending);
       if (attached) saveSharedQuestionsBank();
       return attached;
+    }
+
+    // Busca sob demanda. A geração marca requer_imagem pelo tema, mas só busca
+    // figura para as primeiras questões; as outras ficavam com o selo e sem
+    // imagem. Aqui, quando o card marcado aparece na tela, a figura é buscada
+    // uma única vez (atlas primeiro em anatomia), guardada na questão e posta
+    // no lugar reservado. Uma busca por vez, para não disparar várias juntas.
+    var studyImageOnDemandQueue = [];
+    var studyImageOnDemandQueued = new Set();
+    var studyImageOnDemandRunning = false;
+    var studyImageOnDemandObserver = null;
+
+    function needsStudyImageOnDemand(item) {
+      return !!(item?.id && item.requer_imagem && !getStudySupportImage(item)?.imageUrl && !item.imageSearchTriedAt);
+    }
+
+    function renderStudySupportImageOrSlot(item, options) {
+      options = options || {};
+      const html = renderStudySupportImage(item, options);
+      if (html || !needsStudyImageOnDemand(item)) return html;
+      scheduleStudyImageSlotObservation();
+      return `<div data-study-image-slot="${escapeHtml(String(item.id))}" data-stimulus="${options.asStimulus ? '1' : '0'}" style="min-height: 1px;"></div>`;
+    }
+
+    function scheduleStudyImageSlotObservation() {
+      if (typeof document === 'undefined') return;
+      setTimeout(() => {
+        if (!studyImageOnDemandObserver && typeof IntersectionObserver === 'function') {
+          studyImageOnDemandObserver = new IntersectionObserver(entries => entries.forEach(entry => {
+            if (!entry.isIntersecting) return;
+            studyImageOnDemandObserver.unobserve(entry.target);
+            queueStudyImageOnDemand(entry.target.getAttribute('data-study-image-slot'));
+          }), { rootMargin: '200px 0px' });
+        }
+        document.querySelectorAll('[data-study-image-slot]:not([data-slot-observed])').forEach(slot => {
+          slot.setAttribute('data-slot-observed', '1');
+          if (studyImageOnDemandObserver) studyImageOnDemandObserver.observe(slot);
+          else queueStudyImageOnDemand(slot.getAttribute('data-study-image-slot'));
+        });
+      }, 0);
+    }
+
+    function queueStudyImageOnDemand(id) {
+      if (!id || studyImageOnDemandQueued.has(id)) return;
+      studyImageOnDemandQueued.add(id);
+      studyImageOnDemandQueue.push(id);
+      runStudyImageOnDemandQueue();
+    }
+
+    async function runStudyImageOnDemandQueue() {
+      if (studyImageOnDemandRunning) return;
+      studyImageOnDemandRunning = true;
+      try {
+        while (studyImageOnDemandQueue.length) {
+          const id = studyImageOnDemandQueue.shift();
+          const item = findStudyItemById(id);
+          if (!needsStudyImageOnDemand(item)) continue;
+          try {
+            const response = await fetch('/api/imagens/buscar', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ query: `${item.question || item.topic || ''} ${item.topic || ''}`, subject: item.subject || currentStudySubject || 'Medicina' })
+            });
+            // Só uma resposta do servidor conta como tentativa; falha de rede
+            // deixa a busca para a próxima vez que o card aparecer.
+            if (!response.ok) { studyImageOnDemandQueued.delete(id); continue; }
+            const data = await response.json().catch(() => null);
+            if (data?.success && data.image) {
+              item.medicalImage = data.image;
+              item.medicalImages = data.images || [data.image];
+            }
+            item.imageSearchTriedAt = Date.now();
+            if (typeof saveSharedQuestionsBank === 'function') saveSharedQuestionsBank();
+            fillStudyImageSlots(item);
+          } catch (error) {
+            studyImageOnDemandQueued.delete(id);
+            console.warn('[Estudo] Busca sob demanda da imagem de apoio falhou:', error?.message || error);
+          }
+        }
+      } finally {
+        studyImageOnDemandRunning = false;
+      }
+    }
+
+    function fillStudyImageSlots(item) {
+      if (typeof document === 'undefined') return;
+      const id = String(item.id);
+      const hasImage = !!getStudySupportImage(item)?.imageUrl;
+      document.querySelectorAll('[data-study-image-slot]').forEach(slot => {
+        if (slot.getAttribute('data-study-image-slot') !== id) return;
+        slot.outerHTML = hasImage ? renderStudySupportImage(item, { asStimulus: slot.getAttribute('data-stimulus') === '1' }) : '';
+      });
+      if (!hasImage) return;
+      document.querySelectorAll('[data-visual-badge-for]').forEach(badge => {
+        if (badge.getAttribute('data-visual-badge-for') !== id) return;
+        badge.style.display = 'inline-block';
+        if (badge.id === 'fcVisualBadge') badge.textContent = item.pagina_origem_pdf ? `📷 Imagem do material (pág. ${item.pagina_origem_pdf})` : '📷 Imagem de apoio';
+      });
     }
 
     function renderStudySupportImage(item, { asStimulus = false } = {}) {
