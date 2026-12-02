@@ -6,6 +6,9 @@ const https = require('https');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
 const { IMAGE_FLASH_MODELS, generateContentWithFallback } = require('../../shared/gemini-model-fallback');
+const { plainMeta, formatCredit } = require('./ilustracoes.service');
+// Carregado sob demanda para os testes poderem trocar o serviço.
+const ilustracoesService = () => require('./ilustracoes.service');
 
 const CACHE_TTL_MS = Number(process.env.IMAGE_CACHE_TTL_MS || 30 * 60 * 1000);
 const MAX_CACHE_ENTRIES = Number(process.env.IMAGE_CACHE_MAX_ENTRIES || 250);
@@ -270,6 +273,15 @@ Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}],"figu
         resolve(null);
       });
     });
+  }
+
+  /**
+   * Texto que descreve estruturas anatômicas (para ilustrar com atlas).
+   */
+  isAnatomyText(text = '', subject = '') {
+    const clean = `${subject} ${text}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    if (/\b(anatomia|neuroanatomia|histologia|embriologia)\b/.test(clean)) return true;
+    return /\b(lobo|lobos|sulco|sulcos|giro|giros|fissura|telencefalo|diencefalo|mesencefalo|cerebelo|tronco encefalico|medula espinhal|ventriculo|plexo|nervo|nervos|arteria|arterias|veia|veias|musculo|musculos|tendao|ligamento|osso|ossos|articulacao|forame|fossa|face medial|face lateral|corte (coronal|sagital|axial|transversal)|meninges|capsula interna|nucleos da base|talamo|hipotalamo|corpo caloso|insula|hipocampo)\b/.test(clean);
   }
 
   /**
@@ -645,7 +657,7 @@ Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}],"figu
   async searchWikimedia(term, limit = 3) {
     try {
       const q = term;
-      const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrnamespace=6&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=800&format=json&origin=*`;
+      const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrnamespace=6&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=960&format=json&origin=*`;
       const res = await this.httpGetJson(url, 6000);
 
       const pages = Object.values(res?.query?.pages || {});
@@ -663,19 +675,25 @@ Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}],"figu
 
         const rawDesc = info.extmetadata?.ImageDescription?.value || page.title || '';
         const cleanCaption = rawDesc.replace(/<[^>]*>/g, '').trim().slice(0, 300);
+        // A licença CC BY exige o nome do autor junto da imagem.
+        const author = plainMeta(info.extmetadata?.Artist?.value, 160) || plainMeta(info.extmetadata?.Credit?.value, 160);
+        const license = plainMeta(info.extmetadata?.LicenseShortName?.value, 60) || 'Creative Commons';
 
         return {
           id: `wiki-${page.pageid}`,
           imageUrl: info.url,
-          // Miniatura de 800px: o original da Wikimedia pode ter vários MB e
+          // Miniatura de 960px (tamanho padrão do Wikimedia): o original da Wikimedia pode ter vários MB e
           // demorava ou falhava ao carregar no celular.
           thumbnailUrl: info.thumburl || info.url,
           title: page.title.replace(/^File:/i, '').replace(/_/g, ' ').replace(/\.[a-z0-9]+$/i, ''),
           caption: cleanCaption,
           modality: 'Documentação Médica / Esquema Anatômico',
-          source: 'Wikimedia Commons (Domínio Público / CC-BY)',
-          license: info.extmetadata?.LicenseShortName?.value || 'Creative Commons',
-          sourceUrl: info.descriptionshorturl || info.url
+          source: 'Wikimedia Commons',
+          author,
+          license,
+          licenseUrl: plainMeta(info.extmetadata?.LicenseUrl?.value, 200),
+          credit: formatCredit({ author, license }),
+          sourceUrl: info.descriptionurl || info.descriptionshorturl || info.url
         };
       }).filter(Boolean);
     } catch (err) {
@@ -953,6 +971,26 @@ Retorne JSON no formato:
     const cached = this.getCached(cacheKey);
     if (cached) {
       return cached;
+    }
+
+    // 0. Texto de anatomia: o Gemini propõe as figuras e escolhe olhando as
+    // imagens do Wikimedia (pranchas do Gray etc.). Sem resultado, segue o
+    // fluxo antigo por lista de temas.
+    if (this.isAnatomyText(userQuery, subject)) {
+      try {
+        const illustrated = await ilustracoesService().illustrateText(userQuery, { subject, maxFigures: isReport ? 3 : 1 });
+        if (illustrated.figures.length) {
+          const result = {
+            success: true,
+            image: illustrated.figures[0],
+            images: illustrated.figures,
+            usage: illustrated.usage
+          };
+          return this.cacheResult(cacheKey, result);
+        }
+      } catch (err) {
+        console.warn('[ImagensService] Ilustração anatômica indisponível; usando a busca por temas:', err.message);
+      }
     }
 
     // 1. Extração profunda de todas as entidades anatômicas e clínicas
