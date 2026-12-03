@@ -625,3 +625,23 @@ html:root[data-theme] .app-search-empty { padding: 20px 12px; color: var(--mt-in
 .concept-coverage-legend span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;background:var(--mt-line)}
 .concept-coverage-legend .is-ok::before{background:var(--mt-ok)}
 .concept-coverage-legend .is-bad::before{background:var(--mt-bad)}
+
+/* Logo C animado como eletrocardiograma nas telas de carregamento:
+   o traço do M se desenha da ponta esquerda até o fim, em loop, sobre
+   um M apagado que mostra o caminho. */
+.ecg-trace .ecg-trace-base { opacity: .28; }
+.ecg-trace .ecg-trace-line {
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  animation: mt-ecg-trace 1.8s cubic-bezier(.45, .05, .55, .95) infinite;
+}
+@keyframes mt-ecg-trace {
+  0%   { stroke-dashoffset: 1; opacity: 1; }
+  62%  { stroke-dashoffset: 0; opacity: 1; }
+  82%  { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ecg-trace .ecg-trace-base { opacity: 1; }
+  .ecg-trace .ecg-trace-line { animation: none; stroke-dashoffset: 0; opacity: 0; }
+}

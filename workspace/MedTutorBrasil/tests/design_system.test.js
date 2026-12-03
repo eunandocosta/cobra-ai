@@ -66,7 +66,7 @@ for (const m of index.matchAll(/class="([^"]*)"/g)) {
   }
 }
 assert(!/^\s*(html|body|:root|\*|[a-z]+)\s*[,{]/m.test(components), 'componentes não devem estilizar elementos soltos (só classes mt-)');
-assert(index.includes('/design-system.css?v=20261203-busca-artigos-v1') && sw.includes('/design-system.css?v=20261203-busca-artigos-v1'), 'o arquivo novo entra no app e no cache do PWA');
+assert(index.includes('/design-system.css?v=20261203-ecg-logo-v1') && sw.includes('/design-system.css?v=20261203-ecg-logo-v1'), 'o arquivo novo entra no app e no cache do PWA');
 console.log('  [PASS] Arquivo carregado e classes mt- usadas existem');
 
 // --- etapa 2: as telas atuais usam a paleta nova pela ponte ---
@@ -134,4 +134,12 @@ for (const size of [180, 192, 512]) {
   assert.strictEqual(buf.readUInt32BE(20), size, `altura do PNG ${size}`);
 }
 console.log('  [PASS] Logo em SVG vetorial e ícones PNG 180, 192 e 512');
+// --- M do logo animado como ECG nas telas de carregamento ---
+for (const mark of ['pwa-boot-mark', 'auth-session-mark']) {
+  const at = index.indexOf(`<div class="${mark}" aria-hidden="true">`);
+  const chunk = index.slice(at, at + 400);
+  assert(chunk.includes('class="icon ecg-trace"') && chunk.includes('class="ecg-trace-line" pathLength="1"'), `${mark} deve desenhar o M como ECG`);
+}
+assert(/@keyframes mt-ecg-trace/.test(css) && /prefers-reduced-motion: reduce[\s\S]*ecg-trace-line[^}]*animation: none/.test(css), 'animação ECG deve existir e parar com movimento reduzido');
+console.log('  [PASS] M do logo animado como ECG, com movimento reduzido respeitado');
 console.log('🎉 Testes do sistema de design concluídos!\n');
