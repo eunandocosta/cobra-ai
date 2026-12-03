@@ -64,11 +64,17 @@
 
   // Só os baralhos mais recentes importam (o bônus é do dia). A chave começa
   // pela data (AAAA-MM-DD), então a ordem alfabética é a cronológica.
+  // Cada baralho guarda a lista de cartões (centenas de ids): 20 deles davam
+  // ~290 KB por gravação e o Firestore recusava por excesso de banda. Só os
+  // dois dias mais recentes importam (hoje e ontem, por causa do fuso).
+  const KEPT_DECK_DAYS = 2;
   function pruneDailyDecks(decks) {
     const keys = Object.keys(decks || {}).sort();
-    if (keys.length <= MAX_STORED_DECKS) return decks;
+    const days = [...new Set(keys.map(key => key.slice(0, 10)))].slice(-KEPT_DECK_DAYS);
+    const keptKeys = keys.filter(key => days.includes(key.slice(0, 10))).slice(-MAX_STORED_DECKS);
+    if (keptKeys.length === keys.length) return decks;
     const kept = {};
-    keys.slice(-MAX_STORED_DECKS).forEach(key => { kept[key] = decks[key]; });
+    keptKeys.forEach(key => { kept[key] = decks[key]; });
     return kept;
   }
 
