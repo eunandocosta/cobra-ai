@@ -697,3 +697,23 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.btn-outline-action.dang
 .mt-shortcuts-group{display:flex;flex-direction:column;gap:5px;color:var(--mt-ink-2)}
 .mt-shortcuts-group b{color:var(--mt-ink);font-family:var(--mt-font-display)}
 .study-written.is-docked{display:contents}
+
+/* Abertura do app em rede lenta: depois de 20 s a tela libera, mas este aviso
+   fica até as questões e o progresso chegarem, para não parecer travado. */
+.startup-sync-pill { display: none; }
+body.startup-data-syncing .startup-sync-pill {
+  position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  z-index: 9000; display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 14px; border-radius: 999px;
+  background: var(--mt-brand); color: var(--mt-on-brand);
+  font: 600 13px/1.2 var(--mt-font-text); box-shadow: var(--mt-shadow-float);
+}
+body.startup-data-syncing .startup-sync-pill .loader-spinner {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid currentColor; border-top-color: transparent;
+  animation: mt-sync-spin .9s linear infinite;
+}
+@keyframes mt-sync-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  body.startup-data-syncing .startup-sync-pill .loader-spinner { animation: none; }
+}

@@ -66,7 +66,7 @@ for (const m of index.matchAll(/class="([^"]*)"/g)) {
   }
 }
 assert(!/^\s*(html|body|:root|\*|[a-z]+)\s*[,{]/m.test(components), 'componentes não devem estilizar elementos soltos (só classes mt-)');
-assert(index.includes('/design-system.css?v=20261203-ecg-logo-v3') && sw.includes('/design-system.css?v=20261203-ecg-logo-v3'), 'o arquivo novo entra no app e no cache do PWA');
+assert(index.includes('/design-system.css?v=20261203-carregamento-inicial-v1') && sw.includes('/design-system.css?v=20261203-carregamento-inicial-v1'), 'o arquivo novo entra no app e no cache do PWA');
 console.log('  [PASS] Arquivo carregado e classes mt- usadas existem');
 
 // --- etapa 2: as telas atuais usam a paleta nova pela ponte ---
@@ -143,3 +143,13 @@ for (const mark of ['pwa-boot-mark', 'auth-session-mark']) {
 assert(/@keyframes mt-ecg-trace/.test(css) && /prefers-reduced-motion: reduce[\s\S]*ecg-trace-line[^}]*animation: none/.test(css), 'animação ECG deve existir e parar com movimento reduzido');
 console.log('  [PASS] M do logo animado como ECG, com movimento reduzido respeitado');
 console.log('🎉 Testes do sistema de design concluídos!\n');
+
+// --- abertura do app: carregamento fica na frente até os dados chegarem ---
+{
+  const start = app.indexOf('async continueWithAuthenticatedUser(user)');
+  const body = app.slice(start, app.indexOf('async redeemAccessCoupon', start));
+  assert(body.indexOf('await this.waitForStartupData(') >= 0 && body.indexOf('await this.waitForStartupData(') < body.indexOf("this.setAuthScreenState('hidden')"), 'a tela de estudo só aparece depois dos dados (ou do limite de espera)');
+  assert(/const STARTUP_DATA_WAIT_MS = \d+;/.test(app) && app.includes("'Carregando seus estudos'"), 'o carregamento inicial deve ter limite e texto próprio');
+  assert(index.includes('id="authSessionCheckTitle"') && index.includes('class="startup-sync-pill"') && css.includes('body.startup-data-syncing .startup-sync-pill'), 'aviso de sincronização deve existir para rede lenta');
+  console.log('  [PASS] Abertura do app mantém o carregamento até os dados chegarem');
+}
