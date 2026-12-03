@@ -278,6 +278,24 @@ class QuizzesController {
     }
   }
 
+  async explainQuestion(req, res) {
+    try {
+      return res.json(await quizzesService.explainQuestion(req.body || {}));
+    } catch (err) {
+      console.error('❌ Erro ao explicar questão:', err);
+      return res.status(err.statusCode || 500).json({ error: clientErrorMessage(err) || 'Não foi possível explicar a questão agora.' });
+    }
+  }
+
+  async checkWrittenAnswer(req, res) {
+    try {
+      return res.json(await quizzesService.checkWrittenAnswer(req.body || {}));
+    } catch (err) {
+      console.error('❌ Erro ao conferir escrita:', err);
+      return res.status(err.statusCode || 500).json({ error: clientErrorMessage(err) || 'Não foi possível conferir agora.' });
+    }
+  }
+
   async analyzeMaterial(req, res) {
     try {
       const data = await quizzesService.analyzeMaterial(req.body || {});
