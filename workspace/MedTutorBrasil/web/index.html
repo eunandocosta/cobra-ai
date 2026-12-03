@@ -33,7 +33,7 @@
   <!-- Contingência de Storage para imagens de materiais; a chave é publicável. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261203-largura-total-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261203-carregamento-inicial-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -89,6 +89,8 @@
   </script>
 </head>
 <body class="route-resolving" data-route="resolving">
+
+  <div class="startup-sync-pill" role="status" aria-live="polite"><span class="loader-spinner" aria-hidden="true"></span>Sincronizando suas questões…</div>
 
   <div class="pwa-boot-splash" id="pwaBootSplash" aria-hidden="true">
     <div class="pwa-boot-mark" aria-hidden="true"><svg class="icon ecg-trace" viewBox="0 0 24 24"><path class="ecg-trace-base" d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/><path class="ecg-trace-line" pathLength="1" d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/></svg></div>
@@ -3448,8 +3450,8 @@
         <svg class="icon ecg-trace" viewBox="0 0 24 24"><path class="ecg-trace-base" d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/><path class="ecg-trace-line" pathLength="1" d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/></svg>
       </div>
       <span class="loader-spinner" aria-hidden="true"></span>
-      <strong>Verificando sua sessão</strong>
-      <small>Preparando seu espaço de estudo…</small>
+      <strong id="authSessionCheckTitle">Verificando sua sessão</strong>
+      <small id="authSessionCheckDetail">Preparando seu espaço de estudo…</small>
     </div>
     <section class="auth-session-error" id="authSessionError" role="alert" aria-labelledby="authSessionErrorTitle" aria-hidden="true">
       <div class="auth-session-mark" aria-hidden="true">
@@ -4322,7 +4324,7 @@
   <script defer src="/gamification-rules.js?v=20261203-poda-dias-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261203-barra-resposta-v2"></script>
+  <script defer src="/app.min.js?v=20261203-carregamento-inicial-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
