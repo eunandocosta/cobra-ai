@@ -1520,6 +1520,7 @@
             top: Number(box?.top) || 0, left: Number(box?.left) || 0, bottom: Number(box?.bottom) || 0, right: Number(box?.right) || 0
           })),
           figureRevealsAnswer: image.answerMask.figureRevealsAnswer === true,
+          figureUnrelated: image.answerMask.figureUnrelated === true,
           model: String(image.answerMask.model || '').slice(0, 60)
         } : null
       }, 8000);
@@ -1641,30 +1642,42 @@
         return snapshot.exists ? snapshot.data()?.gamification || null : null;
       },
 
+      // XP e tempo de estudo gravam no mesmo documento. Em paralelo, uma
+      // transação invalidava a outra (failed-precondition) e o SDK reenviava
+      // tudo; em fila, cada uma lê o que a anterior gravou.
+      gamificationWriteQueue: Promise.resolve(),
+      queueGamificationWrite(task) {
+        const run = this.gamificationWriteQueue.then(task, task);
+        this.gamificationWriteQueue = run.catch(() => {});
+        return run;
+      },
+
+      // update (e não set com merge) troca o mapa gamification inteiro: com
+      // merge, baralhos já podados voltavam e o documento só crescia.
       async commitGamificationEvent(uid, event) {
         if (!this.hasAuthenticatedCloudSession(uid)) throw new Error('Sessão em nuvem indisponível.');
         const profileRef = firestoreDb.collection('users').doc(uid);
-        return firestoreDb.runTransaction(async transaction => {
+        return this.queueGamificationWrite(() => firestoreDb.runTransaction(async transaction => {
           const snapshot = await transaction.get(profileRef);
           if (!snapshot.exists) throw new Error('Perfil em nuvem não encontrado para salvar o progresso.');
           const remoteState = MedTutorGamificationRules.normalizeState(snapshot.data()?.gamification);
           const result = MedTutorGamificationRules.applyEvent(remoteState, event, Number(event.createdAt) || Date.now());
-          if (!result.duplicate) transaction.set(profileRef, { gamification: result.state }, { merge: true });
+          if (!result.duplicate) transaction.update(profileRef, { gamification: result.state });
           return result;
-        });
+        }));
       },
 
       async commitStudyTime(uid, sessionId, cumulativeSeconds) {
         if (!this.hasAuthenticatedCloudSession(uid)) throw new Error('Sessão em nuvem indisponível.');
         const profileRef = firestoreDb.collection('users').doc(uid);
-        return firestoreDb.runTransaction(async transaction => {
+        return this.queueGamificationWrite(() => firestoreDb.runTransaction(async transaction => {
           const snapshot = await transaction.get(profileRef);
           if (!snapshot.exists) throw new Error('Perfil em nuvem não encontrado para salvar o tempo de estudo.');
           const previous = MedTutorGamificationRules.normalizeState(snapshot.data()?.gamification);
           const result = MedTutorGamificationRules.applyStudyTimeProgress(previous, sessionId, cumulativeSeconds, Date.now());
-          if (!result.duplicate) transaction.set(profileRef, { gamification: result.state }, { merge: true });
+          if (!result.duplicate) transaction.update(profileRef, { gamification: result.state });
           return result;
-        });
+        }));
       },
 
       // Salva a Grade Curricular em users/{userId}/grade_curricular/{disciplineId}
@@ -22267,7 +22280,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const source = `${item?.question || item?.pergunta || ''}|${answer || ''}|${getStudySupportImage(item)?.imageUrl || ''}`;
       let hash = 0;
       for (let index = 0; index < source.length; index++) hash = (hash * 31 + source.charCodeAt(index)) | 0;
-      return `m1-${(hash >>> 0).toString(36)}`;
+      return `m2-${(hash >>> 0).toString(36)}`;
     }
 
     function getStudyImageAnswerMask(item) {
@@ -22326,6 +22339,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           key,
           boxes: normalizeAnswerMaskBoxes(result.boxes),
           figureRevealsAnswer: result.figureRevealsAnswer === true,
+          figureUnrelated: result.figureUnrelated === true,
           model: String(result.model || '')
         };
         if (typeof saveSharedQuestionsBank === 'function') saveSharedQuestionsBank();
@@ -22538,6 +22552,8 @@ Retorne EXCLUSIVAMENTE um JSON:
     function renderStudySupportImage(item, { asStimulus = false } = {}) {
       const image = getStudySupportImage(item);
       if (!image?.imageUrl) return '';
+      // Figura de outro assunto confunde mais do que ajuda: não aparece.
+      if (getStudyImageAnswerMask(item)?.figureUnrelated) return '';
       // Figura de atlas aberto (Wikimedia/Gray) ou página do material do aluno.
       const fromAtlas = !!image.author || image.origin === 'atlas_aberto' || /wikimedia/i.test(String(image.source || ''));
       const figureNoun = fromAtlas ? 'figura de atlas' : 'figura do material';

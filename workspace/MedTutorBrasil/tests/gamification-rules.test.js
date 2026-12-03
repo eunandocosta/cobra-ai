@@ -142,6 +142,20 @@ function run() {
   assert.strictEqual(outcome.award.earnedXp, -1, 'A penalidade deve ser limitada ao XP disponível');
   assert.strictEqual(outcome.state.totalXp, 0, 'O XP total não pode ficar negativo');
 
+  // Baralhos antigos são podados ao ler (o documento chegou a 41 e ~500 KB).
+  const bloated = { dailyDecks: {} };
+  for (let day = 1; day <= 41; day++) {
+    const key = `2026-11-${String(day % 30 + 1).padStart(2, '0')}:${day > 30 ? 'b' : 'a'}:today`;
+    bloated.dailyDecks[key] = { dayKey: key.slice(0, 10), subjectKey: 'x', bucket: 'today', expectedCardIds: ['1'], completedCardIds: [], bonusAwarded: false };
+  }
+  const pruned = rules.normalizeState(bloated);
+  assert.strictEqual(Object.keys(pruned.dailyDecks).length, 20);
+  assert.ok(Object.keys(pruned.dailyDecks).includes('2026-11-30:a:today'), 'mantém os mais recentes');
+  assert.ok(!Object.keys(pruned.dailyDecks).includes('2026-11-02:a:today'), 'descarta os mais antigos');
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  assert.ok(!app.includes('transaction.set(profileRef, { gamification'), 'set com merge não apaga baralhos podados');
+  assert.ok(app.includes('this.queueGamificationWrite(() => firestoreDb.runTransaction'), 'XP e tempo gravam em fila');
+
   console.log('✅ Regras de XP, níveis, deck diário, combo e idempotência validadas.');
 }
 
