@@ -9032,6 +9032,12 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         };
         if (this.active > 0) return;
         window.clearTimeout(this.quietTimer);
+        // Lote em que nenhuma questão passou nas checagens não é falha do app:
+        // a geração segue com os outros lotes e explica o resultado no fim.
+        if (!ok && ['QUIZ-EMPTY-VALIDATION', 'QUIZ-INVALID-OPTIONS'].includes(serverReason?.code)) {
+          this.dismiss();
+          return;
+        }
         if (ok && this.isQuiet(url, method)) {
           const panel = document.getElementById('requestFeedback');
           if (panel && !panel.classList.contains('is-success') && !panel.classList.contains('is-error')) this.dismiss();
@@ -10883,6 +10889,8 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         console.info(`Candidata ${candidate.candidate}: alternativas e detalhes`, candidate);
       });
       console.groupEnd();
+      // Linha em texto: o Safari mostra só "Object" nas tabelas copiadas do console.
+      console.info(`[MedTutor Quiz] Resumo das candidatas: ${candidates.map(candidate => `#${candidate.candidate} ${candidate.status}${(candidate.rejectionReasons || []).length ? ` (${candidate.rejectionReasons.join(', ')})` : ''}${candidate.conceptId ? ` [${candidate.conceptId}]` : ''}`).join(' | ')}`);
     }
 
     function hasUsableStudyContent(text) {
@@ -23035,6 +23043,13 @@ Retorne EXCLUSIVAMENTE um JSON:
       // Voltar no mapa (ou mapa impossível, já avisado) não é falha de geração.
       if ((!generated || generated.length === 0) && config.__conceptReviewClosed) {
         setStudyGenerationProgress({ done: true });
+        return;
+      }
+      // Modo conceitos sem nenhuma questão aceita: em vez do erro genérico, o
+      // relatório diz por que cada conceito caiu e oferece a busca em artigos.
+      if ((!generated || generated.length === 0) && config.__conceptReport) {
+        setStudyGenerationProgress({ done: true });
+        openConceptReportDialog(config.__conceptReport, config.__conceptReport.mapId);
         return;
       }
 
