@@ -21430,7 +21430,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       return `<div class="study-explain">${parts.join('')}</div>`;
     }
 
-    function renderWrittenPracticeHtml(item, slotId) {
+    function renderWrittenPracticeHtml(item, slotId, { dock = null } = {}) {
       if (!item?.id) return '';
       const history = Array.isArray(item.writtenAnswers) ? item.writtenAnswers : [];
       const last = history[history.length - 1];
@@ -21438,16 +21438,41 @@ Retorne EXCLUSIVAMENTE um JSON:
       const lastLabel = lastDate && !Number.isNaN(lastDate.getTime()) ? lastDate.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
       const idArg = jsAttrArg(item.id);
       const slotArg = jsAttrArg(slotId);
-      return `<div class="study-written" id="${escapeHtml(slotId)}">
+      return `<div class="study-written${dock ? ' is-docked' : ''}" id="${escapeHtml(slotId)}">
           ${last ? `<div class="study-written-last"><div class="study-explain-title">📝 Você escreveu${lastLabel ? ` em ${lastLabel}` : ''}</div>“${escapeHtml(last.text)}”${last.feedback ? `<div class="study-written-last-fb">${last.absorbed ? '✅' : '🔁'} ${escapeHtml(last.feedback)}</div>` : ''}</div>` : ''}
-          <div class="study-written-head"><strong>✍️ Fixe com suas palavras</strong><span class="study-written-tag">não vale nota</span></div>
+          <div class="study-written-result" aria-live="polite"></div>
+          ${dock ? renderQuizAnswerDockHtml(item, slotId, dock) : `<div class="study-written-head"><strong>✍️ Fixe com suas palavras</strong><span class="study-written-tag">não vale nota</span></div>
           <div class="study-written-hint">Explique sem olhar a resposta: o que esta questão cobra e por quê.</div>
           <textarea class="written-textarea study-written-input" rows="3" placeholder="Escreva aqui com as suas palavras…"></textarea>
           <div class="study-written-actions">
             <button type="button" class="btn-outline-action" onclick="saveWrittenPractice(${idArg}, ${slotArg}, false)">Só salvar</button>
             <button type="button" class="btn-outline-action primary" onclick="saveWrittenPractice(${idArg}, ${slotArg}, true)">✨ Conferir</button>
+          </div>`}
+        </div>`;
+    }
+
+    // Barra fixa de resposta do quiz: fica presa no fim da tela enquanto o aluno
+    // lê a explicação. Escrever é opcional e nunca vale nota.
+    function answerDockKey(label) {
+      return `<kbd class="mt-kbd" aria-hidden="true">${label}</kbd>`;
+    }
+
+    function renderQuizAnswerDockHtml(item, slotId, { retry = true } = {}) {
+      const idArg = jsAttrArg(item.id);
+      const slotArg = jsAttrArg(slotId);
+      return `<div class="mt-answer-dock is-quiz" role="group" aria-label="Barra de resposta">
+          <div class="mt-dock-role"><span class="material-symbol-font" aria-hidden="true">edit_note</span><span>Fixe com suas palavras</span><em>não vale nota</em></div>
+          <div class="mt-dock-field">
+            <textarea class="study-written-input" rows="1" aria-label="Fixe com suas palavras" placeholder="Explique com suas palavras…" onkeydown="if((event.ctrlKey||event.metaKey) && event.key==='Enter'){event.preventDefault(); saveWrittenPractice(${idArg}, ${slotArg}, true);}" oninput="autoSizeAnswerDockInput(this)"></textarea>
+            ${answerDockKey('Ctrl')}${answerDockKey('↵')}
+            <button type="button" class="mt-dock-send" onclick="saveWrittenPractice(${idArg}, ${slotArg}, true)" aria-label="Conferir" title="Conferir (Ctrl+Enter)"><span class="material-symbol-font" aria-hidden="true">arrow_upward</span></button>
           </div>
-          <div class="study-written-result" aria-live="polite"></div>
+          <div class="mt-dock-mini">
+            <button type="button" class="btn-outline-action" onclick="saveWrittenPractice(${idArg}, ${slotArg}, false)">Só salvar</button>
+            ${retry ? `<button type="button" class="btn-outline-action" data-dock-action="retry" onclick="retryQuizNow(${idArg})"><span class="material-symbol-font" aria-hidden="true">refresh</span>Refazer${answerDockKey('R')}</button>` : ''}
+            <button type="button" class="btn-outline-action" data-dock-action="tutor" onclick="openQuestionDiscussionById(${idArg})"><span class="material-symbol-font" aria-hidden="true">school</span>Tutor${answerDockKey('T')}</button>
+            <button type="button" class="btn-outline-action primary mt-dock-next" data-dock-action="next" onclick="navigateQuizCarousel(1)">Próxima<span class="material-symbol-font" aria-hidden="true">arrow_forward</span>${answerDockKey('→')}</button>
+          </div>
         </div>`;
     }
 
@@ -21480,7 +21505,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         if (result) result.innerHTML = '<div class="study-written-ok">✅ Salvo. Quando esta questão voltar, você vai ver o que escreveu.</div>';
         return;
       }
-      const buttons = slot.querySelectorAll('.study-written-actions button');
+      const buttons = slot.querySelectorAll('.study-written-actions button, .mt-dock-send');
       buttons.forEach(button => { button.disabled = true; });
       if (result) result.innerHTML = '<em>Conferindo…</em>';
       try {
@@ -21682,10 +21707,7 @@ Retorne EXCLUSIVAMENTE um JSON:
             distractorEntries: visibleDistractorEntries
           })}
 
-          <div class="study-practice-actions">
-            ${quizStudyMode !== 'exam' ? `<button type="button" class="btn-outline-action" onclick="retryQuizNow(${jsAttrArg(item.id)})">🔁 Refazer agora</button>` : ''}
-          </div>
-          ${renderWrittenPracticeHtml(item, `studyWritten_quiz_${item.id}`)}
+          ${renderWrittenPracticeHtml(item, `studyWritten_quiz_${item.id}`, { dock: { retry: quizStudyMode !== 'exam' } })}
 
           <!-- 4. Evidências Científicas & Bases Indexadas -->
           <div class="commentary-evidence" style="margin-top: 10px; padding: 10px 12px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.04); border: 1px dashed rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 8px;">
@@ -40459,3 +40481,207 @@ function escapeHtmlText(str) {
         checkMandatoryFacultyRedeclaration();
       }, 500);
     }
+
+    // ===== Barra fixa de resposta (quiz e flashcard) =====
+    // Uma barra só, sempre no mesmo lugar, que muda de papel: no flashcard,
+    // escrever a resposta e depois avaliar quando ver de novo; no quiz, fixar
+    // com as próprias palavras (renderQuizAnswerDockHtml). No computador, cada
+    // botão mostra a sua tecla.
+    var flashcardDockSuggestion = null;
+
+    function autoSizeAnswerDockInput(input) {
+      if (!input) return;
+      input.style.height = 'auto';
+      input.style.height = `${Math.min(input.scrollHeight, 140)}px`;
+    }
+
+    function currentFlashcardItem() {
+      if (typeof getSrsFilteredList !== 'function' || typeof getFilteredQuestions !== 'function') return null;
+      const list = getSrsFilteredList(getFilteredQuestions());
+      return list[currentCardIndex] || null;
+    }
+
+    // Nota da IA → botão sugerido: 1,0 = Bom, 0,5 = Difícil, 0 = Repetir.
+    function suggestedSrsRating(score) {
+      if (typeof score !== 'number' || Number.isNaN(score)) return null;
+      if (score >= 1) return 3;
+      if (score >= 0.5) return 2;
+      return 1;
+    }
+
+    function refreshFlashcardDock() {
+      const dock = document.getElementById('fcAnswerDock');
+      const box = document.getElementById('flashcardBox');
+      if (!dock || !box) return;
+      const flipped = box.classList.contains('flipped');
+      const area = document.getElementById('writtenModeArea');
+      const canWrite = !area || area.style.display !== 'none';
+      dock.classList.toggle('is-flipped', flipped);
+      dock.classList.toggle('no-write', !canWrite);
+      const flipLabel = dock.querySelector('[data-flip-label]');
+      if (flipLabel) flipLabel.textContent = flipped ? 'Ver a frente' : 'Só ver o verso';
+      const suggestion = flashcardDockSuggestion;
+      dock.querySelectorAll('.srs-rating-buttons-group button').forEach((button, index) => {
+        button.classList.toggle('is-suggested', suggestion === index + 1);
+      });
+      const suggestLabel = dock.querySelector('[data-dock-suggest]');
+      if (suggestLabel) suggestLabel.textContent = suggestion ? 'sugerido pela correção' : 'teclas 1 a 4';
+    }
+
+    function setupFlashcardAnswerDock() {
+      const box = document.getElementById('flashcardBox');
+      const input = document.getElementById('studentAnswerInput');
+      const button = document.getElementById('btnEvaluateAnswer');
+      const srs = document.querySelector('#flashcardBox .srs-rating-buttons-group');
+      if (!box || !input || !button || !srs || document.getElementById('fcAnswerDock')) return;
+      const dock = document.createElement('div');
+      dock.id = 'fcAnswerDock';
+      dock.className = 'mt-answer-dock is-flashcard';
+      dock.setAttribute('role', 'group');
+      dock.setAttribute('aria-label', 'Barra de resposta');
+      dock.innerHTML = `
+        <div class="mt-dock-role" data-dock-when="write"><span class="material-symbol-font" aria-hidden="true">edit_note</span><span>Sua resposta</span><em>a IA confere · vale 1,0 ponto</em></div>
+        <div class="mt-dock-role" data-dock-when="rate"><span class="material-symbol-font" aria-hidden="true">event_repeat</span><span>Quando ver de novo?</span><em data-dock-suggest>teclas 1 a 4</em></div>
+        <div class="mt-dock-field" data-dock-when="write"></div>
+        <div class="mt-dock-rate" data-dock-when="rate"></div>
+        <div class="mt-dock-mini">
+          <button type="button" class="btn-outline-action" onclick="flipCardManual()"><span class="material-symbol-font" aria-hidden="true">flip</span><span data-flip-label>Só ver o verso</span>${answerDockKey('Espaço')}</button>
+          <button type="button" class="btn-outline-action" onclick="openQuestionDiscussionForCurrentFlashcard()"><span class="material-symbol-font" aria-hidden="true">school</span>Tutor${answerDockKey('T')}</button>
+        </div>`;
+      const field = dock.querySelector('.mt-dock-field');
+      input.rows = 1;
+      input.placeholder = 'Escreva sua resposta…';
+      input.setAttribute('aria-label', 'Sua resposta');
+      input.addEventListener('input', () => autoSizeAnswerDockInput(input));
+      button.classList.add('mt-dock-send');
+      button.title = button.title || 'Corrigir com IA (Ctrl+Enter)';
+      button.setAttribute('aria-label', 'Corrigir com IA');
+      field.append(input);
+      field.insertAdjacentHTML('beforeend', `${answerDockKey('Ctrl')}${answerDockKey('↵')}`);
+      field.append(button);
+      srs.querySelectorAll('button').forEach((rateButton, index) => rateButton.insertAdjacentHTML('beforeend', answerDockKey(String(index + 1))));
+      dock.querySelector('.mt-dock-rate').append(srs);
+      document.getElementById('writtenModeArea')?.classList.add('is-docked');
+      // "Virar" e "Perguntar" passam a morar na barra; os botões antigos saem.
+      document.querySelectorAll('.study-review-actions button[onclick="flipCardManual()"], .study-review-actions button[onclick="openQuestionDiscussionForCurrentFlashcard()"]').forEach(old => { old.hidden = true; old.style.display = 'none'; });
+      box.insertAdjacentElement('afterend', dock);
+      new MutationObserver(refreshFlashcardDock).observe(box, { attributes: true, attributeFilter: ['class'] });
+      const area = document.getElementById('writtenModeArea');
+      if (area) new MutationObserver(refreshFlashcardDock).observe(area, { attributes: true, attributeFilter: ['style'] });
+      refreshFlashcardDock();
+    }
+
+    // O botão de enviar perde o texto ao terminar a correção: volta a ser só a seta.
+    function restoreFlashcardDockButton() {
+      const button = document.getElementById('btnEvaluateAnswer');
+      if (button && button.classList.contains('mt-dock-send') && !button.disabled) {
+        button.innerHTML = '<span class="material-symbol-font" aria-hidden="true">arrow_upward</span>';
+      }
+    }
+
+    if (typeof evaluateWrittenAnswer === 'function') {
+      const evaluateWrittenAnswerBase = evaluateWrittenAnswer;
+      evaluateWrittenAnswer = async function (options = {}) {
+        const item = options.item || currentFlashcardItem();
+        const result = await evaluateWrittenAnswerBase.call(this, options);
+        if (!options.buttonId && item && item === currentFlashcardItem()) {
+          flashcardDockSuggestion = suggestedSrsRating(item.lastEvaluation?.score);
+          refreshFlashcardDock();
+        }
+        restoreFlashcardDockButton();
+        return result;
+      };
+    }
+    if (typeof updateCardDisplay === 'function') {
+      const updateCardDisplayBase = updateCardDisplay;
+      updateCardDisplay = function (...args) {
+        flashcardDockSuggestion = null;
+        const result = updateCardDisplayBase.apply(this, args);
+        restoreFlashcardDockButton();
+        refreshFlashcardDock();
+        return result;
+      };
+    }
+
+    function isAnswerDockTyping(target) {
+      return Boolean(target?.closest?.('input, textarea, select, [contenteditable="true"]'));
+    }
+
+    function activeQuizBox() {
+      const deck = document.getElementById('quizDeck');
+      if (!deck?.offsetParent) return null;
+      return deck.querySelector(':scope > .quiz-box.is-carousel-active') || deck.querySelector(':scope > .quiz-box');
+    }
+
+    function toggleAnswerDockShortcuts(force) {
+      let panel = document.getElementById('answerDockShortcuts');
+      if (!panel) {
+        panel = document.createElement('div');
+        panel.id = 'answerDockShortcuts';
+        panel.className = 'mt-shortcuts';
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', 'Atalhos de teclado');
+        panel.innerHTML = `<div class="mt-shortcuts-head"><strong>Atalhos de teclado</strong><button type="button" class="btn-outline-action" onclick="toggleAnswerDockShortcuts(false)" aria-label="Fechar"><span class="material-symbol-font" aria-hidden="true">close</span></button></div>
+          <div class="mt-shortcuts-group"><b>Quiz</b>
+            <div>${answerDockKey('A')} a ${answerDockKey('E')} marcar a alternativa</div>
+            <div>${answerDockKey('R')} refazer · ${answerDockKey('T')} tutor</div>
+            <div>${answerDockKey('←')} ${answerDockKey('→')} questão anterior e próxima</div></div>
+          <div class="mt-shortcuts-group"><b>Flashcard</b>
+            <div>${answerDockKey('Espaço')} virar o card</div>
+            <div>${answerDockKey('1')} a ${answerDockKey('4')} Repetir, Difícil, Bom, Fácil</div>
+            <div>${answerDockKey('T')} tutor</div></div>
+          <div class="mt-shortcuts-group"><b>Na barra</b>
+            <div>${answerDockKey('Ctrl')} ${answerDockKey('↵')} enviar o texto · ${answerDockKey('Esc')} sair do campo</div></div>`;
+        document.body.appendChild(panel);
+      }
+      const open = typeof force === 'boolean' ? force : !panel.classList.contains('is-open');
+      panel.classList.toggle('is-open', open);
+    }
+
+    document.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === 'Escape' && isAnswerDockTyping(event.target) && event.target.closest('.mt-answer-dock')) {
+        event.target.blur();
+        return;
+      }
+      if (isAnswerDockTyping(event.target)) return;
+      if (document.querySelector('.modal.active, .modal-overlay.active, .level-up-overlay.active')) return;
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      if (key === 'Escape') { toggleAnswerDockShortcuts(false); return; }
+
+      const quizBox = activeQuizBox();
+      const flashDock = document.getElementById('fcAnswerDock');
+      const flashOn = Boolean(flashDock?.offsetParent);
+      if (!quizBox && !flashOn) return;
+      if (key === '?') { event.preventDefault(); toggleAnswerDockShortcuts(); return; }
+
+      if (flashOn) {
+        const flipped = document.getElementById('flashcardBox')?.classList.contains('flipped');
+        if (key === ' ') { event.preventDefault(); flipCardManual(); return; }
+        if (key === 't') { event.preventDefault(); openQuestionDiscussionForCurrentFlashcard(); return; }
+        if (flipped && /^[1-4]$/.test(key) && typeof answerFlashcardSrs === 'function') { event.preventDefault(); answerFlashcardSrs(Number(key)); }
+        return;
+      }
+
+      const qId = String(quizBox.id || '').replace(/^quizBox_/, '');
+      if (/^[a-e]$/.test(key)) {
+        const option = document.getElementById(`opt_${qId}_${key.charCodeAt(0) - 97}`);
+        const list = option?.parentElement;
+        if (option && list && list.style.pointerEvents !== 'none') { event.preventDefault(); option.click(); }
+        return;
+      }
+      if (key === 'r' || key === 't') {
+        const action = quizBox.querySelector(`.mt-answer-dock [data-dock-action="${key === 'r' ? 'retry' : 'tutor'}"]`);
+        if (action) { event.preventDefault(); action.click(); }
+        else if (key === 't') { event.preventDefault(); openQuestionDiscussionById(qId); }
+      }
+    });
+
+    if (typeof window !== 'undefined') {
+      window.autoSizeAnswerDockInput = autoSizeAnswerDockInput;
+      window.toggleAnswerDockShortcuts = toggleAnswerDockShortcuts;
+      window.evaluateWrittenAnswer = evaluateWrittenAnswer;
+      window.updateCardDisplay = updateCardDisplay;
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupFlashcardAnswerDock);
+    else setupFlashcardAnswerDock();
