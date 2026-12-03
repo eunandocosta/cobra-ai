@@ -140,6 +140,9 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   assert.strictEqual(deckCounts.get('b1c4'), 1, 'mapa antigo da mesma aula conta pelo nome');
   assert.ok(app.includes('deckCounts: countDeckItemsPerConcept(record.map, record.id, existingItems)'));
   assert.ok(app.includes('openConceptReportDialog(config.__conceptReport'));
+  assert.ok(/generated\.length === 0\) && config\.__conceptReport\) \{[\s\S]{0,120}openConceptReportDialog/.test(app), 'sem nenhuma questão aceita, abre o relatório em vez do erro');
+  assert.ok(app.includes("['QUIZ-EMPTY-VALIDATION', 'QUIZ-INVALID-OPTIONS'].includes(serverReason?.code)"), 'lote todo barrado não vira aviso de erro');
+  assert.ok(app.includes('[MedTutor Quiz] Resumo das candidatas:'), 'motivos em texto no console');
 
   const service = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'quizzes', 'quizzes.service.js'), 'utf8');
   assert.ok(service.includes("['curated', 'science_based', 'concepts'].includes(payload.generationMode)"));
