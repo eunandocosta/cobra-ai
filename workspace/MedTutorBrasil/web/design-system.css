@@ -650,3 +650,50 @@ html:root[data-theme] .app-search-empty { padding: 20px 12px; color: var(--mt-in
   .ecg-trace .ecg-trace-base { opacity: 1; }
   .ecg-trace .ecg-trace-line { animation: none; stroke-dashoffset: 0; opacity: 0; }
 }
+
+/* ---------- Barra fixa de resposta (quiz e flashcard) ----------
+   Fica presa no fim da tela enquanto o aluno lê; no computador ocupa só a
+   largura da coluna do estudo e cada botão mostra a sua tecla. */
+.mt-answer-dock{position:sticky;bottom:8px;z-index:15;display:flex;flex-direction:column;gap:8px;margin:12px auto 0;width:100%;max-width:880px;padding:10px 12px 12px;background:var(--mt-surface);border:1px solid var(--mt-line);border-radius:var(--mt-radius-lg);box-shadow:var(--mt-shadow-float);color:var(--mt-ink)}
+.mt-dock-role{display:flex;align-items:center;gap:6px;font-size:var(--mt-text-xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mt-brand)}
+.mt-dock-role .material-symbol-font{font-size:16px}
+.mt-dock-role em{margin-left:auto;font-style:normal;text-transform:none;letter-spacing:0;font-weight:600;color:var(--mt-ink-2)}
+.mt-dock-field{display:flex;align-items:flex-end;gap:6px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-lg);background:var(--mt-surface-2);padding:5px 5px 5px 12px}
+.mt-dock-field:focus-within{border-color:var(--mt-brand)}
+html:root .mt-dock-field textarea{flex:1;min-height:34px;max-height:140px;resize:none;border:0;outline:0;background:transparent;color:var(--mt-ink);font:400 var(--mt-text-md)/1.4 var(--mt-font-text);padding:7px 0;margin:0;box-shadow:none;width:auto}
+.mt-dock-field .mt-kbd{margin-bottom:9px}
+html:root .mt-dock-send{flex:0 0 auto;min-width:38px;height:38px;padding:0 10px;border:0;border-radius:var(--mt-radius-md);background:var(--mt-brand);color:var(--mt-on-brand);display:inline-flex;align-items:center;justify-content:center;gap:4px;font:600 var(--mt-text-sm) var(--mt-font-display);cursor:pointer;white-space:nowrap}
+html:root .mt-dock-send:disabled{opacity:.7;cursor:progress}
+.mt-dock-mini{display:flex;flex-wrap:wrap;gap:6px}
+html:root .mt-dock-mini .btn-outline-action{flex:1 1 auto;min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:var(--mt-text-sm);padding:4px 10px}
+html:root .mt-dock-mini .mt-dock-next{flex:1.4 1 auto}
+.mt-dock-rate .srs-rating-buttons-group{margin:0 !important;display:grid !important;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px !important}
+html:root .mt-dock-rate .srs-rating-buttons-group button{min-width:0 !important;padding:6px 2px !important;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+html:root .mt-dock-rate .srs-rating-buttons-group button{position:relative}
+html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{background:var(--mt-brand);border-color:var(--mt-brand);color:var(--mt-on-brand)}
+html:root .mt-dock-rate .srs-rating-buttons-group button.btn-outline-action.danger.is-suggested{background:var(--mt-bad);border-color:var(--mt-bad);color:var(--mt-on-brand)}
+.mt-dock-rate .srs-rating-buttons-group button.is-suggested *{color:inherit}
+.mt-answer-dock [data-dock-when="rate"]{display:none}
+.mt-answer-dock.is-flipped [data-dock-when="rate"]{display:flex}
+.mt-answer-dock.is-flipped .mt-dock-rate{display:block}
+.mt-answer-dock.is-flipped [data-dock-when="write"],.mt-answer-dock.no-write [data-dock-when="write"]{display:none}
+/* o quadro antigo de digitação fica só com o retorno da correção */
+#writtenModeArea.is-docked{border:0;background:none;padding:0;box-shadow:none}
+#writtenModeArea.is-docked > :not(#aiEvaluationFeedback){display:none !important}
+/* quiz: a escrita vira a barra presa no fim da explicação */
+.study-written .mt-answer-dock{margin-top:12px}
+.study-written .study-written-result:empty{display:none}
+/* teclas: só aparecem onde há teclado de verdade */
+.mt-kbd{display:none;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border:1px solid var(--mt-line);border-bottom-width:2px;border-radius:5px;background:var(--mt-surface-2);color:var(--mt-ink-2);font:600 11px/1 var(--mt-font-text);margin-left:4px}
+@media (hover:hover) and (pointer:fine){
+  .mt-kbd{display:inline-flex}
+  .btn-outline-action.primary .mt-kbd,.is-suggested .mt-kbd{background:transparent;color:inherit;border-color:currentColor}
+}
+.mt-shortcuts{display:none;position:fixed;right:24px;bottom:24px;z-index:1200;width:340px;max-width:calc(100vw - 32px);background:var(--mt-surface);color:var(--mt-ink);border:1px solid var(--mt-line);border-radius:var(--mt-radius-lg);box-shadow:var(--mt-shadow-float);padding:14px 16px;font-size:var(--mt-text-sm);flex-direction:column;gap:10px}
+.mt-shortcuts.is-open{display:flex}
+.mt-shortcuts .mt-kbd{display:inline-flex;margin:0 2px}
+.mt-shortcuts-head{display:flex;justify-content:space-between;align-items:center}
+.mt-shortcuts-head strong{font-family:var(--mt-font-display)}
+.mt-shortcuts-group{display:flex;flex-direction:column;gap:5px;color:var(--mt-ink-2)}
+.mt-shortcuts-group b{color:var(--mt-ink);font-family:var(--mt-font-display)}
+.study-written.is-docked{display:contents}
