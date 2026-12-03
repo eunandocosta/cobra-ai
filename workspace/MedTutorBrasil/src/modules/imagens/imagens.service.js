@@ -182,7 +182,8 @@ ${answerBlock}
 
 Marque as regiões MÍNIMAS da imagem (linhas de texto, rótulos, legendas, células de tabela) que permitiriam a um estudante acertar a resposta só lendo a página. Inclua frases que digam a resposta com outras palavras. Não marque títulos genéricos nem a figura em si, a menos que um rótulo nela entregue a resposta.
 Se, mesmo cobrindo textos e rótulos, o próprio desenho continuar mostrando a resposta (por exemplo setas de um circuito ou a posição de uma estrutura), marque figura_entrega_resposta=true.
-Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}],"figura_entrega_resposta":false} com coordenadas de 0 a 1000. Lista vazia se nada na página entrega a resposta.`;
+Diga também se a página ajuda a pensar na pergunta: figura_relacionada=false quando ela trata de outro assunto (ex.: pergunta sobre camadas da pele e página sobre o sistema imune da pele sem mostrar as camadas).
+Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}],"figura_entrega_resposta":false,"figura_relacionada":true} com coordenadas de 0 a 1000. Lista vazia se nada na página entrega a resposta.`;
     const modelOptions = { generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 4096 } };
     const generated = await generateContentWithFallback(genAI, modelOptions, [
       { text: prompt },
@@ -204,6 +205,8 @@ Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}],"figu
       model: generated.modelName,
       boxes,
       figureRevealsAnswer: parsed?.figura_entrega_resposta === true,
+      // Só false explícito esconde a figura: na dúvida ela continua.
+      figureUnrelated: parsed?.figura_relacionada === false,
       usage: {
         inputTokens: Number(usage.promptTokenCount) || 0,
         outputTokens: (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0),

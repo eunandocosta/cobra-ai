@@ -12,7 +12,9 @@ const REVIEW_REASONS = {
   sem_objetivo_medico: 'não verifica nenhum conhecimento médico útil',
   mais_de_uma_correta: 'mais de uma alternativa é defensável',
   gabarito_errado: 'a alternativa marcada como correta está errada',
-  enunciado_incompleto: 'o enunciado não diz de que doença, estrutura ou situação fala'
+  enunciado_incompleto: 'o enunciado não diz de que doença, estrutura ou situação fala',
+  resposta_no_enunciado: 'o enunciado entrega a resposta: a alternativa correta repete ou parafraseia palavras do próprio enunciado',
+  alternativas_fora_da_pergunta: 'as alternativas não são do tipo que a pergunta pede (ex.: pergunta "qual camada" e as alternativas são funções)'
 };
 
 // Estilo ENARE/ENAMED: o caso clínico tem de ser necessário e o avançado tem de
