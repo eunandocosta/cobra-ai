@@ -697,3 +697,59 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.btn-outline-action.dang
 .mt-shortcuts-group{display:flex;flex-direction:column;gap:5px;color:var(--mt-ink-2)}
 .mt-shortcuts-group b{color:var(--mt-ink);font-family:var(--mt-font-display)}
 .study-written.is-docked{display:contents}
+
+/* ===== Estudar (quiz e flashcards) ocupa toda a largura ao lado da barra lateral ===== */
+.view-content:has(> #tab-quizzes.active),.view-content:has(> #tab-flashcards.active){max-width:none;overflow-x:clip}
+#tab-quizzes .quiz-container,#tab-flashcards .flashcard-wrapper,.mt-answer-dock{max-width:none;width:100%}
+#tab-quizzes .quiz-box,#tab-flashcards .flashcard-side{min-width:0;overflow-wrap:anywhere}
+
+/* Tela inteira sem rolar: filtros recolhidos num resumo de uma linha (Gerar Estudo,
+   "Responder" e Opções continuam à mão); tocar no resumo abre tudo como antes.
+   No computador, enunciado e alternativas ficam lado a lado. */
+#tab-quizzes .unified-study-control-card:not(.filters-open),#tab-flashcards .unified-study-control-card:not(.filters-open){display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:10px 14px;padding:10px 14px;margin-bottom:10px}
+.unified-study-control-card .study-filters-summary{display:flex;align-items:center;gap:8px;min-height:40px;padding:8px 12px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md,10px);background:var(--mt-surface-2,var(--mt-surface));color:var(--mt-ink);font:inherit;font-size:13px;font-weight:650;text-align:left;cursor:pointer}
+.unified-study-control-card:not(.filters-open) .study-filters-summary{flex:1 1 460px;max-width:520px;min-width:220px;margin:0}
+.unified-study-control-card.filters-open .study-filters-summary{margin-bottom:10px;border-color:var(--mt-brand,var(--neon))}
+.unified-study-control-card .study-filters-summary-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.unified-study-control-card.filters-open .study-filters-summary-arrow{transform:rotate(180deg)}
+.unified-study-control-card:not(.filters-open) .study-nav-hierarchy,
+.unified-study-control-card:not(.filters-open) .study-active-badge-group,
+.unified-study-control-card:not(.filters-open) .study-buttons-group > :not(.qz-progress-filter):not(.mode-switch):not(.dropdown-filter-container):not(.primary){display:none !important}
+.unified-study-control-card:not(.filters-open) .study-actions-toolbar{flex:1 1 auto;display:flex;flex-direction:row;margin:0;padding:0;border:0}
+.unified-study-control-card:not(.filters-open) .study-buttons-group{flex:1;display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px;margin:0}
+.unified-study-control-card:not(.filters-open) .study-buttons-group > *{width:auto !important;flex:0 0 auto !important}
+.unified-study-control-card:not(.filters-open) .study-buttons-group > .dropdown-filter-container{margin-left:auto}
+.unified-study-control-card:not(.filters-open) .qz-progress-filter{margin:0;width:auto}
+.unified-study-control-card:not(.filters-open) .study-buttons-group > .btn-outline-action.primary{min-height:40px;padding:8px 14px !important;font-size:13px !important}
+/* Com os filtros recolhidos, o painel de progresso sai do caminho (volta ao abrir). */
+#tab-flashcards:has(.unified-study-control-card:not(.filters-open)) .learning-gap-panel{display:none}
+@media (max-width:640px){
+  .unified-study-control-card:not(.filters-open) .study-filters-summary{flex-basis:100%;max-width:none}
+  .unified-study-control-card:not(.filters-open) .study-buttons-group{flex-wrap:nowrap}
+  .unified-study-control-card:not(.filters-open) .qz-progress-filter{order:3;flex:1 0 100% !important;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .unified-study-control-card:not(.filters-open) .qz-progress-filter > *{flex:0 0 auto}
+  .unified-study-control-card:not(.filters-open) .study-buttons-group{flex-wrap:wrap}
+  .unified-study-control-card:not(.filters-open) .qz-progress-scope{display:none}
+  /* Barra de modo numa linha só: o rótulo sai e Imprimir fica no menu Opções. */
+  #quizModeBar{padding:6px !important;margin-bottom:10px !important}
+  #quizModeBar > div:first-child{flex:1;min-width:0}
+  #quizModeBar > div:first-child > span,#btnQuizModeBarPrint{display:none !important}
+  #quizModeBar > div:last-child:not(:has(#quizExamControls[style*="flex"])){display:none !important}
+  #quizModeBar .mode-toggle-group{display:flex !important;width:100%}
+  #quizModeBar .btn-mode{flex:1;min-height:40px;padding:4px 6px !important;font-size:11.5px !important;line-height:1.2}
+}
+@media (min-width:1024px){
+  #tab-quizzes .study-mode-switch,#tab-flashcards .study-mode-switch{margin-bottom:10px}
+  #tab-quizzes .quiz-mode-bar{padding:6px 12px !important;margin-bottom:10px !important}
+  #quizDeck{gap:12px}
+  #quizDeck .quiz-carousel-nav{margin:0}
+  #quizDeck .concept-coverage{margin-bottom:0}
+}
+@media (min-width:1100px){
+  #quizDeck .quiz-box:not([aria-hidden="true"]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:28px;row-gap:0;align-items:start}
+  #quizDeck .quiz-box > *{grid-column:1;margin-bottom:12px}
+  #quizDeck .quiz-box > .quiz-card-topbar{grid-column:1 / -1;margin-bottom:14px}
+  #quizDeck .quiz-box > .quiz-options-list{grid-column:2;grid-row:2 / span 5;margin:0}
+  #quizDeck .quiz-box > .quiz-options-list ~ *{grid-column:1 / -1}
+  #quizDeck .quiz-box > :last-child{margin-bottom:0}
+}
