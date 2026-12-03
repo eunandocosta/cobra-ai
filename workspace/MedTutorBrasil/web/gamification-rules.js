@@ -62,6 +62,16 @@
     };
   }
 
+  // Só os baralhos mais recentes importam (o bônus é do dia). A chave começa
+  // pela data (AAAA-MM-DD), então a ordem alfabética é a cronológica.
+  function pruneDailyDecks(decks) {
+    const keys = Object.keys(decks || {}).sort();
+    if (keys.length <= MAX_STORED_DECKS) return decks;
+    const kept = {};
+    keys.slice(-MAX_STORED_DECKS).forEach(key => { kept[key] = decks[key]; });
+    return kept;
+  }
+
   function normalizeState(value) {
     const state = value && typeof value === 'object' ? value : {};
     return {
@@ -76,7 +86,7 @@
       quizQuestionsDay: String(state.quizQuestionsDay || ''),
       quizQuestionsAnsweredToday: Math.max(0, Math.floor(Number(state.quizQuestionsAnsweredToday) || 0)),
       recentEventIds: Array.isArray(state.recentEventIds) ? state.recentEventIds.map(String).slice(-MAX_RECENT_EVENTS) : [],
-      dailyDecks: state.dailyDecks && typeof state.dailyDecks === 'object' ? state.dailyDecks : {}
+      dailyDecks: pruneDailyDecks(state.dailyDecks && typeof state.dailyDecks === 'object' ? state.dailyDecks : {})
     };
   }
 
@@ -180,11 +190,7 @@
         deck.bonusAwarded = true;
         deckBonus = DAILY_DECK_BONUS[deck.bucket] || 0;
       }
-      const deckEntries = Object.entries(state.dailyDecks);
-      if (deckEntries.length > MAX_STORED_DECKS) {
-        deckEntries.sort((a, b) => Number(a[1].bonusAwarded) - Number(b[1].bonusAwarded));
-        while (Object.keys(state.dailyDecks).length > MAX_STORED_DECKS) delete state.dailyDecks[deckEntries.shift()[0]];
-      }
+      state.dailyDecks = pruneDailyDecks(state.dailyDecks);
     }
 
     const penaltyXp = isIncorrectQuiz

@@ -7,6 +7,7 @@ const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('.
 const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument } = require('./vague-stem.rewrite');
 const { repairPdfLigatures } = require('./pdf-ligature.repair');
 const { balanceAlternativeLengths } = require('./alternatives-balance');
+const { correctAnswerEchoesStem } = require('./answer-leak.guard');
 const explanation = require('./explanation');
 const conceptMap = require('./concept-map');
 
@@ -1576,6 +1577,7 @@ ${examStyle === 'bloom' ? `   - Iniciante = um fato explícito e direto, sem vin
    - Avançado = DECIDIR: a resposta é o diagnóstico entre hipóteses próximas, o achado esperado em exame, o exame indicado ou a conduta trazida pela fonte.`}
    - Retorne as questões na mesma ordem dessa sequência e registre o mesmo nível no campo nivel_dificuldade.
 4. Cada enunciado deve cobrar somente UM objetivo de aprendizagem e ter uma resposta principal inequívoca.
+4a. As 4 alternativas respondem exatamente ao que o enunciado pergunta e são da mesma categoria: se pergunta "qual camada", as 4 são camadas (ex.: epiderme, derme, hipoderme); se pergunta "qual célula", as 4 são células. Nunca use como alternativa correta uma frase que repete as palavras do enunciado: a resposta tem de exigir conhecimento, não leitura da pergunta.
 5. Não repita questões do deck. Exceção: questões autorais listadas como PENDENTE são obrigatórias e devem ser reaproveitadas integralmente; não as descarte por semelhança de resposta. Questões marcadas como JÁ NO DECK servem para evitar redundância e inspirar abordagens diferentes.
 6. Sempre preencha eixo_aprendizagem: "base" para estrutura/localização/componente/função direta; "reconhecimento" para sinais, achados ou identificação; "tratamento" somente quando a própria fonte trouxer tratamento, exame ou procedimento.
 7. ANALISE OS DISTRATORES: preencha analise_distratores com exatamente três objetos, um para cada alternativa errada. Copie o texto exato da alternativa no campo alternativa e explique, de forma específica e breve, o erro conceitual dela. Nunca analise a alternativa correta e nunca deixe esse campo vazio.
@@ -1741,6 +1743,12 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
         if (!canReuseSource && hasUnresolvedQuestionContext(safeStem)) {
           validationDiagnostics.rejected.invalid_or_incomplete_stem++;
           markCandidateRejected(questionIndex, 'unresolved_question_context');
+          return null;
+        }
+        // A correta que repete o enunciado entrega a resposta.
+        if (!canReuseSource && correctAnswerEchoesStem({ ...question, pergunta: safeStem })) {
+          validationDiagnostics.rejected.invalid_alternatives++;
+          markCandidateRejected(questionIndex, 'answer_echoes_stem');
           return null;
         }
         if (!canReuseSource && candidateAudit[questionIndex]) {
