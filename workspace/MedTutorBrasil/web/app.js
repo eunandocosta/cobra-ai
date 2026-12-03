@@ -272,6 +272,8 @@
       }
     };
 
+    const STARTUP_DATA_WAIT_MS = 20000;
+
     const MedTutorAuthService = {
       currentUser: null,
       userProfile: null,
@@ -488,14 +490,39 @@
 
         if (typeof MedTutorGamification !== 'undefined') MedTutorGamification.hydrate(user.uid);
 
-        this.setAuthScreenState('hidden');
+        const isFirstStartup = !this.authStartupCompleted;
         this.authStartupCompleted = true;
         this.clearAuthResolutionTimeout();
         applyRouteFromLocation({ replace: true });
         accessReturnPath = '';
-        this.refreshCloudDataInBackground(user.uid);
+        const cloudRefresh = this.refreshCloudDataInBackground(user.uid);
+        // Ao abrir o app, o carregamento continua na frente até as questões e
+        // o progresso chegarem: sem isso a tela de estudo aparecia com zeros e
+        // "Nenhum Quiz Disponível" e parecia travada.
+        if (isFirstStartup) await this.waitForStartupData(cloudRefresh);
+        this.setAuthScreenState('hidden');
         renderActiveTabContent();
         return true;
+      },
+
+      setAuthLoadingCopy(title, detail) {
+        const titleEl = document.getElementById('authSessionCheckTitle');
+        const detailEl = document.getElementById('authSessionCheckDetail');
+        if (titleEl && title) titleEl.textContent = title;
+        if (detailEl && detail) detailEl.textContent = detail;
+      },
+
+      async waitForStartupData(cloudRefresh, limitMs = STARTUP_DATA_WAIT_MS) {
+        this.setAuthLoadingCopy('Carregando seus estudos', 'Buscando suas questões e seu progresso…');
+        this.setAuthScreenState('checking');
+        let finished = false;
+        const done = Promise.resolve(cloudRefresh).catch(() => {}).then(() => { finished = true; });
+        await Promise.race([done, new Promise(resolve => setTimeout(resolve, limitMs))]);
+        if (finished) return true;
+        // Rede lenta: libera a tela, mas avisa que ainda está sincronizando.
+        document.body.classList.add('startup-data-syncing');
+        done.then(() => document.body.classList.remove('startup-data-syncing'));
+        return false;
       },
 
       async redeemAccessCoupon(event) {
