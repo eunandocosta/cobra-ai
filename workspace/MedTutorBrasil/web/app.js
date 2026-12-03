@@ -2980,6 +2980,11 @@
                 correctAnswerText: firestoreSafeValue(q.correctAnswerText, 4000),
                 evidence: firestoreSafeValue(q.evidence, 6000),
                 keyIdea: typeof q.keyIdea === 'string' && q.keyIdea ? q.keyIdea.slice(0, 400) : undefined,
+                conceptMapId: typeof q.conceptMapId === 'string' && q.conceptMapId ? q.conceptMapId.slice(0, 80) : undefined,
+                conceptId: typeof q.conceptId === 'string' && q.conceptId ? q.conceptId.slice(0, 40) : undefined,
+                conceptName: typeof q.conceptName === 'string' && q.conceptName ? q.conceptName.slice(0, 120) : undefined,
+                conceptBlock: typeof q.conceptBlock === 'string' && q.conceptBlock ? q.conceptBlock.slice(0, 160) : undefined,
+                conceptDirection: typeof q.conceptDirection === 'string' && q.conceptDirection ? q.conceptDirection.slice(0, 40) : undefined,
                 complement: firestoreSafeValue(q.complement, 3000),
                 writtenAnswers: Array.isArray(q.writtenAnswers) && q.writtenAnswers.length ? firestoreSafeValue(q.writtenAnswers.slice(-5), 9000) : undefined
               };
@@ -11238,7 +11243,12 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
               )).slice(0, count)
               : authoredSourceQuestions.slice(0, 12),
             disciplineQuestionBank,
-            generationMode: ['curated', 'science_based'].includes(config.generationMode) ? config.generationMode : 'sections',
+            generationMode: ['curated', 'science_based', 'concepts'].includes(config.generationMode) ? config.generationMode : 'sections',
+            ...(config.generationMode === 'concepts' ? {
+              conceptPlan: Array.isArray(config.conceptPlan) ? config.conceptPlan : [],
+              conceptMapId: config.conceptMapId || '',
+              conceptTheme: config.conceptTheme || ''
+            } : {}),
             sectionOffset: Number.isSafeInteger(Number(config.sectionOffset)) && Number(config.sectionOffset) >= 0 ? Number(config.sectionOffset) : 0,
             targetConcept: config.targetConcept || '',
             focusExcerpt: config.focusExcerpt || '',
@@ -11675,6 +11685,336 @@ ${cleanText}
       return Number.isSafeInteger(value) && value > 0 ? value : fallback;
     }
 
+    // ===== Modo "Conceito por conceito" =====
+    // 1) a IA monta o mapa da aula (blocos de conceitos irmãos × colunas);
+    // 2) o aluno desmarca o que não quer e escolhe quantas questões por conceito;
+    // 3) o plano dá a cada conceito questões nos dois sentidos, com os outros
+    //    conceitos do bloco como distratores, e fecha com questões de contraste;
+    // 4) a barra de cobertura mostra o que já foi acertado, errado ou falta.
+    var CONCEPT_MAPS_STORAGE_KEY = 'medtutor_concept_maps_v1';
+    var CONCEPT_BATCH_SIZE = 8;
+
+    function loadConceptMaps() {
+      try { return JSON.parse(localStorage.getItem(CONCEPT_MAPS_STORAGE_KEY) || '{}') || {}; } catch (error) { return {}; }
+    }
+    function saveConceptMapRecord(record) {
+      try {
+        const maps = loadConceptMaps();
+        maps[record.id] = record;
+        const ids = Object.keys(maps).sort((a, b) => String(maps[b].updatedAt || '').localeCompare(String(maps[a].updatedAt || '')));
+        ids.slice(20).forEach(id => delete maps[id]);
+        localStorage.setItem(CONCEPT_MAPS_STORAGE_KEY, JSON.stringify(maps));
+      } catch (error) {
+        console.warn('[Conceitos] Não foi possível guardar o mapa neste aparelho:', error);
+      }
+    }
+
+    // Embaralha de forma estável por semente, para variar a coluna perguntada em cada rodada.
+    function conceptSeededOrder(length, seed) {
+      const order = Array.from({ length }, (_, index) => index);
+      let state = (Number(seed) || 1) >>> 0;
+      for (let index = order.length - 1; index > 0; index--) {
+        state = (state * 1664525 + 1013904223) >>> 0;
+        const swap = state % (index + 1);
+        [order[index], order[swap]] = [order[swap], order[index]];
+      }
+      return order;
+    }
+
+    /**
+     * Plano de questões a partir do mapa conferido. Cada conceito marcado ganha
+     * `perConcept` questões alternando os sentidos; conceitos com erro ganham uma
+     * a mais na nova rodada. Só usa colunas que pelo menos 2 conceitos preenchem.
+     */
+    function buildConceptStudyPlan(map, { selected = null, perConcept = 2, round = 1, extraFor = [] } = {}) {
+      const plan = [];
+      const isOn = concept => !selected || selected.includes(concept.id);
+      (map?.blocks || []).forEach(block => {
+        const concepts = block.concepts.filter(isOn);
+        if (concepts.length < 1) return;
+        const peers = block.concepts.filter(isOn);
+        const usable = block.dimensions.map((_, column) => block.concepts.filter(concept => concept.values[column]).length >= 2);
+        concepts.forEach((concept, conceptIndex) => {
+          const columns = block.dimensions.map((_, column) => column).filter(column => usable[column] && concept.values[column]);
+          if (!columns.length) return;
+          const order = conceptSeededOrder(columns.length, round * 97 + conceptIndex + 1).map(position => columns[position]);
+          const count = Math.max(1, Math.min(4, perConcept + (extraFor.includes(concept.id) ? 1 : 0)));
+          for (let n = 0; n < count; n++) {
+            const column = order[n % order.length];
+            const direction = (n + round) % 2 === 1 ? 'causa_para_efeito' : 'efeito_para_causa';
+            const others = block.concepts.filter(other => other.id !== concept.id);
+            plan.push(direction === 'causa_para_efeito' ? {
+              conceptId: concept.id, conceptName: concept.name, blockName: block.name, direction,
+              askDimension: block.dimensions[column], answer: concept.values[column],
+              distractors: others.map(other => other.values[column]).filter(Boolean).slice(0, 3)
+            } : {
+              conceptId: concept.id, conceptName: concept.name, blockName: block.name, direction,
+              givenDimension: block.dimensions[column], givenValue: concept.values[column], answer: concept.name,
+              distractors: (peers.length > 1 ? peers : others).filter(other => other.id !== concept.id).map(other => other.name).slice(0, 3)
+            });
+          }
+        });
+      });
+      const conceptById = new Map((map?.blocks || []).flatMap(block => block.concepts.map(concept => [concept.id, { ...concept, blockName: block.name }])));
+      (map?.confusions || []).forEach(pair => {
+        const a = conceptById.get(pair.a);
+        const b = conceptById.get(pair.b);
+        if (!a || !b || !isOn(a) || !isOn(b)) return;
+        plan.push({
+          conceptId: a.id, conceptName: a.name, blockName: a.blockName, direction: 'contraste',
+          answer: a.name, criterion: pair.criterion || '', distractors: [b.name]
+        });
+      });
+      return plan;
+    }
+
+    // Agrupa o plano em lotes que não quebram um bloco quando possível.
+    function chunkConceptPlan(plan, size = CONCEPT_BATCH_SIZE) {
+      const batches = [];
+      let current = [];
+      plan.forEach(entry => {
+        const sameBlock = current.length && current[current.length - 1].blockName === entry.blockName;
+        if (current.length >= size || (current.length >= size - 2 && !sameBlock)) {
+          batches.push(current);
+          current = [];
+        }
+        current.push(entry);
+      });
+      if (current.length) batches.push(current);
+      return batches;
+    }
+
+    async function requestConceptMap(materialText) {
+      const response = await fetch('/api/quizzes/mapa-conceitos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ materialText })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(data.blocks)) throw new Error(data.error || `HTTP ${response.status}`);
+      return data;
+    }
+
+    function conceptPlanSummary(map, selected, perConcept, extraFor = []) {
+      const plan = buildConceptStudyPlan(map, { selected, perConcept, extraFor });
+      const concepts = new Set(plan.filter(entry => entry.direction !== 'contraste').map(entry => entry.conceptId)).size;
+      const contrasts = plan.filter(entry => entry.direction === 'contraste').length;
+      return { plan, concepts, contrasts, total: plan.length };
+    }
+
+    // Tela "Mapa da aula": devolve { selected, perConcept } ou null se o aluno voltar.
+    function openConceptMapReview(map, { selected = null, perConcept = 2, extraFor = [], round = 1 } = {}) {
+      return new Promise(resolve => {
+        const allIds = map.blocks.flatMap(block => block.concepts.map(concept => concept.id));
+        const chosen = new Set(selected && selected.length ? selected : allIds);
+        let per = Math.max(1, Math.min(4, perConcept));
+        const overlay = document.createElement('div');
+        overlay.className = 'app-dialog-overlay concept-map-overlay';
+        const conceptCount = allIds.length;
+        overlay.innerHTML = `<div class="app-dialog concept-map-dialog" role="dialog" aria-modal="true" aria-labelledby="conceptMapTitle">
+          <div class="concept-map-head">
+            <div class="concept-map-kicker">Mapa da aula · Conceito por conceito${round > 1 ? ` · rodada ${round}` : ''}</div>
+            <h3 class="app-dialog-title" id="conceptMapTitle">${escapeHtml(map.theme || 'Conceitos da aula')}</h3>
+            <p class="concept-map-lead">A IA leu a aula inteira e encontrou <b>${conceptCount} conceitos em ${map.blocks.length} blocos</b>. Desmarque o que não quer estudar. Os marcados como <span class="concept-tag is-cited">só citado</span> geram questões só com o que a aula diz deles.${extraFor.length ? ' Os conceitos que você errou ganham uma questão a mais.' : ''}</p>
+          </div>
+          <div class="concept-map-blocks">
+            ${map.blocks.map(block => `<section class="concept-block">
+              <h4>${escapeHtml(block.name)} <span class="concept-tag">${block.concepts.length}</span></h4>
+              <div class="concept-table" role="table">
+                <div class="concept-row is-head" role="row"><span></span><span>Conceito</span>${block.dimensions.map(dimension => `<span>${escapeHtml(dimension)}</span>`).join('')}</div>
+                ${block.concepts.map(concept => `<label class="concept-row" role="row" data-concept-row="${escapeHtml(concept.id)}">
+                  <input type="checkbox" data-concept-id="${escapeHtml(concept.id)}" ${chosen.has(concept.id) ? 'checked' : ''}>
+                  <span class="concept-name">${escapeHtml(concept.name)}${concept.depth === 'citado' ? ' <span class="concept-tag is-cited">só citado</span>' : ''}${extraFor.includes(concept.id) ? ' <span class="concept-tag is-bad">errou</span>' : ''}</span>
+                  ${block.dimensions.map((dimension, column) => `<span class="concept-cell" data-label="${escapeHtml(dimension)}">${concept.values[column] ? escapeHtml(concept.values[column]) : '<em>não está na aula</em>'}</span>`).join('')}
+                </label>`).join('')}
+              </div>
+            </section>`).join('')}
+          </div>
+          <div class="concept-map-foot">
+            <div class="concept-map-count">
+              <span>Questões por conceito</span>
+              <span class="concept-stepper"><button type="button" data-step="-1" aria-label="Menos">−</button><b data-per>${per}</b><button type="button" data-step="1" aria-label="Mais">+</button></span>
+              <span data-summary></span>
+            </div>
+            <div class="app-dialog-actions">
+              <button type="button" class="app-dialog-button app-dialog-cancel" data-cancel>Voltar</button>
+              <button type="button" class="app-dialog-button app-dialog-confirm" data-confirm></button>
+            </div>
+          </div>
+        </div>`;
+        const summaryEl = overlay.querySelector('[data-summary]');
+        const confirm = overlay.querySelector('[data-confirm]');
+        const refresh = () => {
+          const summary = conceptPlanSummary(map, [...chosen], per, extraFor);
+          summaryEl.innerHTML = `${summary.concepts} conceitos${summary.contrasts ? ` + ${summary.contrasts} de contraste` : ''} = <b>${summary.total} questões</b>`;
+          confirm.textContent = `Gerar ${summary.total} questões`;
+          confirm.disabled = summary.total === 0;
+          overlay.querySelector('[data-per]').textContent = per;
+          overlay.querySelectorAll('[data-concept-row]').forEach(row => row.classList.toggle('is-off', !chosen.has(row.dataset.conceptRow)));
+        };
+        const finish = value => {
+          document.removeEventListener('keydown', onKey, true);
+          overlay.remove();
+          resolve(value);
+        };
+        const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); finish(null); } };
+        overlay.addEventListener('change', event => {
+          const id = event.target?.dataset?.conceptId;
+          if (!id) return;
+          if (event.target.checked) chosen.add(id); else chosen.delete(id);
+          refresh();
+        });
+        overlay.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => {
+          per = Math.max(1, Math.min(4, per + Number(button.dataset.step)));
+          refresh();
+        }));
+        overlay.querySelector('[data-cancel]').addEventListener('click', () => finish(null));
+        confirm.addEventListener('click', () => finish({ selected: [...chosen], perConcept: per }));
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(overlay);
+        refresh();
+        confirm.focus();
+      });
+    }
+
+    // Conceitos com erro (Caderno de Erros) de um mapa: ganham questão extra na nova rodada.
+    function conceptIdsWithMistakes(mapId) {
+      return [...new Set(sharedQuestionsBank
+        .filter(item => item.conceptMapId === mapId && item.conceptId && isInMistakeNotebook(item))
+        .map(item => item.conceptId))];
+    }
+
+    // Estado de cada conceito de um mapa a partir das questões salvas.
+    function computeConceptCoverage(items, map, selected = null) {
+      const byConcept = new Map();
+      items.forEach(item => {
+        if (!item.conceptId) return;
+        if (!byConcept.has(item.conceptId)) byConcept.set(item.conceptId, []);
+        byConcept.get(item.conceptId).push(item);
+      });
+      const concepts = map?.blocks
+        ? map.blocks.flatMap(block => block.concepts.map(concept => ({ id: concept.id, name: concept.name })))
+        : [...byConcept.entries()].map(([id, list]) => ({ id, name: list[0].conceptName || id }));
+      // Com o mapa salvo, entram todos os conceitos marcados: os que ainda não têm
+      // questão (lote recusado na validação) aparecem como "falta".
+      const shown = map?.blocks && Array.isArray(selected) && selected.length
+        ? concepts.filter(concept => selected.includes(concept.id) || byConcept.has(concept.id))
+        : concepts.filter(concept => byConcept.has(concept.id));
+      return shown.map(concept => {
+        const list = byConcept.get(concept.id) || [];
+        const status = list.some(item => isInMistakeNotebook(item)) ? 'bad'
+          : list.some(item => item.quizStats?.lastStatus === 'correct' || (item.quizStats?.correct || 0) > 0) ? 'ok' : 'todo';
+        return { ...concept, status };
+      });
+    }
+
+    function renderConceptCoverageHtml(list) {
+      const conceptItems = (list || []).filter(item => item.conceptMapId && item.conceptId);
+      if (!conceptItems.length) return '';
+      const counts = new Map();
+      conceptItems.forEach(item => counts.set(item.conceptMapId, (counts.get(item.conceptMapId) || 0) + 1));
+      const mapId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+      const record = loadConceptMaps()[mapId];
+      const coverage = computeConceptCoverage(conceptItems.filter(item => item.conceptMapId === mapId), record?.map, record?.selected);
+      if (!coverage.length) return '';
+      const done = coverage.filter(concept => concept.status === 'ok').length;
+      const bad = coverage.filter(concept => concept.status === 'bad').length;
+      const label = { ok: 'acertou', bad: 'no Caderno de Erros', todo: 'falta' };
+      return `<div class="concept-coverage" data-concept-map="${escapeHtml(mapId)}">
+        <div class="concept-coverage-head"><strong>Cobertura${record?.map?.theme ? `: ${escapeHtml(record.map.theme)}` : ''}</strong><span>${done} de ${coverage.length} conceitos${bad ? ` · ${bad} para revisar` : ''}</span></div>
+        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}" title="${escapeHtml(concept.name)}: ${label[concept.status]}"></i>`).join('')}</div>
+        <div class="concept-coverage-foot">
+          <span class="concept-coverage-legend"><span class="is-ok">acertou</span><span class="is-bad">Caderno de Erros</span><span class="is-todo">falta</span></span>
+          ${record ? `<button type="button" class="btn-outline-action primary" onclick="startConceptNewRound(${jsAttrArg(mapId)})">🔁 Nova rodada</button>` : ''}
+        </div>
+      </div>`;
+    }
+
+    // Nova rodada: questões novas sobre os mesmos conceitos, com mais peso para os errados.
+    function startConceptNewRound(mapId) {
+      const record = loadConceptMaps()[mapId];
+      if (!record) {
+        showToast('O mapa desta aula não está salvo neste aparelho. Gere de novo pelo modo Conceito por conceito.');
+        return;
+      }
+      generateUnifiedStudyForMaterial(record.materialName, record.subjectName, 1, {
+        generationMode: 'concepts',
+        examStyle: 'bloom',
+        difficulty: 'balanced',
+        conceptMapId: mapId
+      });
+    }
+
+    // Geração do modo: mapa → revisão → lotes do plano. Devolve os itens aceitos.
+    async function generateConceptStudyItems(materialText, metadata, config, existingItems, disciplineQuestionBank) {
+      const maps = loadConceptMaps();
+      let record = config.conceptMapId ? maps[config.conceptMapId] : null;
+      if (!record) {
+        setStudyGenerationProgress({ current: 0, total: 1, detail: 'Lendo a aula inteira e montando o mapa de conceitos…' });
+        let map;
+        try {
+          map = await requestConceptMap(materialText);
+        } catch (error) {
+          console.warn('[Conceitos] Mapa indisponível:', error);
+          showToast(`⚠️ ${error.message || 'Não foi possível montar o mapa da aula.'}`);
+          config.__conceptReviewClosed = true;
+          return [];
+        } finally {
+          setStudyGenerationProgress({ done: true });
+        }
+        record = {
+          id: `cmap_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+          map,
+          materialName: metadata.materialName || '',
+          subjectName: metadata.subjectName || '',
+          selected: null,
+          perConcept: 2,
+          round: 0
+        };
+      }
+      const round = (record.round || 0) + 1;
+      const extraFor = round > 1 ? conceptIdsWithMistakes(record.id) : [];
+      const choice = await openConceptMapReview(record.map, { selected: record.selected, perConcept: record.perConcept || 2, extraFor, round });
+      if (!choice) {
+        config.__conceptReviewClosed = true;
+        return [];
+      }
+      record = { ...record, selected: choice.selected, perConcept: choice.perConcept, round, updatedAt: new Date().toISOString() };
+      saveConceptMapRecord(record);
+
+      const plan = buildConceptStudyPlan(record.map, { selected: choice.selected, perConcept: choice.perConcept, round, extraFor });
+      const batches = chunkConceptPlan(plan);
+      const accepted = [];
+      try {
+        for (let index = 0; index < batches.length; index++) {
+          setStudyGenerationProgress({
+            current: accepted.length + 1,
+            total: plan.length,
+            detail: `Lote ${index + 1} de ${batches.length}: ${batches[index][0].blockName}…`
+          });
+          const generated = await generateQuestionsWithGemini(materialText, metadata, {
+            ...config,
+            generationMode: 'concepts',
+            examStyle: 'bloom',
+            difficulty: 'balanced',
+            conceptPlan: batches[index],
+            conceptMapId: record.id,
+            conceptTheme: record.map.theme || '',
+            sourceQuestions: [],
+            disciplineQuestionBank,
+            acceptedStudyItems: [...existingItems, ...accepted]
+          }, batches[index].length);
+          if (!Array.isArray(generated) || !generated.length) continue;
+          filterUniqueStudyItems(generated, [...existingItems, ...accepted]).forEach(item => {
+            accepted.push(applyMaterialBasedStudyItem(item, item.difficultyLevel || 'iniciante'));
+          });
+        }
+      } finally {
+        setStudyGenerationProgress({ done: true });
+      }
+      return accepted;
+    }
+
     async function generateStudyItemsSequentially(materialText, metadata, config = {}, count = 5, existingItems = []) {
       const accepted = [];
       const total = normalizeStudyQuestionCount(count);
@@ -11699,6 +12039,9 @@ ${cleanText}
         }
       }
       logQuizGenerationDebug('authored_questions_scanned', { found: authoredSourceQuestions.length, requestedItems: total });
+      if (config.generationMode === 'concepts') {
+        return generateConceptStudyItems(materialText, metadata, config, existingItems, disciplineQuestionBank);
+      }
 
       setStudyGenerationProgress({
         current: 1,
@@ -18414,7 +18757,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const examStyle = document.getElementById('generateStudyExamStyleSelect')?.value || 'bloom';
       const difficulty = document.getElementById('generateStudyDifficultySelect')?.value || 'balanced';
       const selectedGenerationMode = document.getElementById('generateStudyModeSelect')?.value;
-      const generationMode = ['curated', 'science_based'].includes(selectedGenerationMode) ? selectedGenerationMode : 'sections';
+      const generationMode = ['curated', 'science_based', 'concepts'].includes(selectedGenerationMode) ? selectedGenerationMode : 'sections';
       const customInstructionsEnabled = document.getElementById('generateStudyCustomInstructionsEnabled')?.checked;
       const customInstructions = customInstructionsEnabled
         ? (document.getElementById('generateStudyCustomInstructionsInput')?.value || '').trim()
@@ -20469,6 +20812,10 @@ Retorne EXCLUSIVAMENTE um JSON:
         }
       }
 
+      // Modo conceito por conceito: barra de cobertura e nova rodada acima das questões.
+      const conceptCoverageHtml = renderConceptCoverageHtml(list);
+      if (conceptCoverageHtml) quizDeck.insertAdjacentHTML('beforeend', conceptCoverageHtml);
+
       list.forEach((item, qIdx) => {
         const quizBox = document.createElement('div');
         quizBox.className = 'quiz-box';
@@ -20510,6 +20857,7 @@ Retorne EXCLUSIVAMENTE um JSON:
               <span style="font-size: 10px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;">
                 ${diffLabel}
               </span>
+              ${item.conceptName ? `<span class="concept-tag is-question" title="${escapeHtml(item.conceptBlock || '')}">🧩 ${escapeHtml(item.conceptName)}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
               ${['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px;">
                   ${{ base: 'Base', reconhecimento: 'Reconhecimento', tratamento: 'Tratamento' }[item.learningAxis || item.eixo_aprendizagem]}
@@ -22498,6 +22846,12 @@ Retorne EXCLUSIVAMENTE um JSON:
         } catch (err) {
           console.error("❌ Falha na geração com Gemini:", err);
         }
+      }
+
+      // Voltar no mapa (ou mapa impossível, já avisado) não é falha de geração.
+      if ((!generated || generated.length === 0) && config.__conceptReviewClosed) {
+        setStudyGenerationProgress({ done: true });
+        return;
       }
 
       // 4. Se a IA falhar ou retornar vazio, aciona o gerador heurístico
