@@ -1,6 +1,7 @@
 // Controlador HTTP do Domínio Quizzes & Flashcards (MedTutor Brasil)
 const { clientErrorMessage } = require('../../shared/http-error');
 const quizzesService = require('./quizzes.service');
+const { creditExternalConceptItems } = require('./external-evidence');
 const { resolveBetaAccess } = require('../../shared/beta-access');
 const { loadEvidence, creditQuestion } = require('../evidencias/evidencias.service');
 const { getFirebaseAuth, getFirebaseFirestore } = require('../../shared/firebase-admin');
@@ -206,6 +207,10 @@ class QuizzesController {
         return res.status(400).json({ error: 'Texto de estudo insuficiente para gerar questões.', details: 'Envie materialText, material_md, conteudo_md ou text com ao menos 20 caracteres.' });
       }
       payload.materialText = materialText;
+      // Busca em artigos só no modo conceitos e só com a confirmação do aluno.
+      const external = payload.generationMode === 'concepts' && payload.conceptExternalEvidence === true
+        ? await quizzesService.prepareExternalConceptEvidence(payload)
+        : null;
       // Cota do modelo caro: só pesa no ENARE/ENAMED com nível que inclui avançado.
       const uid = req.authenticatedUser?.uid || '';
       const usesPremium = ['enare', 'enamed'].includes(payload.examStyle) &&
@@ -221,6 +226,7 @@ class QuizzesController {
         res.set('X-Premium-Quota-Remaining', String(Math.max(0, quota.remaining - (Number(data?.premiumQuestionCount) || 0))));
       }
       const items = Array.isArray(data) ? data : (Array.isArray(data?.questions) ? data.questions : []);
+      if (external?.byConcept?.size) creditExternalConceptItems(items, external.byConcept);
       const evidenceArticles = Array.isArray(payload.evidenceArticles) ? payload.evidenceArticles : [];
       const responseData = items.map(item => creditQuestion(item, evidenceArticles)).map((item, index) => index === 0 && data?.generationDiagnostics
         ? { ...item, __quizGenerationDiagnostics: data.generationDiagnostics }
