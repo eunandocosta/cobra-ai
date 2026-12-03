@@ -11911,7 +11911,10 @@ ${cleanText}
         <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}" title="${escapeHtml(concept.name)}: ${label[concept.status]}"></i>`).join('')}</div>
         <div class="concept-coverage-foot">
           <span class="concept-coverage-legend"><span class="is-ok">acertou</span><span class="is-bad">Caderno de Erros</span><span class="is-todo">falta</span></span>
-          ${record ? `<button type="button" class="btn-outline-action primary" onclick="startConceptNewRound(${jsAttrArg(mapId)})">🔁 Nova rodada</button>` : ''}
+          <span class="concept-coverage-actions">
+            <button type="button" class="btn-outline-action${quizProgressFilter === 'pending' ? ' is-active-filter' : ''}" onclick="setQuizProgressFilter(quizProgressFilter === 'pending' ? 'all' : 'pending')" title="Responder só as questões não dominadas e as não respondidas">🎯 Só o que falta</button>
+            ${record ? `<button type="button" class="btn-outline-action primary" onclick="startConceptNewRound(${jsAttrArg(mapId)})">🔁 Nova rodada</button>` : ''}
+          </span>
         </div>
       </div>`;
     }
@@ -23944,8 +23947,11 @@ Retorne EXCLUSIVAMENTE um JSON:
         // Questões já respondidas nesta sessão voltam a ficar respondíveis.
         chosen.forEach(question => { delete quizTutorChoices[question.id]; });
       }
-      const select = document.getElementById('qzProgressFilter');
-      if (select && select.value !== quizProgressFilter) select.value = quizProgressFilter;
+      document.querySelectorAll('[data-progress-mode]').forEach(button => {
+        const active = button.dataset.progressMode === quizProgressFilter;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
       quizCarouselIndex = 0;
       renderQuizzesList();
       const labels = { pending: 'Só o que falta: não dominadas e não respondidas.', not_mastered: 'Só as questões que você ainda não domina.', unanswered: 'Só as questões que você ainda não respondeu.' };
@@ -26555,16 +26561,23 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
     }
 
     function updateQuizProgressFilterCounts() {
-      const select = document.getElementById('qzProgressFilter');
-      if (!select) return;
-      const targetSubj = currentStudySubject;
-      const pool = sharedQuestionsBank.filter(q => !q.flashcardOnly &&
-        (!targetSubj || targetSubj === 'all' || isSameCurriculumSubject(q.subject || q.disciplina, targetSubj)));
-      const labels = { all: 'Todas as questões', pending: 'Só o que falta', not_mastered: 'Só não dominadas', unanswered: 'Só não respondidas' };
-      Array.from(select.options).forEach(option => {
-        const mode = option.value;
+      const buttons = document.querySelectorAll('#qzProgressFilter [data-progress-mode]');
+      if (!buttons.length) return;
+      // Conta só o que está selecionado em disciplina e matéria específica/slide:
+      // o filtro age sobre a mesma lista que o quiz mostra.
+      const pool = getFilteredQuestions().filter(q => !q.flashcardOnly);
+      const scopeEl = document.getElementById('qzProgressScope');
+      if (scopeEl) {
+        const slide = currentQuizSlideFilter && currentQuizSlideFilter !== 'all' ? String(currentQuizSlideFilter) : '';
+        scopeEl.textContent = slide ? `no slide: ${slide.length > 40 ? `${slide.slice(0, 40)}…` : slide}` : 'em toda a disciplina';
+        scopeEl.title = slide || 'Escolha uma matéria específica/slide acima para filtrar só ela';
+      }
+      const labels = { all: 'Todas', pending: '🎯 Só o que falta', not_mastered: '❌ Não dominadas', unanswered: '○ Não respondidas' };
+      buttons.forEach(button => {
+        const mode = button.dataset.progressMode;
         const count = mode === 'all' ? pool.length : pool.filter(question => matchesQuizProgressFilter(question, mode)).length;
-        option.textContent = `${labels[mode] || mode} (${count})`;
+        button.textContent = `${labels[mode] || mode} (${count})`;
+        button.classList.toggle('is-active', mode === quizProgressFilter);
       });
     }
 

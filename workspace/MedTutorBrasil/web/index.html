@@ -33,7 +33,7 @@
   <!-- Contingência de Storage para imagens de materiais; a chave é publicável. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261203-barra-resposta-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261203-barra-resposta-v2">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -1012,12 +1012,14 @@
                 </button>
 
                 <!-- SÓ O QUE FALTA: não dominadas e não respondidas -->
-                <select id="qzProgressFilter" class="study-nav-select qz-progress-filter" onchange="setQuizProgressFilter(this.value)" aria-label="Quais questões responder" title="Responder só as questões que você ainda não domina ou ainda não respondeu">
-                  <option value="all">Todas as questões</option>
-                  <option value="pending">Só o que falta</option>
-                  <option value="not_mastered">Só não dominadas</option>
-                  <option value="unanswered">Só não respondidas</option>
-                </select>
+                <div id="qzProgressFilter" class="qz-progress-filter" role="group" aria-label="Quais questões responder">
+                  <span class="qz-progress-label">Responder:</span>
+                  <button type="button" class="qz-progress-chip is-active" data-progress-mode="all" aria-pressed="true" onclick="setQuizProgressFilter('all')">Todas</button>
+                  <button type="button" class="qz-progress-chip" data-progress-mode="pending" aria-pressed="false" onclick="setQuizProgressFilter('pending')" title="Não dominadas + não respondidas">🎯 Só o que falta</button>
+                  <button type="button" class="qz-progress-chip" data-progress-mode="not_mastered" aria-pressed="false" onclick="setQuizProgressFilter('not_mastered')" title="Respondidas, mas ainda não acertadas">❌ Não dominadas</button>
+                  <button type="button" class="qz-progress-chip" data-progress-mode="unanswered" aria-pressed="false" onclick="setQuizProgressFilter('unanswered')">○ Não respondidas</button>
+                  <span class="qz-progress-scope" id="qzProgressScope">em toda a disciplina</span>
+                </div>
 
                 <!-- CENTRAL DE DESAFIOS PvP -->
                 <button class="btn-outline-action study-secondary-action" id="qzPvpBtn" style="border-color: rgba(255, 68, 68, 0.45); color: var(--danger-ink, #ff6666);" onclick="openPvpChallengeModal()" title="Batalha rápida PvP contra colega de turma ou Residente IA">
@@ -4320,7 +4322,7 @@
   <script defer src="/gamification-rules.js?v=20261203-poda-dias-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261203-barra-resposta-v1"></script>
+  <script defer src="/app.min.js?v=20261203-barra-resposta-v2"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
