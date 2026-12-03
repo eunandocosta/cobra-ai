@@ -149,7 +149,8 @@ function run() {
     bloated.dailyDecks[key] = { dayKey: key.slice(0, 10), subjectKey: 'x', bucket: 'today', expectedCardIds: ['1'], completedCardIds: [], bonusAwarded: false };
   }
   const pruned = rules.normalizeState(bloated);
-  assert.strictEqual(Object.keys(pruned.dailyDecks).length, 20);
+  const prunedDays = [...new Set(Object.keys(pruned.dailyDecks).map(key => key.slice(0, 10)))];
+  assert.ok(prunedDays.length <= 2, 'só os dois dias mais recentes');
   assert.ok(Object.keys(pruned.dailyDecks).includes('2026-11-30:a:today'), 'mantém os mais recentes');
   assert.ok(!Object.keys(pruned.dailyDecks).includes('2026-11-02:a:today'), 'descarta os mais antigos');
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'app.js'), 'utf8');

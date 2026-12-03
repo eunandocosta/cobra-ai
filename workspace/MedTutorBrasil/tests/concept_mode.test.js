@@ -115,9 +115,36 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   assert.ok(byAnswer && byAnswer.entry.conceptId === 'b1c2' && byAnswer.entry.direction === 'causa_para_efeito', 'sem id, liga pela resposta');
   assert.strictEqual(conceptMap.matchPlanEntry({ texto_resposta_correta: 'Algo sem relação' }, sanitized, new Set()), null);
 
+  // Relatório: quais conceitos ganharam questão e por que os outros não.
+  const reasonsSource = app.match(/const CONCEPT_MISS_REASONS = \[[\s\S]*?\n    \];/)[0];
+  const reportBox = {};
+  vm.createContext(reportBox);
+  vm.runInContext([reasonsSource, ...['describeConceptMiss', 'buildConceptGenerationReport', 'countDeckItemsPerConcept'].map(extract),
+    'this.api = { buildConceptGenerationReport, countDeckItemsPerConcept };'].join('\n'), reportBox);
+  const report = JSON.parse(JSON.stringify(reportBox.api.buildConceptGenerationReport(map, ['b1c1', 'b1c2', 'b1c3', 'b1c4'],
+    [{ conceptId: 'b1c1' }, { conceptId: 'b1c1' }, { conceptId: 'b1c4' }],
+    [
+      { conceptId: 'b1c2', status: 'rejected', rejectionReasons: ['evidence:answer_not_grounded_in_source'] },
+      { conceptId: 'b1c1', status: 'accepted', rejectionReasons: [] }
+    ])));
+  assert.deepStrictEqual(report.covered.map(entry => [entry.id, entry.count]), [['b1c1', 2], ['b1c4', 1]]);
+  assert.deepStrictEqual(report.missing.map(entry => entry.id), ['b1c2', 'b1c3']);
+  assert.ok(report.missing[0].reason.includes('aula não traz texto suficiente'));
+  assert.ok(report.missing[1].reason.includes('não chegou a escrever'));
+  const deckCounts = reportBox.api.countDeckItemsPerConcept(map, 'cmap_x', [
+    { conceptMapId: 'cmap_x', conceptId: 'b1c2' },
+    { conceptMapId: 'cmap_antigo', conceptId: 'b9c9', conceptName: 'tipo iv' },
+    { question: 'sem conceito' }
+  ]);
+  assert.strictEqual(deckCounts.get('b1c2'), 1);
+  assert.strictEqual(deckCounts.get('b1c4'), 1, 'mapa antigo da mesma aula conta pelo nome');
+  assert.ok(app.includes('deckCounts: countDeckItemsPerConcept(record.map, record.id, existingItems)'));
+  assert.ok(app.includes('openConceptReportDialog(config.__conceptReport'));
+
   const service = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'quizzes', 'quizzes.service.js'), 'utf8');
   assert.ok(service.includes("['curated', 'science_based', 'concepts'].includes(payload.generationMode)"));
   assert.ok(service.includes("payload = { ...payload, examStyle: 'bloom', difficulty: 'balanced' }"));
+  assert.ok(service.includes('conceptId: conceptMap.matchPlanEntry('), 'candidata leva o conceito para o relatório');
   const routes = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'quizzes', 'quizzes.routes.js'), 'utf8');
   assert.ok(routes.includes("'/mapa-conceitos'"));
   const index = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');

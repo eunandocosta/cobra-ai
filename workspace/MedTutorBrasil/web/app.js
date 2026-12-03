@@ -10825,6 +10825,10 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       console.info('[MedTutor Quiz]', entry);
     }
 
+    // Candidatas do último lote (aceitas e descartadas, com motivo): o modo
+    // conceito por conceito usa para dizer por que um conceito ficou sem questão.
+    let lastQuizCandidateAudit = [];
+
     function logQuizCandidateAudit(candidates) {
       if (!Array.isArray(candidates) || !candidates.length) return;
       console.groupCollapsed(`[MedTutor Quiz] Auditoria das ${candidates.length} questões candidatas`);
@@ -11243,6 +11247,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
             diagnostics: data?.diagnostics || null
           };
           window.__MEDTUTOR_QUIZ_LAST_ERROR__ = failure;
+          lastQuizCandidateAudit = Array.isArray(failure.diagnostics?.candidates) ? failure.diagnostics.candidates : [];
           logQuizGenerationDebug('backend_generation_failed', failure);
           logQuizCandidateAudit(failure.diagnostics?.candidates);
           return null;
@@ -11253,6 +11258,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
           showToast(`Cota semanal de ${response.headers.get('X-Premium-Quota-Limit') || ''} questões avançadas ENARE/ENAMED no modelo avançado atingida. As próximas usam o modelo padrão.`);
         }
         const generationDiagnostics = data[0]?.__quizGenerationDiagnostics || null;
+        lastQuizCandidateAudit = Array.isArray(generationDiagnostics?.candidates) ? generationDiagnostics.candidates : [];
         // Em deploys graduais, o frontend novo pode falar com um backend que já
         // valida e marca a questão autoral como reaproveitada, mas ainda não
         // devolve sourceQuestionText. Nesse caso, o diagnóstico do próprio
@@ -11781,7 +11787,7 @@ ${cleanText}
     }
 
     // Tela "Mapa da aula": devolve { selected, perConcept } ou null se o aluno voltar.
-    function openConceptMapReview(map, { selected = null, perConcept = 2, extraFor = [], round = 1 } = {}) {
+    function openConceptMapReview(map, { selected = null, perConcept = 2, extraFor = [], round = 1, deckCounts = null } = {}) {
       return new Promise(resolve => {
         const allIds = map.blocks.flatMap(block => block.concepts.map(concept => concept.id));
         const chosen = new Set(selected && selected.length ? selected : allIds);
@@ -11802,7 +11808,7 @@ ${cleanText}
                 <div class="concept-row is-head" role="row"><span></span><span>Conceito</span>${block.dimensions.map(dimension => `<span>${escapeHtml(dimension)}</span>`).join('')}</div>
                 ${block.concepts.map(concept => `<label class="concept-row" role="row" data-concept-row="${escapeHtml(concept.id)}">
                   <input type="checkbox" data-concept-id="${escapeHtml(concept.id)}" ${chosen.has(concept.id) ? 'checked' : ''}>
-                  <span class="concept-name">${escapeHtml(concept.name)}${concept.depth === 'citado' ? ' <span class="concept-tag is-cited">só citado</span>' : ''}${extraFor.includes(concept.id) ? ' <span class="concept-tag is-bad">errou</span>' : ''}</span>
+                  <span class="concept-name">${escapeHtml(concept.name)}${concept.depth === 'citado' ? ' <span class="concept-tag is-cited">só citado</span>' : ''}${extraFor.includes(concept.id) ? ' <span class="concept-tag is-bad">errou</span>' : ''}${deckCounts ? `<small class="concept-deck-count${deckCounts.get(concept.id) ? '' : ' is-zero'}">${deckCounts.get(concept.id) ? `${deckCounts.get(concept.id)} ${deckCounts.get(concept.id) === 1 ? 'questão' : 'questões'} no deck` : 'nenhuma questão no deck'}</small>` : ''}</span>
                   ${block.dimensions.map((dimension, column) => `<span class="concept-cell" data-label="${escapeHtml(dimension)}">${concept.values[column] ? escapeHtml(concept.values[column]) : '<em>não está na aula</em>'}</span>`).join('')}
                 </label>`).join('')}
               </div>
@@ -11909,7 +11915,7 @@ ${cleanText}
     }
 
     // Nova rodada: questões novas sobre os mesmos conceitos, com mais peso para os errados.
-    function startConceptNewRound(mapId) {
+    function startConceptNewRound(mapId, retryIds) {
       const record = loadConceptMaps()[mapId];
       if (!record) {
         showToast('O mapa desta aula não está salvo neste aparelho. Gere de novo pelo modo Conceito por conceito.');
@@ -11919,8 +11925,94 @@ ${cleanText}
         generationMode: 'concepts',
         examStyle: 'bloom',
         difficulty: 'balanced',
-        conceptMapId: mapId
+        conceptMapId: mapId,
+        ...(Array.isArray(retryIds) && retryIds.length ? { conceptRetryIds: retryIds.map(String) } : {})
       });
+    }
+
+    // Quantas questões do deck já cobrem cada conceito do mapa. Vale o vínculo
+    // direto (mesmo mapa) e, para mapas novos da mesma aula, o nome do conceito.
+    function countDeckItemsPerConcept(map, mapId, items) {
+      const norm = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const byName = new Map();
+      (map?.blocks || []).forEach(block => block.concepts.forEach(concept => byName.set(norm(concept.name), concept.id)));
+      const counts = new Map();
+      (items || []).forEach(item => {
+        const id = item?.conceptMapId === mapId && item.conceptId ? item.conceptId : byName.get(norm(item?.conceptName));
+        if (id) counts.set(id, (counts.get(id) || 0) + 1);
+      });
+      return counts;
+    }
+
+    // Por que uma candidata caiu, em palavras do aluno. A primeira regra que
+    // casar com algum motivo vence; a ordem vai do mais comum ao genérico.
+    const CONCEPT_MISS_REASONS = [
+      [/^evidence:/, 'a aula não traz texto suficiente para sustentar a resposta'],
+      [/^ai_review:(mais_de_uma_correta|gabarito_errado)/, 'a revisão viu mais de uma resposta possível'],
+      [/^ai_review:(resposta_no_enunciado)|^answer_echoes_stem/, 'a resposta saía no próprio enunciado'],
+      [/^ai_review:alternativas_fora_da_pergunta|^invalid_alternatives/, 'as alternativas não serviam para a pergunta'],
+      [/^duplicate_question_or_answer/, 'repetia uma questão que você já tem'],
+      [/^ai_review:/, 'a revisão achou a questão fraca'],
+      [/./, 'o enunciado não ficou claro o bastante']
+    ];
+
+    function describeConceptMiss(candidates) {
+      const reasons = (candidates || []).flatMap(candidate => candidate.rejectionReasons || []);
+      if (!reasons.length) return 'a IA não chegou a escrever questão para ele';
+      for (const [pattern, text] of CONCEPT_MISS_REASONS) {
+        if (reasons.some(reason => pattern.test(String(reason)))) return text;
+      }
+      return 'a questão não passou nas checagens de qualidade';
+    }
+
+    // Quais conceitos marcados ganharam questão nesta geração e por que os outros não.
+    function buildConceptGenerationReport(map, selected, acceptedItems, candidates) {
+      const concepts = (map?.blocks || []).flatMap(block => block.concepts.map(concept => ({ ...concept, blockName: block.name })));
+      const wanted = new Set((selected && selected.length ? selected : concepts.map(concept => concept.id)).map(String));
+      const counts = new Map();
+      (acceptedItems || []).forEach(item => { if (item.conceptId) counts.set(item.conceptId, (counts.get(item.conceptId) || 0) + 1); });
+      const covered = [];
+      const missing = [];
+      concepts.filter(concept => wanted.has(concept.id)).forEach(concept => {
+        if (counts.get(concept.id)) covered.push({ id: concept.id, name: concept.name, block: concept.blockName, count: counts.get(concept.id) });
+        else missing.push({ id: concept.id, name: concept.name, block: concept.blockName, reason: describeConceptMiss((candidates || []).filter(candidate => candidate.conceptId === concept.id && candidate.status !== 'accepted')) });
+      });
+      return { covered, missing, total: covered.length + missing.length };
+    }
+
+    function openConceptReportDialog(report, mapId) {
+      if (!report || typeof document === 'undefined') return;
+      const overlay = document.createElement('div');
+      overlay.className = 'app-dialog-overlay concept-map-overlay';
+      const all = report.missing.length === 0;
+      overlay.innerHTML = `<div class="app-dialog concept-map-dialog concept-report-dialog" role="dialog" aria-modal="true" aria-labelledby="conceptReportTitle">
+        <div class="concept-map-head">
+          <div class="concept-map-kicker">Conceito por conceito · resultado</div>
+          <h3 class="app-dialog-title" id="conceptReportTitle">${report.covered.length} de ${report.total} conceitos ganharam questão</h3>
+          <p class="concept-map-lead">${all ? 'Todos os conceitos que você marcou foram cobertos.' : 'As questões passam por checagens antes de chegar a você. As que não passaram ficaram de fora, e os conceitos delas aparecem abaixo com o motivo.'}</p>
+        </div>
+        <div class="concept-map-blocks">
+          ${report.missing.length ? `<section class="concept-block"><h4>Ficaram sem questão <span class="concept-tag is-bad">${report.missing.length}</span></h4>
+            <ul class="concept-report-list">${report.missing.map(entry => `<li><b>${escapeHtml(entry.name)}</b> <span class="concept-report-block">${escapeHtml(entry.block)}</span><span class="concept-report-why">${escapeHtml(entry.reason)}</span></li>`).join('')}</ul></section>` : ''}
+          ${report.covered.length ? `<section class="concept-block"><h4>Cobertos <span class="concept-tag is-ok">${report.covered.length}</span></h4>
+            <ul class="concept-report-list is-ok">${report.covered.map(entry => `<li>✓ <b>${escapeHtml(entry.name)}</b> <span class="concept-report-block">${entry.count} ${entry.count === 1 ? 'questão' : 'questões'}</span></li>`).join('')}</ul></section>` : ''}
+        </div>
+        <div class="concept-map-foot">
+          <div class="app-dialog-actions">
+            <button type="button" class="app-dialog-button app-dialog-cancel" data-close>Fechar</button>
+            ${report.missing.length ? `<button type="button" class="app-dialog-button app-dialog-confirm" data-retry>Tentar de novo os ${report.missing.length} que faltaram</button>` : ''}
+          </div>
+        </div>
+      </div>`;
+      const close = () => { document.removeEventListener('keydown', onKey, true); overlay.remove(); };
+      const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+      overlay.querySelector('[data-close]').addEventListener('click', close);
+      overlay.querySelector('[data-retry]')?.addEventListener('click', () => {
+        close();
+        startConceptNewRound(mapId, report.missing.map(entry => entry.id));
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(overlay);
     }
 
     // Geração do modo: mapa → revisão → lotes do plano. Devolve os itens aceitos.
@@ -11951,18 +12043,28 @@ ${cleanText}
         };
       }
       const round = (record.round || 0) + 1;
-      const extraFor = round > 1 ? conceptIdsWithMistakes(record.id) : [];
-      const choice = await openConceptMapReview(record.map, { selected: record.selected, perConcept: record.perConcept || 2, extraFor, round });
+      const retryIds = Array.isArray(config.conceptRetryIds) ? config.conceptRetryIds.map(String) : [];
+      const extraFor = round > 1 && !retryIds.length ? conceptIdsWithMistakes(record.id) : [];
+      // "Tentar de novo os que faltaram" vai direto, sem passar pelo mapa.
+      const choice = retryIds.length
+        ? { selected: retryIds, perConcept: 1 }
+        : await openConceptMapReview(record.map, { selected: record.selected, perConcept: record.perConcept || 2, extraFor, round, deckCounts: countDeckItemsPerConcept(record.map, record.id, existingItems) });
       if (!choice) {
         config.__conceptReviewClosed = true;
         return [];
       }
-      record = { ...record, selected: choice.selected, perConcept: choice.perConcept, round, updatedAt: new Date().toISOString() };
+      record = retryIds.length
+        ? { ...record, round, updatedAt: new Date().toISOString() }
+        : { ...record, selected: choice.selected, perConcept: choice.perConcept, round, updatedAt: new Date().toISOString() };
       saveConceptMapRecord(record);
 
       const plan = buildConceptStudyPlan(record.map, { selected: choice.selected, perConcept: choice.perConcept, round, extraFor });
       const batches = chunkConceptPlan(plan);
       const accepted = [];
+      const candidates = [];
+      // Uma segunda tentativa automática para os conceitos que ficaram sem
+      // questão (muitas quedas são de redação, não de conteúdo).
+      let retriedMissing = false;
       try {
         for (let index = 0; index < batches.length; index++) {
           setStudyGenerationProgress({
@@ -11982,14 +12084,27 @@ ${cleanText}
             disciplineQuestionBank,
             acceptedStudyItems: [...existingItems, ...accepted]
           }, batches[index].length);
-          if (!Array.isArray(generated) || !generated.length) continue;
-          filterUniqueStudyItems(generated, [...existingItems, ...accepted]).forEach(item => {
-            accepted.push(applyMaterialBasedStudyItem(item, item.difficultyLevel || 'iniciante'));
-          });
+          candidates.push(...lastQuizCandidateAudit);
+          lastQuizCandidateAudit = [];
+          if (Array.isArray(generated) && generated.length) {
+            filterUniqueStudyItems(generated, [...existingItems, ...accepted]).forEach(item => {
+              accepted.push(applyMaterialBasedStudyItem(item, item.difficultyLevel || 'iniciante'));
+            });
+          }
+          if (index === batches.length - 1 && !retriedMissing) {
+            retriedMissing = true;
+            const coveredIds = new Set(accepted.map(item => item.conceptId).filter(Boolean));
+            const missingIds = choice.selected.filter(id => !coveredIds.has(id));
+            const retryPlan = missingIds.length
+              ? buildConceptStudyPlan(record.map, { selected: missingIds, perConcept: 1, round: round + 1 }).filter(entry => entry.direction !== 'contraste')
+              : [];
+            if (retryPlan.length) batches.push(...chunkConceptPlan(retryPlan));
+          }
         }
       } finally {
         setStudyGenerationProgress({ done: true });
       }
+      config.__conceptReport = { mapId: record.id, ...buildConceptGenerationReport(record.map, choice.selected, accepted, candidates) };
       return accepted;
     }
 
@@ -22891,7 +23006,9 @@ Retorne EXCLUSIVAMENTE um JSON:
       renderSceBars();
       updateSubjectFilterMenus();
 
-      if (generated.length < qCount) {
+      if (config.__conceptReport) {
+        openConceptReportDialog(config.__conceptReport, config.__conceptReport.mapId);
+      } else if (generated.length < qCount) {
         showToast(`⚠️ Foram gerados ${generated.length} de ${qCount} itens para "${materialName}". Questões sem apoio suficiente foram descartadas; tente completar o lote novamente.`);
         logQuizGenerationDebug('study_generation_saved_partial', { requestedItems: qCount, savedItems: generated.length, materialName, subjectName: targetSubj });
       } else {
