@@ -1011,6 +1011,14 @@
                   ❌ Caderno de Erros (<span id="qzMistakesCount">0</span>)
                 </button>
 
+                <!-- SÓ O QUE FALTA: não dominadas e não respondidas -->
+                <select id="qzProgressFilter" class="study-nav-select qz-progress-filter" onchange="setQuizProgressFilter(this.value)" aria-label="Quais questões responder" title="Responder só as questões que você ainda não domina ou ainda não respondeu">
+                  <option value="all">Todas as questões</option>
+                  <option value="pending">Só o que falta</option>
+                  <option value="not_mastered">Só não dominadas</option>
+                  <option value="unanswered">Só não respondidas</option>
+                </select>
+
                 <!-- CENTRAL DE DESAFIOS PvP -->
                 <button class="btn-outline-action study-secondary-action" id="qzPvpBtn" style="border-color: rgba(255, 68, 68, 0.45); color: var(--danger-ink, #ff6666);" onclick="openPvpChallengeModal()" title="Batalha rápida PvP contra colega de turma ou Residente IA">
                   ⚔️ Desafio PvP

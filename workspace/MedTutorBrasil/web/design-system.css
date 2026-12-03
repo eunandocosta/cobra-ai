@@ -572,6 +572,10 @@ html:root[data-theme] .app-search-empty { padding: 20px 12px; color: var(--mt-in
 .concept-tag{display:inline-flex;align-items:center;gap:4px;font-family:var(--mt-font-display);font-size:10.5px;font-weight:600;border-radius:var(--mt-radius-pill);padding:2px 8px;background:var(--mt-brand-soft);color:var(--mt-brand);white-space:nowrap}
 .concept-tag.is-cited{background:var(--mt-warn-soft);color:var(--mt-warn)}
 .concept-tag.is-bad{background:var(--mt-bad-soft);color:var(--mt-bad)}
+.concept-tag.is-external{background:var(--mt-warn-soft,var(--mt-brand-soft));color:var(--mt-warn,var(--mt-brand))}
+/* Botão principal dos diálogos: texto legível sobre a cor da marca nos dois temas. */
+.app-dialog .app-dialog-confirm{color:var(--mt-on-brand)}
+.qz-progress-filter{width:auto;min-width:170px;height:36px;font-size:12px;padding:6px 10px}
 .concept-tag.is-ok{background:var(--mt-ok-soft,var(--mt-brand-soft));color:var(--mt-ok,var(--mt-brand))}
 .concept-deck-count{display:block;width:100%;font-family:var(--mt-font-body,inherit);font-size:11px;font-weight:500;color:var(--mt-ink-2)}
 .concept-deck-count.is-zero{color:var(--mt-bad)}

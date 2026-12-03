@@ -2961,6 +2961,7 @@
                 correctAnswerText: firestoreSafeValue(q.correctAnswerText, 4000),
                 evidence: firestoreSafeValue(q.evidence, 6000),
                 keyIdea: typeof q.keyIdea === 'string' && q.keyIdea ? q.keyIdea.slice(0, 400) : undefined,
+                externalEvidence: q.externalEvidence === true ? true : undefined,
                 conceptMapId: typeof q.conceptMapId === 'string' && q.conceptMapId ? q.conceptMapId.slice(0, 80) : undefined,
                 conceptId: typeof q.conceptId === 'string' && q.conceptId ? q.conceptId.slice(0, 40) : undefined,
                 conceptName: typeof q.conceptName === 'string' && q.conceptName ? q.conceptName.slice(0, 120) : undefined,
@@ -11229,7 +11230,8 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
             ...(config.generationMode === 'concepts' ? {
               conceptPlan: Array.isArray(config.conceptPlan) ? config.conceptPlan : [],
               conceptMapId: config.conceptMapId || '',
-              conceptTheme: config.conceptTheme || ''
+              conceptTheme: config.conceptTheme || '',
+              conceptExternalEvidence: config.conceptExternalEvidence === true
             } : {}),
             sectionOffset: Number.isSafeInteger(Number(config.sectionOffset)) && Number(config.sectionOffset) >= 0 ? Number(config.sectionOffset) : 0,
             targetConcept: config.targetConcept || '',
@@ -11915,7 +11917,7 @@ ${cleanText}
     }
 
     // Nova rodada: questões novas sobre os mesmos conceitos, com mais peso para os errados.
-    function startConceptNewRound(mapId, retryIds) {
+    function startConceptNewRound(mapId, retryIds, { external = false } = {}) {
       const record = loadConceptMaps()[mapId];
       if (!record) {
         showToast('O mapa desta aula não está salvo neste aparelho. Gere de novo pelo modo Conceito por conceito.');
@@ -11926,7 +11928,8 @@ ${cleanText}
         examStyle: 'bloom',
         difficulty: 'balanced',
         conceptMapId: mapId,
-        ...(Array.isArray(retryIds) && retryIds.length ? { conceptRetryIds: retryIds.map(String) } : {})
+        ...(Array.isArray(retryIds) && retryIds.length ? { conceptRetryIds: retryIds.map(String) } : {}),
+        ...(external && Array.isArray(retryIds) && retryIds.length ? { conceptExternalEvidence: true } : {})
       });
     }
 
@@ -11975,7 +11978,17 @@ ${cleanText}
       const missing = [];
       concepts.filter(concept => wanted.has(concept.id)).forEach(concept => {
         if (counts.get(concept.id)) covered.push({ id: concept.id, name: concept.name, block: concept.blockName, count: counts.get(concept.id) });
-        else missing.push({ id: concept.id, name: concept.name, block: concept.blockName, reason: describeConceptMiss((candidates || []).filter(candidate => candidate.conceptId === concept.id && candidate.status !== 'accepted')) });
+        else {
+          const conceptCandidates = (candidates || []).filter(candidate => candidate.conceptId === concept.id && candidate.status !== 'accepted');
+          missing.push({
+            id: concept.id,
+            name: concept.name,
+            block: concept.blockName,
+            reason: describeConceptMiss(conceptCandidates),
+            // Só a falta de texto na aula abre a opção de buscar em artigos.
+            noLectureText: conceptCandidates.some(candidate => (candidate.rejectionReasons || []).some(reason => /^evidence:/.test(String(reason))))
+          });
+        }
       });
       return { covered, missing, total: covered.length + missing.length };
     }
@@ -11985,6 +11998,7 @@ ${cleanText}
       const overlay = document.createElement('div');
       overlay.className = 'app-dialog-overlay concept-map-overlay';
       const all = report.missing.length === 0;
+      const noText = report.missing.filter(entry => entry.noLectureText && !report.external);
       overlay.innerHTML = `<div class="app-dialog concept-map-dialog concept-report-dialog" role="dialog" aria-modal="true" aria-labelledby="conceptReportTitle">
         <div class="concept-map-head">
           <div class="concept-map-kicker">Conceito por conceito · resultado</div>
@@ -12000,7 +12014,8 @@ ${cleanText}
         <div class="concept-map-foot">
           <div class="app-dialog-actions">
             <button type="button" class="app-dialog-button app-dialog-cancel" data-close>Fechar</button>
-            ${report.missing.length ? `<button type="button" class="app-dialog-button app-dialog-confirm" data-retry>Tentar de novo os ${report.missing.length} que faltaram</button>` : ''}
+            ${report.missing.length ? `<button type="button" class="app-dialog-button ${noText.length ? 'app-dialog-cancel' : 'app-dialog-confirm'}" data-retry>Tentar de novo os ${report.missing.length} que faltaram</button>` : ''}
+            ${noText.length ? `<button type="button" class="app-dialog-button app-dialog-confirm" data-external>🔬 Buscar em artigos científicos (${noText.length})</button>` : ''}
           </div>
         </div>
       </div>`;
@@ -12010,6 +12025,16 @@ ${cleanText}
       overlay.querySelector('[data-retry]')?.addEventListener('click', () => {
         close();
         startConceptNewRound(mapId, report.missing.map(entry => entry.id));
+      });
+      overlay.querySelector('[data-external]')?.addEventListener('click', async () => {
+        close();
+        const names = noText.map(entry => entry.name).join(', ');
+        const ok = await appConfirm(`A aula não tem texto suficiente sobre: ${names}.\n\nPosso buscar um artigo científico para cada um no Europe PMC / PubMed, sempre dentro do tema da aula, e criar as questões a partir do resumo dele. Essas questões ganham o selo "Além da aula", com a referência e os autores.`, {
+          title: 'Buscar em artigos científicos?',
+          confirmLabel: 'Buscar e gerar',
+          cancelLabel: 'Agora não'
+        });
+        if (ok) startConceptNewRound(mapId, noText.map(entry => entry.id), { external: true });
       });
       document.addEventListener('keydown', onKey, true);
       document.body.appendChild(overlay);
@@ -12104,7 +12129,7 @@ ${cleanText}
       } finally {
         setStudyGenerationProgress({ done: true });
       }
-      config.__conceptReport = { mapId: record.id, ...buildConceptGenerationReport(record.map, choice.selected, accepted, candidates) };
+      config.__conceptReport = { mapId: record.id, external: config.conceptExternalEvidence === true, ...buildConceptGenerationReport(record.map, choice.selected, accepted, candidates) };
       return accepted;
     }
 
@@ -20851,6 +20876,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
       if (isMistakeNotebookFilterActive) list = list.filter(isQuizMistake);
       updateMistakeNotebookCount();
+      if (quizProgressFilterIds) list = list.filter(question => quizProgressFilterIds.has(String(question.id)));
+      updateQuizProgressFilterCounts();
       relinkMissingStudyImages(list);
 
       if (typeof updateSuperQuestionsCount === 'function') {
@@ -20951,6 +20978,7 @@ Retorne EXCLUSIVAMENTE um JSON:
                 ${diffLabel}
               </span>
               ${item.conceptName ? `<span class="concept-tag is-question" title="${escapeHtml(item.conceptBlock || '')}">🧩 ${escapeHtml(item.conceptName)}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
+              ${item.externalEvidence ? `<span class="concept-tag is-external" title="${escapeHtml(item.complement?.reference || 'Questão criada a partir de artigo científico')}">🔬 Além da aula · ${escapeHtml(item.complement?.cite || 'artigo')}</span>` : ''}
               ${['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px;">
                   ${{ base: 'Base', reconhecimento: 'Reconhecimento', tratamento: 'Tratamento' }[item.learningAxis || item.eixo_aprendizagem]}
@@ -23890,6 +23918,39 @@ Retorne EXCLUSIVAMENTE um JSON:
     // com um acerto feito pelo menos 2 minutos depois do erro, para que ver o
     // gabarito e responder logo em seguida não conte como acerto.
     var isMistakeNotebookFilterActive = false;
+    // "Só o que falta": recorte fixado no momento da escolha, para a questão
+    // não sumir da tela logo depois que o aluno acerta.
+    var quizProgressFilter = 'all';
+    var quizProgressFilterIds = null;
+    function isQuizAnswered(question) {
+      const stats = question?.quizStats || {};
+      return Number(stats.attempts) > 0 || ['correct', 'incorrect'].includes(stats.lastStatus);
+    }
+    function isQuizMastered(question) {
+      return question?.quizStats?.lastStatus === 'correct' && !isInMistakeNotebook(question);
+    }
+    function matchesQuizProgressFilter(question, mode) {
+      if (mode === 'unanswered') return !isQuizAnswered(question);
+      if (mode === 'not_mastered') return isQuizAnswered(question) && !isQuizMastered(question);
+      if (mode === 'pending') return !isQuizMastered(question);
+      return true;
+    }
+    function setQuizProgressFilter(mode) {
+      quizProgressFilter = ['pending', 'not_mastered', 'unanswered'].includes(mode) ? mode : 'all';
+      quizProgressFilterIds = null;
+      if (quizProgressFilter !== 'all') {
+        const chosen = sharedQuestionsBank.filter(question => !question.flashcardOnly && matchesQuizProgressFilter(question, quizProgressFilter));
+        quizProgressFilterIds = new Set(chosen.map(question => String(question.id)));
+        // Questões já respondidas nesta sessão voltam a ficar respondíveis.
+        chosen.forEach(question => { delete quizTutorChoices[question.id]; });
+      }
+      const select = document.getElementById('qzProgressFilter');
+      if (select && select.value !== quizProgressFilter) select.value = quizProgressFilter;
+      quizCarouselIndex = 0;
+      renderQuizzesList();
+      const labels = { pending: 'Só o que falta: não dominadas e não respondidas.', not_mastered: 'Só as questões que você ainda não domina.', unanswered: 'Só as questões que você ainda não respondeu.' };
+      showToast(labels[quizProgressFilter] || 'Exibindo todas as questões da matéria.');
+    }
     const MISTAKE_RETRY_DELAY_MS = 2 * 60 * 1000;
     function isInMistakeNotebook(question) {
       if (!question) return false;
@@ -26491,6 +26552,20 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
       quizCarouselIndex = 0;
       renderQuizzesList();
       showToast(isMistakeNotebookFilterActive ? '❌ Caderno de Erros: refaça o que você errou.' : 'Exibindo todas as questões da matéria.');
+    }
+
+    function updateQuizProgressFilterCounts() {
+      const select = document.getElementById('qzProgressFilter');
+      if (!select) return;
+      const targetSubj = currentStudySubject;
+      const pool = sharedQuestionsBank.filter(q => !q.flashcardOnly &&
+        (!targetSubj || targetSubj === 'all' || isSameCurriculumSubject(q.subject || q.disciplina, targetSubj)));
+      const labels = { all: 'Todas as questões', pending: 'Só o que falta', not_mastered: 'Só não dominadas', unanswered: 'Só não respondidas' };
+      Array.from(select.options).forEach(option => {
+        const mode = option.value;
+        const count = mode === 'all' ? pool.length : pool.filter(question => matchesQuizProgressFilter(question, mode)).length;
+        option.textContent = `${labels[mode] || mode} (${count})`;
+      });
     }
 
     function updateMistakeNotebookCount() {
