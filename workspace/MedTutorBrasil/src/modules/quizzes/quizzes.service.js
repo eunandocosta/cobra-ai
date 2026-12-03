@@ -8,6 +8,23 @@ const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument
 const { repairPdfLigatures } = require('./pdf-ligature.repair');
 const { balanceAlternativeLengths } = require('./alternatives-balance');
 const explanation = require('./explanation');
+const conceptMap = require('./concept-map');
+
+// Liga a questão ao conceito do plano (para a barra de cobertura e a nova rodada).
+function conceptFieldsFor(question, conceptPlan, payload = {}, used = new Set()) {
+  if (!conceptPlan.length) return {};
+  const match = conceptMap.matchPlanEntry(question, conceptPlan, used);
+  if (!match) return {};
+  used.add(match.index);
+  const entry = match.entry;
+  return {
+    conceptMapId: String(payload.conceptMapId || '').slice(0, 80),
+    conceptId: entry.conceptId,
+    conceptName: entry.conceptName,
+    conceptBlock: entry.blockName,
+    conceptDirection: entry.direction
+  };
+}
 
 // Chamadas curtas no Flash-Lite (explicação, conferência), na fila de concorrência da IA.
 function limitedFlashGenerate(genAI, options, prompt) {
@@ -734,6 +751,16 @@ const questionsSchema = {
         }
       },
       ...explanation.EXPLANATION_SCHEMA_PROPERTIES,
+      conceito_id: {
+        type: SchemaType.STRING,
+        description: "Só no modo conceito por conceito: o id do conceito indicado no plano (ex.: b1c2)."
+      },
+      sentido: {
+        type: SchemaType.STRING,
+        format: "enum",
+        enum: ["causa_para_efeito", "efeito_para_causa", "contraste"],
+        description: "Só no modo conceito por conceito: o sentido indicado no plano."
+      },
       titulo_flashcard: {
         type: SchemaType.STRING,
         description: "Título de contexto do flashcard, com 3 a 7 palavras. Nunca revele resposta, diagnóstico, alternativa correta ou conduta."
@@ -1222,6 +1249,8 @@ ${source}`;
   async generateQuestions(payload = {}) {
     // ENARE/ENAMED equilibrado: o avançado vai num pedido à parte (Hydrogen) e os
     // demais níveis num pedido no Flash-Lite, em paralelo.
+    // Conceito por conceito compara conceitos irmãos; o caso clínico não entra.
+    if (payload.generationMode === 'concepts') payload = { ...payload, examStyle: 'bloom', difficulty: 'balanced' };
     const examStyle = ['enare', 'enamed'].includes(payload.examStyle) ? payload.examStyle : 'bloom';
     const amount = Number(payload.quantidade || payload.amount || payload.total || 5) || 5;
     if (examStyle !== 'bloom' && (payload.difficulty || 'balanced') === 'balanced' && !payload.__difficultyPlan) {
@@ -1305,7 +1334,18 @@ ${source}`;
     const requestedDifficulty = ['iniciante', 'intermediario', 'avancado', 'super_dificil'].includes(payload.difficulty)
       ? payload.difficulty
       : 'balanced';
-    const generationMode = ['curated', 'science_based'].includes(payload.generationMode) ? payload.generationMode : 'sections';
+    const generationMode = ['curated', 'science_based', 'concepts'].includes(payload.generationMode) ? payload.generationMode : 'sections';
+    // Plano do modo conceito por conceito: montado no app a partir do mapa que o aluno conferiu.
+    const conceptPlan = generationMode === 'concepts'
+      ? (Array.isArray(payload.conceptPlan) ? payload.conceptPlan : []).map(conceptMap.sanitizePlanEntry).filter(Boolean).slice(0, 12)
+      : [];
+    if (generationMode === 'concepts' && !conceptPlan.length) {
+      const planError = new Error('O plano de conceitos chegou vazio.');
+      planError.statusCode = 400;
+      planError.code = 'CONCEPT-PLAN-EMPTY';
+      planError.retryable = false;
+      throw planError;
+    }
     const sourcePrioritizedMode = ['curated', 'science_based'].includes(generationMode);
     const sectionOffset = Number.isSafeInteger(Number(payload.sectionOffset)) && Number(payload.sectionOffset) >= 0
       ? Number(payload.sectionOffset)
@@ -1333,7 +1373,7 @@ ${source}`;
     // também aparece aqui.
     const disciplineQuestionBank = filterStyleBankByMaterial(rawDisciplineQuestionBank, materialText);
     const extractedSourceQuestions = extractAuthoredQuestionsFromMaterial(materialText, 100);
-    const authoredSourceQuestions = [...providedSourceQuestions, ...extractedSourceQuestions]
+    const authoredSourceQuestions = (generationMode === 'concepts' ? [] : [...providedSourceQuestions, ...extractedSourceQuestions])
       .filter((question, index, all) => !all.slice(0, index).some(previous => areAuthoredQuestionsEquivalent(previous, question)))
       .slice(0, 100);
 
@@ -1373,7 +1413,7 @@ ${source}`;
       throw emptyError;
     }
     const parsedTotal = Number(quantidade);
-    const requestedTotal = Number.isSafeInteger(parsedTotal) && parsedTotal > 0 ? parsedTotal : 5;
+    const requestedTotal = conceptPlan.length || (Number.isSafeInteger(parsedTotal) && parsedTotal > 0 ? parsedTotal : 5);
     // No estilo caso clínico, as questões do professor viram inspiração para casos,
     // não cópia literal: copiadas, elas ocupavam o lote sem nenhuma vinheta.
     const authoredQuestionsMissingFromDeck = authoredSourceQuestions
@@ -1389,18 +1429,24 @@ ${source}`;
       requestedTotal,
       authoredQuestionsMissingFromDeck.length + (authoredSourceQuestions.length ? 1 : 0)
     );
-    const difficultyPlan = Array.isArray(payload.__difficultyPlan) && payload.__difficultyPlan.length === totalQuestoes
-      ? payload.__difficultyPlan
-      : buildDifficultyPlan(totalQuestoes, requestedDifficulty);
+    // Conceito por conceito: dar o conceito e pedir a característica é um fato
+    // (iniciante); reconhecer o conceito pela característica ou contrastar dois é
+    // uma relação (intermediário).
+    const difficultyPlan = conceptPlan.length
+      ? conceptPlan.map(entry => (entry.direction === 'causa_para_efeito' ? 'iniciante' : 'intermediario'))
+      : Array.isArray(payload.__difficultyPlan) && payload.__difficultyPlan.length === totalQuestoes
+        ? payload.__difficultyPlan
+        : buildDifficultyPlan(totalQuestoes, requestedDifficulty);
     const materialSections = splitMaterialIntoQuestionSections(materialText);
     const sectionPlan = buildSectionQuestionPlan(materialSections, totalQuestoes, sectionOffset);
     const uniquePlannedSections = [...new Map(sectionPlan.map(section => [section.id, section])).values()];
     const sectionPlanInstructions = sectionPlan.map((section, index) =>
       `Questão ${index + 1}: ${section.label} (${section.id})`
     ).join('\n');
-    const sectionedMaterialText = uniquePlannedSections.map(section =>
+    const sectionedMaterialText = (conceptPlan.length ? materialSections : uniquePlannedSections).map(section =>
       `--- ${section.id}: ${section.label} ---\n${section.content}\n--- FIM ${section.id} ---`
     ).join('\n\n');
+    const promptMaterialText = conceptPlan.length ? sectionedMaterialText.slice(0, conceptMap.MAX_MAP_MATERIAL_CHARS) : sectionedMaterialText;
     const curatedCandidates = sourcePrioritizedMode
       ? collectCuratedMaterialExcerpts(materialText, 60)
       : [];
@@ -1485,7 +1531,9 @@ O texto integral foi varrido e os trechos abaixo foram amostrados ao longo das s
 Escolha um objetivo de aprendizagem por questão, cubra primeiro os objetivos centrais e pré-requisitos, distribua as questões entre temas distintos e aumente a complexidade gradualmente. Não force questões repetidas para preencher a quantidade pedida: retorne apenas questões sustentadas por conceitos distintos da fonte. Reaproveite integralmente, sem paráfrase ou divisão, cada questão autoral marcada como PENDENTE; preserve caso, dados e foco, retire apenas comandos de múltipla escolha do campo pergunta e preencha indice_questao_fonte com o índice indicado. Gere também questões adicionais distintas inspiradas nas autorais, marcando origem_pergunta como "inspirada_na_fonte".
 ` : '';
 
-    const coverageInstructions = generationMode === 'curated'
+    const coverageInstructions = generationMode === 'concepts'
+      ? conceptMap.buildConceptPlanInstructions(conceptPlan, String(payload.conceptTheme || ''))
+      : generationMode === 'curated'
       ? 'Selecione os trechos de maior valor pedagógico entre os candidatos curados; não concentre o lote em um único tema e respeite estritamente a distribuição de eixos abaixo.'
       : generationMode === 'science_based'
         ? 'Analise os objetivos dos trechos candidatos em conjunto, escolha conceitos diferentes e siga a progressão de aprendizagem Science Based. Evite cobrar repetidamente o mesmo fato com outra redação.'
@@ -1556,7 +1604,7 @@ ${disciplineQuestionBank.map((question, index) => `${index + 1}. ${question}`).j
 ` : ''}
 
 --- ${sourcePrioritizedMode ? 'TRECHOS CANDIDATOS DA LEITURA INTEGRAL' : 'CONTEÚDO MÉDICO ORGANIZADO POR SEÇÕES/PÁGINAS'} ---
-${sourcePrioritizedMode ? curatedMaterialText : sectionedMaterialText}
+${sourcePrioritizedMode ? curatedMaterialText : promptMaterialText}
 --- FIM DO CONTEÚDO ---
 ${payload.evidenceBlock || ''}
 
@@ -1796,6 +1844,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
         console.warn('⚠️ [Quiz Engine] Nenhuma questão inspirada válida neste lote; preservando as demais questões aproveitáveis.');
       }
 
+      const usedConceptPlanEntries = new Set();
       const formatadas = questoesUnicas.map((q, index) => {
         const correctIdx = letterToIndex[q.gabarito] ?? 0;
         const cleanAlternatives = Array.isArray(q.alternativas) ? q.alternativas : [];
@@ -1851,6 +1900,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
           justificativa: q.justificativa,
           explanation: q.justificativa,
           keyIdea: String(q.ideia_central || '').trim(),
+          ...conceptFieldsFor({ ...q, texto_resposta_correta: correctAnswer }, conceptPlan, payload, usedConceptPlanEntries),
           ...(explanation.explanationFieldsFromModel(q).complement ? { complement: explanation.explanationFieldsFromModel(q).complement } : {}),
           perola_clinica: q.perola_clinica,
           clinicalPearl: q.perola_clinica,
@@ -1936,6 +1986,12 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       console.error("❌ [Quiz Engine] Falha na chamada da API Gemini:", error);
       throw error;
     }
+  }
+
+  // Modo conceito por conceito: mapa da aula para o aluno conferir.
+  async buildConceptMap(payload = {}) {
+    const text = stripAdministrativeHeaderFields(repairPdfLigatures(String(payload.materialText || '')));
+    return conceptMap.buildConceptMap(text, { genAI: getGenAI(), generateWithFallback: limitedFlashGenerate });
   }
 
   // "Explicar melhor" numa questão já salva.

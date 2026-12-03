@@ -33,7 +33,7 @@
   <!-- Contingência de Storage para imagens de materiais; a chave é publicável. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261203-explicacao-completa-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261203-conceito-por-conceito-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -2472,8 +2472,9 @@
             <option value="sections" selected>📄 Cobertura por seções/páginas</option>
             <option value="curated">🧠 Curadoria integral do arquivo (base 50% • reconhecimento 30% • tratamento 20% se houver)</option>
             <option value="science_based">🧪 Science Based (progressão de aprendizagem baseada em evidências)</option>
+            <option value="concepts">🧩 Conceito por conceito (monta o mapa da aula; nenhum conceito fica de fora)</option>
           </select>
-          <div style="font-size: 10.5px; color: var(--text-muted); margin-top: 5px; line-height: 1.35;">Curadoria usa eixos de conteúdo com proporções orientativas. Science Based organiza objetivos únicos em progressão — fundamentos, relações e aplicação — e só cobra tratamento quando estiver sustentado pelo arquivo. A geração ocorre em lotes; se não houver conceitos distintos suficientes, o sistema encerra sem repetir perguntas.</div>
+          <div style="font-size: 10.5px; color: var(--text-muted); margin-top: 5px; line-height: 1.35;">Curadoria usa eixos de conteúdo com proporções orientativas. Science Based organiza objetivos únicos em progressão — fundamentos, relações e aplicação — e só cobra tratamento quando estiver sustentado pelo arquivo. A geração ocorre em lotes; se não houver conceitos distintos suficientes, o sistema encerra sem repetir perguntas. Conceito por conceito mostra antes o mapa da aula (ex.: os 4 tipos de hipersensibilidade) para você conferir; cada conceito ganha questões nos dois sentidos, e a quantidade vem do mapa.</div>
         </div>
 
         <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; font-weight: 700; color: var(--text-primary); margin: 2px 0 9px;">
@@ -4311,7 +4312,7 @@
   <script defer src="/gamification-rules.js?v=20261006-linear-level-curve-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261203-explicacao-completa-v1"></script>
+  <script defer src="/app.min.js?v=20261203-conceito-por-conceito-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {

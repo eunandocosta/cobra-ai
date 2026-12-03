@@ -567,3 +567,47 @@ html:root[data-theme] .app-search-empty { padding: 20px 12px; color: var(--mt-in
 .study-written-feedback.is-ok{background:var(--mt-ok-soft);border-color:var(--mt-ok)}
 .study-written-feedback.is-warn{background:var(--mt-warn-soft);border-color:var(--mt-warn)}
 .study-written-ok{font-size:12.5px;color:var(--mt-ink-2)}
+
+/* Conceito por conceito: mapa da aula e barra de cobertura */
+.concept-tag{display:inline-flex;align-items:center;gap:4px;font-family:var(--mt-font-display);font-size:10.5px;font-weight:600;border-radius:var(--mt-radius-pill);padding:2px 8px;background:var(--mt-brand-soft);color:var(--mt-brand);white-space:nowrap}
+.concept-tag.is-cited{background:var(--mt-warn-soft);color:var(--mt-warn)}
+.concept-tag.is-bad{background:var(--mt-bad-soft);color:var(--mt-bad)}
+.concept-map-dialog{width:min(100%,1040px);padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.concept-map-kicker{font-family:var(--mt-font-display);font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--mt-ink-2)}
+.concept-map-lead{font-size:13px;line-height:1.5;color:var(--mt-ink-2);margin:4px 0 0}
+.concept-map-blocks{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}
+.concept-block{background:var(--mt-surface-2);border:1px solid var(--mt-line);border-radius:var(--mt-radius-lg);padding:12px}
+.concept-block h4{font-family:var(--mt-font-display);font-size:14px;color:var(--mt-brand);margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
+.concept-table{display:flex;flex-direction:column}
+.concept-row{display:grid;grid-template-columns:24px minmax(90px,1fr) repeat(auto-fit,minmax(90px,1.3fr));gap:8px;align-items:start;padding:8px 0;border-top:1px solid var(--mt-line);font-size:12.5px;line-height:1.4;cursor:pointer}
+.concept-row.is-head{border-top:0;cursor:default;font-family:var(--mt-font-display);font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mt-ink-2)}
+.concept-row input{width:18px;height:18px;accent-color:var(--mt-brand);margin:0}
+.concept-row.is-off{opacity:.45}
+.concept-row > span{min-width:0;overflow-wrap:anywhere}
+.concept-name{font-weight:600;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.concept-cell em{color:var(--mt-ink-3);font-style:normal}
+.concept-map-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--mt-line);padding-top:14px}
+.concept-map-count{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--mt-ink-2)}
+.concept-map-count b{color:var(--mt-ink)}
+.concept-stepper{display:inline-flex;align-items:center;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);height:38px}
+.concept-stepper button{width:38px;height:36px;border:0;background:transparent;color:var(--mt-brand);font-size:18px;cursor:pointer}
+.concept-stepper b{min-width:26px;text-align:center}
+@media (max-width:720px){
+  .concept-map-blocks{grid-template-columns:1fr}
+  .concept-row:not(.is-head){grid-template-columns:24px 1fr}
+  .concept-row.is-head{display:none}
+  .concept-row .concept-cell{grid-column:2;color:var(--mt-ink-2)}
+  .concept-row .concept-cell::before{content:attr(data-label) ": ";font-weight:600}
+}
+.concept-coverage{background:var(--mt-surface);border:1px solid var(--mt-line);border-radius:var(--mt-radius-lg);padding:12px 14px;margin-bottom:12px}
+.concept-coverage-head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--mt-ink-2)}
+.concept-coverage-head strong{font-family:var(--mt-font-display);color:var(--mt-ink)}
+.concept-coverage-bar{display:flex;gap:3px;margin:8px 0}
+.concept-coverage-bar i{flex:1;height:9px;border-radius:3px;background:var(--mt-line)}
+.concept-coverage-bar i.is-ok{background:var(--mt-ok)}
+.concept-coverage-bar i.is-bad{background:var(--mt-bad)}
+.concept-coverage-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.concept-coverage-legend{display:flex;gap:12px;font-size:11.5px;color:var(--mt-ink-2)}
+.concept-coverage-legend span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;background:var(--mt-line)}
+.concept-coverage-legend .is-ok::before{background:var(--mt-ok)}
+.concept-coverage-legend .is-bad::before{background:var(--mt-bad)}

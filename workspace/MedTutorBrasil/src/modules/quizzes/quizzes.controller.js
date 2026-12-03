@@ -278,6 +278,15 @@ class QuizzesController {
     }
   }
 
+  async buildConceptMap(req, res) {
+    try {
+      return res.json(await quizzesService.buildConceptMap(req.body || {}));
+    } catch (err) {
+      console.error('❌ Erro ao montar mapa de conceitos:', err);
+      return res.status(err.statusCode || 500).json({ error: clientErrorMessage(err) || 'Não foi possível montar o mapa da aula.', code: err.code || 'CONCEPT-MAP-FAILED' });
+    }
+  }
+
   async explainQuestion(req, res) {
     try {
       return res.json(await quizzesService.explainQuestion(req.body || {}));

@@ -1,0 +1,129 @@
+// Modo "Conceito por conceito": mapa da aula, plano nos dois sentidos, contraste e cobertura.
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const conceptMap = require('../src/modules/quizzes/concept-map');
+
+(async () => {
+  // Mapa: tira coluna "Ideia-chave", fala do professor e blocos sem comparação.
+  const map = conceptMap.normalizeConceptMap({
+    tema: 'Hipersensibilidades na pele',
+    blocos: [
+      {
+        nome: 'Tipos de hipersensibilidade',
+        dimensoes: ['Motor imune', 'Ideia-chave', 'Tempo de início', 'Lesão na pele'],
+        conceitos: [
+          { nome: 'Tipo I', profundidade: 'aprofundado', valores: ['IgE e mastócitos', 'Minutos; aprofundaremos hoje', 'Minutos; aprofundaremos hoje', 'Urticária'] },
+          { nome: 'Tipo II', profundidade: 'citado', valores: ['Anticorpos contra células', 'Não é IgE', '', 'Pênfigo vulgar'] },
+          { nome: 'Tipo III', profundidade: 'citado', valores: ['Imunocomplexos', '', 'não informado na aula', ''] },
+          { nome: 'Tipo IV', profundidade: 'aprofundado', valores: ['Células T e macrófagos', 'Dias', 'Dias', 'Dermatite de contato'] },
+          { nome: 'Tipo I', profundidade: 'aprofundado', valores: ['repetido'] }
+        ]
+      },
+      { nome: 'Sozinho', dimensoes: ['X'], conceitos: [{ nome: 'Único', valores: ['a'] }] },
+      { nome: 'Sem coluna útil', dimensoes: ['Observação'], conceitos: [{ nome: 'A', valores: ['x'] }, { nome: 'B', valores: ['y'] }] }
+    ],
+    confusoes: [{ a: 'Tipo I', b: 'tipo iv', criterio: 'minutos × dias' }, { a: 'Tipo I', b: 'Inexistente', criterio: '' }]
+  });
+  assert.strictEqual(map.blocks.length, 1);
+  const types = map.blocks[0];
+  assert.deepStrictEqual(types.dimensions, ['Motor imune', 'Tempo de início', 'Lesão na pele']);
+  assert.deepStrictEqual(types.concepts.map(concept => concept.id), ['b1c1', 'b1c2', 'b1c3', 'b1c4']);
+  assert.strictEqual(types.concepts[0].values[1], 'Minutos', 'tira "aprofundaremos hoje" e mantém o fato');
+  assert.strictEqual(types.concepts[2].values[1], '', '"não informado" vira célula vazia');
+  assert.strictEqual(types.concepts[1].depth, 'citado');
+  assert.deepStrictEqual(map.confusions, [{ a: 'b1c1', b: 'b1c4', criterion: 'minutos × dias' }]);
+
+  // Mapa vazio vira erro claro, sem gerar nada.
+  await assert.rejects(() => conceptMap.buildConceptMap('x'.repeat(300), {
+    genAI: {}, generateWithFallback: async () => ({ result: { response: { text: () => JSON.stringify({ tema: 't', blocos: [], confusoes: [] }) } } })
+  }), error => error.code === 'CONCEPT-MAP-EMPTY');
+
+  // Plano no front: dois sentidos por conceito, distratores do mesmo bloco, contraste no fim.
+  const app = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  function extract(name) {
+    const match = app.match(new RegExp(`function\\s+${name}\\s*\\(`));
+    if (!match) throw new Error(`função ${name} não encontrada`);
+    let depth = 0;
+    const bodyStart = match.index + app.slice(match.index).search(/\)\s*\{/);
+    for (let i = app.indexOf('{', bodyStart); i < app.length; i++) {
+      if (app[i] === '{') depth++;
+      else if (app[i] === '}' && --depth === 0) return app.slice(match.index, i + 1);
+    }
+    throw new Error(`função ${name} sem fim`);
+  }
+  const sandbox = { isInMistakeNotebook: item => Boolean(item.errorNotebook?.active) };
+  vm.createContext(sandbox);
+  vm.runInContext(['var CONCEPT_BATCH_SIZE = 8;', ...['conceptSeededOrder', 'buildConceptStudyPlan', 'chunkConceptPlan', 'computeConceptCoverage'].map(extract),
+    'this.api = { buildConceptStudyPlan, chunkConceptPlan, computeConceptCoverage };'].join('\n'), sandbox);
+  const ui = sandbox.api;
+  const plan = JSON.parse(JSON.stringify(ui.buildConceptStudyPlan(map, { perConcept: 2 })));
+  assert.strictEqual(plan.filter(entry => entry.direction !== 'contraste').length, 8, '4 conceitos × 2');
+  for (const id of ['b1c1', 'b1c2', 'b1c3', 'b1c4']) {
+    const directions = plan.filter(entry => entry.conceptId === id && entry.direction !== 'contraste').map(entry => entry.direction).sort();
+    assert.deepStrictEqual(directions, ['causa_para_efeito', 'efeito_para_causa'], `${id} nos dois sentidos`);
+  }
+  const typeIII = plan.filter(entry => entry.conceptId === 'b1c3');
+  assert.ok(typeIII.every(entry => entry.askDimension === 'Motor imune' || entry.givenDimension === 'Motor imune'), 'tipo III só usa a coluna que a aula preencheu');
+  const reverse = plan.find(entry => entry.conceptId === 'b1c2' && entry.direction === 'efeito_para_causa');
+  assert.strictEqual(reverse.answer, 'Tipo II');
+  assert.deepStrictEqual(reverse.distractors.slice().sort(), ['Tipo I', 'Tipo III', 'Tipo IV']);
+  const forward = plan.find(entry => entry.conceptId === 'b1c1' && entry.direction === 'causa_para_efeito');
+  assert.ok(!forward.distractors.includes(forward.answer));
+  const contrast = plan.filter(entry => entry.direction === 'contraste');
+  assert.strictEqual(contrast.length, 1);
+  assert.deepStrictEqual([contrast[0].answer, contrast[0].distractors[0]], ['Tipo I', 'Tipo IV']);
+
+  // Desmarcar o tipo IV tira as questões e o contraste dele; erro ganha uma a mais.
+  const partial = ui.buildConceptStudyPlan(map, { selected: ['b1c1', 'b1c2', 'b1c3'], perConcept: 1, extraFor: ['b1c2'] });
+  assert.ok(!partial.some(entry => entry.conceptId === 'b1c4'));
+  assert.ok(!partial.some(entry => entry.direction === 'contraste'));
+  assert.strictEqual(partial.filter(entry => entry.conceptId === 'b1c2').length, 2);
+  assert.strictEqual(partial.filter(entry => entry.conceptId === 'b1c1').length, 1);
+  // Rodadas diferentes alternam o sentido da primeira questão.
+  const round2 = ui.buildConceptStudyPlan(map, { perConcept: 1, round: 2 });
+  const round1 = ui.buildConceptStudyPlan(map, { perConcept: 1, round: 1 });
+  assert.notStrictEqual(round1[0].direction, round2[0].direction);
+
+  // Lotes de até 8.
+  const batches = ui.chunkConceptPlan(Array.from({ length: 19 }, (_, index) => ({ blockName: index < 10 ? 'A' : 'B' })));
+  assert.ok(batches.every(batch => batch.length <= 8));
+  assert.strictEqual(batches.flat().length, 19);
+
+  // Cobertura: acertou, no caderno, falta (inclusive conceito sem questão).
+  const items = [
+    { conceptId: 'b1c1', quizStats: { lastStatus: 'correct', correct: 1 } },
+    { conceptId: 'b1c2', quizStats: { lastStatus: 'incorrect' }, errorNotebook: { active: true } },
+    { conceptId: 'b1c3', quizStats: { attempts: 0 } }
+  ];
+  const coverage = JSON.parse(JSON.stringify(ui.computeConceptCoverage(items, map, ['b1c1', 'b1c2', 'b1c3', 'b1c4'])));
+  assert.deepStrictEqual(coverage.map(concept => [concept.id, concept.status]), [['b1c1', 'ok'], ['b1c2', 'bad'], ['b1c3', 'todo'], ['b1c4', 'todo']]);
+
+  // Servidor: plano saneado, instruções sem "conceito do bloco" e ligação questão → conceito.
+  const sanitized = plan.map(conceptMap.sanitizePlanEntry).filter(Boolean);
+  assert.strictEqual(sanitized.length, plan.length);
+  assert.strictEqual(conceptMap.sanitizePlanEntry({ direction: 'outro', conceptId: 'x', answer: 'y' }), null);
+  const instructions = conceptMap.buildConceptPlanInstructions(sanitized, 'Hipersensibilidades');
+  assert.ok(instructions.includes('[b1c2, efeito_para_causa]') && instructions.includes('nunca use a palavra "conceito"'));
+  assert.ok(instructions.includes('Distratores: '));
+  const used = new Set();
+  const byId = conceptMap.matchPlanEntry({ conceito_id: 'b1c2', sentido: 'efeito_para_causa' }, sanitized, used);
+  assert.strictEqual(byId.entry.answer, 'Tipo II');
+  used.add(byId.index);
+  const byAnswer = conceptMap.matchPlanEntry({ texto_resposta_correta: 'Pênfigo vulgar' }, sanitized, used);
+  assert.ok(byAnswer && byAnswer.entry.conceptId === 'b1c2' && byAnswer.entry.direction === 'causa_para_efeito', 'sem id, liga pela resposta');
+  assert.strictEqual(conceptMap.matchPlanEntry({ texto_resposta_correta: 'Algo sem relação' }, sanitized, new Set()), null);
+
+  const service = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'quizzes', 'quizzes.service.js'), 'utf8');
+  assert.ok(service.includes("['curated', 'science_based', 'concepts'].includes(payload.generationMode)"));
+  assert.ok(service.includes("payload = { ...payload, examStyle: 'bloom', difficulty: 'balanced' }"));
+  const routes = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'quizzes', 'quizzes.routes.js'), 'utf8');
+  assert.ok(routes.includes("'/mapa-conceitos'"));
+  const index = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
+  assert.ok(index.includes('<option value="concepts">'));
+  assert.ok(app.includes("conceptMapId: typeof q.conceptMapId === 'string'"), 'o conceito sobe com a questão');
+  assert.ok(app.includes('renderConceptCoverageHtml(list)'));
+
+  console.log('concept_mode: ok');
+})().catch(error => { console.error(error); process.exit(1); });
