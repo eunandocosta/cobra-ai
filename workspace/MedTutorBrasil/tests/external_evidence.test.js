@@ -79,7 +79,9 @@ const external = require('../src/modules/quizzes/external-evidence');
   assert.deepStrictEqual(pick('pending'), ['novo', 'errou', 'acertou-no-caderno', 'sem-stats']);
   assert.strictEqual(pick('all').length, 5);
   const index = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
-  assert.ok(index.includes('id="qzProgressFilter"') && index.includes('<option value="pending">Só o que falta</option>'));
+  assert.ok(index.includes('id="qzProgressFilter"') && index.includes("onclick=\"setQuizProgressFilter('pending')\""));
+  assert.ok(app.includes("setQuizProgressFilter(quizProgressFilter === 'pending' ? 'all' : 'pending')"), 'atalho no quadro de cobertura');
+  assert.ok(app.includes('const pool = getFilteredQuestions().filter(q => !q.flashcardOnly);'), 'conta só a matéria/slide selecionado');
 
   console.log('external_evidence: ok');
 })().catch(error => { console.error(error); process.exit(1); });
