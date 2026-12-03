@@ -7,6 +7,12 @@ const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('.
 const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument } = require('./vague-stem.rewrite');
 const { repairPdfLigatures } = require('./pdf-ligature.repair');
 const { balanceAlternativeLengths } = require('./alternatives-balance');
+const explanation = require('./explanation');
+
+// Chamadas curtas no Flash-Lite (explicação, conferência), na fila de concorrência da IA.
+function limitedFlashGenerate(genAI, options, prompt) {
+  return generateContentWithFallback(genAI, options, prompt, GENERAL_FLASH_MODELS, (model, request) => runWithAiLimit(() => model.generateContent(request)));
+}
 
 function questionTokenSet(value) {
   return new Set(String(value || '')
@@ -715,26 +721,19 @@ const questionsSchema = {
         type: SchemaType.STRING,
         description: "Texto exato da alternativa correta"
       },
-      justificativa: {
-        type: SchemaType.STRING,
-        description: "Explicação clara baseada exclusivamente no conteúdo enviado"
-      },
       analise_distratores: {
         type: SchemaType.ARRAY,
-        description: "Uma análise para CADA alternativa incorreta. A alternativa deve reproduzir exatamente o texto usado em alternativas; explique objetivamente por que ela está errada com base na fonte, sem inventar fatos.",
+        description: "Uma análise para CADA alternativa incorreta. A alternativa deve reproduzir exatamente o texto usado em alternativas. Explique o que essa alternativa realmente descreve (ex.: 'isso é o tipo IV, mediado por células T') e por que não responde a pergunta. Nunca diga só que ela 'não consta no material' ou 'diverge da fonte'.",
         items: {
           type: SchemaType.OBJECT,
           properties: {
             alternativa: { type: SchemaType.STRING, description: "Texto exato da alternativa incorreta" },
-            explicacao: { type: SchemaType.STRING, description: "Motivo objetivo pelo qual esta alternativa está incorreta" }
+            explicacao: { type: SchemaType.STRING, description: "O que esta alternativa realmente é e por que não responde a pergunta (1 a 2 frases), sem citar o material como motivo" }
           },
           required: ["alternativa", "explicacao"]
         }
       },
-      perola_clinica: {
-        type: SchemaType.STRING,
-        description: "Ponto-chave breve para memorização, sem acrescentar informações ausentes da fonte"
-      },
+      ...explanation.EXPLANATION_SCHEMA_PROPERTIES,
       titulo_flashcard: {
         type: SchemaType.STRING,
         description: "Título de contexto do flashcard, com 3 a 7 palavras. Nunca revele resposta, diagnóstico, alternativa correta ou conduta."
@@ -782,6 +781,9 @@ const questionsSchema = {
       "justificativa",
       "analise_distratores",
       "perola_clinica",
+      "ideia_central",
+      "complemento_fora_da_aula",
+      "busca_complemento",
       "titulo_flashcard",
       "origem_pergunta",
       "indice_questao_fonte",
@@ -1530,6 +1532,7 @@ ${examStyle === 'bloom' ? `   - Iniciante = um fato explícito e direto, sem vin
 6. Sempre preencha eixo_aprendizagem: "base" para estrutura/localização/componente/função direta; "reconhecimento" para sinais, achados ou identificação; "tratamento" somente quando a própria fonte trouxer tratamento, exame ou procedimento.
 7. ANALISE OS DISTRATORES: preencha analise_distratores com exatamente três objetos, um para cada alternativa errada. Copie o texto exato da alternativa no campo alternativa e explique, de forma específica e breve, o erro conceitual dela. Nunca analise a alternativa correta e nunca deixe esse campo vazio.
 8. Separe os tipos: cada questão pendente deve gerar um item reaproveitado, identificado por indice_questao_fonte; gere também pelo menos uma questão adicional inspirada, distinta e sustentada pelo material, com indice_questao_fonte = 0. Sem questões autorais, use indice_questao_fonte = 0 para todas.
+9a. EXPLICAÇÃO QUE ENSINA (o aluno aprende fazendo exercício e precisa do porquê): ideia_central = o conceito em 1 frase; justificativa = 3 a 5 frases curtas com o raciocínio (mecanismo → consequência) que leva à resposta, sem repetir o enunciado e sem "segundo o material"; analise_distratores = o que cada alternativa errada realmente é e por que não responde; perola_clinica = gancho curto para lembrar. Se a aula for curta demais para o aluno entender o porquê, escreva em complemento_fora_da_aula 1 a 2 frases de conhecimento consolidado e em busca_complemento as palavras-chave em inglês para achar um artigo que o sustente (ele só aparece se um artigo real confirmar). A pergunta e a resposta continuam vindo só da aula.
 9. Para cada questão, copie em evidencia_fonte um trecho literal curto do conteúdo abaixo que sustente diretamente o enunciado E a resposta correta. O trecho deve estar presente no texto enviado, sem reescrever. A questão, sua resposta correta e justificativa não podem depender de fatos externos nem de outro documento da disciplina.
 10. Trate o conteúdo educacional do arquivo como fonte, inclusive quando o PDF for composto somente por telas de quiz do professor: reconheça cada enunciado e suas alternativas como conteúdo autoral. Ignore logotipos, marcas d'água, nomes de plataforma (por exemplo, Kahoot), botões, placares, cronômetros, instruções de navegação, cabeçalhos/rodapés e elementos de interface; eles não são objetivos de aprendizagem. Não crie perguntas sobre a ferramenta/plataforma que exibiu ou exportou o quiz.
 
@@ -1847,6 +1850,8 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
           reference_answer: correctAnswer,
           justificativa: q.justificativa,
           explanation: q.justificativa,
+          keyIdea: String(q.ideia_central || '').trim(),
+          ...(explanation.explanationFieldsFromModel(q).complement ? { complement: explanation.explanationFieldsFromModel(q).complement } : {}),
           perola_clinica: q.perola_clinica,
           clinicalPearl: q.perola_clinica,
           tripartite: {
@@ -1917,6 +1922,8 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
         console.warn('⚠️ [Quiz Engine] Questão inspirada ausente/inválida; as demais questões válidas serão mantidas.');
       }
 
+      // Complemento "além da aula" só fica se um artigo real o sustentar (com crédito).
+      await explanation.attachVerifiedComplements(formatadas, { genAI, generateWithFallback: limitedFlashGenerate });
       console.log(`✅ [Quiz Engine] ${formatadas.length} questões geradas com sucesso.`);
       // Array continua compatível com clientes antigos; o controller transporta
       // este diagnóstico em um campo reservado no primeiro item da resposta.
@@ -1929,6 +1936,16 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       console.error("❌ [Quiz Engine] Falha na chamada da API Gemini:", error);
       throw error;
     }
+  }
+
+  // "Explicar melhor" numa questão já salva.
+  async explainQuestion(payload = {}) {
+    return explanation.explainQuestion(payload, { genAI: getGenAI(), generateWithFallback: limitedFlashGenerate });
+  }
+
+  // "Fixe com suas palavras" → "Conferir": retorno curto, sem nota.
+  async checkWrittenAnswer(payload = {}) {
+    return explanation.checkWrittenAnswer(payload, { genAI: getGenAI(), generateWithFallback: limitedFlashGenerate });
   }
 
   submitAnswer(data) {

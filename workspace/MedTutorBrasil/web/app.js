@@ -2946,7 +2946,10 @@
                 correctIndex: Number.isInteger(q.correctIndex) ? q.correctIndex : undefined,
                 gabarito: typeof q.gabarito === 'string' && q.gabarito ? q.gabarito.slice(0, 20) : undefined,
                 correctAnswerText: firestoreSafeValue(q.correctAnswerText, 4000),
-                evidence: firestoreSafeValue(q.evidence, 6000)
+                evidence: firestoreSafeValue(q.evidence, 6000),
+                keyIdea: typeof q.keyIdea === 'string' && q.keyIdea ? q.keyIdea.slice(0, 400) : undefined,
+                complement: firestoreSafeValue(q.complement, 3000),
+                writtenAnswers: Array.isArray(q.writtenAnswers) && q.writtenAnswers.length ? firestoreSafeValue(q.writtenAnswers.slice(-5), 9000) : undefined
               };
               Object.entries(richFields).forEach(([key, value]) => { if (value !== undefined) payload[key] = value; });
               if (typeof q.userNote === 'string') {
@@ -19611,6 +19614,9 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
 
           ${options.notebookItem ? `<div class="mistake-notebook-slot" data-notebook-slot="${escapeHtml(targetId)}">${renderFlashcardNotebookBlock(options.notebookItem, options.notebookOutcome, targetId)}</div>` : ''}
 
+          ${options.studyItem ? `<div class="study-explain-slot" data-explain-item="${escapeHtml(options.studyItem.id)}">${renderStudyExplanationHtml(options.studyItem, flashcardExplanationOptions(options.studyItem))}</div>
+          ${renderWrittenPracticeHtml(options.studyItem, `studyWritten_${targetId}`)}` : ''}
+
           ${options.inSceDeck ? `<div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn-outline-action" style="font-size:11.5px;padding:4px 12px" type="button" data-sce-review-show-answer>🔄 Ver gabarito no card</button></div>` : `<div style="display: flex; justify-content: flex-end; margin-top: 6px; gap: 8px; flex-wrap: wrap;">
             <button class="btn-outline-action" style="font-size: 11.5px; padding: 4px 12px;" onclick="flipCardManual()">🔄 Ver Gabarito Completo no Verso</button>
             <button class="btn-outline-action primary" style="font-size: 11.5px; padding: 4px 12px;" onclick="openDerivedQuestionModalFromCurrentFlashcard()">✨ Gerar Pergunta com Novo Contexto</button>
@@ -19916,7 +19922,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         ? sceReviewState?.cards[sceReviewState.index]?.question === item
         : getSrsFilteredList(getFilteredQuestions())[currentCardIndex] === item;
       if (isActiveSceCard) {
-        renderEvaluationFeedback(evaluationResult, options.feedbackId || 'aiEvaluationFeedback', { inSceDeck: options.inSceDeck === true, notebookItem: notebookOutcome ? item : null, notebookOutcome, training: isTrainingAnswer });
+        renderEvaluationFeedback(evaluationResult, options.feedbackId || 'aiEvaluationFeedback', { inSceDeck: options.inSceDeck === true, notebookItem: notebookOutcome ? item : null, notebookOutcome, training: isTrainingAnswer, studyItem: item });
         if (options.inSceDeck) bindSceReviewEvaluationAnswerButton(document.getElementById('sceReviewCards'));
       }
       saveSharedQuestionsBank();
@@ -20684,7 +20690,9 @@ Retorne EXCLUSIVAMENTE um JSON:
       // Errou há menos de 2 minutos: pode responder, mas é só treino. A resposta
       // aparece corrigida e não é salva (nem estatística, nem caderno, nem SRS).
       const retryRemainingMs = getMistakeRetryRemainingMs(item);
-      const isTrainingAnswer = retryRemainingMs > 0;
+      // "Refazer agora" também é treino: a resposta aparece corrigida e não é salva.
+      const isRedoAnswer = quizRedoTraining.has(String(qId));
+      const isTrainingAnswer = retryRemainingMs > 0 || isRedoAnswer;
 
       if (quizStudyMode === 'tutor') {
         quizTutorChoices[qId] = optIdx;
@@ -20707,7 +20715,9 @@ Retorne EXCLUSIVAMENTE um JSON:
       });
 
       if (isTrainingAnswer) {
-        showToast(`🔁 Treino: ${isCorrect ? 'acertou' : 'errou'}, mas não conta (você errou esta questão há menos de 2 min). Vale de novo em ${formatMistakeRetryCountdown(retryRemainingMs)}.`);
+        quizRedoTraining.delete(String(qId));
+        if (retryRemainingMs > 0) showToast(`🔁 Treino: ${isCorrect ? 'acertou' : 'errou'}, mas não conta (você errou esta questão há menos de 2 min). Vale de novo em ${formatMistakeRetryCountdown(retryRemainingMs)}.`);
+        else showToast(`🔁 Treino: ${isCorrect ? 'acertou' : 'errou'}. Não muda o seu desempenho.`);
         renderQuizFeedbackHtml(item, isCorrect, optIdx);
         return;
       }
@@ -20884,6 +20894,253 @@ Retorne EXCLUSIVAMENTE um JSON:
       return -1;
     }
 
+    // ===== Explicação didática + "Fixe com suas palavras" (quiz e flashcard) =====
+    // O aluno aprende fazendo exercício: toda resposta, certa ou errada, mostra a
+    // ideia em 1 frase, o porquê, por que a alternativa marcada não é e um gancho
+    // para lembrar. Escrever com as próprias palavras nunca vale nota e nunca trava.
+    var quizRedoTraining = new Set();
+    var studyExplainInFlight = new Set();
+    var STUDY_WRITTEN_MAX = 5;
+
+    function studyRichInline(value) {
+      // formatInlineMd já escapa o HTML.
+      return typeof formatInlineMd === 'function' ? formatInlineMd(String(value || '')) : escapeHtml(String(value || ''));
+    }
+
+    // Explicação antiga = só repetia a resposta ou dizia "conforme o material".
+    function hasDidacticExplanation(item) {
+      return Boolean(String(item?.keyIdea || '').trim());
+    }
+
+    function renderStudyComplementHtml(item) {
+      const complement = item?.complement;
+      if (!complement || !complement.text || !complement.reference) return '';
+      return `<div class="study-explain-sec is-extra">
+          <div class="study-explain-title"><span class="study-extra-badge">Além da aula</span>Para entender melhor</div>
+          <div>${studyRichInline(complement.text)} ${complement.cite ? `<span class="study-extra-cite">${escapeHtml(complement.cite)}</span>` : ''}</div>
+          <div class="study-extra-ref">Fonte: ${escapeHtml(complement.reference)}${complement.url ? ` <a href="${escapeHtml(complement.url)}" target="_blank" rel="noopener noreferrer">Abrir no PubMed ↗</a>` : ''}</div>
+        </div>`;
+    }
+
+    // Partes da explicação que entram tanto no quiz quanto no verso corrigido do flashcard.
+    function renderStudyExplanationHtml(item, { chosenIndex = null, correctIndex = -1, correctReason = '', distractorEntries = [], showDistractors = true } = {}) {
+      if (!item) return '';
+      const letter = index => String.fromCharCode(65 + index);
+      const pearl = String(item.tripartite?.pearl || item.perola_clinica || item.clinicalPearl || '').trim();
+      const chosenWrong = Number.isInteger(chosenIndex) && chosenIndex >= 0 && chosenIndex !== correctIndex;
+      const chosenEntry = chosenWrong ? distractorEntries.find(([index]) => index === chosenIndex) : null;
+      const others = distractorEntries.filter(([index]) => !chosenEntry || index !== chosenIndex);
+      const parts = [];
+      if (item.keyIdea) {
+        parts.push(`<div class="study-explain-sec is-idea"><div class="study-explain-title">💡 A ideia em 1 frase</div><strong>${studyRichInline(item.keyIdea)}</strong></div>`);
+      }
+      if (correctReason) {
+        parts.push(`<div class="study-explain-sec is-why"><div class="study-explain-title">🟢 ${correctIndex >= 0 ? `Por que é a ${letter(correctIndex)}` : 'Por que esta é a resposta'}</div>${studyRichInline(correctReason)}</div>`);
+      }
+      if (chosenEntry) {
+        parts.push(`<div class="study-explain-sec is-wrong"><div class="study-explain-title">🔴 Por que a sua (${letter(chosenIndex)}) não é</div>${studyRichInline(chosenEntry[1])}</div>`);
+      }
+      if (showDistractors && others.length) {
+        parts.push(`<div class="study-explain-sec is-others"><div class="study-explain-title">${chosenEntry ? 'E as outras alternativas' : '🔴 Por que as outras não são'}</div>${others.map(([index, text]) => `<div class="distractor-analysis-item"><b>${letter(index)}:</b> ${studyRichInline(text)}</div>`).join('')}</div>`);
+      }
+      if (pearl) {
+        parts.push(`<div class="study-explain-sec is-memo"><div class="study-explain-title">🧠 Para lembrar</div>${studyRichInline(pearl)}</div>`);
+      }
+      const complementHtml = renderStudyComplementHtml(item);
+      if (complementHtml) parts.push(complementHtml);
+      if (!hasDidacticExplanation(item) && item.id) {
+        parts.push(`<div class="study-explain-upgrade"><span>Esta questão foi criada antes da explicação completa.</span><button type="button" class="btn-outline-action primary" data-explain-for="${escapeHtml(item.id)}" onclick="explainStudyItemBetter(${jsAttrArg(item.id)})">✨ Explicar melhor</button></div>`);
+      }
+      return `<div class="study-explain">${parts.join('')}</div>`;
+    }
+
+    function renderWrittenPracticeHtml(item, slotId) {
+      if (!item?.id) return '';
+      const history = Array.isArray(item.writtenAnswers) ? item.writtenAnswers : [];
+      const last = history[history.length - 1];
+      const lastDate = last?.at ? new Date(last.at) : null;
+      const lastLabel = lastDate && !Number.isNaN(lastDate.getTime()) ? lastDate.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
+      const idArg = jsAttrArg(item.id);
+      const slotArg = jsAttrArg(slotId);
+      return `<div class="study-written" id="${escapeHtml(slotId)}">
+          ${last ? `<div class="study-written-last"><div class="study-explain-title">📝 Você escreveu${lastLabel ? ` em ${lastLabel}` : ''}</div>“${escapeHtml(last.text)}”${last.feedback ? `<div class="study-written-last-fb">${last.absorbed ? '✅' : '🔁'} ${escapeHtml(last.feedback)}</div>` : ''}</div>` : ''}
+          <div class="study-written-head"><strong>✍️ Fixe com suas palavras</strong><span class="study-written-tag">não vale nota</span></div>
+          <div class="study-written-hint">Explique sem olhar a resposta: o que esta questão cobra e por quê.</div>
+          <textarea class="written-textarea study-written-input" rows="3" placeholder="Escreva aqui com as suas palavras…"></textarea>
+          <div class="study-written-actions">
+            <button type="button" class="btn-outline-action" onclick="saveWrittenPractice(${idArg}, ${slotArg}, false)">Só salvar</button>
+            <button type="button" class="btn-outline-action primary" onclick="saveWrittenPractice(${idArg}, ${slotArg}, true)">✨ Conferir</button>
+          </div>
+          <div class="study-written-result" aria-live="polite"></div>
+        </div>`;
+    }
+
+    // Guarda as últimas escritas no próprio item (sobem junto com a questão).
+    function recordWrittenAnswer(item, entry) {
+      if (!item) return null;
+      const history = Array.isArray(item.writtenAnswers) ? item.writtenAnswers : [];
+      const record = { text: String(entry.text || '').slice(0, 1500), at: entry.at || new Date().toISOString() };
+      if (typeof entry.absorbed === 'boolean') record.absorbed = entry.absorbed;
+      if (entry.feedback) record.feedback = String(entry.feedback).slice(0, 600);
+      item.writtenAnswers = [...history, record].slice(-STUDY_WRITTEN_MAX);
+      return record;
+    }
+
+    async function saveWrittenPractice(itemId, slotId, check) {
+      const item = findStudyItemById(itemId);
+      const slot = document.getElementById(slotId);
+      if (!item || !slot) return;
+      const input = slot.querySelector('.study-written-input');
+      const result = slot.querySelector('.study-written-result');
+      const text = String(input?.value || '').trim();
+      if (text.length < 3) {
+        showToast('Escreva sua explicação antes.');
+        input?.focus();
+        return;
+      }
+      if (!check) {
+        recordWrittenAnswer(item, { text });
+        saveSharedQuestionsBank();
+        if (result) result.innerHTML = '<div class="study-written-ok">✅ Salvo. Quando esta questão voltar, você vai ver o que escreveu.</div>';
+        return;
+      }
+      const buttons = slot.querySelectorAll('.study-written-actions button');
+      buttons.forEach(button => { button.disabled = true; });
+      if (result) result.innerHTML = '<em>Conferindo…</em>';
+      try {
+        const correctIndex = resolveQuizCorrectIndex(item);
+        const response = await fetch('/api/quizzes/conferir-escrita', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: item.question || item.pergunta || item.flashcard?.front || '',
+            referenceAnswer: (correctIndex >= 0 ? item.quizOptions?.[correctIndex] : '') || item.answer || item.reference_answer || '',
+            keyIdea: item.keyIdea || '',
+            explanation: item.tripartite?.correctReason || item.justificativa || item.explanation || '',
+            studentText: text
+          })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        recordWrittenAnswer(item, { text, absorbed: data.absorbed === true, feedback: data.feedback || '' });
+        saveSharedQuestionsBank();
+        if (result) {
+          result.innerHTML = `<div class="study-written-feedback ${data.absorbed ? 'is-ok' : 'is-warn'}"><strong>${data.absorbed ? '✅ Conceito absorvido' : '🔁 Quase lá'}</strong><div>${escapeHtml(data.feedback || '')}</div></div>`;
+        }
+      } catch (error) {
+        console.warn('[Escrita] Conferência indisponível:', error);
+        recordWrittenAnswer(item, { text });
+        saveSharedQuestionsBank();
+        if (result) result.innerHTML = '<div class="study-written-ok">Não deu para conferir agora, mas sua escrita foi salva.</div>';
+      } finally {
+        buttons.forEach(button => { button.disabled = false; });
+      }
+    }
+
+    // "Explicar melhor": refaz a explicação de uma questão antiga (uma chamada barata).
+    async function explainStudyItemBetter(itemId) {
+      const item = findStudyItemById(itemId);
+      if (!item || studyExplainInFlight.has(String(itemId))) return;
+      studyExplainInFlight.add(String(itemId));
+      const buttons = [...document.querySelectorAll('[data-explain-for]')].filter(button => button.dataset.explainFor === String(itemId));
+      buttons.forEach(button => { button.disabled = true; button.textContent = '⏳ Explicando…'; });
+      try {
+        const correctIndex = resolveQuizCorrectIndex(item);
+        const response = await fetch('/api/quizzes/explicar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: item.question || item.pergunta || '',
+            options: item.quizOptions || item.alternativas || [],
+            correctIndex,
+            sourceEvidence: item.sourceEvidence || item.evidence?.materialExcerpt?.slice(0, 1500) || '',
+            previousExplanation: item.tripartite?.correctReason || item.justificativa || item.explanation || ''
+          })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        applyExplanationToItem(item, data);
+        saveSharedQuestionsBank();
+        rerenderStudyExplanation(item);
+        showToast('✨ Explicação atualizada.');
+      } catch (error) {
+        console.warn('[Explicação] Falha ao explicar:', error);
+        showToast('Não foi possível explicar agora. Tente de novo em instantes.');
+        buttons.forEach(button => { button.disabled = false; button.textContent = '✨ Explicar melhor'; });
+      } finally {
+        studyExplainInFlight.delete(String(itemId));
+      }
+    }
+
+    function applyExplanationToItem(item, data = {}) {
+      if (!item || !data.keyIdea) return item;
+      item.keyIdea = data.keyIdea;
+      if (data.justificativa) {
+        item.justificativa = data.justificativa;
+        item.explanation = data.justificativa;
+      }
+      if (data.perola_clinica) {
+        item.perola_clinica = data.perola_clinica;
+        item.clinicalPearl = data.perola_clinica;
+      }
+      const distractorAnalysis = data.distractorAnalysis && typeof data.distractorAnalysis === 'object' ? data.distractorAnalysis : {};
+      item.tripartite = {
+        ...(item.tripartite || {}),
+        correctReason: data.justificativa || item.tripartite?.correctReason || '',
+        distractorAnalysis: Object.keys(distractorAnalysis).length ? distractorAnalysis : (item.tripartite?.distractorAnalysis || {}),
+        pearl: data.perola_clinica || item.tripartite?.pearl || ''
+      };
+      if (data.complement?.text && data.complement?.reference) item.complement = data.complement;
+      else delete item.complement;
+      return item;
+    }
+
+    function rerenderStudyExplanation(item) {
+      const banner = document.getElementById(`quizFeedback_${item.id}`);
+      if (banner && banner.style.display !== 'none') {
+        const choice = quizStudyMode === 'tutor' ? quizTutorChoices[item.id] : quizExamState.userChoices[item.id];
+        const lastChoice = typeof choice === 'number' ? choice : item.quizStats?.lastChoice;
+        renderQuizFeedbackHtml(item, lastChoice === resolveQuizCorrectIndex(item), typeof lastChoice === 'number' ? lastChoice : null);
+      }
+      document.querySelectorAll('.study-explain-slot').forEach(slot => {
+        if (slot.dataset.explainItem === String(item.id)) slot.innerHTML = renderStudyExplanationHtml(item, flashcardExplanationOptions(item));
+      });
+    }
+
+    function flashcardExplanationOptions(item) {
+      const correctIndex = resolveQuizCorrectIndex(item);
+      const analysis = item.tripartite?.distractorAnalysis || item.distractorAnalysis || {};
+      const distractorEntries = Object.entries(analysis).map(([key, text]) => [/^[A-D]$/i.test(key) ? key.toUpperCase().charCodeAt(0) - 65 : Number.parseInt(key, 10), typeof text === 'string' ? text : (text?.explanation || text?.explicacao || '')])
+        .filter(([index, text]) => Number.isInteger(index) && index >= 0 && index < 4 && index !== correctIndex && String(text || '').trim());
+      return {
+        correctIndex: -1,
+        correctReason: item.tripartite?.correctReason || item.justificativa || item.explanation || '',
+        distractorEntries,
+        showDistractors: false
+      };
+    }
+
+    // "Refazer agora": libera as alternativas na hora. A nova resposta é treino:
+    // aparece corrigida, mas não mexe em estatística, caderno nem revisão.
+    function retryQuizNow(qId) {
+      const item = findStudyItemById(qId);
+      if (!item) return;
+      quizRedoTraining.add(String(qId));
+      delete quizTutorChoices[qId];
+      const container = document.getElementById(`quizOptions_${qId}`);
+      if (container) {
+        container.style.pointerEvents = '';
+        container.querySelectorAll('.quiz-opt').forEach(option => option.classList.remove('correct', 'incorrect', 'selected-exam-choice'));
+      }
+      const banner = document.getElementById(`quizFeedback_${qId}`);
+      if (banner) {
+        banner.style.display = 'none';
+        banner.innerHTML = '';
+      }
+      container?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      showToast('🔁 Refazendo como treino: a resposta aparece corrigida, sem mexer no seu desempenho.');
+    }
+
     function renderQuizFeedbackHtml(item, isCorrect, optIdx) {
       const feedbackBanner = document.getElementById(`quizFeedback_${item.id}`);
       if (!feedbackBanner) return;
@@ -20942,31 +21199,17 @@ Retorne EXCLUSIVAMENTE um JSON:
             </span>
           </div>
 
-          <!-- Explicação Concisa do Mecanismo (1-2 frases) -->
-          ${item.explanation ? `
-            <div class="quiz-mechanism-card">
-              ⚡ <strong>Mecanismo Central:</strong> ${(typeof formatInlineMd === 'function') ? formatInlineMd(item.explanation) : item.explanation}
-            </div>
-          ` : ''}
+          ${renderStudyExplanationHtml(item, {
+            chosenIndex: isCorrect ? null : optIdx,
+            correctIndex,
+            correctReason,
+            distractorEntries: visibleDistractorEntries
+          })}
 
-          <!-- 1. Por que a certa é a certa -->
-          <div class="commentary-correct">
-            <div class="commentary-title">🟢 ${correctLetter ? `Por que a Letra ${correctLetter} é a correta` : 'Justificativa da resposta correta'}:</div>
-            <div style="color: var(--text-primary);">${(typeof formatInlineMd === 'function') ? formatInlineMd(correctReason) : correctReason}</div>
+          <div class="study-practice-actions">
+            ${quizStudyMode !== 'exam' ? `<button type="button" class="btn-outline-action" onclick="retryQuizNow(${jsAttrArg(item.id)})">🔁 Refazer agora</button>` : ''}
           </div>
-
-          <!-- 2. Por que cada distrator está errado -->
-          ${visibleDistractorEntries.length ? `<div class="commentary-distractors">
-            <div class="commentary-title">🔴 Análise dos Distratores:</div>
-            ${visibleDistractorEntries.map(([dIdx, dText]) => {
-              const distLetter = String.fromCharCode(65 + dIdx);
-              return `
-                <div class="distractor-analysis-item">
-                  <span style="color: var(--danger); font-weight: 700;">Letra ${distLetter}:</span> ${(typeof formatInlineMd === 'function') ? formatInlineMd(dText) : dText}
-                </div>
-              `;
-            }).join('')}
-          </div>` : (isCorrect ? '' : '<div class="commentary-distractors"><div class="commentary-title">🔴 Análise dos Distratores</div><p>Não há justificativas específicas disponíveis para as alternativas desta questão.</p></div>')}
+          ${renderWrittenPracticeHtml(item, `studyWritten_quiz_${item.id}`)}
 
           <!-- 4. Evidências Científicas & Bases Indexadas -->
           <div class="commentary-evidence" style="margin-top: 10px; padding: 10px 12px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.04); border: 1px dashed rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 8px;">

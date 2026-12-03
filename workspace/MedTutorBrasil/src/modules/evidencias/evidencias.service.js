@@ -62,6 +62,8 @@ function normalizeArticle(item = {}) {
     pages: String(item.pageInfo || ''),
     pmid,
     doi,
+    // Resumo: só para conferir se o artigo sustenta um complemento de explicação.
+    abstract: cleanText(item.abstractText),
     url: pmid ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/` : (doi ? `https://doi.org/${doi}` : '')
   };
 }
@@ -114,7 +116,10 @@ function appendReferenceList(markdown, articles = []) {
   text = dropUnknownCitations(text, articles.length);
   const cited = citedIndexes(text, articles.length);
   if (!cited.length) return { markdown: text.trim(), references: [] };
-  const references = cited.map(n => ({ number: n, cite: citeAuthors(articles[n - 1]).parenthetical, text: formatReference(articles[n - 1]), ...articles[n - 1] }));
+  const references = cited.map(n => {
+    const { abstract, ...article } = articles[n - 1];
+    return { number: n, cite: citeAuthors(article).parenthetical, text: formatReference(article), ...article };
+  });
   const list = references.map(ref => `${ref.number}. ${ref.text}${ref.url ? ` [Acessar](${ref.url})` : ''}`).join('\n');
   return { markdown: `${text.trim()}\n\n## Referências\n\n${list}\n`, references };
 }
