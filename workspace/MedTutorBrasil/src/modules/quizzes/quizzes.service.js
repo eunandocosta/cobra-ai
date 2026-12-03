@@ -8,6 +8,7 @@ const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument
 const { repairPdfLigatures } = require('./pdf-ligature.repair');
 const { balanceAlternativeLengths } = require('./alternatives-balance');
 const { correctAnswerEchoesStem } = require('./answer-leak.guard');
+const externalEvidence = require('./external-evidence');
 const explanation = require('./explanation');
 const conceptMap = require('./concept-map');
 
@@ -2000,6 +2001,21 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
   }
 
   // Modo conceito por conceito: mapa da aula para o aluno conferir.
+  // Conceitos sem texto na aula: com a confirmação do aluno, um artigo por
+  // conceito vira texto-fonte (resumo traduzido) e as instruções do lote.
+  async prepareExternalConceptEvidence(payload = {}) {
+    const plan = (Array.isArray(payload.conceptPlan) ? payload.conceptPlan : []).map(conceptMap.sanitizePlanEntry).filter(Boolean);
+    const external = await externalEvidence.buildExternalConceptEvidence(plan, String(payload.conceptTheme || ''), {
+      genAI: getGenAI(),
+      generateWithFallback: limitedFlashGenerate
+    });
+    if (external.block) {
+      payload.materialText = `${payload.materialText || ''}${external.block}`;
+      payload.customInstructions = [payload.customInstructions, external.instructions].filter(Boolean).join('\n');
+    }
+    return external;
+  }
+
   async buildConceptMap(payload = {}) {
     const text = stripAdministrativeHeaderFields(repairPdfLigatures(String(payload.materialText || '')));
     return conceptMap.buildConceptMap(text, { genAI: getGenAI(), generateWithFallback: limitedFlashGenerate });
