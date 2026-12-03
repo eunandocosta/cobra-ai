@@ -1671,7 +1671,10 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
           sourceEvidence: '',
           section: String(question?.secao_origem || ''),
           status: 'validating',
-          rejectionReasons: []
+          rejectionReasons: [],
+          // Modo conceitos: de qual conceito era a candidata, para o app dizer
+          // ao aluno por que um conceito ficou sem questão.
+          ...(conceptPlan.length ? { conceptId: conceptMap.matchPlanEntry({ ...(question || {}), texto_resposta_correta: String(question?.texto_resposta_correta || alternatives[correctIndex] || '') }, conceptPlan, new Set())?.entry?.conceptId || '' } : {})
         };
       });
       const materialGroundingIndex = buildGroundingIndex(materialText);
