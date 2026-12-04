@@ -21166,12 +21166,12 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
       const nav = position => `
         <div class="quiz-carousel-nav quiz-carousel-nav-${position}" role="group" aria-label="Navegação entre questões">
-          <button type="button" class="btn-outline-action quiz-carousel-prev" onclick="navigateQuizCarousel(-1)" aria-label="Questão anterior">◀ Anterior</button>
+          <button type="button" class="btn-outline-action quiz-carousel-prev" onclick="navigateQuizCarousel(-1)" aria-label="Questão anterior"><span class="material-symbol-font" aria-hidden="true">arrow_back</span>Anterior${answerDockKey('←')}</button>
           <div class="quiz-carousel-status">
             <strong class="quiz-carousel-counter" aria-live="polite"></strong>
             <span class="quiz-carousel-track" aria-hidden="true"><span class="quiz-carousel-fill"></span></span>
           </div>
-          <button type="button" class="btn-outline-action primary quiz-carousel-next" onclick="navigateQuizCarousel(1)" aria-label="Próxima questão">Próxima ▶</button>
+          <button type="button" class="btn-outline-action primary quiz-carousel-next" onclick="navigateQuizCarousel(1)" aria-label="Próxima questão">Próxima<span class="material-symbol-font" aria-hidden="true">arrow_forward</span>${answerDockKey('→')}</button>
         </div>`;
       deck.insertAdjacentHTML('afterbegin', nav('top'));
       deck.insertAdjacentHTML('beforeend', nav('bottom'));
@@ -40731,11 +40731,40 @@ function escapeHtmlText(str) {
       document.getElementById('writtenModeArea')?.classList.add('is-docked');
       // "Virar" e "Perguntar" passam a morar na barra; os botões antigos saem.
       document.querySelectorAll('.study-review-actions button[onclick="flipCardManual()"], .study-review-actions button[onclick="openQuestionDiscussionForCurrentFlashcard()"]').forEach(old => { old.hidden = true; old.style.display = 'none'; });
+      moveFlashcardNavIntoDock(dock);
       box.insertAdjacentElement('afterend', dock);
       new MutationObserver(refreshFlashcardDock).observe(box, { attributes: true, attributeFilter: ['class'] });
       const area = document.getElementById('writtenModeArea');
       if (area) new MutationObserver(refreshFlashcardDock).observe(area, { attributes: true, attributeFilter: ['style'] });
       refreshFlashcardDock();
+    }
+
+    // Voltar e Próximo (e as ferramentas do card) ficam na barra fixa, à vista sem rolar.
+    // Movemos os próprios botões para manter o estado (desabilitado) que updateCardDisplay controla.
+    function moveFlashcardNavIntoDock(dock) {
+      const mini = dock.querySelector('.mt-dock-mini');
+      const previous = document.getElementById('fcPreviousButton');
+      const next = document.getElementById('fcNextButton');
+      if (!mini) return;
+      if (previous) {
+        previous.classList.add('mt-dock-prev');
+        previous.innerHTML = `<span class="material-symbol-font" aria-hidden="true">arrow_back</span><span class="mt-dock-nav-label">Voltar</span>${answerDockKey('←')}`;
+        mini.prepend(previous);
+      }
+      if (next) {
+        next.classList.add('mt-dock-next');
+        next.innerHTML = `<span class="mt-dock-nav-label">Próximo</span><span class="material-symbol-font" aria-hidden="true">arrow_forward</span>${answerDockKey('→')}`;
+        mini.append(next);
+      }
+      const tools = document.createElement('div');
+      tools.className = 'mt-dock-tools';
+      tools.innerHTML = `
+        <button type="button" class="btn-outline-action" onclick="openDerivedQuestionModalFromCurrentFlashcard()" title="Pergunta com contexto: gera uma nova pergunta a partir desta explicação" aria-label="Pergunta com contexto"><span class="material-symbol-font" aria-hidden="true">auto_awesome</span><span class="mt-dock-tool-label">Pergunta com contexto</span></button>
+        <button type="button" class="btn-outline-action" onclick="editCurrentCardNote()" title="Escrever uma anotação pessoal neste card" aria-label="Anotar"><span class="material-symbol-font" aria-hidden="true">edit_note</span><span class="mt-dock-tool-label">Anotar</span></button>
+        <button type="button" class="btn-outline-action danger" onclick="confirmDeleteCurrentCard()" title="Remove esta pergunta do Quiz, Flashcards e filas de revisão" aria-label="Eliminar pergunta"><span class="material-symbol-font" aria-hidden="true">delete</span><span class="mt-dock-tool-label">Eliminar</span></button>`;
+      mini.after(tools);
+      const oldActions = document.querySelector('#flashcardDeck .study-review-actions');
+      if (oldActions) { oldActions.hidden = true; oldActions.style.display = 'none'; }
     }
 
     // O botão de enviar perde o texto ao terminar a correção: volta a ser só a seta.
@@ -40796,7 +40825,8 @@ function escapeHtmlText(str) {
           <div class="mt-shortcuts-group"><b>Flashcard</b>
             <div>${answerDockKey('Espaço')} virar o card</div>
             <div>${answerDockKey('1')} a ${answerDockKey('4')} Repetir, Difícil, Bom, Fácil</div>
-            <div>${answerDockKey('T')} tutor</div></div>
+            <div>${answerDockKey('T')} tutor</div>
+            <div>${answerDockKey('←')} ${answerDockKey('→')} card anterior e próximo</div></div>
           <div class="mt-shortcuts-group"><b>Na barra</b>
             <div>${answerDockKey('Ctrl')} ${answerDockKey('↵')} enviar o texto · ${answerDockKey('Esc')} sair do campo</div></div>`;
         document.body.appendChild(panel);
@@ -40826,6 +40856,11 @@ function escapeHtmlText(str) {
         const flipped = document.getElementById('flashcardBox')?.classList.contains('flipped');
         if (key === ' ') { event.preventDefault(); flipCardManual(); return; }
         if (key === 't') { event.preventDefault(); openQuestionDiscussionForCurrentFlashcard(); return; }
+        if (key === 'ArrowLeft' || key === 'ArrowRight') {
+          const navButton = document.getElementById(key === 'ArrowRight' ? 'fcNextButton' : 'fcPreviousButton');
+          if (navButton && !navButton.disabled) { event.preventDefault(); navButton.click(); }
+          return;
+        }
         if (flipped && /^[1-4]$/.test(key) && typeof answerFlashcardSrs === 'function') { event.preventDefault(); answerFlashcardSrs(Number(key)); }
         return;
       }
