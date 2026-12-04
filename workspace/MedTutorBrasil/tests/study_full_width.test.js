@@ -14,4 +14,12 @@ assert(block.includes(':not(.qz-progress-filter):not(.mode-switch):not(.dropdown
 assert(/#quizDeck \.quiz-box:not\(\[aria-hidden="true"\]\)\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/.test(block), 'enunciado e alternativas lado a lado no computador');
 assert(block.includes('.quiz-options-list{grid-column:2'), 'alternativas na coluna da direita');
 console.log('  [PASS] Tela compacta: filtros recolhidos e questão em duas colunas');
+let depth = 0;
+for (const ch of css.replace(/\/\*[\s\S]*?\*\//g, '')) {
+  if (ch === '{') depth++;
+  if (ch === '}') depth--;
+  assert(depth >= 0, 'chave fechada a mais em design-system.css');
+}
+assert.strictEqual(depth, 0, 'toda chave aberta em design-system.css deve ser fechada (senão as regras seguintes só valem dentro da última @media)');
+console.log('  [PASS] Chaves do CSS balanceadas');
 console.log('✅ Largura total no Estudar OK');

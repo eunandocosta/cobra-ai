@@ -774,6 +774,25 @@ body.startup-data-syncing .startup-sync-pill .loader-spinner {
   body.startup-data-syncing .startup-sync-pill .loader-spinner { animation: none; }
 }
 
+/* ===== Voltar e Próximo sempre à vista ===== */
+/* Quiz: a navegação de cima fica presa no topo enquanto se lê a questão e o feedback; a de baixo sai. */
+#quizDeck .quiz-carousel-nav-top{position:sticky;top:0;z-index:14;margin:0;padding:8px 0;background:var(--mt-bg);box-shadow:0 -28px 0 0 var(--mt-bg)}
+#quizDeck .quiz-carousel-nav-bottom{display:none}
+.quiz-carousel-nav .btn-outline-action{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+/* Flashcard: Voltar e Próximo nas pontas da barra fixa; ferramentas do card numa linha discreta abaixo. */
+html:root .mt-dock-mini .mt-dock-prev{flex:1 1 auto}
+.mt-dock-tools{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+html:root .mt-dock-tools .btn-outline-action{min-height:32px;display:inline-flex;align-items:center;gap:5px;padding:3px 10px;font-size:12px}
+@media (max-width:640px){
+  /* Celular: uma linha só, com Voltar e Próximo como setas nas pontas, e as ferramentas como ícones. */
+  html:root .mt-answer-dock.is-flashcard .mt-dock-mini{flex-wrap:nowrap}
+  html:root .mt-answer-dock.is-flashcard .mt-dock-mini .btn-outline-action{width:auto !important;flex:1 1 auto;min-width:0;padding:4px 8px}
+  html:root .mt-answer-dock.is-flashcard .mt-dock-mini :is(.mt-dock-prev,.mt-dock-next){flex:0 0 52px}
+  html:root .mt-answer-dock.is-flashcard .mt-dock-nav-label,html:root .mt-dock-tools .mt-dock-tool-label{display:none !important}
+  .mt-dock-tools{flex-wrap:nowrap;justify-content:flex-end}
+  html:root .mt-dock-tools .btn-outline-action{width:auto !important;flex:0 0 44px;min-height:36px;justify-content:center;padding:0}
+}
+
 /* ===== Chat tutor =====
    Abre da questão ou do flashcard já sabendo o contexto. No celular é uma folha
    que sobe de baixo; no computador, um painel fixo à direita que empurra o estudo. */
