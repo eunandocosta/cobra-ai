@@ -26,7 +26,9 @@ const ctx = { srsQueueFilter: 'new', currentCardIndex: 1, institutionCuratedStud
 vm.runInNewContext(`${extract('getSrsFilteredList')}; this.f = getSrsFilteredList; this.isInMistakeNotebook = () => false;`, Object.assign(ctx, {
   getFilteredQuestions: () => [],
   getFlashcardQueueKey: item => item.queue,
-  getCuratedQuestionTypes: () => ({ flashcards: true })
+  getCuratedQuestionTypes: () => ({ flashcards: true }),
+  getFlashcardOrderPreference: () => ({ mode: 'lesson' }),
+  orderFlashcards: list => list.slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
 }));
 const cards = [
   { id: 'a', queue: 'new', createdAt: '1' },
