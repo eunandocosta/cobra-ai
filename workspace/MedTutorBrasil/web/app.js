@@ -20550,9 +20550,17 @@ Retorne EXCLUSIVAMENTE um JSON:
       // A correção volta depois de alguns segundos. Se o aluno trocou de card
       // nesse meio-tempo, ela não pode aparecer sobre o card novo: fica guardada
       // no card certo e reaparece quando ele voltar.
+      // Compara pelo id: a sincronização da nuvem pode trocar os objetos do banco
+      // enquanto a IA corrige, e aí a correção nunca aparecia (ficava "Corrigindo...").
+      const sameCard = other => Boolean(other) && String(other.id) === String(item.id);
       const isActiveSceCard = options.inSceDeck
-        ? sceReviewState?.cards[sceReviewState.index]?.question === item
-        : getSrsFilteredList(getFilteredQuestions())[currentCardIndex] === item;
+        ? sameCard(sceReviewState?.cards[sceReviewState.index]?.question)
+        : sameCard(getSrsFilteredList(getFilteredQuestions())[currentCardIndex]);
+      if (!isActiveSceCard && feedbackBanner?.querySelector('.spinner')) {
+        // O card mudou: o aviso de "Corrigindo..." não pode ficar girando sobre outro card.
+        feedbackBanner.style.display = 'none';
+        feedbackBanner.innerHTML = '';
+      }
       if (isActiveSceCard) {
         renderEvaluationFeedback(evaluationResult, options.feedbackId || 'aiEvaluationFeedback', { inSceDeck: options.inSceDeck === true, notebookItem: notebookOutcome ? item : null, notebookOutcome, training: isTrainingAnswer, studyItem: item });
         if (options.inSceDeck) bindSceReviewEvaluationAnswerButton(document.getElementById('sceReviewCards'));
@@ -40986,7 +40994,7 @@ function escapeHtmlText(str) {
       evaluateWrittenAnswer = async function (options = {}) {
         const item = options.item || currentFlashcardItem();
         const result = await evaluateWrittenAnswerBase.call(this, options);
-        if (!options.buttonId && item && item === currentFlashcardItem()) {
+        if (!options.buttonId && item && String(item.id) === String(currentFlashcardItem()?.id)) {
           flashcardDockSuggestion = suggestedSrsRating(item.lastEvaluation?.score);
           refreshFlashcardDock();
         }
