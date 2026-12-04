@@ -43,6 +43,9 @@ assert.deepStrictEqual(ctx.f(cards).map(card => card.id), ['b'], 'o card fixo n�
 // Avaliar com 1 a 4 não pula o card seguinte quando o atual sai da fila.
 assert(/stillListed >= 0 \? \(stillListed \+ 1\) % after\.length : currentCardIndex % after\.length/.test(extract('answerFlashcardSrs')), 'próximo card ocupa a mesma posição');
 assert(extract('evaluateWrittenAnswer').includes('flashcardStickyCard = { id: String(item.id), queue: srsQueueFilter }'), 'a correção fixa o card na tela');
+// A nuvem pode trocar os objetos do banco durante a correção: o card certo é achado pelo id.
+assert(extract('evaluateWrittenAnswer').includes("String(other.id) === String(item.id)"), 'correção compara o card pelo id');
+assert(extract('evaluateWrittenAnswer').includes("feedbackBanner?.querySelector('.spinner')"), 'o aviso de Corrigindo não fica girando sobre outro card');
 
 // Barra do topo, menu ⋯ e correção em blocos.
 for (const piece of ['fcFocusBar', 'fcFocusMenu', 'Trocar baralho ou fila', 'Eliminar card', 'Responder de novo', 'Não lembro, ver resposta', 'Estudar em modo foco']) {
