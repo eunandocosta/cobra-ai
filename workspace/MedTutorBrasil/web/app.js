@@ -5461,18 +5461,16 @@
     var institutionCuratedStudyScope = '';
     var institutionCuratedStudyLoadingScope = '';
 
+    // Curadoria única: a questão marcada no Flashcard também vale no Quiz e
+    // vice-versa. O tipo vem do que a questão tem (resposta de referência e
+    // alternativas), não da tela onde foi marcada; por isso as marcações
+    // antigas, gravadas como "só flashcard" ou "só quiz", passam a valer nos dois.
     function getCuratedQuestionTypes(item) {
-      const contentTypes = item?.contentTypes || {};
-      const options = item?.quizOptions || item?.options || item?.alternativas || [];
-      const hasFlashcardType = Object.prototype.hasOwnProperty.call(contentTypes, 'flashcards');
-      const hasQuizType = Object.prototype.hasOwnProperty.call(contentTypes, 'quizzes');
+      const options = [item?.quizOptions, item?.options, item?.alternatives, item?.alternativas].find(Array.isArray) || [];
+      const optionCount = options.filter(option => String((option && typeof option === 'object') ? (option.text ?? option.label ?? option.texto ?? '') : (option ?? '')).trim()).length;
       return {
-        flashcards: hasFlashcardType
-          ? contentTypes.flashcards === true
-          : Boolean(item?.answer || item?.referenceAnswer || item?.back || item?.flashcard?.back),
-        quizzes: hasQuizType
-          ? contentTypes.quizzes === true
-          : item?.flashcardOnly !== true && Array.isArray(options) && options.length >= 2
+        flashcards: Boolean(item?.answer || item?.referenceAnswer || item?.reference_answer || item?.back || item?.flashcard?.back),
+        quizzes: item?.flashcardOnly !== true && optionCount >= 2
       };
     }
 
@@ -5595,6 +5593,10 @@
         quizOptions: rawOptions.slice(0, 8).map(optionText),
         ...(Number.isInteger(index) ? { correctAnswerIndex: index } : {}),
         flashcardOnly: item?.flashcardOnly === true,
+        flashcard: {
+          front: text(item?.flashcard?.front || item?.flashcardFront),
+          back: text(item?.flashcard?.back || item?.flashcardBack)
+        },
         topic: text(item?.topic, 200),
         slideName: text(item?.slideName || item?.materialName, 250),
         difficultyLevel: text(item?.difficultyLevel || item?.nivel_dificuldade, 40),
