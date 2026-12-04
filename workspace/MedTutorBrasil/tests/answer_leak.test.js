@@ -43,3 +43,15 @@ assert.ok(app.includes("if (getStudyImageAnswerMask(item)?.figureUnrelated) retu
 assert.ok(app.includes('return `m2-${(hash >>> 0).toString(36)}`;'), 'figuras antigas passam pela nova checagem');
 
 console.log('answer_leak: ok');
+
+// Alternativas de tipos misturados (só a correta é estrutura): a revisão descarta
+// mesmo na dúvida, e o modo conceito pede distratores do mesmo tipo da resposta.
+{
+  const reviewPrompt = review.buildReviewPrompt([{ indice: 0, pergunta: 'x', alternativas: ['a', 'b', 'c', 'd'], gabarito: 'A' }]);
+  assert.ok(reviewPrompt.includes('Exceção: confira sempre se as 4 alternativas são do mesmo tipo'));
+  const conceptMapModule = require('../src/modules/quizzes/concept-map');
+  const instructions = conceptMapModule.buildConceptPlanInstructions([{ conceptId: 'c1', conceptName: 'Recepção sensorial', blockName: 'Funções da pele', direction: 'causa_para_efeito', askDimension: 'Mecanismo ou estrutura', answer: 'Terminações nervosas', distractors: ['Ajusta parâmetros térmicos'] }]);
+  assert.ok(instructions.includes('As 4 alternativas são do mesmo tipo da resposta'));
+  assert.ok(instructions.includes('se a coluna diz "X ou Y"'));
+}
+console.log('Alternativas do mesmo tipo: ok');
