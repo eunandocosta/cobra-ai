@@ -14,7 +14,7 @@ const REVIEW_REASONS = {
   gabarito_errado: 'a alternativa marcada como correta está errada',
   enunciado_incompleto: 'o enunciado não diz de que doença, estrutura ou situação fala',
   resposta_no_enunciado: 'o enunciado entrega a resposta: a alternativa correta repete ou parafraseia palavras do próprio enunciado',
-  alternativas_fora_da_pergunta: 'as alternativas não são do tipo que a pergunta pede (ex.: pergunta "qual camada" e as alternativas são funções)'
+  alternativas_fora_da_pergunta: 'as alternativas não são todas do tipo que a pergunta pede (ex.: pergunta "qual camada" e as alternativas são funções; pergunta "qual estrutura" e só a correta é estrutura, as outras são funções), de modo que a resposta sai por eliminação'
 };
 
 // Estilo ENARE/ENAMED: o caso clínico tem de ser necessário e o avançado tem de
@@ -36,7 +36,8 @@ Descarte SOMENTE se houver um destes problemas, e diga qual:
 ${Object.entries(reviewReasonsFor(clinicalCaseStyle)).map(([code, text]) => `- ${code}: ${text}`).join('\n')}
 
 Na dúvida, mantenha. Uma questão simples, mas correta e sobre medicina, deve ser mantida.
-Exemplos que devem ser DESCARTADOS: "Qual é a disciplina associada ao roteiro de anamnese?" (sobre_material); "Qual é a profissão da paciente Maria Helena?" (dado_de_paciente); "Para onde o paciente relata que a dor irradia?" (dado_de_paciente).
+Exceção: confira sempre se as 4 alternativas são do mesmo tipo (todas estruturas, todas funções, todas camadas, todas doenças...). Se a correta é a única do tipo pedido, descarte com alternativas_fora_da_pergunta, mesmo que o resto da questão esteja bom.
+Exemplos que devem ser DESCARTADOS: "Qual é a disciplina associada ao roteiro de anamnese?" (sobre_material); "Qual é a profissão da paciente Maria Helena?" (dado_de_paciente); "Para onde o paciente relata que a dor irradia?" (dado_de_paciente); "Na recepção sensorial da pele, qual mecanismo ou estrutura executa essa função?" com A) Ajusta parâmetros térmicos B) Terminações nervosas e receptores C) Atua contra agentes externos D) Atividade glandular (alternativas_fora_da_pergunta: só B é estrutura).
 Exemplos que devem ser MANTIDOS: "Um paciente descreve a dor torácica como 'em aperto'. Qual atributo semiológico essa descrição caracteriza?"; "Por que a dor visceral da cólica biliar é percebida no epigástrio?".
 
 QUESTÕES:

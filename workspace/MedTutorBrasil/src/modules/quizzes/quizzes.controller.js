@@ -47,15 +47,15 @@ function serializeCuratedQuestion(question, context, discipline, questionId) {
   if (prompt.length < 5 || prompt.length > 5000 || !answer || answer.length > 5000) {
     throw Object.assign(new Error('A questão precisa ter enunciado e resposta válidos.'), { statusCode: 400, code: 'CURATION-QUESTION-INVALID' });
   }
+  // Curadoria única: a mesma questão vale para Flashcard e Quiz sempre que
+  // tiver o que cada modo precisa (resposta de referência / alternativas),
+  // não importa em qual tela foi marcada. O tipo pedido só fica registrado.
+  const optionCount = options.filter(option => String(option ?? '').trim()).length;
   const contentTypes = {
-    flashcards: requestedType ? requestedType === 'flashcards' : question.flashcardOnly === true,
-    quizzes: requestedType ? requestedType === 'quizzes' : question.flashcardOnly !== true && options.length >= 2
+    flashcards: Boolean(answer),
+    quizzes: question.flashcardOnly !== true && optionCount >= 2
   };
-  if (!requestedType && !contentTypes.flashcards && !contentTypes.quizzes && answer) contentTypes.flashcards = true;
-  if (!contentTypes.flashcards && !contentTypes.quizzes) {
-    throw Object.assign(new Error('A questão não possui formato de estudo compatível.'), { statusCode: 400, code: 'CURATION-QUESTION-TYPE-INVALID' });
-  }
-  if (contentTypes.quizzes && options.length < 2) {
+  if (requestedType === 'quizzes' && !contentTypes.quizzes) {
     throw Object.assign(new Error('Este conteúdo não tem alternativas suficientes para entrar na curadoria de Quiz.'), { statusCode: 400, code: 'CURATION-QUIZ-OPTIONS-MISSING' });
   }
   const cleanId = String(questionId || question.id || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
@@ -69,6 +69,10 @@ function serializeCuratedQuestion(question, context, discipline, questionId) {
       : (Number.isInteger(question.correctIndex) ? question.correctIndex
         : (Number.isInteger(question.correctOptionIndex) ? question.correctOptionIndex : 0)),
     flashcardOnly: question.flashcardOnly === true,
+    flashcard: {
+      front: String(question.flashcard?.front || question.flashcardFront || '').trim().slice(0, 5000),
+      back: String(question.flashcard?.back || question.flashcardBack || '').trim().slice(0, 5000)
+    },
     contentTypes,
     curationType: requestedType || (contentTypes.quizzes ? 'quizzes' : 'flashcards'),
     subject: discipline,

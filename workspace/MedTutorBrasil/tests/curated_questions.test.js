@@ -93,7 +93,7 @@ async function run() {
   const saved = await request('saveCuratedQuestion', 'partner-user', { body: { discipline, question } });
   assert.strictEqual(saved.statusCode, 200, 'Partner pode publicar questão curada');
   assert.strictEqual(saved.body.question.institutionDisplay, 'Universo');
-  assert.deepStrictEqual(saved.body.question.contentTypes, { flashcards: false, quizzes: true });
+  assert.deepStrictEqual(saved.body.question.contentTypes, { flashcards: true, quizzes: true }, 'questão marcada no Quiz também vale no Flashcard');
 
   const savedFlashcard = await request('saveCuratedQuestion', 'partner-user', { body: {
     discipline,
@@ -105,11 +105,47 @@ async function run() {
     }
   } });
   assert.strictEqual(savedFlashcard.statusCode, 200, 'Partner pode publicar flashcard curado');
-  assert.deepStrictEqual(savedFlashcard.body.question.contentTypes, { flashcards: true, quizzes: false });
+  assert.deepStrictEqual(savedFlashcard.body.question.contentTypes, { flashcards: true, quizzes: false }, 'flashcard sem alternativas fica só no Flashcard');
+
+  const savedDual = await request('saveCuratedQuestion', 'partner-user', { body: {
+    discipline,
+    question: {
+      id: 'dual-123',
+      question: 'Qual célula produz mielina no SNC?',
+      answer: 'O oligodendrócito.',
+      quizOptions: ['Astrócito', 'Oligodendrócito', 'Micróglia', 'Célula de Schwann'],
+      correctIndex: 1,
+      flashcard: { front: 'Quem produz mielina no SNC?', back: 'Oligodendrócito.' },
+      __curationType: 'flashcards'
+    }
+  } });
+  assert.strictEqual(savedDual.statusCode, 200);
+  assert.deepStrictEqual(savedDual.body.question.contentTypes, { flashcards: true, quizzes: true }, 'questão marcada no Flashcard também vale no Quiz');
+  assert.strictEqual(savedDual.body.question.correctAnswerIndex, 1, 'mantém a alternativa correta');
+  assert.strictEqual(savedDual.body.question.curationType, 'flashcards', 'registra onde foi marcada');
+  assert.deepStrictEqual(savedDual.body.question.flashcard, { front: 'Quem produz mielina no SNC?', back: 'Oligodendrócito.' }, 'guarda frente e verso do card');
+
+  const quizWithoutOptions = await request('saveCuratedQuestion', 'partner-user', { body: {
+    discipline,
+    question: { id: 'quiz-sem-alt', question: 'Qual é a função do axônio?', answer: 'Conduzir o impulso.', quizOptions: ['Só uma'], __curationType: 'quizzes' }
+  } });
+  assert.strictEqual(quizWithoutOptions.statusCode, 400, 'marcar no Quiz exige alternativas');
+
+  // Marcações antigas, gravadas como "só um modo", passam a valer nos dois no app.
+  const appSource = require('fs').readFileSync(require('path').join(__dirname, '../web/app.js'), 'utf8');
+  const fnSource = appSource.match(/function getCuratedQuestionTypes\(item\) \{[\s\S]*?\n    \}/)[0];
+  const getCuratedQuestionTypes = new Function(`${fnSource}; return getCuratedQuestionTypes;`)();
+  assert.deepStrictEqual(getCuratedQuestionTypes({
+    answer: 'Axônio', quizOptions: ['Axônio', 'Dendrito'], contentTypes: { flashcards: true, quizzes: false }
+  }), { flashcards: true, quizzes: true }, 'antiga marcação só de Flashcard aparece no Quiz');
+  assert.deepStrictEqual(getCuratedQuestionTypes({
+    answer: 'Axônio', quizOptions: ['A', 'B', 'C', 'D'], contentTypes: { flashcards: false, quizzes: true }
+  }), { flashcards: true, quizzes: true }, 'antiga marcação só de Quiz aparece no Flashcard');
+  assert.deepStrictEqual(getCuratedQuestionTypes({ answer: 'Axônio', quizOptions: [] }), { flashcards: true, quizzes: false }, 'sem alternativas não entra no Quiz');
 
   const shared = await request('listCuratedQuestions', 'ordinary-user', { query: { disciplina: discipline } });
   assert.strictEqual(shared.statusCode, 200, 'usuários autenticados podem ler a curadoria da própria instituição');
-  assert.strictEqual(shared.body.questions.length, 2, 'a curadoria fica disponível para colegas da mesma instituição');
+  assert.strictEqual(shared.body.questions.length, 3, 'a curadoria fica disponível para colegas da mesma instituição');
 
   const isolated = await request('listCuratedQuestions', 'other-user', { query: { disciplina: discipline } });
   assert.strictEqual(isolated.body.questions.length, 0, 'a questão não vaza para outra faculdade/universidade');
