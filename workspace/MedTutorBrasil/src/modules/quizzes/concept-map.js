@@ -118,7 +118,8 @@ function buildMapPrompt(materialText) {
   return `Leia a aula abaixo e monte o MAPA DE CONCEITOS para um aluno de medicina estudar conceito por conceito.
 Objetivo: garantir que nenhum conceito fique de fora. Agrupe os conceitos em BLOCOS de irmãos comparáveis e percorra a aula inteira, do primeiro ao último trecho, inclusive a parte final. Uma aula típica rende de 4 a 8 blocos.
 - Se a aula classifica algo em tipos/categorias, cada tipo é um conceito, mesmo os que ela só cita.
-- Para cada bloco, escolha colunas que liguem causa e consequência (ex.: mecanismo imune, tempo de início, lesão ou exemplo na pele). Preencha cada célula com o que a aula diz em QUALQUER parte dela, não só na tabela do slide (ex.: se um slide posterior diz que o pênfigo vulgar é exemplo do tipo II, isso vai na coluna de exemplo do tipo II).
+- Para cada bloco, escolha colunas que liguem causa e consequência (ex.: mecanismo imune, tempo de início, lesão ou exemplo na pele).
+- Cada coluna pede UMA coisa só, e todas as células dela respondem a essa mesma coisa com o mesmo tipo de resposta: numa coluna "Estrutura responsável" todas as células são estruturas (ex.: "terminações nervosas", "glândulas sudoríparas", "melanócitos"), nunca uma estrutura numa linha e uma função ("ajusta a temperatura") na outra. Não crie colunas do tipo "mecanismo ou estrutura"; se precisar das duas, faça duas colunas. Preencha cada célula com o que a aula diz em QUALQUER parte dela, não só na tabela do slide (ex.: se um slide posterior diz que o pênfigo vulgar é exemplo do tipo II, isso vai na coluna de exemplo do tipo II).
 - Quando um conceito é aprofundado e tem subtipos, fases ou manifestações (ex.: urticária, angioedema e anafilaxia no tipo I; dermatite de contato e granuloma no tipo IV; mediadores estocados e sintetizados), crie também um bloco para eles.
 Use só o que está na aula. Ignore capa, sumário, numeração de slides, nomes de professores e títulos de seção.
 
@@ -171,7 +172,7 @@ function sanitizePlanEntry(entry = {}) {
 function describePlanEntry(entry, index) {
   const others = entry.distractors.length ? ` Distratores: ${entry.distractors.join(' | ')}.` : '';
   if (entry.direction === 'causa_para_efeito') {
-    return `${index + 1}. [${entry.conceptId}, causa_para_efeito] Nomeie "${entry.conceptName}" e pergunte "${entry.askDimension}". Resposta: ${entry.answer}.${others}`;
+    return `${index + 1}. [${entry.conceptId}, causa_para_efeito] Nomeie "${entry.conceptName}" e pergunte "${entry.askDimension}", só sobre o tipo de coisa que a resposta é (se a coluna diz "X ou Y", pergunte só o que a resposta for). Resposta: ${entry.answer}.${others}`;
   }
   if (entry.direction === 'efeito_para_causa') {
     return `${index + 1}. [${entry.conceptId}, efeito_para_causa] Dê "${entry.givenDimension}: ${entry.givenValue}" e pergunte de qual deles se trata, no grupo "${entry.blockName}" (pergunta natural, ex.: "Qual tipo de…", "Qual manifestação…"; nunca use a palavra "conceito"). Resposta: ${entry.answer}.${others}`;
@@ -184,7 +185,9 @@ function buildConceptPlanInstructions(plan, theme = '') {
 Crie exatamente uma questão para cada linha do plano, na mesma ordem. Preencha conceito_id com o id entre colchetes e sentido com o sentido indicado.
 ${plan.map(describePlanEntry).join('\n')}
 REGRAS DO MODO:
-- Os distratores são os outros conceitos do mesmo grupo (ou os valores deles na mesma coluna): o aluno precisa separar um do outro. Use as alternativas indicadas quando houver; complete até 4 com conceitos do mesmo tipo citados na aula.
+- Os distratores são os outros conceitos do mesmo grupo (ou os valores deles na mesma coluna): o aluno precisa separar um do outro. Use as alternativas indicadas quando forem do mesmo tipo da resposta; complete até 4 com itens do mesmo tipo citados na aula.
+- As 4 alternativas são do mesmo tipo da resposta: se a resposta é uma estrutura, as 4 são estruturas; se é uma função, as 4 são funções. Troque o distrator indicado que for de outro tipo (ex.: resposta "terminações nervosas" e distrator "ajusta parâmetros térmicos" → troque por "glândulas sudoríparas"). Se só a correta for do tipo pedido, a questão se responde por eliminação.
+- O enunciado traz um dado concreto da aula sobre o conceito (ex.: "Na pele, qual estrutura capta tato, pressão, dor e temperatura?"), não só o nome do conceito seguido de "qual mecanismo ou estrutura executa essa função".
 - Escreva como pergunta natural de prova, nomeando o tema (ex.: "Na hipersensibilidade…"). Nunca escreva "qual conceito do bloco", "segundo a aula" nem "não informado".
 - Para conceitos que a aula só cita, use só o que ela diz deles.
 - Se o deck já tiver uma questão igual, mude o ângulo ou a redação, mas mantenha o conceito e o sentido do plano: neste modo o plano vale mais que a regra de pular conceitos já cobrados.`;
