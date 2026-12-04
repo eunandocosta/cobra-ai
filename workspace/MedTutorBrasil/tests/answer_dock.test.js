@@ -57,3 +57,10 @@ assert(/\.mt-answer-dock\{position:sticky;bottom:/.test(css), 'barra fica presa 
 for (const icon of ['arrow_upward', 'flip']) assert(new RegExp(`icon_names=[^"]*\\b${icon}\\b`).test(index), `ícone ${icon} no subconjunto da fonte`);
 console.log('  [PASS] Flashcard, atalhos e estilo da barra');
 console.log('✅ Barra fixa de resposta OK');
+
+// Voltar e Próximo sem rolar: dentro da barra do flashcard e presos no topo do quiz.
+assert(app.includes('function moveFlashcardNavIntoDock(dock)') && app.includes('moveFlashcardNavIntoDock(dock);'), 'Voltar e Próximo vão para a barra do flashcard');
+assert(app.includes("mini.prepend(previous)") && app.includes("mini.append(next)"), 'Voltar na ponta esquerda, Próximo na direita');
+assert(/key === 'ArrowLeft' \|\| key === 'ArrowRight'[\s\S]{0,200}fcNextButton/.test(app), 'setas ← → trocam o flashcard');
+assert(/#quizDeck \.quiz-carousel-nav-top\{position:sticky;top:0/.test(css) && css.includes('#quizDeck .quiz-carousel-nav-bottom{display:none}'), 'navegação do quiz presa no topo');
+console.log('  [PASS] Voltar e Próximo à vista no quiz e no flashcard');
