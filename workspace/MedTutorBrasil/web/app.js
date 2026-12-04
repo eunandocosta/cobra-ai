@@ -19125,12 +19125,21 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         ? institutionCuratedStudyQuestions.filter(item => getCuratedQuestionTypes(item).flashcards)
         : (srsQueueFilter === 'all' ? list
           : (srsQueueFilter === 'mistakes' ? list.filter(isInMistakeNotebook) : list.filter(item => getFlashcardQueueKey(item) === srsQueueFilter)));
-      return selected.slice().sort((a, b) => {
+      const sorted = selected.slice().sort((a, b) => {
         const aDate = a.srs?.dueDate || a.srs?.newScheduledDate || a.createdAt || '';
         const bDate = b.srs?.dueDate || b.srs?.newScheduledDate || b.createdAt || '';
         return String(aDate).localeCompare(String(bDate));
       });
+      // O card que está na tela continua no lugar até o aluno avaliar ou sair dele,
+      // mesmo que a correção o tenha mudado de fila (ex.: erro em "Não feitos").
+      const sticky = flashcardStickyCard;
+      if (sticky && sticky.queue === srsQueueFilter && srsQueueFilter !== 'curated' && !sorted.some(item => String(item.id) === sticky.id)) {
+        const stickyItem = list.find(item => String(item.id) === sticky.id);
+        if (stickyItem) sorted.splice(Math.min(Math.max(currentCardIndex, 0), sorted.length), 0, stickyItem);
+      }
+      return sorted;
     }
+    var flashcardStickyCard = null;
 
     function getLearningMapAxis(item) {
       const axis = String(item?.learningAxis || item?.eixo_aprendizagem || '').trim().toLowerCase();
@@ -19588,7 +19597,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const list = getSrsFilteredList(getFilteredQuestions());
       if (list.length <= 1) return;
       const step = Number(direction) < 0 ? -1 : 1;
-      currentCardIndex = (currentCardIndex + step + list.length) % list.length;
+      const current = list[currentCardIndex];
+      flashcardStickyCard = null;
+      const after = getSrsFilteredList(getFilteredQuestions());
+      if (!after.length) { currentCardIndex = 0; updateCardDisplay(); saveStudyNavigationState(); return; }
+      let index = after.indexOf(current);
+      if (index < 0) index = step > 0 ? currentCardIndex - 1 : currentCardIndex;
+      currentCardIndex = (index + step + after.length) % after.length;
       updateCardDisplay();
       saveStudyNavigationState();
     }
@@ -19672,8 +19687,12 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!item) return;
 
       applyFlashcardSrsRating(item, rating);
+      flashcardStickyCard = null;
 
-      currentCardIndex = (currentCardIndex + 1) % list.length;
+      // Se o card saiu da fila ao ser avaliado, o próximo já ocupa a mesma posição.
+      const after = getSrsFilteredList(baseList);
+      const stillListed = after.indexOf(item);
+      currentCardIndex = after.length ? (stillListed >= 0 ? (stillListed + 1) % after.length : currentCardIndex % after.length) : 0;
       updateCardDisplay(baseList);
       renderSceBars();
     }
@@ -20143,6 +20162,10 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       }
 
       if (options.training) scoreBadgeText = '🔁 Treino: não conta';
+      if (!options.inSceDeck && targetId === 'aiEvaluationFeedback') {
+        renderFlashcardEvaluationCard(feedbackBanner, evalData, { accuracy, score, ...options });
+        return;
+      }
       const modelName = evalData.model || 'Gemini 3.5 Flash-Lite';
       const modelLabel = modelName.includes('3.5-flash-lite') ? 'Gemini 3.5 Flash-Lite' : modelName;
 
@@ -20194,6 +20217,43 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
           </div>`}
         </div>
       `;
+    }
+
+    // Correção do flashcard em blocos curtos: nota, o que acertou, o que faltou e a
+    // resposta de referência. A explicação longa fica recolhida até o aluno pedir.
+    function renderFlashcardEvaluationCard(target, evalData, options) {
+      const { accuracy, score, training, studyItem, notebookItem, notebookOutcome } = options;
+      const pct = Math.max(0, Math.min(100, Math.round(accuracy)));
+      const full = score === 1.0 || accuracy > 80;
+      const half = !full && (score === 0.5 || accuracy > 50);
+      const tone = full ? 'is-ok' : (half ? 'is-warn' : 'is-bad');
+      const verdict = training ? 'Treino: não conta' : (full ? 'Correta' : (half ? 'Quase lá' : 'Ainda não'));
+      const points = training ? '' : (full ? '+1,0 ponto' : (half ? '+0,5 ponto' : '0 ponto'));
+      const answer = String(document.getElementById('studentAnswerInput')?.value || studyItem?.lastStudentAnswer || '').trim();
+      const reference = studyItem ? (studyItem.flashcard?.back || studyItem.reference_answer || studyItem.answer || '') : '';
+      const circumference = 2 * Math.PI * 42;
+      const strengths = String(evalData.strengths || '').trim();
+      const gaps = String(evalData.gaps || '').trim();
+      const comment = String(evalData.feedback || evalData.commentary || '').trim();
+      const explainHtml = studyItem ? `<div class="study-explain-slot" data-explain-item="${escapeHtml(studyItem.id)}">${renderStudyExplanationHtml(studyItem, flashcardExplanationOptions(studyItem))}</div>` : '';
+      const practiceHtml = studyItem ? renderWrittenPracticeHtml(studyItem, 'studyWritten_aiEvaluationFeedback') : '';
+      target.style.display = 'block';
+      target.innerHTML = `<div class="fc-eval ${tone}">
+          <div class="fc-eval-head">
+            <svg class="fc-eval-ring" data-material-converted="1" viewBox="0 0 100 100" role="img" aria-label="${pct}% de acerto"><circle cx="50" cy="50" r="42" class="fc-eval-ring-track"/><circle cx="50" cy="50" r="42" class="fc-eval-ring-value" stroke-dasharray="${(circumference * pct / 100).toFixed(1)} 999" transform="rotate(-90 50 50)"/><text x="50" y="58" text-anchor="middle">${pct}%</text></svg>
+            <div class="fc-eval-title">
+              <div class="fc-eval-verdict">${verdict}${points ? ` <span>${points}</span>` : ''}</div>
+              ${answer ? `<div class="fc-eval-mine">“${escapeHtml(answer)}”</div>` : ''}
+            </div>
+          </div>
+          ${strengths ? `<div class="fc-eval-line is-ok"><span class="material-symbol-font" aria-hidden="true">check_circle</span><div><b>Acertou:</b> ${strengths}</div></div>` : ''}
+          ${gaps ? `<div class="fc-eval-line is-gap"><span class="material-symbol-font" aria-hidden="true">add_circle</span><div><b>Faltou:</b> ${gaps}</div></div>` : ''}
+          ${comment ? `<div class="fc-eval-comment">${comment}</div>` : ''}
+          ${reference ? `<div class="fc-eval-ref"><div class="fc-eval-label">Resposta de referência</div><div class="study-rich-text">${formatStudyRichText(reference)}</div></div>` : ''}
+          ${notebookItem ? `<div class="mistake-notebook-slot" data-notebook-slot="aiEvaluationFeedback">${renderFlashcardNotebookBlock(notebookItem, notebookOutcome, 'aiEvaluationFeedback')}</div>` : ''}
+          ${full ? '' : practiceHtml}
+          ${explainHtml || full ? `<details class="fc-eval-more"><summary><span class="material-symbol-font" aria-hidden="true">expand_more</span>Ver explicação completa</summary>${explainHtml}${full ? practiceHtml : ''}</details>` : ''}
+        </div>`;
     }
 
     // ===== Caderno de Erros nos Flashcards =====
@@ -20307,6 +20367,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
 
       // Errou há menos de 2 minutos: corrige normalmente, mas é só treino.
       const isTrainingAnswer = getMistakeRetryRemainingMs(item) > 0;
+      if (!options.item && !options.inSceDeck) flashcardStickyCard = { id: String(item.id), queue: srsQueueFilter };
 
       const evalBtn = document.getElementById(options.buttonId || 'btnEvaluateAnswer');
       const feedbackBanner = document.getElementById(options.feedbackId || 'aiEvaluationFeedback');
@@ -40691,8 +40752,149 @@ function escapeHtmlText(str) {
       dock.querySelectorAll('.srs-rating-buttons-group button').forEach((button, index) => {
         button.classList.toggle('is-suggested', suggestion === index + 1);
       });
+      const feedback = document.getElementById('aiEvaluationFeedback');
+      const evaluated = Boolean(feedback && feedback.style.display !== 'none' && feedback.querySelector('.fc-eval'));
+      dock.classList.toggle('is-evaluated', evaluated);
+      document.getElementById('flashcardDeck')?.classList.toggle('fc-evaluated', evaluated);
       const suggestLabel = dock.querySelector('[data-dock-suggest]');
-      if (suggestLabel) suggestLabel.textContent = suggestion ? 'sugerido pela correção' : 'teclas 1 a 4';
+      if (suggestLabel) {
+        const focus = document.documentElement.classList.contains('fc-focus');
+        suggestLabel.textContent = suggestion ? 'sugerido pela correção' : (focus ? 'escolher já leva ao próximo' : 'teclas 1 a 4');
+      }
+      refreshFlashcardFocusBar();
+    }
+
+    // ===== Modo foco do flashcard =====
+    // Ao estudar, o card ocupa a tela toda: some a barra lateral, os filtros e o
+    // menu de baixo. Fica só a pergunta, a resposta e a barra fina do topo com
+    // Sair, Voltar/Próximo, progresso, Tutor e o menu ⋯ com o resto.
+    function isFlashcardFocusEnabled() {
+      return document.documentElement.classList.contains('fc-focus');
+    }
+
+    function setFlashcardFocus(on) {
+      document.documentElement.classList.toggle('fc-focus', Boolean(on));
+      closeFlashcardFocusMenu();
+      if (!on) {
+        document.getElementById('flashcardDeck')?.classList.remove('fc-show-details');
+        window.scrollTo({ top: 0 });
+      }
+      refreshFlashcardDock();
+    }
+
+    function setupFlashcardFocusMode() {
+      const deck = document.getElementById('flashcardDeck');
+      if (!deck || document.getElementById('fcFocusBar')) return;
+      const bar = document.createElement('div');
+      bar.id = 'fcFocusBar';
+      bar.className = 'fc-focus-bar';
+      bar.setAttribute('role', 'toolbar');
+      bar.setAttribute('aria-label', 'Modo foco');
+      bar.innerHTML = `
+        <button type="button" class="fc-focus-btn fc-focus-exit" onclick="setFlashcardFocus(false)" title="Sair do modo foco e ver filtros e filas"><span class="material-symbol-font" aria-hidden="true">close</span><span class="fc-focus-btn-label">Sair</span></button>
+        <button type="button" class="fc-focus-btn" data-focus-nav="-1" onclick="document.getElementById('fcPreviousButton')?.click()" title="Card anterior (←)" aria-label="Card anterior"><span class="material-symbol-font" aria-hidden="true">arrow_back</span></button>
+        <div class="fc-focus-progress" data-focus-progress aria-hidden="true"></div>
+        <span class="fc-focus-count" data-focus-count></span>
+        <button type="button" class="fc-focus-btn" data-focus-nav="1" onclick="document.getElementById('fcNextButton')?.click()" title="Próximo card (→)" aria-label="Próximo card"><span class="material-symbol-font" aria-hidden="true">arrow_forward</span></button>
+        <button type="button" class="fc-focus-btn" onclick="openQuestionDiscussionForCurrentFlashcard()" title="Tutor (T)" aria-label="Tutor"><span class="material-symbol-font" aria-hidden="true">school</span><span class="fc-focus-btn-label">Tutor</span></button>
+        <button type="button" class="fc-focus-btn" data-focus-menu-button onclick="toggleFlashcardFocusMenu(event)" title="Mais opções" aria-label="Mais opções" aria-haspopup="menu" aria-expanded="false"><span class="material-symbol-font" aria-hidden="true">more_horiz</span></button>`;
+      deck.prepend(bar);
+      const enter = document.createElement('button');
+      enter.type = 'button';
+      enter.id = 'fcFocusEnter';
+      enter.className = 'btn-outline-action primary fc-focus-enter';
+      enter.innerHTML = '<span class="material-symbol-font" aria-hidden="true">center_focus_strong</span>Estudar em modo foco';
+      enter.onclick = () => setFlashcardFocus(true);
+      bar.after(enter);
+      const menu = document.createElement('div');
+      menu.id = 'fcFocusMenu';
+      menu.className = 'fc-focus-menu';
+      menu.setAttribute('role', 'menu');
+      menu.hidden = true;
+      const item = (icon, label, action, hint = '', cls = '') => `<button type="button" role="menuitem" class="fc-focus-menu-item ${cls}" data-focus-action="${action}"><span class="material-symbol-font" aria-hidden="true">${icon}</span><span>${label}${hint ? `<small>${hint}</small>` : ''}</span></button>`;
+      menu.innerHTML = `<div class="fc-focus-menu-grab" aria-hidden="true"></div>
+        ${item('auto_awesome', 'Pergunta com contexto', 'derived', 'Nova questão sobre o mesmo trecho da aula')}
+        ${item('edit_note', 'Anotar', 'note')}
+        ${item('info', 'Detalhes do card', 'details', 'Nível, eixo, modelo e curadoria')}
+        ${item('tune', 'Trocar baralho ou fila', 'filters', 'Sai do modo foco')}
+        ${item('keyboard', 'Atalhos de teclado', 'keys', '', 'fc-focus-menu-keys')}
+        <div class="fc-focus-menu-sep" role="separator"></div>
+        ${item('delete', 'Eliminar card', 'delete', '', 'is-danger')}`;
+      menu.addEventListener('click', event => {
+        const button = event.target.closest('[data-focus-action]');
+        if (!button) return;
+        const action = button.dataset.focusAction;
+        closeFlashcardFocusMenu();
+        if (action === 'derived') openDerivedQuestionModalFromCurrentFlashcard();
+        else if (action === 'note') editCurrentCardNote();
+        else if (action === 'details') deck.classList.toggle('fc-show-details');
+        else if (action === 'filters') setFlashcardFocus(false);
+        else if (action === 'keys') toggleAnswerDockShortcuts(true);
+        else if (action === 'delete') confirmDeleteCurrentCard();
+      });
+      deck.append(menu);
+      const scrim = document.createElement('div');
+      scrim.className = 'fc-focus-scrim';
+      scrim.hidden = true;
+      scrim.addEventListener('click', closeFlashcardFocusMenu);
+      deck.append(scrim);
+      document.addEventListener('click', event => {
+        if (menu.hidden || event.target.closest('#fcFocusMenu, [data-focus-menu-button]')) return;
+        closeFlashcardFocusMenu();
+      });
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !menu.hidden) closeFlashcardFocusMenu();
+      });
+      setFlashcardFocus(true);
+    }
+
+    function toggleFlashcardFocusMenu(event) {
+      event?.stopPropagation();
+      const menu = document.getElementById('fcFocusMenu');
+      if (!menu) return;
+      if (!menu.hidden) { closeFlashcardFocusMenu(); return; }
+      menu.hidden = false;
+      document.querySelector('#flashcardDeck .fc-focus-scrim')?.removeAttribute('hidden');
+      document.querySelector('[data-focus-menu-button]')?.setAttribute('aria-expanded', 'true');
+    }
+
+    function closeFlashcardFocusMenu() {
+      const menu = document.getElementById('fcFocusMenu');
+      if (menu) menu.hidden = true;
+      const scrim = document.querySelector('#flashcardDeck .fc-focus-scrim');
+      if (scrim) scrim.hidden = true;
+      document.querySelector('[data-focus-menu-button]')?.setAttribute('aria-expanded', 'false');
+    }
+
+    function refreshFlashcardFocusBar() {
+      const bar = document.getElementById('fcFocusBar');
+      if (!bar || typeof getSrsFilteredList !== 'function' || typeof getFilteredQuestions !== 'function') return;
+      const total = getSrsFilteredList(getFilteredQuestions()).length;
+      const position = total ? Math.min(currentCardIndex, total - 1) + 1 : 0;
+      const count = bar.querySelector('[data-focus-count]');
+      if (count) count.textContent = total ? `${position}/${total}` : '0/0';
+      const progress = bar.querySelector('[data-focus-progress]');
+      if (progress) {
+        progress.classList.toggle('is-bar', total > 30);
+        progress.innerHTML = total > 30
+          ? `<i style="width:${Math.round(position / total * 100)}%"></i>`
+          : Array.from({ length: total }, (_, index) => `<i class="${index < position - 1 ? 'is-done' : (index === position - 1 ? 'is-now' : '')}"></i>`).join('');
+      }
+      bar.querySelectorAll('[data-focus-nav]').forEach(button => {
+        const source = document.getElementById(button.dataset.focusNav === '1' ? 'fcNextButton' : 'fcPreviousButton');
+        button.disabled = Boolean(source?.disabled);
+      });
+    }
+
+    // "Responder de novo": a correção sai da tela e o campo volta, com o texto anterior.
+    function retryFlashcardAnswer() {
+      const feedback = document.getElementById('aiEvaluationFeedback');
+      if (feedback) { feedback.style.display = 'none'; feedback.innerHTML = ''; }
+      document.getElementById('flashcardBox')?.classList.remove('flipped');
+      flashcardDockSuggestion = null;
+      refreshFlashcardDock();
+      const input = document.getElementById('studentAnswerInput');
+      if (input) { input.focus(); autoSizeAnswerDockInput(input); }
     }
 
     function setupFlashcardAnswerDock() {
@@ -40710,7 +40912,10 @@ function escapeHtmlText(str) {
         <div class="mt-dock-role" data-dock-when="write"><span class="material-symbol-font" aria-hidden="true">edit_note</span><span>Sua resposta</span><em>a IA confere · vale 1,0 ponto</em></div>
         <div class="mt-dock-role" data-dock-when="rate"><span class="material-symbol-font" aria-hidden="true">event_repeat</span><span>Quando ver de novo?</span><em data-dock-suggest>teclas 1 a 4</em></div>
         <div class="mt-dock-field" data-dock-when="write"></div>
+        <div class="mt-dock-focus-links mt-focus-only" data-dock-when="write"><button type="button" class="mt-dock-link" onclick="flipCardManual()"><span class="material-symbol-font" aria-hidden="true">visibility</span>Não lembro, ver resposta</button></div>
+        <button type="button" class="mt-dock-reveal mt-focus-only" data-dock-when="reveal" onclick="flipCardManual()"><span class="material-symbol-font" aria-hidden="true">visibility</span>Ver resposta${answerDockKey('Espaço')}</button>
         <div class="mt-dock-rate" data-dock-when="rate"></div>
+        <div class="mt-dock-focus-links mt-focus-only" data-dock-when="rate"><button type="button" class="mt-dock-link" data-focus-flip onclick="flipCardManual()"><span class="material-symbol-font" aria-hidden="true">flip</span>Ver a pergunta</button><button type="button" class="mt-dock-link" data-focus-retry onclick="retryFlashcardAnswer()"><span class="material-symbol-font" aria-hidden="true">edit</span>Responder de novo</button></div>
         <div class="mt-dock-mini">
           <button type="button" class="btn-outline-action" onclick="flipCardManual()"><span class="material-symbol-font" aria-hidden="true">flip</span><span data-flip-label>Só ver o verso</span>${answerDockKey('Espaço')}</button>
           <button type="button" class="btn-outline-action" onclick="openQuestionDiscussionForCurrentFlashcard()"><span class="material-symbol-font" aria-hidden="true">school</span>Tutor${answerDockKey('T')}</button>
@@ -40736,6 +40941,7 @@ function escapeHtmlText(str) {
       new MutationObserver(refreshFlashcardDock).observe(box, { attributes: true, attributeFilter: ['class'] });
       const area = document.getElementById('writtenModeArea');
       if (area) new MutationObserver(refreshFlashcardDock).observe(area, { attributes: true, attributeFilter: ['style'] });
+      setupFlashcardFocusMode();
       refreshFlashcardDock();
     }
 
@@ -40861,7 +41067,7 @@ function escapeHtmlText(str) {
           if (navButton && !navButton.disabled) { event.preventDefault(); navButton.click(); }
           return;
         }
-        if (flipped && /^[1-4]$/.test(key) && typeof answerFlashcardSrs === 'function') { event.preventDefault(); answerFlashcardSrs(Number(key)); }
+        if ((flipped || flashDock.classList.contains('is-evaluated')) && /^[1-4]$/.test(key) && typeof answerFlashcardSrs === 'function') { event.preventDefault(); answerFlashcardSrs(Number(key)); }
         return;
       }
 
@@ -40879,7 +41085,25 @@ function escapeHtmlText(str) {
       }
     });
 
+    // Quem saiu do modo foco para ver filtros volta a ele na próxima vez que abrir os flashcards.
+    if (typeof navigateTab === 'function') {
+      const navigateTabBase = navigateTab;
+      navigateTab = function (...args) {
+        const result = navigateTabBase.apply(this, args);
+        if (!document.getElementById('tab-flashcards')?.classList.contains('active')) {
+          document.documentElement.classList.add('fc-focus');
+          closeFlashcardFocusMenu();
+        }
+        return result;
+      };
+    }
+
     if (typeof window !== 'undefined') {
+      window.navigateTab = navigateTab;
+      window.setFlashcardFocus = setFlashcardFocus;
+      window.toggleFlashcardFocusMenu = toggleFlashcardFocusMenu;
+      window.retryFlashcardAnswer = retryFlashcardAnswer;
+      window.isFlashcardFocusEnabled = isFlashcardFocusEnabled;
       window.autoSizeAnswerDockInput = autoSizeAnswerDockInput;
       window.toggleAnswerDockShortcuts = toggleAnswerDockShortcuts;
       window.evaluateWrittenAnswer = evaluateWrittenAnswer;
