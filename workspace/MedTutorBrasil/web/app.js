@@ -12644,6 +12644,9 @@ ${cleanText}
       // registro para auditoria, mas não o recolocamos nas filas se o original existe.
       const originalIds = new Set(sharedQuestionsBank.map(item => item?.id).filter(Boolean));
       let list = sharedQuestionsBank.filter(item => !(item?.reinforcementOf && originalIds.has(item.reinforcementOf)));
+      // Grupo de aulas (tag ou Buscar com IA): junta aulas de várias disciplinas
+      // e substitui os filtros de disciplina e de slide.
+      if (studyMaterialGroup) return list.filter(studyMaterialGroup.matches);
       if (currentStudySubject) {
         list = list.filter(q => isSameCurriculumSubject(q.subject || q.disciplina, currentStudySubject));
       }
@@ -12899,6 +12902,7 @@ ${cleanText}
     }
 
     function handlePeriodSelectChange(periodVal) {
+      if (studyMaterialGroup) clearStudyMaterialGroup({ render: false });
       if (activeQuizSet?.kind === 'topic') activeQuizSet = null;
       currentStudyPeriodFilter = periodVal || 'all';
 
@@ -12927,6 +12931,7 @@ ${cleanText}
     }
 
     function handleDisciplineSelectChange(subjectVal) {
+      if (studyMaterialGroup) clearStudyMaterialGroup({ render: false });
       if (activeQuizSet?.kind === 'topic') activeQuizSet = null;
       if (!subjectVal) return;
       currentStudySubject = subjectVal;
@@ -13059,7 +13064,9 @@ ${cleanText}
       const fcCycleBadge = document.getElementById('fcCycleBadge');
       const qzCycleBadge = document.getElementById('qzCycleBadge');
 
-      const focusHtml = (currentQuizSlideFilter && currentQuizSlideFilter !== 'all')
+      const focusHtml = studyMaterialGroup
+        ? `🏷 Grupo: <strong>${escapeHtml(studyMaterialGroup.label)}</strong>`
+        : (currentQuizSlideFilter && currentQuizSlideFilter !== 'all')
         ? `🎯 Slide: <strong>${escapeHtml(currentQuizSlideFilter.length > 32 ? currentQuizSlideFilter.slice(0, 30) + '...' : currentQuizSlideFilter)}</strong>`
         : `🎯 Foco: <strong>${escapeHtml(currentStudySubject || 'Geral')}</strong>`;
 
@@ -13123,6 +13130,7 @@ ${cleanText}
     }
 
     function handleSlideSelectChange(slideName) {
+      if (studyMaterialGroup) clearStudyMaterialGroup({ render: false });
       if (activeQuizSet?.kind === 'topic') activeQuizSet = null;
       currentQuizSlideFilter = slideName;
       const qzSelect = document.getElementById('quizTargetSlideSelect');
@@ -17631,6 +17639,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const toGenerate = selected.filter(id => reportStatus[id] !== 'pronto').length;
       if (selectedButton) { selectedButton.disabled = aiMaterialDownloadRunning || !selected.length; selectedButton.textContent = `⬇ Baixar marcados (${selected.length})`; }
       if (allButton) { allButton.disabled = aiMaterialDownloadRunning || !total; allButton.textContent = `⬇ Baixar todos (${total})`; }
+      const studyButton = document.getElementById('btnAiMaterialStudy');
+      if (studyButton) { studyButton.disabled = !selected.length; studyButton.textContent = `▶ Estudar marcadas (${selected.length})`; }
       const tagButton = document.getElementById('btnAiMaterialTag');
       if (tagButton) { tagButton.disabled = !selected.length; tagButton.textContent = `🏷 Marcar com tag (${selected.length})`; }
       if (summaryEl) {
@@ -17943,6 +17953,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     function materialTagsChanged() {
+      if (studyMaterialGroup?.kind === 'tag') {
+        const tag = MaterialTagStore.state.catalog[studyMaterialGroup.tagId];
+        if (!tag || tag.deleted) clearStudyMaterialGroup();
+        else startStudyMaterialGroup({ kind: 'tag', tagId: studyMaterialGroup.tagId, silent: true });
+      } else if (typeof renderStudyGroupBars === 'function') renderStudyGroupBars();
       renderMaterialTagBar();
       refreshMaterialTagPills();
       if (typeof setAiMaterialSearchFooter === 'function') setAiMaterialSearchFooter();
@@ -18056,6 +18071,143 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.openMaterialFromTag = openMaterialFromTag;
     window.renderMaterialTagBar = renderMaterialTagBar;
     window.tagAiMaterialSelection = tagAiMaterialSelection;
+
+    // =========================================================
+    // ESTUDAR UM GRUPO DE AULAS NO QUIZ E NO FLASHCARD
+    // Grupo = aulas de uma tag (de qualquer disciplina) ou as matérias marcadas
+    // no Buscar com IA. Enquanto ativo, substitui disciplina e slide.
+    // =========================================================
+    var studyMaterialGroup = null;
+
+    function buildStudyMaterialMatcher(materials) {
+      const ids = new Set(materials.map(item => String(item.id)));
+      const names = new Set();
+      materials.forEach(item => [item.name, item.originalFileName, item.id].forEach(value => {
+        const key = value ? normalizeStudyComparisonText(value) : '';
+        if (key) names.add(key);
+      }));
+      return question => {
+        const linked = [question?.materialId, question?.material_id, question?.sourceMaterialId].filter(Boolean).map(String);
+        if (linked.length) return linked.some(id => ids.has(id));
+        const key = normalizeStudyComparisonText(question?.slideName || question?.materialName || '');
+        return Boolean(key) && names.has(key);
+      };
+    }
+
+    function startStudyMaterialGroup({ kind, tagId = '', ids = [], label = '', silent = false }) {
+      if (activeQuizSet?.kind === 'exam' && !quizExamState.finished) {
+        appAlert('Termine ou abandone o simulado em andamento antes de estudar um grupo de aulas.', { title: 'Simulado em andamento' });
+        return false;
+      }
+      const all = getAllMaterialsForTags();
+      let materialIds = ids.map(String);
+      if (kind === 'tag') {
+        const tag = MaterialTagStore.state.catalog[tagId];
+        if (!tag || tag.deleted) return false;
+        label = tag.name;
+        materialIds = Object.entries(MaterialTagStore.state.assign).filter(([, list]) => list.includes(tagId)).map(([id]) => id);
+      }
+      const materials = all.filter(item => materialIds.includes(String(item.id)));
+      if (!materials.length) {
+        if (!silent) showToast(kind === 'tag' ? 'Nenhuma aula com esta tag.' : 'Marque pelo menos uma matéria.');
+        return false;
+      }
+      if (activeQuizSet?.kind === 'topic') activeQuizSet = null;
+      const changed = !studyMaterialGroup || studyMaterialGroup.kind !== kind || studyMaterialGroup.tagId !== tagId;
+      studyMaterialGroup = {
+        kind, tagId, label,
+        hex: kind === 'tag' ? window.MaterialTags.colorHex(MaterialTagStore.state.catalog[tagId].color) : '',
+        materialIds: materials.map(item => String(item.id)),
+        subjects: [...new Set(materials.map(item => item.subject || 'Sem disciplina'))],
+        matches: buildStudyMaterialMatcher(materials)
+      };
+      if (changed) { currentCardIndex = 0; quizCarouselIndex = 0; }
+      renderSlideSelectors();
+      renderSharedStudyItems();
+      if (!silent) {
+        const total = getFilteredQuestions().length;
+        showToast(total
+          ? `🏷 Estudando "${label}": ${materials.length} aula(s), ${total} questão(ões) e cartão(ões).`
+          : `🏷 "${label}" ainda não tem questões. Gere estudo nas aulas do grupo.`);
+      }
+      return true;
+    }
+
+    function clearStudyMaterialGroup({ render = true } = {}) {
+      if (!studyMaterialGroup) return;
+      studyMaterialGroup = null;
+      currentCardIndex = 0;
+      quizCarouselIndex = 0;
+      if (render) {
+        renderSlideSelectors();
+        renderSharedStudyItems();
+      }
+    }
+
+    function toggleStudyTagGroup(tagId) {
+      if (studyMaterialGroup?.kind === 'tag' && studyMaterialGroup.tagId === tagId) clearStudyMaterialGroup();
+      else startStudyMaterialGroup({ kind: 'tag', tagId });
+    }
+
+    function openStudyAiSearch() {
+      if (studyMaterialGroup) clearStudyMaterialGroup({ render: false });
+      if (!currentStudySubject) { showToast('Escolha uma disciplina primeiro.'); return; }
+      openAiMaterialSearchModal(currentStudySubject);
+    }
+
+    function studyAiMaterialSelection() {
+      const ids = typeof getAiMaterialSelection === 'function' ? [...getAiMaterialSelection()] : [];
+      if (!ids.length) { showToast('Marque as matérias que quer estudar.'); return; }
+      const subject = aiMaterialSearchContext.subject || currentStudySubject;
+      if (!startStudyMaterialGroup({ kind: 'busca', ids, label: `Busca em ${subject}` })) return;
+      document.getElementById('aiMaterialSearchModal')?.classList.remove('active');
+      if (currentTab !== 'quizzes' && currentTab !== 'flashcards') navigateTab('study');
+    }
+
+    let studyGroupTagsLoading = false;
+    function renderStudyGroupBars() {
+      if (!window.MaterialTags) return;
+      if (!MaterialTagStore.loaded && !studyGroupTagsLoading) {
+        studyGroupTagsLoading = true;
+        MaterialTagStore.load().then(() => { studyGroupTagsLoading = false; renderStudyGroupBars(); }).catch(() => { studyGroupTagsLoading = false; });
+      }
+      const materials = getAllMaterialsForTags();
+      const tags = window.MaterialTags.activeTags(MaterialTagStore.state);
+      const counts = window.MaterialTags.countByTag(MaterialTagStore.state, materials.map(item => item.id));
+      const group = studyMaterialGroup;
+      let html;
+      if (group) {
+        const total = getFilteredQuestions().length;
+        const pill = group.kind === 'tag'
+          ? `<span class="mt-tag-pill" style="--tag:${group.hex}">${escapeHtml(group.label)}</span>`
+          : `<strong>✨ ${escapeHtml(group.label)}</strong>`;
+        html = `<span class="study-group-active">${pill}<span>${group.materialIds.length} aula(s) de ${group.subjects.length} disciplina(s) · ${total} questão(ões)</span></span>
+          <button type="button" class="btn-outline-action study-group-exit" onclick="clearStudyMaterialGroup()">Sair do grupo</button>`;
+      } else {
+        const chips = tags.filter(tag => counts[tag.id]).map(tag => `<button type="button" class="mt-tag-chip" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar as ${counts[tag.id]} aula(s) com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${counts[tag.id]}</button>`).join('');
+        html = `<span class="mt-tag-bar-label">🏷 Estudar por tag</span>${chips || '<span class="mt-tag-bar-label">(marque aulas com tags na tela Matérias ou no Buscar com IA)</span>'}
+          <button type="button" class="btn-outline-action study-group-search" onclick="openStudyAiSearch()">✨ Buscar com IA</button>`;
+      }
+      document.querySelectorAll('.unified-study-control-card').forEach(card => {
+        let bar = card.querySelector('.study-group-bar');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.className = 'study-group-bar';
+          const anchorEl = card.querySelector('.study-actions-toolbar');
+          if (anchorEl) anchorEl.before(bar); else card.appendChild(bar);
+        }
+        bar.classList.toggle('is-active', Boolean(group));
+        card.classList.toggle('has-study-group', Boolean(group));
+        bar.innerHTML = html;
+      });
+    }
+
+    window.startStudyMaterialGroup = startStudyMaterialGroup;
+    window.clearStudyMaterialGroup = clearStudyMaterialGroup;
+    window.toggleStudyTagGroup = toggleStudyTagGroup;
+    window.openStudyAiSearch = openStudyAiSearch;
+    window.studyAiMaterialSelection = studyAiMaterialSelection;
+    window.renderStudyGroupBars = renderStudyGroupBars;
 
     // O navegador usa document.title como nome sugerido do PDF ("Salvar como
     // PDF") e no cabeçalho da impressão. Troca pelo título do relatório só
@@ -19834,7 +19986,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const matCount = resolvedMaterials.length || currentStatus.materialsCount || 0;
       const qCount = sharedQuestionsBank.filter(q => isSameCurriculumSubject(q.subject || q.disciplina, currentStudySubject)).length;
       const curatedCount = institutionCuratedStudyQuestions.length;
-      const isPending = !curatedCount && (currentStatus.status === 'pending' || (matCount > 0 && qCount === 0));
+      const isPending = !studyMaterialGroup && !curatedCount && (currentStatus.status === 'pending' || (matCount > 0 && qCount === 0));
+      if (typeof renderStudyGroupBars === 'function') renderStudyGroupBars();
 
       // 1. Atualiza os seletores hierárquicos e badges
       renderSlideSelectors();
