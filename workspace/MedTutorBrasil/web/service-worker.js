@@ -14,7 +14,7 @@ const APP_SHELL = [
   '/gamification-rules.js?v=20261203-poda-dias-v1',
   '/gamification-frames.js?v=20261025-light-v1',
   '/announcement-prompt.js?v=20261005-consent-prompt-v1',
-  '/app.min.js?v=20261205-memoria-fase3-v3',
+  '/app.min.js?v=20261205-memoria-fase3-v4',
   '/manifest.webmanifest',
   '/icons/medtutor-icon-v2.svg?v=20261201-logo-c-v1',
   '/icons/medtutor-icon-180.png?v=20261201-logo-c-v1'
