@@ -17899,7 +17899,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.MaterialTagStore = MaterialTagStore;
 
     let selectedMaterialTagId = '';
-    let materialTagModalContext = { ids: [], label: '', toggles: {}, color: 'azul' };
+    let materialTagModalContext = { ids: [], label: '', toggles: {}, color: 'azul', field: 'assign' };
 
     function renderMaterialTagPillsHtml(materialId) {
       if (!window.MaterialTags) return '';
@@ -17907,7 +17907,14 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         .map(tag => `<span class="mt-tag-pill" style="--tag:${tag.hex}">${escapeHtml(tag.name)}</span>`).join('');
     }
 
+    function renderQuestionTagPillsHtml(questionId) {
+      if (!window.MaterialTags) return '';
+      return window.MaterialTags.tagsOf(MaterialTagStore.state, questionId, 'qassign')
+        .map(tag => `<span class="mt-tag-pill" style="--tag:${tag.hex}">${escapeHtml(tag.name)}</span>`).join('');
+    }
+
     function refreshMaterialTagPills() {
+      document.querySelectorAll('[data-question-tags]').forEach(el => { el.innerHTML = renderQuestionTagPillsHtml(el.dataset.questionTags); });
       document.querySelectorAll('[data-material-tags]').forEach(el => { el.innerHTML = renderMaterialTagPillsHtml(el.dataset.materialTags); });
     }
 
@@ -17994,11 +18001,29 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const ids = [...new Set((materialIds || []).map(String).filter(Boolean))];
       if (!ids.length || !window.MaterialTags) return;
       await MaterialTagStore.load();
-      materialTagModalContext = { ids, label, toggles: {}, color: 'azul' };
+      materialTagModalContext = { ids, label, toggles: {}, color: 'azul', field: 'assign' };
       const input = document.getElementById('materialTagNewName');
       if (input) input.value = '';
       renderMaterialTagModal();
       document.getElementById('materialTagModal')?.classList.add('active');
+    }
+
+    // Tag em questões/cartões soltos: mesmo catálogo de tags, outra lista (qassign).
+    async function openQuestionTagModal(questionIds) {
+      const ids = [...new Set((questionIds || []).map(String).filter(Boolean))];
+      if (!ids.length || !window.MaterialTags) return;
+      await MaterialTagStore.load();
+      materialTagModalContext = { ids, label: '', toggles: {}, color: 'azul', field: 'qassign' };
+      const input = document.getElementById('materialTagNewName');
+      if (input) input.value = '';
+      renderMaterialTagModal();
+      document.getElementById('materialTagModal')?.classList.add('active');
+    }
+
+    function tagCurrentFlashcard() {
+      const item = getSrsFilteredList(getFilteredQuestions())[currentCardIndex];
+      if (!item) { showToast('Selecione um flashcard para marcar.'); return; }
+      openQuestionTagModal([item.id]);
     }
 
     function closeMaterialTagModal(event) {
@@ -18007,17 +18032,18 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     function renderMaterialTagModal() {
-      const { ids, toggles, color } = materialTagModalContext;
+      const { ids, toggles, color, field } = materialTagModalContext;
       const T = window.MaterialTags;
       const title = document.getElementById('materialTagModalTitle');
-      if (title) title.textContent = ids.length === 1
+      if (title && field === 'qassign') title.textContent = ids.length === 1 ? '🏷 Tags desta questão' : `🏷 Marcar ${ids.length} questões`;
+      else if (title) title.textContent = ids.length === 1
         ? `🏷 Tags de "${(getAllMaterialsForTags().find(item => String(item.id) === ids[0])?.name || materialTagModalContext.label || 'aula')}"`
         : `🏷 Marcar ${ids.length} aulas`;
       const list = document.getElementById('materialTagExisting');
       if (list) {
         const tags = T.activeTags(MaterialTagStore.state);
         list.innerHTML = tags.length ? tags.map(tag => {
-          const current = T.selectionState(MaterialTagStore.state, tag.id, ids);
+          const current = T.selectionState(MaterialTagStore.state, tag.id, ids, field);
           const shown = toggles[tag.id] || current;
           const mark = shown === 'on' ? ' ✓' : shown === 'some' ? ' –' : '';
           return `<button type="button" class="mt-tag-chip${shown === 'on' ? ' is-on' : shown === 'some' ? ' is-some' : ''}" style="--tag:${tag.hex}" onclick="toggleMaterialTagInModal('${tag.id}')" title="${shown === 'some' ? 'Só algumas das aulas têm esta tag' : ''}"><i></i>${escapeHtml(tag.name)}${mark}</button>`;
@@ -18031,8 +18057,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     function toggleMaterialTagInModal(tagId) {
-      const { ids, toggles } = materialTagModalContext;
-      const current = toggles[tagId] || window.MaterialTags.selectionState(MaterialTagStore.state, tagId, ids);
+      const { ids, toggles, field } = materialTagModalContext;
+      const current = toggles[tagId] || window.MaterialTags.selectionState(MaterialTagStore.state, tagId, ids, field);
       toggles[tagId] = current === 'on' ? 'off' : 'on';
       renderMaterialTagModal();
     }
@@ -18053,12 +18079,12 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     async function applyMaterialTagModal() {
       const T = window.MaterialTags;
-      const { ids, toggles, color } = materialTagModalContext;
+      const { ids, toggles, color, field } = materialTagModalContext;
       let state = MaterialTagStore.state;
-      const patch = { catalog: {}, assign: {} };
+      const patch = { catalog: {}, [field]: {} };
       const merge = part => {
         Object.assign(patch.catalog, part.catalog || {});
-        Object.assign(patch.assign, part.assign || {});
+        Object.assign(patch[field], part[field] || {});
       };
       const name = T.cleanName(document.getElementById('materialTagNewName')?.value || '');
       if (name) {
@@ -18068,17 +18094,17 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         toggles[created.tagId] = 'on';
       }
       Object.entries(toggles).forEach(([tagId, desired]) => {
-        const result = T.setTagOnMaterials(state, tagId, ids, desired === 'on');
+        const result = T.setTagOnItems(state, tagId, ids, desired === 'on', field);
         state = result.state;
         merge(result.patch);
       });
       // O patch de cada aula precisa da lista final de tags dela.
-      Object.keys(patch.assign).forEach(materialId => { patch.assign[materialId] = state.assign[materialId] || []; });
-      if (!Object.keys(patch.catalog).length && !Object.keys(patch.assign).length) { closeMaterialTagModal(); return; }
+      Object.keys(patch[field]).forEach(itemId => { patch[field][itemId] = (state[field] || {})[itemId] || []; });
+      if (!Object.keys(patch.catalog).length && !Object.keys(patch[field]).length) { closeMaterialTagModal(); return; }
       await MaterialTagStore.save(state, patch);
       closeMaterialTagModal();
       materialTagsChanged();
-      if (typeof showToast === 'function') showToast(`🏷 Tags atualizadas em ${ids.length} aula(s).`);
+      if (typeof showToast === 'function') showToast(`🏷 Tags atualizadas em ${ids.length} ${field === 'qassign' ? 'questão(ões)' : 'aula(s)'}.`);
     }
 
     function tagAiMaterialSelection() {
@@ -18088,6 +18114,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     window.openMaterialTagModal = openMaterialTagModal;
+    window.openQuestionTagModal = openQuestionTagModal;
+    window.tagCurrentFlashcard = tagCurrentFlashcard;
     window.closeMaterialTagModal = closeMaterialTagModal;
     window.toggleMaterialTagInModal = toggleMaterialTagInModal;
     window.pickMaterialTagColor = pickMaterialTagColor;
@@ -18138,14 +18166,16 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }
       const all = getAllMaterialsForTags();
       let materialIds = ids.map(String);
+      let taggedQuestions = new Set();
       if (kind === 'tag') {
         const tag = MaterialTagStore.state.catalog[tagId];
         if (!tag || tag.deleted) return false;
         label = tag.name;
         materialIds = Object.entries(MaterialTagStore.state.assign).filter(([, list]) => list.includes(tagId)).map(([id]) => id);
+        taggedQuestions = new Set(Object.entries(MaterialTagStore.state.qassign || {}).filter(([, list]) => list.includes(tagId)).map(([id]) => id));
       }
       const materials = all.filter(item => materialIds.includes(String(item.id)));
-      if (!materials.length) {
+      if (!materials.length && !taggedQuestions.size) {
         if (!silent) showToast(kind === 'tag' ? 'Nenhuma aula com esta tag.' : 'Marque pelo menos uma matéria.');
         return false;
       }
@@ -18156,7 +18186,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         hex: kind === 'tag' ? window.MaterialTags.colorHex(MaterialTagStore.state.catalog[tagId].color) : '',
         materialIds: materials.map(item => String(item.id)),
         subjects: [...new Set(materials.map(item => item.subject || 'Sem disciplina'))],
-        matches: buildStudyMaterialMatcher(materials)
+        questionCount: taggedQuestions.size,
+        matches: (() => {
+          const byMaterial = buildStudyMaterialMatcher(materials);
+          return question => taggedQuestions.has(String(question?.id)) || (materials.length > 0 && byMaterial(question));
+        })()
       };
       if (changed) { currentCardIndex = 0; quizCarouselIndex = 0; }
       renderSlideSelectors();
@@ -18286,11 +18320,12 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!window.MaterialTags) return;
       if (!MaterialTagStore.loaded && !studyGroupTagsLoading) {
         studyGroupTagsLoading = true;
-        MaterialTagStore.load().then(() => { studyGroupTagsLoading = false; renderStudyGroupBars(); }).catch(() => { studyGroupTagsLoading = false; });
+        MaterialTagStore.load().then(() => { studyGroupTagsLoading = false; renderStudyGroupBars(); refreshMaterialTagPills(); }).catch(() => { studyGroupTagsLoading = false; });
       }
       const materials = getAllMaterialsForTags();
       const tags = window.MaterialTags.activeTags(MaterialTagStore.state);
       const counts = window.MaterialTags.countByTag(MaterialTagStore.state, materials.map(item => item.id));
+      const questionCounts = window.MaterialTags.countByTag(MaterialTagStore.state, null, 'qassign');
       const group = studyMaterialGroup;
       let html;
       if (group) {
@@ -18298,10 +18333,15 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const pill = group.kind === 'tag'
           ? `<span class="mt-tag-pill" style="--tag:${group.hex}">${escapeHtml(group.label)}</span>`
           : `<strong>✨ ${escapeHtml(group.label)}</strong>`;
-        html = `<span class="study-group-active">${pill}<span>${group.materialIds.length} aula(s) de ${group.subjects.length} disciplina(s) · ${total} questão(ões)</span></span>
+        const scope = [group.materialIds.length ? `${group.materialIds.length} aula(s) de ${group.subjects.length} disciplina(s)` : '', group.questionCount ? `${group.questionCount} questão(ões) marcada(s)` : ''].filter(Boolean).join(' + ');
+        html = `<span class="study-group-active">${pill}<span>${scope || 'Grupo'} · ${total} no estudo</span></span>
           <button type="button" class="btn-outline-action study-group-exit" onclick="clearStudyMaterialGroup()">Sair do grupo</button>`;
       } else {
-        const chips = tags.filter(tag => counts[tag.id]).map(tag => `<button type="button" class="mt-tag-chip" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar as ${counts[tag.id]} aula(s) com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${counts[tag.id]}</button>`).join('');
+        const chips = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]).map(tag => {
+          const parts = [counts[tag.id] ? `${counts[tag.id]} aula(s)` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]} questão(ões)` : ''].filter(Boolean);
+          const short = [counts[tag.id] ? `${counts[tag.id]}` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]}q` : ''].filter(Boolean).join(' + ');
+          return `<button type="button" class="mt-tag-chip" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar ${parts.join(' e ')} com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${short}</button>`;
+        }).join('');
         html = `<span class="mt-tag-bar-label">🏷 Estudar por tag</span>${chips || '<span class="mt-tag-bar-label">(marque aulas com tags na tela Matérias ou no Buscar com IA)</span>'}
           <button type="button" class="btn-outline-action study-group-search" onclick="openStudyAiSearch()">✨ Buscar com IA</button>`;
       }
@@ -22369,6 +22409,7 @@ Retorne EXCLUSIVAMENTE um JSON:
               <span style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">
                 • #${qIdx + 1}
               </span>
+              <span class="mt-tag-pills" data-question-tags="${escapeHtml(String(item.id))}">${typeof renderQuestionTagPillsHtml === 'function' ? renderQuestionTagPillsHtml(item.id) : ''}</span>
             </div>
             <div class="quiz-card-actions">
               ${(typeof isCuratorUser === 'function' && isCuratorUser()) ? `
@@ -22387,6 +22428,7 @@ Retorne EXCLUSIVAMENTE um JSON:
                 ${item.isStarred ? 'Favorito ⭐' : 'Favoritar'}
               </button>
               <button type="button" class="btn-outline-action question-note-button" data-note-for="${escapeHtml(item.id)}" style="padding: 2px 8px; font-size: 10px;" onclick="editQuestionNote(${jsAttrArg(item.id)})" title="Escrever uma anotação pessoal nesta questão">${item.userNote ? '📝 Ver anotação' : '📝 Anotar'}</button>
+              <button type="button" class="btn-outline-action" style="padding: 2px 8px; font-size: 10px;" onclick="openQuestionTagModal([${jsAttrArg(item.id)}])" title="Marcar esta questão com uma tag para estudar depois junto com outras">🏷 Tag</button>
               <button class="btn-outline-action danger" style="padding: 2px 8px; font-size: 10px;" onclick="deleteQuizItem('${item.id}')" title="Remove somente esta questão do banco compartilhado com os Flashcards">
                 🗑️ Excluir este quiz
               </button>
@@ -42220,6 +42262,7 @@ function escapeHtmlText(str) {
       tools.innerHTML = `
         <button type="button" class="btn-outline-action" onclick="openDerivedQuestionModalFromCurrentFlashcard()" title="Pergunta com contexto: gera uma nova pergunta a partir desta explicação" aria-label="Pergunta com contexto"><span class="material-symbol-font" aria-hidden="true">auto_awesome</span><span class="mt-dock-tool-label">Pergunta com contexto</span></button>
         <button type="button" class="btn-outline-action" onclick="editCurrentCardNote()" title="Escrever uma anotação pessoal neste card" aria-label="Anotar"><span class="material-symbol-font" aria-hidden="true">edit_note</span><span class="mt-dock-tool-label">Anotar</span></button>
+        <button type="button" class="btn-outline-action" onclick="tagCurrentFlashcard()" title="Marcar este cartão com uma tag para estudar depois junto com outros" aria-label="Tag"><span class="material-symbol-font" aria-hidden="true">sell</span><span class="mt-dock-tool-label">Tag</span></button>
         <button type="button" class="btn-outline-action danger" onclick="confirmDeleteCurrentCard()" title="Remove esta pergunta do Quiz, Flashcards e filas de revisão" aria-label="Eliminar pergunta"><span class="material-symbol-font" aria-hidden="true">delete</span><span class="mt-dock-tool-label">Eliminar</span></button>`;
       mini.after(tools);
       const oldActions = document.querySelector('#flashcardDeck .study-review-actions');
