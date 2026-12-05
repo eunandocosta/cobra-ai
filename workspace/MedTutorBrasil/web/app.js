@@ -12662,7 +12662,7 @@ ${cleanText}
       let list = sharedQuestionsBank.filter(item => !(item?.reinforcementOf && originalIds.has(item.reinforcementOf)));
       // Grupo de aulas (tag ou Buscar com IA): junta aulas de várias disciplinas
       // e substitui os filtros de disciplina e de slide.
-      if (studyMaterialGroup) return list.filter(studyMaterialGroup.matches);
+      if (studyMaterialGroup) return orderStudyGroupQuestions(list.filter(studyMaterialGroup.matches), studyMaterialGroup);
       if (currentStudySubject) {
         list = list.filter(q => isSameCurriculumSubject(q.subject || q.disciplina, currentStudySubject));
       }
@@ -18152,6 +18152,55 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       };
     }
 
+    // Aula de cada questão dentro de um grupo (tag usada em várias matérias):
+    // serve para filtrar por matéria e para estudar em blocos, sem misturar.
+    function studyGroupBucketOf(question) {
+      const label = String(question?.slideName || question?.materialName || '').trim();
+      const key = normalizeStudyComparisonText(label) || '__sem_aula__';
+      return { key, label: label || 'Sem aula', subject: String(question?.subject || question?.disciplina || '').trim() };
+    }
+
+    function listStudyGroupBuckets(questions) {
+      const buckets = new Map();
+      questions.forEach(question => {
+        const bucket = studyGroupBucketOf(question);
+        const entry = buckets.get(bucket.key);
+        if (entry) entry.count += 1;
+        else buckets.set(bucket.key, { ...bucket, count: 1 });
+      });
+      return [...buckets.values()];
+    }
+
+    // Blocos por matéria, na ordem em que cada uma aparece; dentro do bloco a
+    // ordem original fica igual. Matérias desmarcadas no filtro saem do estudo.
+    function orderStudyGroupQuestions(questions, group) {
+      const only = group?.only instanceof Set && group.only.size ? group.only : null;
+      const order = new Map();
+      const kept = [];
+      questions.forEach(question => {
+        const { key } = studyGroupBucketOf(question);
+        if (only && !only.has(key)) return;
+        if (!order.has(key)) order.set(key, order.size);
+        kept.push(question);
+      });
+      if (order.size < 2) return kept;
+      return kept.map((question, index) => ({ question, index, block: order.get(studyGroupBucketOf(question).key) }))
+        .sort((a, b) => a.block - b.block || a.index - b.index)
+        .map(entry => entry.question);
+    }
+
+    function toggleStudyGroupBucket(key) {
+      if (!studyMaterialGroup) return;
+      if (!(studyMaterialGroup.only instanceof Set)) studyMaterialGroup.only = new Set();
+      if (key === '__todas__') studyMaterialGroup.only.clear();
+      else if (studyMaterialGroup.only.has(key)) studyMaterialGroup.only.delete(key);
+      else studyMaterialGroup.only.add(key);
+      currentCardIndex = 0;
+      quizCarouselIndex = 0;
+      renderSlideSelectors();
+      renderSharedStudyItems();
+    }
+
     function startStudyMaterialGroup({ kind, tagId = '', ids = [], label = '', silent = false, materialIdsForLabel = [], subjectsForLabel = [] }) {
       if (activeQuizSet?.kind === 'exam' && !quizExamState.finished) {
         appAlert('Termine ou abandone o simulado em andamento antes de estudar um grupo de aulas.', { title: 'Simulado em andamento' });
@@ -18341,6 +18390,19 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const scope = [group.materialIds.length ? `${group.materialIds.length} aula(s) de ${group.subjects.length} disciplina(s)` : '', group.questionCount ? `${group.questionCount} questão(ões) marcada(s)` : ''].filter(Boolean).join(' + ');
         html = `<span class="study-group-active">${pill}<span>${scope || 'Grupo'} · ${total} no estudo</span></span>
           <button type="button" class="btn-outline-action study-group-exit" onclick="clearStudyMaterialGroup()">Sair do grupo</button>`;
+        const originalIds = new Set(sharedQuestionsBank.map(item => item?.id).filter(Boolean));
+        const inGroup = sharedQuestionsBank.filter(item => !(item?.reinforcementOf && originalIds.has(item.reinforcementOf)) && group.matches(item));
+        const buckets = listStudyGroupBuckets(inGroup);
+        if (buckets.length > 1) {
+          const only = group.only instanceof Set ? group.only : new Set();
+          const manySubjects = new Set(buckets.map(bucket => bucket.subject)).size > 1;
+          const chip = (key, text, on) => `<button type="button" class="study-group-filter-chip${on ? ' is-on' : ''}" aria-pressed="${on}" onclick="toggleStudyGroupBucket(${escapeHtml(JSON.stringify(key))})">${text}</button>`;
+          html += `<div class="study-group-filter" role="group" aria-label="Filtrar por matéria">
+            <span class="mt-tag-bar-label">Matérias:</span>
+            ${chip('__todas__', `Todas · ${inGroup.length}`, !only.size)}
+            ${buckets.map(bucket => chip(bucket.key, `${manySubjects && bucket.subject ? `<small>${escapeHtml(bucket.subject)} ›</small> ` : ''}${escapeHtml(bucket.label)} · ${bucket.count}`, only.has(bucket.key))).join('')}
+          </div>`;
+        }
       } else {
         const chips = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]).map(tag => {
           const parts = [counts[tag.id] ? `${counts[tag.id]} aula(s)` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]} questão(ões)` : ''].filter(Boolean);
@@ -18367,6 +18429,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.startStudyMaterialGroup = startStudyMaterialGroup;
     window.clearStudyMaterialGroup = clearStudyMaterialGroup;
     window.toggleStudyTagGroup = toggleStudyTagGroup;
+    window.toggleStudyGroupBucket = toggleStudyGroupBucket;
     window.openStudyAiSearch = openStudyAiSearch;
     window.studyAiMaterialSelection = studyAiMaterialSelection;
     window.renderStudyGroupBars = renderStudyGroupBars;
