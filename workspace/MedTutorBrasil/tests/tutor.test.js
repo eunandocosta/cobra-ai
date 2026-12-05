@@ -1,0 +1,83 @@
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const tutor = require('../src/modules/tutor/tutor.service');
+
+console.log('🧪 Iniciando testes do chat tutor...');
+
+(async () => {
+  // Trechos de ~900 caracteres que não cortam no meio da frase.
+  const paragraph = 'A hemostasia primária forma o tampão plaquetário com adesão pelo fator de von Willebrand. ';
+  const chunks = tutor.chunkText(Array.from({ length: 40 }, (_, i) => `${paragraph}Parágrafo ${i + 1}.`).join('\n\n'));
+  assert(chunks.length > 2, 'aula longa vira vários trechos');
+  assert(chunks.every(chunk => chunk.text.length <= 1100), 'cada trecho fica perto de 900 caracteres');
+  assert.deepStrictEqual(chunks.slice(0, 2).map(chunk => chunk.id), ['t1', 't2'], 'trechos numerados t1, t2...');
+  console.log('  [PASS] Aula vira trechos curtos');
+
+  // Vetor guardado em int8 continua apontando para o mesmo lado.
+  const a = Array.from({ length: 768 }, (_, i) => Math.sin(i));
+  const b = Array.from({ length: 768 }, (_, i) => Math.sin(i) + 0.05 * Math.cos(i * 3));
+  const c = Array.from({ length: 768 }, (_, i) => Math.cos(i * 7));
+  const qa = tutor.dequantize(tutor.quantize(a));
+  assert(Math.abs(tutor.cosine(qa, a) - 1) < 0.01, 'quantizar quase não muda o vetor');
+  assert(tutor.cosine(tutor.dequantize(tutor.quantize(b)), qa) > tutor.cosine(tutor.dequantize(tutor.quantize(c)), qa), 'trecho parecido fica acima do diferente');
+  console.log('  [PASS] Vetores em int8 mantêm a ordem de semelhança');
+
+  // Indexar: texto curto é recusado; o resto vira vetores sem chamar a rede de verdade.
+  const fakeGenAI = { getGenerativeModel: () => ({ batchEmbedContents: async ({ requests }) => ({ embeddings: requests.map(() => ({ values: a })) }) }) };
+  await assert.rejects(() => tutor.indexMaterial({ text: 'curto' }, { genAI: fakeGenAI }), /texto suficiente/);
+  const indexed = await tutor.indexMaterial({ text: Array(20).fill(paragraph).join('\n\n') }, { genAI: fakeGenAI });
+  assert(indexed.chunks.length >= 1 && typeof indexed.chunks[0].vec === 'string', 'índice devolve trechos com vetor compacto');
+  console.log('  [PASS] Indexação da aula');
+
+  // Resposta: manda só os trechos recebidos e devolve os blocos.
+  let sentPrompt = '';
+  const reply = json => ({ result: { response: { text: () => JSON.stringify(json), usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 200 } } }, modelName: 'flash-lite' });
+  const generate = async (_g, _o, prompt) => { sentPrompt = prompt; return reply({ coberto: true, mecanismo: 'M', consequencia: 'C', no_paciente: 'P', para_nao_confundir: 'N', fontes: ['t2', 'x9'], teste_rapido: 'T?' }); };
+  const ans = await tutor.answer({ question: 'Por que o tampão vem antes?', trechos: [{ id: 't2', text: 'trecho dois' }, { id: 't5', text: 'trecho cinco' }] }, { genAI: {}, generate, search: async () => { throw new Error('não deveria buscar'); } });
+  assert(sentPrompt.includes('[t2] (aula) trecho dois') && sentPrompt.includes('[t5]'), 'prompt leva os trechos');
+  assert.deepStrictEqual(ans.fontes, ['t2'], 'fonte inventada (x9) é descartada');
+  assert.strictEqual(ans.teste_rapido, 'T?', 'termina com teste rápido');
+  assert.deepStrictEqual(ans.artigos, [], 'dentro da aula não há selo "além da aula"');
+  console.log('  [PASS] Resposta em blocos só com os trechos da aula');
+
+  // Fora da aula sem artigo: não inventa.
+  const none = await tutor.answer({ question: 'Pênfigo é tipo II?', trechos: [{ id: 't1', text: 'x' }], foraDaAula: true }, { genAI: {}, generate: async () => reply({ busca: 'pemphigus type II' }), search: async () => [] });
+  assert.strictEqual(none.semFonte, true, 'sem fonte, avisa em vez de inventar');
+  console.log('  [PASS] Fora da aula e sem artigo: avisa sem inventar');
+
+  // Fora da aula com artigo: cita com o selo.
+  let call = 0;
+  const article = { title: 'Pemphigus review', abstract: 'A'.repeat(300), authors: ['Smith J'], journal: 'J Derm', year: '2024', pmid: '123', url: 'https://pubmed.ncbi.nlm.nih.gov/123/' };
+  const withArticle = await tutor.answer({ question: 'Pênfigo é tipo II?', foraDaAula: true }, {
+    genAI: {},
+    generate: async () => (++call === 1 ? reply({ busca: 'pemphigus' }) : reply({ coberto: true, mecanismo: 'Anticorpos', consequencia: 'c', no_paciente: 'p', para_nao_confundir: '', fontes: ['a1'], teste_rapido: 't' })),
+    search: async () => [article]
+  });
+  assert.strictEqual(withArticle.artigos.length, 1, 'artigo usado aparece');
+  assert.strictEqual(withArticle.artigos[0].pmid, '123');
+  console.log('  [PASS] Fora da aula usa artigo com crédito');
+
+  // Teste rápido.
+  const checked = await tutor.checkQuickTest({ teste: 'O que vem primeiro?', resposta: 'a coagulação' }, { genAI: {}, generate: async () => reply({ acertou: false, retorno: 'r', para_lembrar: 'l', ponto_que_errou: 'ordem' }) });
+  assert.strictEqual(checked.acertou, false);
+  assert.strictEqual(checked.ponto_que_errou, 'ordem', 'erro vai para o caderno de erros');
+  console.log('  [PASS] Conferência do teste rápido');
+
+  // Front: rotas e painel ligados.
+  const root = path.join(__dirname, '..');
+  const app = fs.readFileSync(path.join(root, 'web', 'app.js'), 'utf8');
+  const server = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
+  assert(server.includes("app.use('/api/tutor'"), 'rotas do tutor registradas');
+  assert(/openQuestionDiscussion = function \(item\) \{ openTutorPanel\(item\); \}/.test(app), '"Perguntar ao tutor" abre o painel novo');
+  assert(app.includes('TUTOR_OUT_OF_LECTURE') || app.includes('0.62'), 'limiar para buscar fora da aula');
+  console.log('  [PASS] Painel ligado aos botões da questão');
+
+  // CSS do tutor fica fora de qualquer @media aberto por engano (senão some no celular).
+  const css = fs.readFileSync(path.join(root, 'web', 'design-system.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const before = css.slice(0, css.indexOf('.mt-tutor{'));
+  assert.strictEqual((before.match(/\{/g) || []).length, (before.match(/\}/g) || []).length, 'chaves do CSS fechadas antes do tutor');
+  console.log('  [PASS] Estilo do tutor vale no celular e no computador');
+
+  console.log('\n🎉 Testes do chat tutor concluídos!');
+})().catch(error => { console.error(error); process.exit(1); });
