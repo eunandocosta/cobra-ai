@@ -1003,6 +1003,12 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(
 .mt-tag-swatch{width:30px;height:30px;border-radius:50%;background:var(--tag);border:3px solid transparent;cursor:pointer;box-shadow:0 0 0 1px var(--mt-line)}
 .mt-tag-swatch.is-on{border-color:var(--mt-bg);box-shadow:0 0 0 2px var(--tag)}
 @media (max-width:600px){.mt-tag-window{width:100vw;border-radius:0}}
+.study-group-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 4px}
+.study-group-bar .study-group-search{margin-left:auto;padding:6px 12px;font-size:12px}
+.study-group-bar.is-active{padding:8px 10px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-brand-soft)}
+.study-group-active{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:var(--mt-ink)}
+.study-group-bar .study-group-exit{margin-left:auto;padding:6px 12px;font-size:12px}
+.has-study-group .study-nav-hierarchy,.has-study-group .study-filters-summary{opacity:.55}
 
 /* ===== Chat tutor =====
    Abre da questão ou do flashcard já sabendo o contexto. No celular é uma folha

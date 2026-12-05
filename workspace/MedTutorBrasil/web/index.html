@@ -30,7 +30,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261205-barra-quiz-v2">
+  <link rel="stylesheet" href="/design-system.css?v=20261205-barra-quiz-v3">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -2003,6 +2003,7 @@
           <label><input type="radio" name="aiMaterialDownloadFormat" value="pdf"><span>PDF</span></label>
           <label><input type="radio" name="aiMaterialDownloadFormat" value="md"><span>Markdown</span></label>
         </span>
+        <button class="btn-outline-action" id="btnAiMaterialStudy" type="button" onclick="studyAiMaterialSelection()" disabled title="Abrir quiz e flashcards só destas aulas">▶ Estudar marcadas (0)</button>
         <button class="btn-outline-action" id="btnAiMaterialTag" type="button" onclick="tagAiMaterialSelection()" disabled>🏷 Marcar com tag (0)</button>
         <button class="btn-outline-action" id="btnAiMaterialDownloadSelected" type="button" onclick="downloadAiMaterialReports('selected')" disabled>⬇ Baixar marcados (0)</button>
         <button class="btn-outline-action primary" id="btnAiMaterialDownloadAll" type="button" onclick="downloadAiMaterialReports('all')" disabled>⬇ Baixar todos (0)</button>
@@ -4379,13 +4380,13 @@
   <script defer src="/academic-report-renderer.js?v=20261129-erro-422-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
   <script defer src="/admin-image-repair.js?v=20261129-erro-422-v1"></script>
-  <script defer src="/topic-report-search.js?v=20261205-barra-quiz-v2"></script>
-  <script defer src="/material-tags.js?v=20261205-barra-quiz-v2"></script>
+  <script defer src="/topic-report-search.js?v=20261205-barra-quiz-v3"></script>
+  <script defer src="/material-tags.js?v=20261205-barra-quiz-v3"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261203-poda-dias-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261205-barra-quiz-v2"></script>
+  <script defer src="/app.min.js?v=20261205-barra-quiz-v3"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
