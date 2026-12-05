@@ -17372,7 +17372,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     let aiMaterialSearchLoadSequence = 0;
     let aiMaterialDownloadRunning = false;
 
-    async function openAiMaterialSearchModal(subjectName) {
+    async function openAiMaterialSearchModal(subjectName, { origin = 'disciplina' } = {}) {
       const subject = String(subjectName || '').trim();
       const modal = document.getElementById('aiMaterialSearchModal');
       const subjectEl = document.getElementById('aiMaterialSearchSubject');
@@ -17382,7 +17382,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!modal || !subject) return;
       const loadId = ++aiMaterialSearchLoadSequence;
       const isCurrentLoad = () => loadId === aiMaterialSearchLoadSequence;
-      aiMaterialSearchContext = { subject, materials: [], materialsLoaded: false, result: null, view: 'materia', reportStatus: {} };
+      aiMaterialSearchContext = { subject, origin, materials: [], materialsLoaded: false, result: null, view: 'materia', reportStatus: {}, items: [], expansions: [] };
+      // Aberta do quiz/flashcard, a busca gera questões; aberta da disciplina, baixa relatórios.
+      modal.classList.toggle('is-study-origin', origin === 'study');
       if (subjectEl) subjectEl.textContent = `Disciplina: ${subject}`;
       if (resultsEl) resultsEl.innerHTML = '';
       if (searchButton) searchButton.disabled = true;
@@ -17505,6 +17507,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const result = search.searchTopicList(items, materials, { expansions });
         const elapsed = (performance.now() - startedAt) / 1000;
         aiMaterialSearchContext.result = result;
+        aiMaterialSearchContext.items = items;
+        aiMaterialSearchContext.expansions = expansions;
         aiMaterialSearchContext.reportStatus = {};
         await Promise.all(result.materials.map(async item => {
           aiMaterialSearchContext.reportStatus[item.id] = (await loadStoredMaterialReport(subject, item)) ? 'pronto' : 'gerar';
@@ -17639,11 +17643,18 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const toGenerate = selected.filter(id => reportStatus[id] !== 'pronto').length;
       if (selectedButton) { selectedButton.disabled = aiMaterialDownloadRunning || !selected.length; selectedButton.textContent = `⬇ Baixar marcados (${selected.length})`; }
       if (allButton) { allButton.disabled = aiMaterialDownloadRunning || !total; allButton.textContent = `⬇ Baixar todos (${total})`; }
+      const generateButton = document.getElementById('btnAiMaterialGenerate');
+      if (generateButton) { generateButton.disabled = aiMaterialDownloadRunning || !selected.length; generateButton.textContent = `⚡ Gerar quiz e flashcards (${selected.length})`; }
       const studyButton = document.getElementById('btnAiMaterialStudy');
       if (studyButton) { studyButton.disabled = !selected.length; studyButton.textContent = `▶ Estudar marcadas (${selected.length})`; }
       const tagButton = document.getElementById('btnAiMaterialTag');
       if (tagButton) { tagButton.disabled = !selected.length; tagButton.textContent = `🏷 Marcar com tag (${selected.length})`; }
-      if (summaryEl) {
+      if (summaryEl && aiMaterialSearchContext.origin === 'study') {
+        const perMaterial = Number(document.getElementById('aiMaterialStudyCount')?.value) || 5;
+        summaryEl.textContent = !result ? '' : !selected.length
+          ? 'Marque as matérias para gerar quiz e flashcards dos temas encontrados.'
+          : `${selected.length} marcada(s) · ${selected.length * perMaterial} questões novas, só sobre os temas encontrados`;
+      } else if (summaryEl) {
         summaryEl.textContent = !result ? '' : !selected.length
           ? 'Marque as matérias que quer baixar.'
           : `${selected.length} marcada(s) · ${selected.length - toGenerate} relatório(s) pronto(s)${toGenerate ? `, ${toGenerate} será(ão) gerado(s), um por vez` : ''}`;
@@ -18094,10 +18105,20 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       };
     }
 
-    function startStudyMaterialGroup({ kind, tagId = '', ids = [], label = '', silent = false }) {
+    function startStudyMaterialGroup({ kind, tagId = '', ids = [], label = '', silent = false, materialIdsForLabel = [], subjectsForLabel = [] }) {
       if (activeQuizSet?.kind === 'exam' && !quizExamState.finished) {
         appAlert('Termine ou abandone o simulado em andamento antes de estudar um grupo de aulas.', { title: 'Simulado em andamento' });
         return false;
+      }
+      if (kind === 'questoes') {
+        const questionIds = new Set(ids.map(String));
+        if (!questionIds.size) return false;
+        if (activeQuizSet?.kind === 'topic') activeQuizSet = null;
+        studyMaterialGroup = { kind, tagId: '', label, hex: '', materialIds: [...new Set(materialIdsForLabel || [])], subjects: [...new Set(subjectsForLabel || [])], matches: question => questionIds.has(String(question?.id)) };
+        currentCardIndex = 0; quizCarouselIndex = 0;
+        renderSlideSelectors();
+        renderSharedStudyItems();
+        return true;
       }
       const all = getAllMaterialsForTags();
       let materialIds = ids.map(String);
@@ -18152,8 +18173,75 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     function openStudyAiSearch() {
       if (studyMaterialGroup) clearStudyMaterialGroup({ render: false });
       if (!currentStudySubject) { showToast('Escolha uma disciplina primeiro.'); return; }
-      openAiMaterialSearchModal(currentStudySubject);
+      openAiMaterialSearchModal(currentStudySubject, { origin: 'study' });
     }
+
+    // Gera quiz e flashcards só sobre os temas que a busca achou em cada aula
+    // marcada: manda à IA apenas os trechos desses temas (e os vizinhos), com
+    // a lista de temas como instrução. Uma aula por vez; no fim abre o estudo
+    // só com as questões novas.
+    async function generateAiMaterialStudy() {
+      const { subject, result, materials, items, expansions } = aiMaterialSearchContext;
+      if (!result || aiMaterialDownloadRunning) return;
+      const ids = [...getAiMaterialSelection()];
+      const picked = ids.map(id => result.materials.find(item => String(item.id) === id)).filter(Boolean);
+      if (!picked.length) { showToast('Marque as matérias para gerar o estudo.'); return; }
+      const count = Math.max(1, Math.min(20, Number(document.getElementById('aiMaterialStudyCount')?.value) || 5));
+      const confirmed = await appConfirm(`Gerar ${count} questões (quiz e flashcard) em cada uma das ${picked.length} aula(s), só sobre os temas encontrados nelas? Roda uma aula por vez e pode levar cerca de 1 minuto por aula.`, {
+        title: 'Gerar quiz e flashcards',
+        confirmLabel: `Gerar ${count * picked.length} questões`
+      });
+      if (!confirmed) return;
+      aiMaterialDownloadRunning = true;
+      setAiMaterialSearchFooter();
+      document.getElementById('aiMaterialSearchModal')?.classList.remove('active');
+      const before = new Set(sharedQuestionsBank.map(question => String(question.id)));
+      const failures = [];
+      const search = window.TopicReportSearch;
+      try {
+        for (let i = 0; i < picked.length; i += 1) {
+          const item = picked[i];
+          const material = materials.find(entry => String(entry.id) === String(item.id));
+          const fullText = String(material?.text || '');
+          if (fullText.trim().length < 30) { failures.push(`${item.name}: sem texto`); continue; }
+          const indexes = item.topics.map(hit => hit.index).filter(index => Number.isInteger(index));
+          const focus = search?.extractTopicPassages
+            ? search.extractTopicPassages(fullText, items, { expansions, topicIndexes: indexes })
+            : { text: '' };
+          const text = focus.text.length >= 300 ? focus.text : fullText.slice(0, 30000);
+          const labels = [...new Set(item.topics.map(hit => hit.fullTopic || hit.topic))];
+          const customInstructions = `Gere as questões e os flashcards somente sobre estes temas ou objetivos da prova: ${labels.join('; ')}. Distribua entre eles, use apenas o texto enviado (trechos da aula sobre esses temas) e não pergunte sobre outros assuntos.`;
+          showToast(`⚡ Gerando ${count} questões de "${item.name}" (${i + 1} de ${picked.length})…`);
+          try {
+            await generateUnifiedStudyForMaterial(material.name || item.name, subject, count, {
+              examStyle: 'bloom', difficulty: 'balanced', generationMode: 'sections', customInstructions
+            }, text);
+          } catch (error) {
+            failures.push(`${item.name}: ${String(error?.message || 'falha').slice(0, 80)}`);
+            console.warn('[Buscar com IA] Falha ao gerar estudo:', item.name, error);
+          }
+        }
+      } finally {
+        aiMaterialDownloadRunning = false;
+        setAiMaterialSearchFooter();
+      }
+      const created = sharedQuestionsBank.filter(question => !before.has(String(question.id)));
+      if (!created.length) {
+        appAlert(`Nenhuma questão nova foi criada.${failures.length ? ` ${failures.join(' · ')}` : ''}`, { title: 'Gerar quiz e flashcards' });
+        return;
+      }
+      startStudyMaterialGroup({
+        kind: 'questoes',
+        ids: created.map(question => question.id),
+        label: `Busca em ${subject}`,
+        materialIdsForLabel: picked.map(item => String(item.id)),
+        subjectsForLabel: [subject]
+      });
+      if (currentTab !== 'quizzes' && currentTab !== 'flashcards') navigateTab('study');
+      showToast(`✅ ${created.length} questão(ões) nova(s) de ${picked.length} aula(s).${failures.length ? ` Falhas: ${failures.length}.` : ''}`);
+    }
+    window.generateAiMaterialStudy = generateAiMaterialStudy;
+    window.setAiMaterialSearchFooter = setAiMaterialSearchFooter;
 
     function studyAiMaterialSelection() {
       const ids = typeof getAiMaterialSelection === 'function' ? [...getAiMaterialSelection()] : [];
