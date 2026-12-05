@@ -955,6 +955,7 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(
 .ai-search-group{display:flex;flex-direction:column;gap:6px}
 .ai-search-group-title{font-size:13px;font-weight:700;margin-top:6px}
 .ai-search-group-title span{font-weight:400;color:var(--mt-ink-2);font-size:12px;margin-left:6px}
+.ai-search-group-title small{display:block;font-weight:400;color:var(--mt-ink-2);font-size:11px;line-height:1.4;margin-top:2px}
 @media (max-width:600px){.ai-search-window{padding:16px;width:100vw;max-height:100dvh;border-radius:0}.ai-search-footer button{flex:1}}
 .ai-search-format{display:inline-flex;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);overflow:hidden}
 .ai-search-format label{cursor:pointer}

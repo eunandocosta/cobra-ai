@@ -30,7 +30,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261205-busca-travada-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261205-busca-objetivos-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -1983,11 +1983,11 @@
         </button>
       </div>
       <label for="aiMaterialSearchQuery" class="ai-search-label">
-        Quais temas você procura?
-        <textarea id="aiMaterialSearchQuery" maxlength="3000" placeholder="Um tema por linha. Ex.:&#10;- Hanseníase&#10;- Impetigo&#10;- Erisipela"></textarea>
+        Quais temas ou objetivos você procura?
+        <textarea id="aiMaterialSearchQuery" maxlength="12000" placeholder="Um tema ou objetivo por linha. Ex.:&#10;- Hanseníase&#10;- Impetigo&#10;• Compreender as funções das regiões Fab e Fc"></textarea>
       </label>
       <div class="ai-search-actions">
-        <span class="ai-search-note">Um tema por linha (ou separados por vírgula). A busca roda no seu aparelho; a IA só sugere sinônimos e siglas.</span>
+        <span class="ai-search-note">Um tema ou objetivo por linha. Pode colar o roteiro da prova com os títulos. A busca roda no seu aparelho; a IA só sugere sinônimos e conceitos.</span>
         <button class="btn-outline-action primary" id="btnAiMaterialSearch" type="button" onclick="searchAiMaterials()" disabled>🔎 Buscar</button>
       </div>
       <div id="aiMaterialSearchStatus" role="status" aria-live="polite" class="ai-search-status-line"></div>
@@ -4350,12 +4350,12 @@
   <script defer src="/academic-report-renderer.js?v=20261129-erro-422-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
   <script defer src="/admin-image-repair.js?v=20261129-erro-422-v1"></script>
-  <script defer src="/topic-report-search.js?v=20261205-busca-ia-v2"></script>
+  <script defer src="/topic-report-search.js?v=20261205-busca-objetivos-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261203-poda-dias-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261205-memoria-fase3-v4"></script>
+  <script defer src="/app.min.js?v=20261205-busca-objetivos-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {

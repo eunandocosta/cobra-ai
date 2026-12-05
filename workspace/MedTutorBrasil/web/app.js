@@ -2714,7 +2714,7 @@
       },
 
       // Recupera o conjunto autoritativo de materiais de uma disciplina diretamente do Firestore
-      async getAuthoritativeSubjectText(subjectName, { strict = false, onProgress = () => {} } = {}) {
+      async getAuthoritativeSubjectText(subjectName, { strict = false, partial = false, docTimeoutMs = 30000, onProgress = () => {} } = {}) {
         const uid = this.getUserId();
         const reportProgress = progress => { try { onProgress(progress); } catch (error) {} };
         const isBoilerplate = text => typeof text === 'string' && (
@@ -2795,7 +2795,14 @@
           const subjectSnapshots = [...subjectDocs.values()];
           let loadedCount = 0;
           reportProgress({ stage: 'content', current: 0, total: subjectSnapshots.length || 1, message: `Lendo texto integral e chunks de ${subjectSnapshots.length} documento(s)…` });
-          const loadedMaterials = await mapLimit(subjectSnapshots, 3, async doc => {
+          // Cada aula tem tempo limite e uma nova tentativa: uma leitura que não
+          // responde deixava a tela parada em "Lendo texto integral…" para sempre.
+          const withTimeout = (promise, label) => new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error(`${label} não respondeu em ${Math.round(docTimeoutMs / 1000)} s`)), docTimeoutMs);
+            promise.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
+          });
+          const failedMaterials = [];
+          const loadOne = async doc => {
             const data = doc.data() || {};
             if (!isSameCurriculumSubject(data.disciplina || data.subject, subjectName)) {
               loadedCount += 1;
@@ -2836,9 +2843,31 @@
             loadedCount += 1;
             reportProgress({ stage: 'content', current: loadedCount, total: subjectSnapshots.length || 1, message: `Texto carregado ${loadedCount}/${subjectSnapshots.length}: ${data.nome || doc.id}.` });
             return completeText ? { name: data.nome || doc.id, text: completeText, id: doc.id } : null;
+          };
+          const loadedMaterials = await mapLimit(subjectSnapshots, 3, async doc => {
+            const label = doc.data()?.nome || doc.id;
+            for (let attempt = 1; attempt <= 2; attempt += 1) {
+              try {
+                return await withTimeout(loadOne(doc), label);
+              } catch (loadError) {
+                if (attempt < 2) {
+                  reportProgress({ stage: 'content', current: loadedCount, total: subjectSnapshots.length || 1, message: `${label}: tentando de novo (${loadError.message || loadError})…` });
+                  continue;
+                }
+                if (!partial) throw loadError;
+                // Na busca, uma aula com problema não pode travar as outras.
+                failedMaterials.push({ id: doc.id, name: label, error: String(loadError.message || loadError).slice(0, 160) });
+                loadedCount += 1;
+                reportProgress({ stage: 'content', current: loadedCount, total: subjectSnapshots.length || 1, message: `Não foi possível ler ${label}; seguindo com as outras (${loadedCount}/${subjectSnapshots.length}).` });
+                return null;
+              }
+            }
+            return null;
           });
           materialsFound.push(...loadedMaterials.filter(Boolean));
-          cloudLoadComplete = true;
+          materialsFound.failed = failedMaterials;
+          // Só guarda no cache uma leitura completa.
+          cloudLoadComplete = failedMaterials.length === 0;
         } catch (error) {
           console.warn('[Firestore] Erro ao carregar materiais da disciplina:', error);
           if (strict) throw error;
@@ -2851,12 +2880,14 @@
           currentRevisionCache[subjectCacheKey] = { revision: remoteRevision, materials: materialsFound };
           await MedTutorLocalDB.set('materials', cacheKey, currentRevisionCache);
         }
-        if (materialsFound.length === 0) return { text: '', source: 'none', count: 0, materials: [] };
+        const failed = Array.isArray(materialsFound.failed) ? materialsFound.failed : [];
+        if (materialsFound.length === 0) return { text: '', source: 'none', count: 0, materials: [], failed };
         const combinedText = materialsFound.map(m => `--- INÍCIO DA AULA: ${m.name} ---\n\n${m.text}\n\n--- FIM DA AULA: ${m.name} ---`).join('\n\n');
         return {
           text: combinedText,
           source: 'firestore_subject',
           count: materialsFound.length,
+          failed,
           materials: materialsFound
         };
       },
@@ -17339,19 +17370,26 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       try {
         const result = await MedTutorFirebaseService.getAuthoritativeSubjectText(subject, {
           strict: true,
+          partial: true,
           onProgress: progress => {
-            if (isCurrentLoad() && statusEl && progress?.message) statusEl.textContent = `⏳ ${progress.message}`;
+            if (!isCurrentLoad() || !statusEl || !progress?.message) return;
+            const counter = progress.stage === 'content' && progress.total > 1 ? ` (${progress.current} de ${progress.total})` : '';
+            statusEl.textContent = `⏳ ${progress.message}${counter && !progress.message.includes(`${progress.current}/`) ? counter : ''}`;
           }
         });
         if (!isCurrentLoad()) return;
         if (result?.source === 'auth_required') throw new Error('Entre na conta que contém as matérias desta disciplina.');
         aiMaterialSearchContext.materials = Array.isArray(result?.materials) ? result.materials : [];
+        aiMaterialSearchContext.failedMaterials = Array.isArray(result?.failed) ? result.failed : [];
         aiMaterialSearchContext.materialsLoaded = true;
         if (subjectEl) subjectEl.textContent = `Disciplina: ${subject} · ${aiMaterialSearchContext.materials.length} matéria(s)`;
         if (statusEl) {
-          statusEl.textContent = aiMaterialSearchContext.materials.length
-            ? 'Cole os temas, um por linha (ou separados por vírgula), e toque em Buscar.'
-            : '⚠️ Nenhuma matéria com texto foi encontrada nesta disciplina.';
+          const failed = aiMaterialSearchContext.failedMaterials;
+          statusEl.textContent = !aiMaterialSearchContext.materials.length
+            ? `⚠️ Nenhuma matéria com texto foi carregada.${failed.length ? ` ${failed.length} não responderam; tente de novo.` : ''}`
+            : failed.length
+              ? `⚠️ ${failed.length} matéria(s) não carregaram (${failed.map(item => item.name).join(', ')}). A busca usa as outras ${aiMaterialSearchContext.materials.length}.`
+              : 'Cole os temas ou objetivos, um por linha, e toque em Buscar.';
         }
         if (searchButton) searchButton.disabled = !aiMaterialSearchContext.materials.length;
       } catch (error) {
@@ -17371,9 +17409,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       document.getElementById('aiMaterialSearchModal')?.classList.remove('active');
     }
 
-    async function fetchAiMaterialSearchExpansion(subject, topics) {
+    async function fetchAiMaterialSearchExpansion(subject, topics, timeoutMs = 20000) {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
       try {
         const response = await fetch('/api/relatorios/consulta/temas', {
           method: 'POST',
@@ -17425,18 +17463,22 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (statusEl) statusEl.textContent = '⚠️ O módulo de busca não carregou. Recarregue a página.';
         return;
       }
-      const topics = search.parseTopicList(document.getElementById('aiMaterialSearchQuery')?.value || '');
+      const items = search.parseTopicItems(document.getElementById('aiMaterialSearchQuery')?.value || '');
+      const topics = items.map(item => item.label);
       if (!topics.length) {
         if (statusEl) statusEl.textContent = '⚠️ Escreva pelo menos um tema (um por linha).';
         return;
       }
       if (searchButton) { searchButton.disabled = true; searchButton.textContent = '⏳ Buscando…'; }
-      if (statusEl) statusEl.textContent = `⏳ Procurando sinônimos e siglas de ${topics.length} tema(s)…`;
+      const objectives = topics.filter(topic => search.isObjective(topic)).length;
+      if (statusEl) statusEl.textContent = objectives
+        ? `⏳ A IA está separando os conceitos de ${objectives} objetivo(s)${topics.length > objectives ? ` e os sinônimos de ${topics.length - objectives} tema(s)` : ''}…`
+        : `⏳ Procurando sinônimos e siglas de ${topics.length} tema(s)…`;
       try {
-        const expansions = await fetchAiMaterialSearchExpansion(subject, topics);
+        const expansions = await fetchAiMaterialSearchExpansion(subject, items, objectives ? 60000 : 20000);
         if (statusEl) statusEl.textContent = `⏳ Procurando em ${materials.length} matéria(s)…`;
         const startedAt = performance.now();
-        const result = search.searchTopicList(topics, materials, { expansions });
+        const result = search.searchTopicList(items, materials, { expansions });
         const elapsed = (performance.now() - startedAt) / 1000;
         aiMaterialSearchContext.result = result;
         aiMaterialSearchContext.reportStatus = {};
@@ -17471,7 +17513,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!resultsEl || !result) return;
       const previous = preserveSelection && resultsEl.querySelector('input[data-ai-material]') ? getAiMaterialSelection() : null;
       const isChecked = item => previous ? previous.has(String(item.id)) : item.hasMain;
-      const chip = hit => `<span class="ai-search-chip${hit.strength === 'principal' ? '' : ' is-minor'}" title="${hit.mentions} menção(ões) em ${hit.passages} trecho(s)${hit.inTitle ? ', no título' : ''}">${escapeHtml(hit.topic)} · ${hit.strength}</span>`;
+      const chip = hit => `<span class="ai-search-chip${hit.strength === 'principal' ? '' : ' is-minor'}" title="${escapeHtml(hit.kind === 'objetivo' ? `${hit.fullTopic} — ${hit.passages} trecho(s) com os conceitos` : `${hit.mentions} menção(ões) em ${hit.passages} trecho(s)${hit.inTitle ? ', no título' : ''}`)}">${escapeHtml(hit.topic)} · ${hit.strength}</span>`;
       const status = item => reportStatus[item.id] === 'pronto'
         ? '<span class="ai-search-status is-ready">Relatório pronto</span>'
         : '<span class="ai-search-status is-pending">Será gerado</span>';
@@ -17485,10 +17527,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           </span>
         </label>`;
       const missingHtml = result.missing.length
-        ? `<div class="ai-search-missing">⚠️ Não encontrados: ${result.missing.map(topic => {
-            const terms = (result.topics.find(entry => entry.topic === topic)?.terms || []).filter(term => term !== topic);
-            return `<b title="${escapeHtml(terms.length ? `Também procuramos: ${terms.join(', ')}` : '')}">${escapeHtml(topic)}</b>`;
-          }).join(', ')}.</div>`
+        ? `<div class="ai-search-missing">⚠️ Não encontrados (${result.missing.length}): ${result.topics.filter(entry => !entry.materials.length).map(entry => {
+            const terms = (entry.terms || []).filter(term => term !== entry.topic);
+            const hint = entry.kind === 'objetivo'
+              ? `${entry.fullTopic}${terms.length ? ` — conceitos procurados: ${terms.join(', ')}` : ''}`
+              : (terms.length ? `Também procuramos: ${terms.join(', ')}` : '');
+            return `<b title="${escapeHtml(hint)}">${escapeHtml(entry.topic)}</b>`;
+          }).join(' · ')}.</div>`
         : '';
       let listHtml = '';
       if (!result.materials.length) {
@@ -17497,7 +17542,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const byId = new Map(result.materials.map(item => [String(item.id), item]));
         listHtml = result.topics.filter(entry => entry.materials.length).map(entry => `
           <div class="ai-search-group">
-            <div class="ai-search-group-title">${escapeHtml(entry.topic)} <span>${entry.materials.length} matéria(s)</span></div>
+            <div class="ai-search-group-title">${escapeHtml(entry.topic)} <span>${entry.materials.length} matéria(s)</span>${entry.kind === 'objetivo' && !entry.fullTopic.startsWith(entry.topic.replace(/…$/, '')) ? `<small>${escapeHtml(entry.fullTopic)}</small>` : ''}</div>
             ${entry.materials.map(ref => {
               const item = byId.get(String(ref.id));
               // Uma matéria em vários temas aparece em todos; as repetições
@@ -17506,7 +17551,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             }).join('')}
           </div>`).join('');
       } else {
-        listHtml = result.materials.map(materialRow).join('');
+        // map passa (item, índice, lista): sem o embrulho, o índice virava o tema da etiqueta ("1 · undefined").
+        listHtml = result.materials.map(item => materialRow(item)).join('');
       }
       const minorCount = result.materials.filter(item => !item.hasMain).length;
       resultsEl.innerHTML = `
