@@ -272,7 +272,9 @@
   // "principal" (a aula é sobre isso) ou "citada" (aparece de passagem).
   // ---------------------------------------------------------------------
 
-  const MAX_TOPICS = 40;
+  const MAX_TOPICS = 60;
+  const MAX_TOPIC_CHARS = 300;
+  const OBJECTIVE_MIN_WORDS = 6;
 
   // Sinônimos que também são palavras comuns do português e casariam com
   // qualquer aula: "tinha" (tinea) é o verbo ter; "lepra" fica, "sarna" fica.
@@ -288,18 +290,106 @@
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
-  /** "- Hanseníase\n• Impetigo, Erisipela; 3) Melanoma" → ['Hanseníase', 'Impetigo', 'Erisipela', 'Melanoma'] */
-  function parseTopicList(value) {
+  // "*Título*" (negrito) não é marcador; "* item" e "- item" são.
+  const BULLET = /^\s*(?:[•·▪◦>]|[-–—*](?=\s))\s*/;
+  const NUMBERED = /^\s*\d{1,3}\s*[.)-]\s*/;
+
+  /**
+   * Lista colada → itens { label, section }. Se o texto tem marcadores (•, -),
+   * as linhas sem marcador são títulos de seção ("2. HIV e AIDS"): não viram
+   * item, mas dão contexto aos objetivos abaixo delas.
+   */
+  function parseTopicItems(value) {
     const seen = new Set();
-    const topics = [];
-    String(value || '').split(/[\n;,]+/).forEach(line => {
-      const label = line.replace(/^\s*(?:[-–—•*·>]+|\d{1,3}\s*[.)-])\s*/, '').replace(/\s+/g, ' ').trim().replace(/[.:]+$/, '');
+    const items = [];
+    const lines = String(value || '').replace(/\s[•·]\s/g, '\n• ').split(/\n/);
+    const structured = lines.filter(line => BULLET.test(line) && line.replace(BULLET, '').trim()).length >= 2
+      && lines.some(line => line.trim() && !BULLET.test(line));
+    let section = '';
+    const add = raw => {
+      const label = String(raw || '').replace(BULLET, '').replace(NUMBERED, '').replace(/\s+/g, ' ').trim().replace(/[.:;]+$/, '');
       const key = normalizeText(label);
       if (key.length < 3 || seen.has(key)) return;
       seen.add(key);
-      topics.push(label.slice(0, 80));
+      items.push({ label: label.slice(0, MAX_TOPIC_CHARS), section });
+    };
+    lines.forEach(line => {
+      if (!line.trim()) return;
+      if (structured && !BULLET.test(line)) {
+        section = line.replace(NUMBERED, '').replace(/[*_#]+/g, '').replace(/\s+/g, ' ').trim().replace(/[.:;]+$/, '').slice(0, 120);
+        return;
+      }
+      // Ponto e vírgula separa itens. A vírgula só separa listas de nomes
+      // curtos ("Impetigo, Erisipela"); num objetivo ("Diferenciar afinidade,
+      // avidez e neutralização") ela faz parte da frase.
+      line.split(';').forEach(part => {
+        const pieces = part.split(',');
+        const nameList = pieces.length > 1 && !startsWithObjectiveVerb(part)
+          && pieces.every(piece => wordCount(piece) <= 3);
+        if (nameList) pieces.forEach(add);
+        else add(part);
+      });
     });
-    return topics.slice(0, MAX_TOPICS);
+    return items.slice(0, MAX_TOPICS);
+  }
+
+  function parseTopicList(value) {
+    return parseTopicItems(value).map(item => item.label);
+  }
+
+  function wordCount(value) {
+    return normalizeText(value).split(' ').filter(Boolean).length;
+  }
+
+  function startsWithObjectiveVerb(label) {
+    const first = normalizeText(String(label || '').replace(BULLET, '').replace(NUMBERED, '')).split(' ')[0] || '';
+    return OBJECTIVE_VERBS.has(first);
+  }
+
+  /** Frase longa ou iniciada por verbo ("Revisar...") é objetivo, não nome de doença. */
+  function isObjective(label) {
+    return wordCount(label) >= OBJECTIVE_MIN_WORDS || (startsWithObjectiveVerb(label) && wordCount(label) >= 3);
+  }
+
+  // Verbos e palavras de enunciado de objetivo que não ajudam a achar a aula.
+  const OBJECTIVE_VERBS = new Set((
+    'relacionar desenvolver compreender conhecer estudar revisar diferenciar identificar descrever reconhecer entender explicar ' +
+    'analisar discutir caracterizar correlacionar interpretar aplicar avaliar definir citar listar classificar comparar abordar'
+  ).split(/\s+/));
+  const OBJECTIVE_STOP = new Set([...OBJECTIVE_VERBS, ...(
+    'especialmente envolvendo envolvidos envolvidas considerando proporcionados proporcionadas dependente diferentes estudados ' +
+    'estudadas todas todos dinamica importante ' +
+    'capacidade principais principal importancia funcoes funcao etapas etapa basicos basicas gerais geral aspectos diferentes ' +
+    'mecanismo mecanismos relacao processo processos papel tipos forma formas modo atraves durante partir sobre entre suas seus ' +
+    'integracao conhecimentos direcionamento prova'
+  ).split(/\s+/)]);
+
+  /** Siglas e nomes próprios: HIV, HPV, FcRn, NS1, Fab, Fc (não a 1ª palavra da frase). */
+  function properTokens(label) {
+    const tokens = stripAccents(label).split(/[^A-Za-z0-9]+/).filter(Boolean);
+    return [...new Set(tokens.filter((token, index) => {
+      const caps = (token.match(/[A-Z0-9]/g) || []).length;
+      if (token.length < 2 || token.length > 6 || !/^[A-Z]/.test(token)) return false;
+      return caps >= 2 || (index > 0 && token.length <= 4);
+    }))];
+  }
+
+  /**
+   * Sem a IA, o objetivo vira conceitos: siglas/nomes próprios (pelo menos um
+   * deles precisa aparecer) e palavras de conteúdo. As siglas do título da
+   * seção ("2. HIV e AIDS") entram como contexto obrigatório.
+   */
+  function fallbackObjectiveConcepts(label, section = '') {
+    const own = properTokens(label);
+    const fromSection = own.length ? [] : properTokens(section).filter(token => (token.match(/[A-Z0-9]/g) || []).length >= 2);
+    const acronyms = [...own, ...fromSection];
+    const acronymKeys = new Set(acronyms.map(token => token.toLowerCase()));
+    const words = [...new Set(normalizeText(label).split(' ')
+      .filter(word => word.length >= 5 && !STOP_WORDS.has(word) && !OBJECTIVE_STOP.has(word) && !acronymKeys.has(word)))];
+    return [
+      ...acronyms.map(token => ({ label: token, terms: [], must: true })),
+      ...words.map(word => ({ label: word, terms: [] }))
+    ];
   }
 
   /** Um termo vira um padrão: sigla (maiúsculas, no texto original) ou expressão normalizada. */
@@ -307,34 +397,96 @@
     const raw = String(rawTerm || '').replace(/\s+/g, ' ').trim();
     if (!raw) return null;
     const compact = stripAccents(raw);
-    if (/^[A-Z][A-Z0-9]{1,6}$/.test(compact)) {
+    // Sigla (HIV, NS1, FcRn) ou nome curto de molécula (Fab, Fc): compara
+    // com maiúsculas no texto original, para "Fc" não casar com "fc" qualquer.
+    if (/^[A-Z][A-Z0-9]{1,6}$/.test(compact) || /^[A-Z][A-Za-z0-9]{1,2}$/.test(compact) ||
+        (/^[A-Z][A-Za-z0-9]{1,5}$/.test(compact) && (compact.match(/[A-Z0-9]/g) || []).length >= 2)) {
       return { kind: 'acronym', display: raw, regex: new RegExp(`(?<![A-Za-zÀ-ÿ0-9])${escapeRegex(raw)}(?![A-Za-zÀ-ÿ0-9])`, 'g') };
     }
     const key = normalizeText(raw);
     if (key.length < 4) return null;
     const words = key.split(' ');
     if (fromAi && words.length === 1 && (COMMON_WORDS.has(key) || VAGUE_ALONE.has(key))) return null;
-    // Plural simples (s/es) no fim da expressão.
-    return { kind: 'phrase', display: raw, regex: new RegExp(`(?:^| )${escapeRegex(key)}(?:e?s)?(?= |$)`, 'g') };
+    // Plural simples (s/es) e o par singular/plural da última palavra
+    // ("regiões" ↔ "região", "virais" ↔ "viral").
+    const forms = new Set([key]);
+    const last = words[words.length - 1];
+    const head = words.slice(0, -1).join(' ');
+    const swap = (from, to) => { if (last.endsWith(from) && last.length > from.length + 2) forms.add(`${head ? `${head} ` : ''}${last.slice(0, -from.length)}${to}`); };
+    swap('oes', 'ao'); swap('aes', 'ao'); swap('ao', 'oes'); swap('ais', 'al'); swap('al', 'ais'); swap('eis', 'el'); swap('el', 'eis');
+    const alternatives = [...forms].map(escapeRegex).join('|');
+    return { kind: 'phrase', display: raw, regex: new RegExp(`(?:^| )(?:${alternatives})(?:e?s)?(?= |$)`, 'g') };
   }
 
-  function buildTopicMatchers(topics, expansions = []) {
-    const byLabel = new Map((Array.isArray(expansions) ? expansions : [])
-      .map(item => [normalizeText(item?.label), Array.isArray(item?.terms) ? item.terms : []]));
-    return topics.map(label => {
-      const own = topicTermMatcher(label);
-      const extra = (byLabel.get(normalizeText(label)) || []).map(term => topicTermMatcher(term, { fromAi: true }));
-      const matchers = [];
-      const keys = new Set();
-      [own, ...extra].forEach(matcher => {
-        if (!matcher) return;
-        const key = `${matcher.kind}:${matcher.regex.source}`;
-        if (keys.has(key)) return;
-        keys.add(key);
-        matchers.push(matcher);
-      });
-      return { label, matchers, terms: matchers.map(matcher => matcher.display) };
+  function uniqueMatchers(list) {
+    const matchers = [];
+    const keys = new Set();
+    list.forEach(matcher => {
+      if (!matcher) return;
+      const key = `${matcher.kind}:${matcher.regex.source}`;
+      if (keys.has(key)) return;
+      keys.add(key);
+      matchers.push(matcher);
     });
+    return matchers;
+  }
+
+  function shortTitle(label, words = 7) {
+    const parts = String(label || '').split(/\s+/);
+    return parts.length > words ? `${parts.slice(0, words).join(' ')}…` : String(label || '');
+  }
+
+  function buildTopicMatchers(topics, expansions = [], sections = []) {
+    const items = Array.isArray(expansions) ? expansions : [];
+    const byLabel = new Map(items.map(item => [normalizeText(item?.label), item]));
+    const byIndex = new Map(items.filter(item => Number.isInteger(item?.index)).map(item => [item.index, item]));
+    return topics.map((label, position) => {
+      // A IA devolve o número do item; o rótulo serve de reserva.
+      const expansion = byIndex.get(position + 1) || byLabel.get(normalizeText(label)) || null;
+      if (isObjective(label)) {
+        const aiConcepts = (Array.isArray(expansion?.concepts) ? expansion.concepts : [])
+          .map(concept => ({ label: concept.label, must: false, matchers: uniqueMatchers([concept.label, ...(concept.terms || [])].map(term => topicTermMatcher(term, { fromAi: true }))) }))
+          .filter(concept => concept.matchers.length);
+        const fromAi = aiConcepts.length > 0;
+        const concepts = fromAi ? aiConcepts : fallbackObjectiveConcepts(label, sections[position] || '')
+          .map(concept => ({ ...concept, matchers: uniqueMatchers([topicTermMatcher(concept.label)]) }))
+          .filter(concept => concept.matchers.length);
+        const count = concepts.length;
+        // Com a IA, 2 conceitos no mesmo trecho bastam; sem ela, as palavras
+        // soltas são mais vagas e pedimos ~40% delas juntas.
+        const required = !count ? 0 : fromAi ? Math.min(2, count) : count <= 2 ? count : Math.min(4, Math.max(2, Math.ceil(count * 0.4)));
+        return {
+          kind: 'objetivo',
+          label,
+          title: String(expansion?.title || '').trim() || shortTitle(label),
+          concepts,
+          required,
+          matchers: concepts.flatMap(concept => concept.matchers),
+          terms: concepts.map(concept => concept.label)
+        };
+      }
+      const extra = (Array.isArray(expansion?.terms) ? expansion.terms : []).map(term => topicTermMatcher(term, { fromAi: true }));
+      const matchers = uniqueMatchers([topicTermMatcher(label), ...extra]);
+      return { kind: 'tema', label, title: label, matchers, terms: matchers.map(matcher => matcher.display) };
+    });
+  }
+
+  /** Objetivo: um trecho conta quando reúne os conceitos pedidos (e todas as siglas). */
+  function matchObjective(topic, prepared, titleRaw, titleNormalized) {
+    const titleHits = topic.concepts.map(concept => countMatches(concept.matchers, titleRaw, titleNormalized) > 0);
+    let strong = 0;
+    let best = 0;
+    prepared.forEach(passage => {
+      const hits = topic.concepts.map((concept, index) => titleHits[index] || countMatches(concept.matchers, passage.raw, passage.normalized) > 0);
+      const covered = hits.filter(Boolean).length;
+      best = Math.max(best, covered);
+      // Basta uma das siglas (E1, E6, E7... raramente aparecem todas juntas).
+      const musts = topic.concepts.map((concept, index) => concept.must ? index : -1).filter(index => index >= 0);
+      const mustOk = !musts.length || musts.some(index => hits[index]);
+      if (mustOk && covered >= topic.required) strong += 1;
+    });
+    const inTitle = titleHits.some(Boolean);
+    return { strong, best, inTitle };
   }
 
   function countMatches(matchers, rawText, normalized) {
@@ -353,8 +505,9 @@
    * sinônimos (`expansions`, uma chamada barata) só ampliam os termos.
    */
   function searchTopicList(topicsOrText, materials = [], { expansions = [] } = {}) {
-    const topics = Array.isArray(topicsOrText) ? topicsOrText.filter(Boolean) : parseTopicList(topicsOrText);
-    const topicMatchers = buildTopicMatchers(topics, expansions);
+    const items = (Array.isArray(topicsOrText) ? topicsOrText : parseTopicItems(topicsOrText))
+      .filter(Boolean).map(item => typeof item === 'string' ? { label: item, section: '' } : item);
+    const topicMatchers = buildTopicMatchers(items.map(item => item.label), expansions, items.map(item => item.section || ''));
     const list = (Array.isArray(materials) ? materials : []).filter(material => String(material?.text || '').trim());
     const results = list.map(material => {
       const passages = splitPassages(material.text);
@@ -363,6 +516,12 @@
       const titleNormalized = ` ${normalizeText(titleRaw)} `;
       const hits = topicMatchers.map((topic, index) => {
         if (!topic.matchers.length) return null;
+        if (topic.kind === 'objetivo') {
+          const found = matchObjective(topic, prepared, titleRaw, titleNormalized);
+          if (!found.strong) return null;
+          const main = found.strong >= 3 || (found.inTitle && found.strong >= 1);
+          return { topic: topic.title, fullTopic: topic.label, kind: 'objetivo', index, strength: main ? 'principal' : 'citada', mentions: found.strong, passages: found.strong, inTitle: found.inTitle };
+        }
         const inTitle = countMatches(topic.matchers, titleRaw, titleNormalized) > 0;
         let mentions = 0;
         let passagesWith = 0;
@@ -391,7 +550,7 @@
         // Principal: está no título da matéria, tem seção própria ou a aula volta
         // ao tema muitas vezes. Citada: aparece de passagem (diagnóstico diferencial etc.).
         const main = inTitle || mentions >= 6 || (inHeading && mentions >= 2);
-        return { topic: topic.label, index, strength: main ? 'principal' : 'citada', mentions, passages: passagesWith, inTitle, inHeading };
+        return { topic: topic.title, fullTopic: topic.label, kind: 'tema', index, strength: main ? 'principal' : 'citada', mentions, passages: passagesWith, inTitle, inHeading };
       }).filter(Boolean);
       const mainCount = hits.filter(hit => hit.strength === 'principal').length;
       return {
@@ -405,7 +564,9 @@
       .sort((a, b) => (b.score - a.score) || a.name.localeCompare(b.name, 'pt-BR'));
 
     const byTopic = topicMatchers.map((topic, index) => ({
-      topic: topic.label,
+      topic: topic.title,
+      fullTopic: topic.label,
+      kind: topic.kind,
       terms: topic.terms,
       materials: results.filter(item => item.topics.some(hit => hit.index === index))
         .map(item => ({ id: item.id, name: item.name, strength: item.topics.find(hit => hit.index === index).strength }))
@@ -419,7 +580,7 @@
   }
 
   return {
-    MAX_TOTAL_CHARS, MAX_TOPICS, normalizeText, stemWord, buildConcepts, splitPassages, rankMaterials,
-    parseTopicList, topicTermMatcher, searchTopicList
+    MAX_TOTAL_CHARS, MAX_TOPICS, MAX_TOPIC_CHARS, normalizeText, stemWord, buildConcepts, splitPassages, rankMaterials,
+    parseTopicItems, parseTopicList, isObjective, fallbackObjectiveConcepts, topicTermMatcher, searchTopicList
   };
 });

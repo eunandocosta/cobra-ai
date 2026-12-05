@@ -1,0 +1,43 @@
+*Direcionamento para prova de Mecanismos de agressão e defesa*
+
+1. Anticorpos: estrutura e função
+•	Revisar a estrutura molecular das imunoglobulinas, regiões constantes, variáveis e hipervariáveis.
+•	Compreender as funções das regiões Fab e Fc.
+•	Diferenciar reconhecimento antigênico, afinidade, avidez e neutralização.
+•	Estudar os receptores FcγR e FcRn e suas funções biológicas.
+2. HIV e AIDS
+•	Conhecer a estrutura viral e as funções das principais proteínas do HIV.
+•	Compreender os mecanismos de reconhecimento, entrada e tropismo celular.
+•	Revisar todas as etapas do ciclo replicativo e as funções das enzimas virais.
+•	Relacionar os mecanismos de ação dos antirretrovirais às etapas da replicação.
+•	Compreender a dinâmica da infecção, os reservatórios virais e o comprometimento imunológico sanguíneo e tecidual.
+3. Transmissão e patogênese viral
+•	Diferenciar acessibilidade, suscetibilidade, permissividade e tropismo celular.
+•	Compreender os mecanismos de disseminação viral e a importância das barreiras anatômicas.
+•	Diferenciar infecção localizada, sistêmica e viremia.
+•	Estudar os mecanismos de evasão imunológica e apresentação antigênica.
+•	Relacionar a replicação viral e a resposta imunológica aos mecanismos de lesão tecidual.
+4. Papilomavírus humano (HPV)
+•	Revisar a estrutura, o genoma e o ciclo replicativo do HPV.
+•	Compreender as funções das proteínas E1, E2, E6, E7, L1 e L2.
+•	Estudar os mecanismos moleculares de controle do ciclo celular, especialmente envolvendo p53, pRb, p21 e E2F.
+•	Diferenciar os graus das neoplasias intraepiteliais cervicais e as lesões invasivas.
+•	Compreender os mecanismos de proteção proporcionados pela vacinação.
+5. Arboviroses – Dengue, Zika e Febre Amarela
+•	Revisar a estrutura, a organização genômica e a replicação dos flavivírus.
+•	Compreender os mecanismos imunológicos envolvidos nas infecções primárias e secundárias.
+•	Estudar o fenômeno de facilitação dependente de anticorpos (ADE).
+•	Relacionar as alterações vasculares, hepáticas, hematológicas e inflamatórias às manifestações clínicas.
+•	Compreender as funções da proteína NS1 e a importância do glicocálix endotelial.
+•	Revisar os métodos de diagnóstico molecular, antigênico e sorológico, considerando suas limitações.
+6. Processo inflamatório
+•	Revisar as etapas do recrutamento leucocitário.
+•	Conhecer as funções das selectinas, integrinas, quimiocinas e moléculas de adesão.
+•	Compreender os mecanismos de alteração da permeabilidade vascular.
+•	Estudar a inflamação estéril, o inflamassoma NLRP3, a caspase-1 e a via NF-κB.
+•	Relacionar as citocinas inflamatórias à resposta de fase aguda.
+7. Integração dos conhecimentos
+•	Comparar a estrutura e os mecanismos replicativos dos diferentes vírus estudados.
+•	Relacionar a imunidade humoral e celular aos mecanismos de proteção e de lesão.
+•	Desenvolver a capacidade de interpretar resultados laboratoriais, achados clínicos e experimentos científicos.
+•	Diferenciar associação, evidência experimental e relação de causalidade.

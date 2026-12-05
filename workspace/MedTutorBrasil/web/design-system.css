@@ -955,6 +955,7 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(
 .ai-search-group{display:flex;flex-direction:column;gap:6px}
 .ai-search-group-title{font-size:13px;font-weight:700;margin-top:6px}
 .ai-search-group-title span{font-weight:400;color:var(--mt-ink-2);font-size:12px;margin-left:6px}
+.ai-search-group-title small{display:block;font-weight:400;color:var(--mt-ink-2);font-size:11px;line-height:1.4;margin-top:2px}
 @media (max-width:600px){.ai-search-window{padding:16px;width:100vw;max-height:100dvh;border-radius:0}.ai-search-footer button{flex:1}}
 .ai-search-format{display:inline-flex;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);overflow:hidden}
 .ai-search-format label{cursor:pointer}
@@ -962,6 +963,41 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(
 .ai-search-format span{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;font-size:12px;color:var(--mt-ink-2)}
 .ai-search-format input:checked+span{background:var(--mt-brand-soft);color:var(--mt-brand);font-weight:700}
 .ai-search-format input:focus-visible+span{outline:2px solid var(--mt-focus);outline-offset:-2px}
+
+/* ===== Tags das aulas =====
+   Nome curto + cor escolhida pelo aluno. A cor vem em --tag. */
+.mt-tag-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px}
+.mt-tag-bar:empty{display:none}
+.mt-tag-bar-label{font-size:12px;color:var(--mt-ink-2);margin-right:2px}
+.mt-tag-chips{display:flex;flex-wrap:wrap;gap:6px}
+.mt-tag-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:var(--mt-radius-pill);border:1.5px solid color-mix(in srgb,var(--tag) 45%,transparent);background:transparent;color:var(--mt-ink);font-size:12px;font-weight:600;cursor:pointer}
+.mt-tag-chip i{width:10px;height:10px;border-radius:50%;background:var(--tag);flex:none}
+.mt-tag-chip.is-on{background:var(--tag);border-color:var(--tag);color:var(--mt-on-deep)}
+.mt-tag-chip.is-on i{background:var(--mt-on-deep)}
+.mt-tag-chip.is-some{background:color-mix(in srgb,var(--tag) 18%,transparent)}
+.mt-tag-chip:focus-visible,.mt-tag-swatch:focus-visible{outline:2px solid var(--mt-focus);outline-offset:2px}
+.mt-tag-pills{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:middle}
+.mt-tag-pills:empty{display:none}
+.mt-tag-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:5px}
+.mt-tag-add{display:inline-flex;align-items:center;min-height:24px;padding:0 10px;border-radius:var(--mt-radius-pill);border:1px dashed var(--mt-line);background:transparent;color:var(--mt-ink-2);font-size:11px;font-weight:700;cursor:pointer}
+.mt-tag-add:hover{border-color:var(--mt-brand);color:var(--mt-brand)}
+.mt-tag-add:focus-visible{outline:2px solid var(--mt-focus);outline-offset:2px}
+.mt-tag-pill{display:inline-flex;align-items:center;font-size:10.5px;font-weight:700;line-height:1;padding:3px 8px;border-radius:var(--mt-radius-pill);background:var(--tag);color:var(--mt-on-deep);white-space:nowrap}
+.mt-tag-panel{border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface,var(--bg-surface));padding:12px;margin:0 0 14px;display:flex;flex-direction:column;gap:8px}
+.mt-tag-panel-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.mt-tag-panel-head .mt-tag-panel-actions{margin-left:auto;display:flex;gap:6px}
+.mt-tag-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--mt-line)}
+.mt-tag-row-main{flex:1;min-width:180px;display:flex;flex-direction:column;gap:2px;font-size:13px}
+.mt-tag-row-main small{color:var(--mt-ink-2);font-size:11px}
+.mt-tag-empty{font-size:12px;color:var(--mt-ink-2)}
+.mt-tag-window{width:min(480px,94vw);display:flex;flex-direction:column;gap:10px;padding:20px}
+.mt-tag-section-title{font-size:12px;font-weight:700;color:var(--mt-ink-2);margin-top:4px}
+.mt-tag-new{display:flex;align-items:center;gap:8px}
+.mt-tag-new input{flex:1;min-height:40px;padding:0 12px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-bg);color:var(--mt-ink);font-size:14px}
+.mt-tag-swatches{display:flex;flex-wrap:wrap;gap:8px}
+.mt-tag-swatch{width:30px;height:30px;border-radius:50%;background:var(--tag);border:3px solid transparent;cursor:pointer;box-shadow:0 0 0 1px var(--mt-line)}
+.mt-tag-swatch.is-on{border-color:var(--mt-bg);box-shadow:0 0 0 2px var(--tag)}
+@media (max-width:600px){.mt-tag-window{width:100vw;border-radius:0}}
 
 /* ===== Chat tutor =====
    Abre da questão ou do flashcard já sabendo o contexto. No celular é uma folha
