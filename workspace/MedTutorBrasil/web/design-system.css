@@ -776,7 +776,12 @@ body.startup-data-syncing .startup-sync-pill .loader-spinner {
 
 /* ===== Voltar e Próximo sempre à vista ===== */
 /* Quiz: a navegação de cima fica presa no topo enquanto se lê a questão e o feedback; a de baixo sai. */
-#quizDeck .quiz-carousel-nav-top{position:sticky;top:0;z-index:14;margin:0;padding:8px 0;background:var(--mt-bg);box-shadow:0 -28px 0 0 var(--mt-bg)}
+#quizDeck .quiz-carousel-nav-top{position:sticky;top:0;z-index:14;margin:0;padding:8px 0;background:var(--mt-bg)}
+/* O fundo extra acima (que esconde o texto rolando por trás) só vale com a barra presa no topo;
+   sem isso ele cobria a barra "Modo de Estudo" logo acima. */
+#quizDeck .quiz-carousel-nav-top.is-stuck{box-shadow:0 -28px 0 0 var(--mt-bg)}
+/* Menu lateral acima do conteúdo, para os nomes dos ícones (menu recolhido) não ficarem por baixo da navegação presa. */
+.app-root .sidebar{z-index:30}
 #quizDeck .quiz-carousel-nav-bottom{display:none}
 .quiz-carousel-nav .btn-outline-action{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 /* Flashcard: Voltar e Próximo nas pontas da barra fixa; ferramentas do card numa linha discreta abaixo. */

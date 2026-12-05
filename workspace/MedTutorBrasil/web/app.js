@@ -21735,6 +21735,29 @@ Retorne EXCLUSIVAMENTE um JSON:
     var quizCarouselIndex = 0;
     var quizCarouselSignature = '';
     var quizCarouselTouchStart = null;
+    // A navegação de cima fica presa no topo ao rolar; marca .is-stuck só enquanto está presa,
+    // para o fundo extra acima dela não cobrir a barra "Modo de Estudo" quando a tela está no início.
+    function updateQuizNavStuck() {
+      const nav = document.querySelector('#quizDeck .quiz-carousel-nav-top');
+      if (!nav) return;
+      const deck = nav.parentElement;
+      const offset = nav.getBoundingClientRect().top - deck.getBoundingClientRect().top;
+      const naturalOffset = parseFloat(getComputedStyle(deck).paddingTop) || 0;
+      nav.classList.toggle('is-stuck', offset > naturalOffset + 1);
+    }
+    var quizNavStuckFrame = 0;
+    function bindQuizNavStuckWatcher() {
+      if (!window.__quizNavStuckBound) {
+        window.__quizNavStuckBound = true;
+        const schedule = () => {
+          if (quizNavStuckFrame) return;
+          quizNavStuckFrame = requestAnimationFrame(() => { quizNavStuckFrame = 0; updateQuizNavStuck(); });
+        };
+        document.addEventListener('scroll', schedule, { capture: true, passive: true });
+        window.addEventListener('resize', schedule, { passive: true });
+      }
+      updateQuizNavStuck();
+    }
     function setupQuizCarousel(deck, list) {
       const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
       deck.classList.toggle('quiz-carousel', boxes.length > 1);
@@ -21755,6 +21778,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         </div>`;
       deck.insertAdjacentHTML('afterbegin', nav('top'));
       deck.insertAdjacentHTML('beforeend', nav('bottom'));
+      bindQuizNavStuckWatcher();
       if (!deck.dataset.quizCarouselBound) {
         deck.dataset.quizCarouselBound = 'true';
         deck.addEventListener('touchstart', event => {

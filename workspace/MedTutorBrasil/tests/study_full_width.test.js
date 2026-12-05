@@ -23,3 +23,17 @@ for (const ch of css.replace(/\/\*[\s\S]*?\*\//g, '')) {
 assert.strictEqual(depth, 0, 'toda chave aberta em design-system.css deve ser fechada (senão as regras seguintes só valem dentro da última @media)');
 console.log('  [PASS] Chaves do CSS balanceadas');
 console.log('✅ Largura total no Estudar OK');
+
+// A navegação presa do quiz não cobre a barra "Modo de Estudo" nem os nomes do menu lateral.
+{
+  const navRule = css.match(/#quizDeck \.quiz-carousel-nav-top\{[^}]*\}/)[0];
+  assert(!navRule.includes('box-shadow'), 'fundo extra acima da navegação só quando presa (senão cobre a barra Modo de Estudo)');
+  assert(css.includes('#quizDeck .quiz-carousel-nav-top.is-stuck{box-shadow'), 'fundo extra só com .is-stuck');
+  const sidebarZ = Number(css.match(/\.app-root \.sidebar\{z-index:(\d+)\}/)[1]);
+  const navZ = Number(navRule.match(/z-index:(\d+)/)[1]);
+  const dockZ = Number(css.match(/\.mt-answer-dock\{[^}]*z-index:(\d+)/)[1]);
+  assert(sidebarZ > navZ && sidebarZ > dockZ, 'menu lateral acima da navegação presa e da barra de resposta');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  assert(app.includes("nav.classList.toggle('is-stuck'"), 'app marca a navegação presa');
+  console.log('  [PASS] Navegação presa não cobre a barra Modo de Estudo nem o menu');
+}
