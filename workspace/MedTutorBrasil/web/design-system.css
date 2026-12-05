@@ -968,6 +968,11 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(
 .ai-search-format span{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;font-size:12px;color:var(--mt-ink-2)}
 .ai-search-format input:checked+span{background:var(--mt-brand-soft);color:var(--mt-brand);font-weight:700}
 .ai-search-format input:focus-visible+span{outline:2px solid var(--mt-focus);outline-offset:-2px}
+.ai-search-study-only{display:none!important}
+.is-study-origin .ai-search-study-only{display:inline-flex!important}
+.is-study-origin .ai-search-report-only,.is-study-origin .ai-search-status{display:none!important}
+.ai-search-count{align-items:center;gap:6px;font-size:12px;color:var(--mt-ink-2)}
+.ai-search-count select{min-height:36px;padding:0 8px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-bg);color:var(--mt-ink)}
 
 /* ===== Tags das aulas =====
    Nome curto + cor escolhida pelo aluno. A cor vem em --tag. */

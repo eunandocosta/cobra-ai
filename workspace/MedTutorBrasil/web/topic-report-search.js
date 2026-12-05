@@ -579,8 +579,47 @@
     };
   }
 
+  /**
+   * Trechos da aula que tratam dos temas pedidos (com o trecho vizinho de
+   * cada lado, para não cortar a explicação). Serve para gerar quiz e
+   * flashcards só sobre o que a busca achou, sem mandar a aula inteira.
+   */
+  function extractTopicPassages(text, topicsOrText, { expansions = [], topicIndexes = null, maxChars = 30000, neighbors = 1 } = {}) {
+    const items = (Array.isArray(topicsOrText) ? topicsOrText : parseTopicItems(topicsOrText))
+      .filter(Boolean).map(item => typeof item === 'string' ? { label: item, section: '' } : item);
+    const wanted = topicIndexes ? new Set(topicIndexes) : null;
+    const topics = buildTopicMatchers(items.map(item => item.label), expansions, items.map(item => item.section || ''))
+      .filter((topic, index) => (!wanted || wanted.has(index)) && topic.matchers.length);
+    const passages = splitPassages(text);
+    if (!topics.length || !passages.length) return { text: '', passages: 0, total: passages.length };
+    const keep = new Set();
+    passages.forEach((passage, index) => {
+      const prepared = { raw: passage.text, normalized: ` ${normalizeText(passage.text)} ` };
+      const hit = topics.some(topic => {
+        if (topic.kind !== 'objetivo') return countMatches(topic.matchers, prepared.raw, prepared.normalized) > 0;
+        return matchObjective(topic, [prepared], '', ' ').strong > 0;
+      });
+      if (!hit) return;
+      for (let offset = -neighbors; offset <= neighbors; offset += 1) {
+        if (index + offset >= 0 && index + offset < passages.length) keep.add(index + offset);
+      }
+    });
+    const chosen = [...keep].sort((a, b) => a - b);
+    let out = '';
+    let used = 0;
+    let previous = -2;
+    for (const index of chosen) {
+      const piece = passages[index].text;
+      if (out.length + piece.length + 8 > maxChars) break;
+      out += (out ? (index === previous + 1 ? '\n\n' : '\n\n[…]\n\n') : '') + piece;
+      previous = index;
+      used += 1;
+    }
+    return { text: out, passages: used, total: passages.length };
+  }
+
   return {
     MAX_TOTAL_CHARS, MAX_TOPICS, MAX_TOPIC_CHARS, normalizeText, stemWord, buildConcepts, splitPassages, rankMaterials,
-    parseTopicItems, parseTopicList, isObjective, fallbackObjectiveConcepts, topicTermMatcher, searchTopicList
+    parseTopicItems, parseTopicList, isObjective, fallbackObjectiveConcepts, topicTermMatcher, searchTopicList, extractTopicPassages
   };
 });
