@@ -11194,7 +11194,23 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
     let studyProcessingStartedAt = 0;
     let studyProcessingTimer = null;
 
+    // Geração em várias aulas seguidas (Buscar com IA): a janela de progresso
+    // fica aberta entre uma aula e outra e mostra "Aula i de n". Antes ela
+    // fechava ao fim da 1ª aula e parecia que só 5 questões tinham sido feitas.
+    var studyGenerationBatch = null;
+
     function setStudyGenerationProgress(state = {}) {
+      const batch = studyGenerationBatch;
+      if (batch && !state.batchDone) {
+        const prefix = `Aula ${batch.current} de ${batch.total}`;
+        state = state.done
+          ? { title: `${prefix} concluída`, detail: batch.next ? `Próxima: ${batch.next}` : 'Finalizando…', current: batch.current, total: batch.total }
+          : { ...state, title: `${prefix} · ${state.title || 'Gerando questões'}`, detail: `${batch.name ? `${batch.name} — ` : ''}${state.detail || ''}` };
+        if (!state.actions || !state.actions.length) {
+          state.actions = [{ label: batch.stopRequested ? 'Parando depois desta aula…' : 'Parar depois desta aula', onClick: () => { batch.stopRequested = true; setStudyGenerationProgress({ ...state, actions: [] }); showToast('⏹️ Para depois da aula atual; o que já foi gerado fica salvo.'); } }];
+        }
+      }
+      if (state.batchDone) state = { ...state, done: true };
       let overlay = document.getElementById('studyGenerationOverlay');
       if (state.done) {
         if (overlay) overlay.remove();
@@ -18198,9 +18214,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const before = new Set(sharedQuestionsBank.map(question => String(question.id)));
       const failures = [];
       const search = window.TopicReportSearch;
+      studyGenerationBatch = { current: 0, total: picked.length, name: '', next: '', stopRequested: false };
       try {
         for (let i = 0; i < picked.length; i += 1) {
+          if (studyGenerationBatch.stopRequested) break;
           const item = picked[i];
+          Object.assign(studyGenerationBatch, { current: i + 1, name: item.name, next: picked[i + 1]?.name || '' });
+          setStudyGenerationProgress({ title: 'Separando os trechos dos temas', current: 0, total: 1 });
           const material = materials.find(entry => String(entry.id) === String(item.id));
           const fullText = String(material?.text || '');
           if (fullText.trim().length < 30) { failures.push(`${item.name}: sem texto`); continue; }
@@ -18211,7 +18231,6 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           const text = focus.text.length >= 300 ? focus.text : fullText.slice(0, 30000);
           const labels = [...new Set(item.topics.map(hit => hit.fullTopic || hit.topic))];
           const customInstructions = `Gere as questões e os flashcards somente sobre estes temas ou objetivos da prova: ${labels.join('; ')}. Distribua entre eles, use apenas o texto enviado (trechos da aula sobre esses temas) e não pergunte sobre outros assuntos.`;
-          showToast(`⚡ Gerando ${count} questões de "${item.name}" (${i + 1} de ${picked.length})…`);
           try {
             await generateUnifiedStudyForMaterial(material.name || item.name, subject, count, {
               examStyle: 'bloom', difficulty: 'balanced', generationMode: 'sections', customInstructions
@@ -18222,10 +18241,20 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           }
         }
       } finally {
+        const stopped = studyGenerationBatch?.stopRequested;
+        studyGenerationBatch = null;
+        setStudyGenerationProgress({ batchDone: true });
         aiMaterialDownloadRunning = false;
         setAiMaterialSearchFooter();
+        if (stopped) failures.push('parado por você');
       }
       const created = sharedQuestionsBank.filter(question => !before.has(String(question.id)));
+      const perMaterial = new Map();
+      created.forEach(question => {
+        const key = normalizeStudyComparisonText(question.slideName || question.materialName || '');
+        perMaterial.set(key, (perMaterial.get(key) || 0) + 1);
+      });
+      const short = picked.filter(item => (perMaterial.get(normalizeStudyComparisonText(item.name)) || 0) < count).length;
       if (!created.length) {
         appAlert(`Nenhuma questão nova foi criada.${failures.length ? ` ${failures.join(' · ')}` : ''}`, { title: 'Gerar quiz e flashcards' });
         return;
@@ -18238,7 +18267,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         subjectsForLabel: [subject]
       });
       if (currentTab !== 'quizzes' && currentTab !== 'flashcards') navigateTab('study');
-      showToast(`✅ ${created.length} questão(ões) nova(s) de ${picked.length} aula(s).${failures.length ? ` Falhas: ${failures.length}.` : ''}`);
+      appAlert(`${created.length} de ${count * picked.length} questões criadas em ${picked.length} aula(s).${short ? ` Em ${short} aula(s) saíram menos que ${count}: a IA descarta questões sem apoio no texto ou repetidas.` : ''}${failures.length ? ` Não geradas: ${failures.join(' · ')}.` : ''} O estudo abriu só com as questões novas.`, { title: 'Quiz e flashcards gerados' });
     }
     window.generateAiMaterialStudy = generateAiMaterialStudy;
     window.setAiMaterialSearchFooter = setAiMaterialSearchFooter;
