@@ -86,6 +86,9 @@ const index = fs.readFileSync(path.join(root, 'web/index.html'), 'utf8');
 assert.equal((app.match(/openAiMaterialSearchModal\('\$\{escapedName\}'\)/g) || []).length, 2, 'botão nas duas versões do card da disciplina');
 assert.ok(index.includes('id="aiMaterialSearchModal"') && index.includes("downloadAiMaterialReports('all')") && index.includes("downloadAiMaterialReports('selected')"));
 assert.ok(app.includes('AcademicReportAgent.generateReport({ materialId: item.id'), 'relatórios que faltam usam o mesmo gerador do relatório por matéria');
+// Na vista "Por tema", repetições da mesma matéria têm caixa travada (cinza) que segue a marcação da primeira.
+assert.ok(!app.includes('is-repeat') && app.includes('function syncAiMaterialDuplicates(changed = null)') && app.includes('Já marcada em ${owner.dataset.aiGroup'), 'matéria repetida mostra a caixa travada');
+assert.ok(fs.readFileSync(path.join(root, 'web/design-system.css'), 'utf8').includes('.ai-search-item.is-locked'));
 // Formatos: Word e Markdown saem em .zip (ou arquivo único); PDF abre um só documento para "Salvar como PDF".
 ['word', 'pdf', 'md'].forEach(value => assert.ok(index.includes(`name="aiMaterialDownloadFormat" value="${value}"`), `formato ${value}`));
 assert.ok(app.includes("report.markdown.trim() || htmlReportToMarkdown(report.html)"), 'Markdown usa o texto salvo do relatório e converte o HTML só se faltar');
