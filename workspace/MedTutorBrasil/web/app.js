@@ -17539,7 +17539,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           <span class="ai-search-item-body">
             <span class="ai-search-item-head"><strong>${escapeHtml(item.name)}</strong>${status(item)}</span>
             <span class="ai-search-chips">${ref ? chip(item.topics.find(hit => hit.topic === group) || { ...ref, topic: group, mentions: 0, passages: 0 }) : item.topics.map(chip).join('')}</span>
-            <span class="mt-tag-pills" data-material-tags="${escapeHtml(String(item.id))}">${typeof renderMaterialTagPillsHtml === 'function' ? renderMaterialTagPillsHtml(item.id) : ''}</span>
+            <span class="mt-tag-line"><span class="mt-tag-pills" data-material-tags="${escapeHtml(String(item.id))}">${typeof renderMaterialTagPillsHtml === 'function' ? renderMaterialTagPillsHtml(item.id) : ''}</span><button type="button" class="mt-tag-add" onclick="event.preventDefault();event.stopPropagation();openMaterialTagModal(['${escapeHtml(String(item.id)).replace(/'/g, '&#39;')}'])" title="Pôr ou tirar tags desta aula">+ Tag</button></span>
             <span class="ai-search-lock-note" hidden></span>
           </span>
         </label>`;
@@ -17919,7 +17919,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             <div class="mt-tag-row">
               <div class="mt-tag-row-main"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.subject || 'Sem disciplina')}</small></div>
               <span class="mt-tag-pills" data-material-tags="${escapeHtml(String(item.id))}">${renderMaterialTagPillsHtml(item.id)}</span>
-              <button type="button" class="btn-outline-action" style="padding:4px 10px;font-size:11px;" onclick="openMaterialTagModal(['${safeId}'])">🏷</button>
+              <button type="button" class="btn-outline-action" style="padding:4px 10px;font-size:11px;" onclick="openMaterialTagModal(['${safeId}'])">+ Tag</button>
               <button type="button" class="btn-outline-action primary" style="padding:4px 10px;font-size:11px;" onclick="openMaterialFromTag('${safeId}')">Estudar</button>
             </div>`;
           }).join('') : '<div class="mt-tag-empty">Nenhuma aula com esta tag.</div>'}
@@ -32056,7 +32056,7 @@ ${rawText}`;
                   🗂️ Card
                 </button>
                 <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="openMaterialTagModal(['${safeMatId}'])" title="Marcar esta aula com uma tag (nome e cor que você escolhe)">
-                  🏷 Tag
+                  + Tag
                 </button>
                 <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openChangeMaterialDisciplineModal('${safeName}', '${safeSubj}')" title="Mover este slide para outra disciplina da grade">
                   🔄 Mover

@@ -978,6 +978,10 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(
 .mt-tag-chip:focus-visible,.mt-tag-swatch:focus-visible{outline:2px solid var(--mt-focus);outline-offset:2px}
 .mt-tag-pills{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:middle}
 .mt-tag-pills:empty{display:none}
+.mt-tag-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:5px}
+.mt-tag-add{display:inline-flex;align-items:center;min-height:24px;padding:0 10px;border-radius:var(--mt-radius-pill);border:1px dashed var(--mt-line);background:transparent;color:var(--mt-ink-2);font-size:11px;font-weight:700;cursor:pointer}
+.mt-tag-add:hover{border-color:var(--mt-brand);color:var(--mt-brand)}
+.mt-tag-add:focus-visible{outline:2px solid var(--mt-focus);outline-offset:2px}
 .mt-tag-pill{display:inline-flex;align-items:center;font-size:10.5px;font-weight:700;line-height:1;padding:3px 8px;border-radius:var(--mt-radius-pill);background:var(--tag);color:var(--mt-on-deep);white-space:nowrap}
 .mt-tag-panel{border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface,var(--bg-surface));padding:12px;margin:0 0 14px;display:flex;flex-direction:column;gap:8px}
 .mt-tag-panel-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}

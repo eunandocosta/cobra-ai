@@ -79,3 +79,5 @@ assert(app.includes("openMaterialTagModal(['${safeMatId}'])"), 'botão de tag no
 assert(app.includes('data-material-tags="${escapeHtml(String(item.id))}"'), 'tags nas linhas do Buscar com IA');
 
 console.log('material_tags.test.js OK');
+assert(app.includes('class="mt-tag-add"') && app.includes('event.preventDefault();event.stopPropagation();openMaterialTagModal('), '+ Tag em cada matéria do Buscar com IA, sem marcar/desmarcar a caixa');
+console.log('material_tags + Tag OK');
