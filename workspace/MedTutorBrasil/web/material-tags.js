@@ -36,9 +36,13 @@
     return (PALETTE.find(color => color.id === colorId) || PALETTE[PALETTE.length - 1]).hex;
   }
 
+  // assign: aula → tags; qassign: questão/cartão → tags (marcação de questões soltas).
+  const FIELDS = ['assign', 'qassign'];
+
   function normalizeState(raw) {
     const catalog = {};
     const assign = {};
+    const qassign = {};
     Object.entries(raw?.catalog || {}).forEach(([id, tag]) => {
       const name = cleanName(tag?.name);
       if (!id || !name) return;
@@ -49,11 +53,13 @@
         ...(tag?.deleted ? { deleted: true } : {})
       };
     });
-    Object.entries(raw?.assign || {}).forEach(([materialId, ids]) => {
-      const list = [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter(id => catalog[id]);
-      if (materialId && list.length) assign[materialId] = list;
+    [[raw?.assign, assign], [raw?.qassign, qassign]].forEach(([source, target]) => {
+      Object.entries(source || {}).forEach(([itemId, ids]) => {
+        const list = [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter(id => catalog[id]);
+        if (itemId && list.length) target[itemId] = list;
+      });
     });
-    return { catalog, assign };
+    return { catalog, assign, qassign };
   }
 
   function activeTags(state) {
@@ -77,14 +83,14 @@
     if (existing && !existing[1].deleted) return { state, tagId: existing[0], patch: { catalog: {} } };
     const tagId = existing ? existing[0] : (makeId ? makeId() : `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
     const tag = { name: clean, color: PALETTE_IDS.has(color) ? color : 'azul', createdAt: existing?.[1]?.createdAt || now };
-    const next = { catalog: { ...state.catalog, [tagId]: tag }, assign: state.assign };
+    const next = { ...state, catalog: { ...state.catalog, [tagId]: tag } };
     return { state: next, tagId, patch: { catalog: { [tagId]: tag } } };
   }
 
-  /** Liga (on=true) ou desliga a tag nas aulas. Devolve { state, patch } com só o que mudou. */
-  function setTagOnMaterials(state, tagId, materialIds, on) {
-    if (!state.catalog[tagId]) return { state, patch: { assign: {} } };
-    const assign = { ...state.assign };
+  /** Liga (on=true) ou desliga a tag nas aulas (field 'assign') ou questões ('qassign'). Devolve { state, patch } com só o que mudou. */
+  function setTagOnItems(state, tagId, materialIds, on, field = 'assign') {
+    if (!state.catalog[tagId]) return { state, patch: { [field]: {} } };
+    const assign = { ...(state[field] || {}) };
     const patch = {};
     [...new Set((materialIds || []).map(String).filter(Boolean))].forEach(materialId => {
       const current = assign[materialId] || [];
@@ -95,30 +101,37 @@
       else delete assign[materialId];
       patch[materialId] = next;
     });
-    return { state: { catalog: state.catalog, assign }, patch: { assign: patch } };
+    return { state: { ...state, [field]: assign }, patch: { [field]: patch } };
+  }
+
+  function setTagOnMaterials(state, tagId, materialIds, on) {
+    return setTagOnItems(state, tagId, materialIds, on, 'assign');
   }
 
   function deleteTag(state, tagId) {
     if (!state.catalog[tagId]) return { state, patch: {} };
     const tag = { ...state.catalog[tagId], deleted: true };
-    const cleared = setTagOnMaterials(state, tagId, Object.keys(state.assign), false);
-    return {
-      state: { catalog: { ...state.catalog, [tagId]: tag }, assign: cleared.state.assign },
-      patch: { catalog: { [tagId]: tag }, assign: cleared.patch.assign }
-    };
+    let next = state;
+    const patch = { catalog: { [tagId]: tag } };
+    FIELDS.forEach(field => {
+      const cleared = setTagOnItems(next, tagId, Object.keys(next[field] || {}), false, field);
+      next = cleared.state;
+      patch[field] = cleared.patch[field];
+    });
+    return { state: { ...next, catalog: { ...state.catalog, [tagId]: tag } }, patch };
   }
 
-  function tagsOf(state, materialId) {
-    return (state.assign[String(materialId)] || [])
+  function tagsOf(state, materialId, field = 'assign') {
+    return ((state[field] || {})[String(materialId)] || [])
       .map(id => (state.catalog[id] && !state.catalog[id].deleted ? { id, ...state.catalog[id], hex: colorHex(state.catalog[id].color) } : null))
       .filter(Boolean);
   }
 
   /** Quantas aulas (que ainda existem) têm cada tag. */
-  function countByTag(state, existingIds = null) {
+  function countByTag(state, existingIds = null, field = 'assign') {
     const exists = existingIds ? new Set([...existingIds].map(String)) : null;
     const counts = {};
-    Object.entries(state.assign).forEach(([materialId, ids]) => {
+    Object.entries(state[field] || {}).forEach(([materialId, ids]) => {
       if (exists && !exists.has(materialId)) return;
       ids.forEach(id => { counts[id] = (counts[id] || 0) + 1; });
     });
@@ -126,9 +139,9 @@
   }
 
   /** Para a janela de marcar: 'on' (todas têm), 'some' (algumas), 'off'. */
-  function selectionState(state, tagId, materialIds) {
+  function selectionState(state, tagId, materialIds, field = 'assign') {
     const ids = (materialIds || []).map(String);
-    const withTag = ids.filter(id => (state.assign[id] || []).includes(tagId)).length;
+    const withTag = ids.filter(id => ((state[field] || {})[id] || []).includes(tagId)).length;
     return !withTag ? 'off' : withTag === ids.length ? 'on' : 'some';
   }
 
@@ -140,6 +153,6 @@
 
   return {
     MAX_NAME, PALETTE, cleanName, nameKey, colorHex, normalizeState, activeTags, createTag,
-    setTagOnMaterials, deleteTag, tagsOf, countByTag, selectionState, searchTags
+    setTagOnMaterials, setTagOnItems, deleteTag, tagsOf, countByTag, selectionState, searchTags
   };
 });
