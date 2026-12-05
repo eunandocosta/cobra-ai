@@ -4396,6 +4396,49 @@
         });
       }
     });
+
+    // Aba aberta há horas continua rodando o JavaScript antigo mesmo depois do
+    // deploy. Ao voltar para a aba (e a cada 10 min), compara a versão do
+    // app.min.js desta página com a do index.html no servidor; se mudou, mostra
+    // "Atualizar" (um toque recarrega, sem limpar cache nem perder login).
+    (function watchAppVersion() {
+      var current = (document.querySelector('script[src*="/app.min.js?v="]') || {}).src || '';
+      current = (current.match(/app\.min\.js\?v=([^&"']+)/) || [])[1] || '';
+      if (!current || !window.fetch) return;
+      var lastCheck = 0;
+      var shown = false;
+      function showBanner() {
+        if (shown) return;
+        shown = true;
+        var bar = document.createElement('div');
+        bar.id = 'appUpdateBanner';
+        bar.setAttribute('role', 'status');
+        bar.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:3000;display:flex;gap:12px;align-items:center;padding:10px 12px 10px 16px;border-radius:14px;background:var(--mt-deep,#0B1320);color:var(--mt-on-deep,#E5ECF3);font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:calc(100vw - 24px)';
+        bar.innerHTML = '<span>Há uma versão nova do MedTutor.</span><button type="button" style="border:0;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;background:var(--mt-brand,#2563C9);color:var(--mt-on-brand,#fff)">Atualizar</button>';
+        bar.querySelector('button').addEventListener('click', function () { window.location.reload(); });
+        document.body.appendChild(bar);
+      }
+      function check() {
+        var now = Date.now();
+        if (shown || now - lastCheck < 60000) return;
+        lastCheck = now;
+        fetch('/index.html', { cache: 'no-store', credentials: 'same-origin' })
+          .then(function (response) { return response.ok ? response.text() : ''; })
+          .then(function (html) {
+            var latest = (html.match(/app\.min\.js\?v=([^&"']+)/) || [])[1] || '';
+            if (latest && latest !== current) {
+              showBanner();
+              if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+                navigator.serviceWorker.getRegistration().then(function (reg) { if (reg) reg.update(); }).catch(function () {});
+              }
+            }
+          })
+          .catch(function () {});
+      }
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(); });
+      window.addEventListener('focus', check);
+      setInterval(check, 10 * 60 * 1000);
+    })();
   </script>
 </body>
 </html>
