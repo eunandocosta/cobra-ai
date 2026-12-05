@@ -181,6 +181,53 @@
     }
 
     // Repositório IndexedDB Local (Garantia de 100% Anti-F5 mesmo sem rede ou credenciais)
+    // Aulas guardadas no aparelho: o mesmo texto da aula fica em até quatro
+    // campos (markdownText, material_md, conteudo_md, text). Na memória é uma
+    // cópia só, mas o IndexedDB grava e devolve cada campo separado, então a
+    // leitura no início do app chegava a ocupar 2,5x a memória do texto. Grava
+    // uma cópia e, ao ler, devolve o mesmo texto aos outros campos.
+    const MEDTUTOR_MATERIAL_TEXT_FIELDS = ['markdownText', 'material_md', 'conteudo_md', 'text'];
+    const MEDTUTOR_MATERIAL_TEXT_ALIAS_KEY = '__mtTextAliases';
+
+    function packMaterialTextAliases(list) {
+      if (!Array.isArray(list)) return list;
+      let changed = false;
+      const packed = list.map(item => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+        const proto = Object.getPrototypeOf(item);
+        if (proto !== Object.prototype && proto !== null) return item;
+        if (Object.prototype.hasOwnProperty.call(item, MEDTUTOR_MATERIAL_TEXT_ALIAS_KEY)) return item;
+        const from = MEDTUTOR_MATERIAL_TEXT_FIELDS.find(field => typeof item[field] === 'string' && item[field].length > 0);
+        if (!from) return item;
+        const text = item[from];
+        const fields = MEDTUTOR_MATERIAL_TEXT_FIELDS.filter(field => field !== from && Object.prototype.hasOwnProperty.call(item, field) && item[field] === text);
+        if (!fields.length) return item;
+        const copy = { ...item };
+        // undefined mantém a chave no mesmo lugar, para a ordem dos campos não mudar.
+        fields.forEach(field => { copy[field] = undefined; });
+        copy[MEDTUTOR_MATERIAL_TEXT_ALIAS_KEY] = { from, fields };
+        changed = true;
+        return copy;
+      });
+      return changed ? packed : list;
+    }
+
+    function unpackMaterialTextAliases(list) {
+      if (!Array.isArray(list)) return list;
+      list.forEach(item => {
+        if (!item || typeof item !== 'object') return;
+        const info = item[MEDTUTOR_MATERIAL_TEXT_ALIAS_KEY];
+        if (!info) return;
+        delete item[MEDTUTOR_MATERIAL_TEXT_ALIAS_KEY];
+        const text = item[info.from];
+        if (typeof text !== 'string' || !Array.isArray(info.fields)) return;
+        info.fields.forEach(field => {
+          if (MEDTUTOR_MATERIAL_TEXT_FIELDS.includes(field) && item[field] === undefined) item[field] = text;
+        });
+      });
+      return list;
+    }
+
     const MedTutorLocalDB = {
       dbName: 'MedTutorLocalStore_v1',
       version: 1,
@@ -218,7 +265,10 @@
           try {
             const tx = db.transaction(storeName, 'readonly');
             const req = tx.objectStore(storeName).get(key);
-            req.onsuccess = () => resolve(req.result ? req.result.data : null);
+            req.onsuccess = () => {
+              const data = req.result ? req.result.data : null;
+              resolve(storeName === 'materials' ? unpackMaterialTextAliases(data) : data);
+            };
             req.onerror = () => resolve(null);
           } catch (e) {
             resolve(null);
@@ -232,7 +282,8 @@
         return new Promise((resolve) => {
           try {
             const tx = db.transaction(storeName, 'readwrite');
-            const req = tx.objectStore(storeName).put({ id: key, data, updatedAt: Date.now() });
+            const stored = storeName === 'materials' ? packMaterialTextAliases(data) : data;
+            const req = tx.objectStore(storeName).put({ id: key, data: stored, updatedAt: Date.now() });
             req.onsuccess = () => resolve(true);
             req.onerror = () => resolve(false);
           } catch (e) {
@@ -263,7 +314,7 @@
           try {
             const tx = db.transaction(storeName, 'readonly');
             const req = tx.objectStore(storeName).getAll();
-            req.onsuccess = () => resolve(req.result ? req.result.map(r => r.data) : []);
+            req.onsuccess = () => resolve(req.result ? req.result.map(r => storeName === 'materials' ? unpackMaterialTextAliases(r.data) : r.data) : []);
             req.onerror = () => resolve([]);
           } catch (e) {
             resolve([]);
