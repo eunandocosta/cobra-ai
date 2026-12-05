@@ -20,6 +20,14 @@ class ConsultaController {
     }
   }
 
+  async expandTopics(req, res) {
+    try {
+      return res.json(await consultaService.expandTopics(req.body || {}));
+    } catch (error) {
+      return sendError(res, error, 'Não foi possível ampliar os temas.');
+    }
+  }
+
   async generate(req, res) {
     try {
       return res.json(await consultaService.generate(req.body || {}));

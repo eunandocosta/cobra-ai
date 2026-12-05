@@ -916,3 +916,45 @@ html.fc-focus #flashcardDeck #aiEvaluationFeedback{margin:0;padding:0;border:0;b
 html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(--mt-on-brand) !important}
 /* A gaveta de dúvidas fechada deixava a sombra dela aparecendo na borda direita da tela. */
 .doubts-drawer:not(.open){box-shadow:none}
+
+/* ---------- Buscar com IA (lista de temas → matérias → relatórios) ---------- */
+.ai-search-window{width:min(900px,94vw);max-height:92vh;display:flex;flex-direction:column;gap:12px;padding:20px;overflow:hidden}
+.ai-search-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.ai-search-header h2{margin:0 0 5px;font-size:19px}
+.ai-search-subtitle,.ai-search-note,.ai-search-status-line{color:var(--mt-ink-2);font-size:12px;line-height:1.5}
+.ai-search-status-line{min-height:18px}
+.ai-search-label{display:flex;flex-direction:column;gap:7px;font-size:12px;font-weight:700}
+.ai-search-label textarea{width:100%;min-height:96px;max-height:30vh;resize:vertical;box-sizing:border-box;padding:11px 13px;border-radius:var(--mt-radius-md);border:1px solid var(--mt-line);background:var(--mt-bg);color:var(--mt-ink);font:inherit;font-weight:400;line-height:1.5}
+.ai-search-actions,.ai-search-footer,.ai-search-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ai-search-actions .ai-search-note,.ai-search-footer .ai-search-note,.ai-search-toolbar>span:first-child{flex:1;min-width:180px}
+.ai-search-footer{border-top:1px solid var(--mt-line);padding-top:12px}
+.ai-search-results{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.ai-search-toolbar{font-size:12px;color:var(--mt-ink-2)}
+.ai-search-tabs{display:inline-flex;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);overflow:hidden}
+.ai-search-tabs button{border:0;background:transparent;color:var(--mt-ink-2);padding:6px 12px;font:inherit;font-size:12px;cursor:pointer;min-height:32px}
+.ai-search-tabs button.is-on{background:var(--mt-brand-soft);color:var(--mt-brand);font-weight:700}
+.ai-search-missing{border:1px dashed var(--mt-warn);color:var(--mt-warn);border-radius:10px;padding:9px 12px;font-size:12px;line-height:1.5}
+.ai-search-empty{padding:12px;border:1px dashed var(--mt-line);border-radius:10px;font-size:13px}
+.ai-search-list{display:flex;flex-direction:column;gap:7px}
+.ai-search-item{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--mt-line);border-radius:10px;background:var(--mt-surface);cursor:pointer}
+.ai-search-item input{margin-top:3px;width:18px;height:18px;flex:none;accent-color:var(--mt-brand)}
+.ai-search-item.is-repeat{cursor:default;opacity:.75;padding-left:40px}
+.ai-search-item-body{flex:1;min-width:0}
+.ai-search-item-head{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:13px}
+.ai-search-item-head strong{overflow-wrap:anywhere}
+.ai-search-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.ai-search-chip{font-size:11px;padding:2px 8px;border-radius:var(--mt-radius-pill);background:var(--mt-brand-soft);color:var(--mt-brand);font-weight:600}
+.ai-search-chip.is-minor{background:transparent;border:1px dashed var(--mt-line);color:var(--mt-ink-2);font-weight:400}
+.ai-search-status{font-size:11px;padding:2px 8px;border-radius:var(--mt-radius-pill);white-space:nowrap}
+.ai-search-status.is-ready{background:var(--mt-ok-soft);color:var(--mt-ok)}
+.ai-search-status.is-pending{background:var(--mt-warn-soft);color:var(--mt-warn)}
+.ai-search-group{display:flex;flex-direction:column;gap:6px}
+.ai-search-group-title{font-size:13px;font-weight:700;margin-top:6px}
+.ai-search-group-title span{font-weight:400;color:var(--mt-ink-2);font-size:12px;margin-left:6px}
+@media (max-width:600px){.ai-search-window{padding:16px;width:100vw;max-height:100dvh;border-radius:0}.ai-search-footer button{flex:1}}
+.ai-search-format{display:inline-flex;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);overflow:hidden}
+.ai-search-format label{cursor:pointer}
+.ai-search-format input{position:absolute;opacity:0;pointer-events:none}
+.ai-search-format span{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;font-size:12px;color:var(--mt-ink-2)}
+.ai-search-format input:checked+span{background:var(--mt-brand-soft);color:var(--mt-brand);font-weight:700}
+.ai-search-format input:focus-visible+span{outline:2px solid var(--mt-focus);outline-offset:-2px}
