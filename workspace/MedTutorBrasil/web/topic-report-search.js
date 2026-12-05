@@ -266,5 +266,160 @@
     };
   }
 
-  return { MAX_TOTAL_CHARS, normalizeText, stemWord, buildConcepts, splitPassages, rankMaterials };
+  // ---------------------------------------------------------------------
+  // "Buscar com IA": lista de temas (ex.: 13 patologias). Cada linha é um
+  // tema independente (OU), e cada matéria recebe os temas que trata, como
+  // "principal" (a aula é sobre isso) ou "citada" (aparece de passagem).
+  // ---------------------------------------------------------------------
+
+  const MAX_TOPICS = 40;
+
+  // Sinônimos que também são palavras comuns do português e casariam com
+  // qualquer aula: "tinha" (tinea) é o verbo ter; "lepra" fica, "sarna" fica.
+  const COMMON_WORDS = new Set((
+    'tinha tinham tinhas ter tem cancro mal males sinal sinais lesao lesoes doenca doencas infeccao infeccoes pele ' +
+    'ferida feridas mancha manchas placa placas rash febre dor dores agudo aguda cronico cronica tipo tipos forma formas ' +
+    'caso casos virus fungo fungos bacteria bacterias micose micoses piolho piolhos coceira prurido'
+  ).split(/\s+/));
+  // Termos que só valem quando não estão sozinhos (são vagos demais).
+  const VAGUE_ALONE = new Set(['micose', 'micoses', 'piolho', 'piolhos', 'coceira', 'prurido', 'virus', 'fungo', 'fungos']);
+
+  function escapeRegex(value) {
+    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  /** "- Hanseníase\n• Impetigo, Erisipela; 3) Melanoma" → ['Hanseníase', 'Impetigo', 'Erisipela', 'Melanoma'] */
+  function parseTopicList(value) {
+    const seen = new Set();
+    const topics = [];
+    String(value || '').split(/[\n;,]+/).forEach(line => {
+      const label = line.replace(/^\s*(?:[-–—•*·>]+|\d{1,3}\s*[.)-])\s*/, '').replace(/\s+/g, ' ').trim().replace(/[.:]+$/, '');
+      const key = normalizeText(label);
+      if (key.length < 3 || seen.has(key)) return;
+      seen.add(key);
+      topics.push(label.slice(0, 80));
+    });
+    return topics.slice(0, MAX_TOPICS);
+  }
+
+  /** Um termo vira um padrão: sigla (maiúsculas, no texto original) ou expressão normalizada. */
+  function topicTermMatcher(rawTerm, { fromAi = false } = {}) {
+    const raw = String(rawTerm || '').replace(/\s+/g, ' ').trim();
+    if (!raw) return null;
+    const compact = stripAccents(raw);
+    if (/^[A-Z][A-Z0-9]{1,6}$/.test(compact)) {
+      return { kind: 'acronym', display: raw, regex: new RegExp(`(?<![A-Za-zÀ-ÿ0-9])${escapeRegex(raw)}(?![A-Za-zÀ-ÿ0-9])`, 'g') };
+    }
+    const key = normalizeText(raw);
+    if (key.length < 4) return null;
+    const words = key.split(' ');
+    if (fromAi && words.length === 1 && (COMMON_WORDS.has(key) || VAGUE_ALONE.has(key))) return null;
+    // Plural simples (s/es) no fim da expressão.
+    return { kind: 'phrase', display: raw, regex: new RegExp(`(?:^| )${escapeRegex(key)}(?:e?s)?(?= |$)`, 'g') };
+  }
+
+  function buildTopicMatchers(topics, expansions = []) {
+    const byLabel = new Map((Array.isArray(expansions) ? expansions : [])
+      .map(item => [normalizeText(item?.label), Array.isArray(item?.terms) ? item.terms : []]));
+    return topics.map(label => {
+      const own = topicTermMatcher(label);
+      const extra = (byLabel.get(normalizeText(label)) || []).map(term => topicTermMatcher(term, { fromAi: true }));
+      const matchers = [];
+      const keys = new Set();
+      [own, ...extra].forEach(matcher => {
+        if (!matcher) return;
+        const key = `${matcher.kind}:${matcher.regex.source}`;
+        if (keys.has(key)) return;
+        keys.add(key);
+        matchers.push(matcher);
+      });
+      return { label, matchers, terms: matchers.map(matcher => matcher.display) };
+    });
+  }
+
+  function countMatches(matchers, rawText, normalized) {
+    let count = 0;
+    matchers.forEach(matcher => {
+      matcher.regex.lastIndex = 0;
+      const target = matcher.kind === 'acronym' ? rawText : normalized;
+      const found = target.match(matcher.regex);
+      if (found) count += found.length;
+    });
+    return count;
+  }
+
+  /**
+   * Procura cada tema em cada matéria. Roda no aparelho, sem IA: os
+   * sinônimos (`expansions`, uma chamada barata) só ampliam os termos.
+   */
+  function searchTopicList(topicsOrText, materials = [], { expansions = [] } = {}) {
+    const topics = Array.isArray(topicsOrText) ? topicsOrText.filter(Boolean) : parseTopicList(topicsOrText);
+    const topicMatchers = buildTopicMatchers(topics, expansions);
+    const list = (Array.isArray(materials) ? materials : []).filter(material => String(material?.text || '').trim());
+    const results = list.map(material => {
+      const passages = splitPassages(material.text);
+      const prepared = passages.map(passage => ({ raw: passage.text, normalized: ` ${normalizeText(passage.text)} ` }));
+      const titleRaw = String(material.name || '');
+      const titleNormalized = ` ${normalizeText(titleRaw)} `;
+      const hits = topicMatchers.map((topic, index) => {
+        if (!topic.matchers.length) return null;
+        const inTitle = countMatches(topic.matchers, titleRaw, titleNormalized) > 0;
+        let mentions = 0;
+        let passagesWith = 0;
+        let inHeading = false;
+        prepared.forEach(passage => {
+          const count = countMatches(topic.matchers, passage.raw, passage.normalized);
+          mentions += count;
+          if (!count) return;
+          passagesWith += 1;
+          // Título de seção/slide: linha curta que começa pelo tema ("## Impetigo", "3. Erisipela").
+          if (!inHeading) {
+            inHeading = passage.raw.split('\n').some(line => {
+              const clean = line.replace(/^\s*(?:#{1,6}|\d{1,3}[.)-]|[-•*])?\s*/, '').trim();
+              if (!clean || clean.length > 70) return false;
+              const lineNormalized = ` ${normalizeText(clean)} `;
+              return topic.matchers.some(matcher => {
+                matcher.regex.lastIndex = 0;
+                const target = matcher.kind === 'acronym' ? clean : lineNormalized;
+                const found = matcher.regex.exec(target);
+                return found && found.index <= 1;
+              });
+            });
+          }
+        });
+        if (!inTitle && !mentions) return null;
+        // Principal: está no título da matéria, tem seção própria ou a aula volta
+        // ao tema muitas vezes. Citada: aparece de passagem (diagnóstico diferencial etc.).
+        const main = inTitle || mentions >= 6 || (inHeading && mentions >= 2);
+        return { topic: topic.label, index, strength: main ? 'principal' : 'citada', mentions, passages: passagesWith, inTitle, inHeading };
+      }).filter(Boolean);
+      const mainCount = hits.filter(hit => hit.strength === 'principal').length;
+      return {
+        id: material.id || '',
+        name: material.name || 'Matéria sem título',
+        topics: hits,
+        hasMain: mainCount > 0,
+        score: mainCount * 1000 + hits.reduce((sum, hit) => sum + hit.mentions, 0)
+      };
+    }).filter(item => item.topics.length)
+      .sort((a, b) => (b.score - a.score) || a.name.localeCompare(b.name, 'pt-BR'));
+
+    const byTopic = topicMatchers.map((topic, index) => ({
+      topic: topic.label,
+      terms: topic.terms,
+      materials: results.filter(item => item.topics.some(hit => hit.index === index))
+        .map(item => ({ id: item.id, name: item.name, strength: item.topics.find(hit => hit.index === index).strength }))
+    }));
+    return {
+      topics: byTopic,
+      materials: results,
+      missing: byTopic.filter(topic => !topic.materials.length).map(topic => topic.topic),
+      searched: list.length
+    };
+  }
+
+  return {
+    MAX_TOTAL_CHARS, MAX_TOPICS, normalizeText, stemWord, buildConcepts, splitPassages, rankMaterials,
+    parseTopicList, topicTermMatcher, searchTopicList
+  };
 });

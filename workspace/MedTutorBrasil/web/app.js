@@ -16526,7 +16526,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         .replace(/\sid="academicArticlePrintArea"/g, '');
     }
 
-    function buildSubjectFullReportHtml(subjectName, sections) {
+    function buildSubjectFullReportHtml(subjectName, sections, { title = '' } = {}) {
       const ready = sections.filter(section => section.html);
       const toc = sections.map((section, index) => section.html
         ? `<li><a href="#subject-report-aula-${index + 1}">${escapeHtml(section.name)}</a></li>`
@@ -16534,7 +16534,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const cover = `
         <div class="academic-article-container report-modern">
           ${buildMedTutorReportHeaderHtml({
-            title: `Relatório Completo • ${subjectName}`,
+            title: title || `Relatório Completo • ${subjectName}`,
             subject: subjectName,
             date: new Date().toLocaleDateString('pt-BR'),
             source: `${ready.length} de ${sections.length} aula(s)`
@@ -17257,6 +17257,397 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.searchTopicReportMaterials = searchTopicReportMaterials;
     window.generateTopicReport = generateTopicReport;
 
+    // =========================================================
+    // BUSCAR COM IA (lista de temas → matérias → baixar relatórios)
+    // A busca roda no aparelho (TopicReportSearch.searchTopicList); a IA só
+    // entra numa chamada barata de sinônimos. Baixar usa o relatório de cada
+    // matéria: os prontos saem na hora, os que faltam são gerados um por vez.
+    // =========================================================
+    let aiMaterialSearchContext = { subject: '', materials: [], materialsLoaded: false, result: null, view: 'materia', reportStatus: {} };
+    let aiMaterialSearchLoadSequence = 0;
+    let aiMaterialDownloadRunning = false;
+
+    async function openAiMaterialSearchModal(subjectName) {
+      const subject = String(subjectName || '').trim();
+      const modal = document.getElementById('aiMaterialSearchModal');
+      const subjectEl = document.getElementById('aiMaterialSearchSubject');
+      const statusEl = document.getElementById('aiMaterialSearchStatus');
+      const resultsEl = document.getElementById('aiMaterialSearchResults');
+      const searchButton = document.getElementById('btnAiMaterialSearch');
+      if (!modal || !subject) return;
+      const loadId = ++aiMaterialSearchLoadSequence;
+      const isCurrentLoad = () => loadId === aiMaterialSearchLoadSequence;
+      aiMaterialSearchContext = { subject, materials: [], materialsLoaded: false, result: null, view: 'materia', reportStatus: {} };
+      if (subjectEl) subjectEl.textContent = `Disciplina: ${subject}`;
+      if (resultsEl) resultsEl.innerHTML = '';
+      if (searchButton) searchButton.disabled = true;
+      setAiMaterialSearchFooter();
+      if (statusEl) statusEl.textContent = '⏳ Carregando as matérias desta disciplina…';
+      modal.classList.add('active');
+      setTimeout(() => document.getElementById('aiMaterialSearchQuery')?.focus(), 50);
+      try {
+        const result = await MedTutorFirebaseService.getAuthoritativeSubjectText(subject, {
+          strict: true,
+          onProgress: progress => {
+            if (isCurrentLoad() && statusEl && progress?.message) statusEl.textContent = `⏳ ${progress.message}`;
+          }
+        });
+        if (!isCurrentLoad()) return;
+        if (result?.source === 'auth_required') throw new Error('Entre na conta que contém as matérias desta disciplina.');
+        aiMaterialSearchContext.materials = Array.isArray(result?.materials) ? result.materials : [];
+        aiMaterialSearchContext.materialsLoaded = true;
+        if (subjectEl) subjectEl.textContent = `Disciplina: ${subject} · ${aiMaterialSearchContext.materials.length} matéria(s)`;
+        if (statusEl) {
+          statusEl.textContent = aiMaterialSearchContext.materials.length
+            ? 'Cole os temas, um por linha (ou separados por vírgula), e toque em Buscar.'
+            : '⚠️ Nenhuma matéria com texto foi encontrada nesta disciplina.';
+        }
+        if (searchButton) searchButton.disabled = !aiMaterialSearchContext.materials.length;
+      } catch (error) {
+        if (!isCurrentLoad()) return;
+        console.error('[Buscar com IA] Falha ao carregar matérias:', error);
+        if (statusEl) statusEl.innerHTML = `⚠️ Não foi possível carregar as matérias: ${escapeHtml(error.message || 'erro no Firestore')}. <button id="retryAiMaterialSearch" class="btn-outline-action" type="button">🔁 Tentar novamente</button>`;
+        document.getElementById('retryAiMaterialSearch')?.addEventListener('click', () => openAiMaterialSearchModal(subject));
+      }
+    }
+
+    function closeAiMaterialSearchModal(event) {
+      if (event && event.target !== event.currentTarget) return;
+      if (aiMaterialDownloadRunning) {
+        showToast('⏳ Aguarde os relatórios terminarem ou toque em Parar.');
+        return;
+      }
+      document.getElementById('aiMaterialSearchModal')?.classList.remove('active');
+    }
+
+    async function fetchAiMaterialSearchExpansion(subject, topics) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
+      try {
+        const response = await fetch('/api/relatorios/consulta/temas', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subject, topics }),
+          signal: controller?.signal
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.details || result.error || `HTTP ${response.status}`);
+        return Array.isArray(result.topics) ? result.topics : [];
+      } catch (error) {
+        // Os sinônimos só ampliam a busca; sem eles, procuramos pelos nomes digitados.
+        console.warn('[Buscar com IA] Busca sem sinônimos da IA:', error?.message || error);
+        return [];
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    function findSubjectMaterialForReport(subject, item) {
+      const mats = typeof getMaterialsForSubject === 'function' ? getMaterialsForSubject(subject) : [];
+      return mats.find(mat => mat.id === item.id) || mats.find(mat => (mat.name || mat.nome) === item.name) || { id: item.id, name: item.name };
+    }
+
+    async function loadStoredMaterialReport(subject, item) {
+      const uid = MedTutorFirebaseService?.getUserId?.() || '';
+      const mat = findSubjectMaterialForReport(subject, item);
+      const inMemory = mat?.academicReport || mat?.relatorio_academico || null;
+      if (inMemory && String(inMemory.html || inMemory.conteudo_html || '').trim()) {
+        return { html: String(inMemory.html || inMemory.conteudo_html).trim(), title: inMemory.title || inMemory.titulo || '', markdown: String(inMemory.markdown || '') };
+      }
+      if (!item.id || typeof MedTutorLocalDB === 'undefined') return null;
+      try {
+        const cached = await MedTutorLocalDB.get('academic_reports', `${uid}_${item.id}`);
+        const html = String(cached?.html || cached?.conteudo_html || '').trim();
+        return html ? { html, title: cached.title || cached.titulo || '', markdown: String(cached.markdown || '') } : null;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    async function searchAiMaterials() {
+      const { subject, materials, materialsLoaded } = aiMaterialSearchContext;
+      const statusEl = document.getElementById('aiMaterialSearchStatus');
+      const searchButton = document.getElementById('btnAiMaterialSearch');
+      if (!materialsLoaded) return;
+      const search = window.TopicReportSearch;
+      if (!search?.searchTopicList) {
+        if (statusEl) statusEl.textContent = '⚠️ O módulo de busca não carregou. Recarregue a página.';
+        return;
+      }
+      const topics = search.parseTopicList(document.getElementById('aiMaterialSearchQuery')?.value || '');
+      if (!topics.length) {
+        if (statusEl) statusEl.textContent = '⚠️ Escreva pelo menos um tema (um por linha).';
+        return;
+      }
+      if (searchButton) { searchButton.disabled = true; searchButton.textContent = '⏳ Buscando…'; }
+      if (statusEl) statusEl.textContent = `⏳ Procurando sinônimos e siglas de ${topics.length} tema(s)…`;
+      try {
+        const expansions = await fetchAiMaterialSearchExpansion(subject, topics);
+        if (statusEl) statusEl.textContent = `⏳ Procurando em ${materials.length} matéria(s)…`;
+        const startedAt = performance.now();
+        const result = search.searchTopicList(topics, materials, { expansions });
+        const elapsed = (performance.now() - startedAt) / 1000;
+        aiMaterialSearchContext.result = result;
+        aiMaterialSearchContext.reportStatus = {};
+        await Promise.all(result.materials.map(async item => {
+          aiMaterialSearchContext.reportStatus[item.id] = (await loadStoredMaterialReport(subject, item)) ? 'pronto' : 'gerar';
+        }));
+        result.summary = `${topics.length - result.missing.length} de ${topics.length} tema(s) encontrados em ${result.materials.length} matéria(s) · ${elapsed.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
+        console.info('[Buscar com IA] Busca concluída', { disciplina: subject, temas: topics.length, encontradas: result.materials.length, faltando: result.missing });
+        renderAiMaterialSearchResults();
+      } catch (error) {
+        console.error('[Buscar com IA] Busca falhou:', error);
+        if (statusEl) statusEl.textContent = `❌ A busca falhou: ${error.message}`;
+      } finally {
+        if (searchButton) { searchButton.disabled = false; searchButton.textContent = '🔎 Buscar'; }
+      }
+    }
+
+    function setAiMaterialSearchView(view) {
+      aiMaterialSearchContext.view = view === 'tema' ? 'tema' : 'materia';
+      renderAiMaterialSearchResults();
+    }
+
+    function getAiMaterialSelection() {
+      const checked = new Set([...document.querySelectorAll('#aiMaterialSearchResults input[data-ai-material]:checked')].map(input => input.dataset.aiMaterial));
+      return checked;
+    }
+
+    function renderAiMaterialSearchResults(preserveSelection = true) {
+      const { result, view, reportStatus } = aiMaterialSearchContext;
+      const resultsEl = document.getElementById('aiMaterialSearchResults');
+      const statusEl = document.getElementById('aiMaterialSearchStatus');
+      if (!resultsEl || !result) return;
+      const previous = preserveSelection && resultsEl.querySelector('input[data-ai-material]') ? getAiMaterialSelection() : null;
+      const isChecked = item => previous ? previous.has(String(item.id)) : item.hasMain;
+      const chip = hit => `<span class="ai-search-chip${hit.strength === 'principal' ? '' : ' is-minor'}" title="${hit.mentions} menção(ões) em ${hit.passages} trecho(s)${hit.inTitle ? ', no título' : ''}">${escapeHtml(hit.topic)} · ${hit.strength}</span>`;
+      const status = item => reportStatus[item.id] === 'pronto'
+        ? '<span class="ai-search-status is-ready">Relatório pronto</span>'
+        : '<span class="ai-search-status is-pending">Será gerado</span>';
+      const materialRow = item => `
+        <label class="ai-search-item">
+          <input type="checkbox" data-ai-material="${escapeHtml(String(item.id))}" ${isChecked(item) ? 'checked' : ''}>
+          <span class="ai-search-item-body">
+            <span class="ai-search-item-head"><strong>${escapeHtml(item.name)}</strong>${status(item)}</span>
+            <span class="ai-search-chips">${item.topics.map(chip).join('')}</span>
+          </span>
+        </label>`;
+      const missingHtml = result.missing.length
+        ? `<div class="ai-search-missing">⚠️ Não encontrados: ${result.missing.map(topic => {
+            const terms = (result.topics.find(entry => entry.topic === topic)?.terms || []).filter(term => term !== topic);
+            return `<b title="${escapeHtml(terms.length ? `Também procuramos: ${terms.join(', ')}` : '')}">${escapeHtml(topic)}</b>`;
+          }).join(', ')}.</div>`
+        : '';
+      let listHtml = '';
+      if (!result.materials.length) {
+        listHtml = '<div class="ai-search-empty">Nenhuma matéria desta disciplina trata desses temas. Confira a grafia ou tente outro nome.</div>';
+      } else if (view === 'tema') {
+        const byId = new Map(result.materials.map(item => [String(item.id), item]));
+        const seen = new Set();
+        listHtml = result.topics.filter(entry => entry.materials.length).map(entry => `
+          <div class="ai-search-group">
+            <div class="ai-search-group-title">${escapeHtml(entry.topic)} <span>${entry.materials.length} matéria(s)</span></div>
+            ${entry.materials.map(ref => {
+              const item = byId.get(String(ref.id));
+              if (!item) return '';
+              // Uma matéria em vários temas aparece em todos, mas só a primeira tem a caixa.
+              if (seen.has(String(item.id))) return `<div class="ai-search-item is-repeat"><span class="ai-search-item-body"><span class="ai-search-item-head"><span>${escapeHtml(item.name)}</span><span class="ai-search-chip${ref.strength === 'principal' ? '' : ' is-minor'}">${ref.strength}</span></span></span></div>`;
+              seen.add(String(item.id));
+              return materialRow(item);
+            }).join('')}
+          </div>`).join('');
+      } else {
+        listHtml = result.materials.map(materialRow).join('');
+      }
+      const minorCount = result.materials.filter(item => !item.hasMain).length;
+      resultsEl.innerHTML = `
+        <div class="ai-search-toolbar">
+          <span>✅ ${escapeHtml(result.summary || '')}</span>
+          <span class="ai-search-tabs" role="tablist">
+            <button type="button" role="tab" class="${view === 'materia' ? 'is-on' : ''}" onclick="setAiMaterialSearchView('materia')">Por matéria</button>
+            <button type="button" role="tab" class="${view === 'tema' ? 'is-on' : ''}" onclick="setAiMaterialSearchView('tema')">Por tema</button>
+          </span>
+        </div>
+        ${missingHtml}
+        <div class="ai-search-list">${listHtml}</div>
+        ${minorCount ? `<div class="ai-search-note">"citada" = o tema aparece só de passagem. As ${minorCount} matéria(s) só com temas citados vêm desmarcadas.</div>` : ''}`;
+      resultsEl.querySelectorAll('input[data-ai-material]').forEach(input => input.addEventListener('change', () => setAiMaterialSearchFooter()));
+      if (statusEl) statusEl.textContent = '';
+      setAiMaterialSearchFooter();
+    }
+
+    function setAiMaterialSearchFooter() {
+      const { result, reportStatus } = aiMaterialSearchContext;
+      const summaryEl = document.getElementById('aiMaterialSearchSelection');
+      const selectedButton = document.getElementById('btnAiMaterialDownloadSelected');
+      const allButton = document.getElementById('btnAiMaterialDownloadAll');
+      const total = result?.materials?.length || 0;
+      const selected = result ? [...getAiMaterialSelection()] : [];
+      const toGenerate = selected.filter(id => reportStatus[id] !== 'pronto').length;
+      if (selectedButton) { selectedButton.disabled = aiMaterialDownloadRunning || !selected.length; selectedButton.textContent = `⬇ Baixar marcados (${selected.length})`; }
+      if (allButton) { allButton.disabled = aiMaterialDownloadRunning || !total; allButton.textContent = `⬇ Baixar todos (${total})`; }
+      if (summaryEl) {
+        summaryEl.textContent = !result ? '' : !selected.length
+          ? 'Marque as matérias que quer baixar.'
+          : `${selected.length} marcada(s) · ${selected.length - toGenerate} relatório(s) pronto(s)${toGenerate ? `, ${toGenerate} será(ão) gerado(s), um por vez` : ''}`;
+      }
+    }
+
+    async function downloadAiMaterialReports(mode) {
+      const { subject, result, reportStatus } = aiMaterialSearchContext;
+      if (!result || aiMaterialDownloadRunning) return;
+      const ids = mode === 'all' ? result.materials.map(item => String(item.id)) : [...getAiMaterialSelection()];
+      const items = ids.map(id => result.materials.find(item => String(item.id) === id)).filter(Boolean);
+      if (!items.length) return;
+      const missing = items.filter(item => reportStatus[item.id] !== 'pronto');
+      if (missing.length) {
+        const confirmed = await appConfirm(`${items.length - missing.length} de ${items.length} relatório(s) já estão prontos. Gerar os ${missing.length} que faltam, um por vez? Pode levar alguns minutos por matéria.`, {
+          title: 'Baixar relatórios',
+          confirmLabel: `Gerar ${missing.length} e baixar`,
+          cancelLabel: 'Baixar só os prontos'
+        });
+        if (!confirmed) items.splice(0, items.length, ...items.filter(item => reportStatus[item.id] === 'pronto'));
+        if (!items.length) { showToast('Nenhum relatório pronto entre os marcados.'); return; }
+      }
+      aiMaterialDownloadRunning = true;
+      setAiMaterialSearchFooter();
+      const statusEl = document.getElementById('aiMaterialSearchStatus');
+      let stopRequested = false;
+      const ready = [];
+      const failures = [];
+      const format = getAiMaterialDownloadFormat();
+      const toGenerate = items.filter(item => reportStatus[item.id] !== 'pronto').length;
+      let generated = 0;
+      try {
+        for (const item of items) {
+          if (stopRequested) break;
+          let report = await loadStoredMaterialReport(subject, item);
+          if (!report) {
+            generated += 1;
+            setStudyGenerationProgress({
+              title: `Gerando relatório ${generated} de ${toGenerate}`,
+              current: generated - 1,
+              total: toGenerate,
+              detail: item.name,
+              actions: [{ label: 'Parar e baixar o que já está pronto', onClick: () => { stopRequested = true; showToast('⏹️ Os relatórios serão baixados após a matéria atual.'); } }]
+            });
+            if (statusEl) statusEl.textContent = `⏳ Gerando o relatório de "${item.name}" (${generated} de ${toGenerate})…`;
+            try {
+              const rep = await AcademicReportAgent.generateReport({ materialId: item.id, materialName: item.name, subjectName: subject });
+              const html = String(rep?.html || '').trim();
+              if (html) {
+                report = { html, title: rep.title || '', markdown: String(rep.markdown || '') };
+                reportStatus[item.id] = 'pronto';
+              } else failures.push(`${item.name}: resposta vazia`);
+            } catch (error) {
+              failures.push(`${item.name}: ${String(error?.message || 'falha na geração').slice(0, 120)}`);
+              console.warn(`[Buscar com IA] Falha ao gerar "${item.name}":`, error);
+            }
+            await new Promise(resolve => setTimeout(resolve, 0));
+          }
+          if (report) ready.push({ ...report, name: item.name, title: report.title || `Relatório • ${item.name}` });
+        }
+      } finally {
+        setStudyGenerationProgress({ done: true });
+        aiMaterialDownloadRunning = false;
+      }
+      renderAiMaterialSearchResults();
+      if (!ready.length) {
+        if (statusEl) statusEl.textContent = `❌ Nenhum relatório foi baixado.${failures.length ? ` ${failures.join(' · ')}` : ''}`;
+        return;
+      }
+      const safeSubject = String(subject || 'Disciplina').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, '_').slice(0, 80);
+      if (format === 'pdf') {
+        // PDF sai pelo "Salvar como PDF" do navegador (funciona no iPhone e no
+        // computador sem biblioteca extra): um só arquivo, cada matéria começa
+        // em página nova, com sumário.
+        openAiMaterialReportsForPdf(subject, ready);
+      } else {
+        const files = ready.map(report => format === 'md'
+          ? { fileName: `${safeReportFileName(report.title)}.md`, content: report.markdown.trim() || htmlReportToMarkdown(report.html), type: 'text/markdown;charset=utf-8' }
+          : { ...buildWordReportDocument(report.title, report.html), type: 'application/msword;charset=utf-8' });
+        if (files.length === 1) downloadBlobFile(new Blob([files[0].content], { type: files[0].type }), files[0].fileName);
+        else downloadBlobFile(buildStoredZip(files.map(file => ({ name: file.fileName, content: file.content }))), `Relatorios_${safeSubject}_${format === 'md' ? 'Markdown' : 'Word'}.zip`);
+        showToast(`📥 ${files.length} relatório(s) baixado(s).`);
+      }
+      if (statusEl) statusEl.textContent = failures.length
+        ? `⚠️ ${failures.length} não puderam ser gerados: ${failures.join(' · ')}`
+        : format === 'pdf' ? `✅ ${ready.length} relatório(s) abertos. Use "Salvar como PDF" na janela de impressão.` : `✅ ${ready.length} relatório(s) baixado(s).`;
+    }
+
+    function getAiMaterialDownloadFormat() {
+      const value = document.querySelector('input[name="aiMaterialDownloadFormat"]:checked')?.value;
+      return value === 'pdf' || value === 'md' ? value : 'word';
+    }
+
+    function safeReportFileName(title) {
+      return String(title || 'Relatorio_MedTutor').replace(/[\\/:*?"<>|#]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Relatorio_MedTutor';
+    }
+
+    // Relatórios antigos podem não ter o Markdown salvo; converte o HTML.
+    function htmlReportToMarkdown(html) {
+      const container = document.createElement('div');
+      container.innerHTML = String(html || '').replace(/<footer\s+class="academic-report-print-footer"[\s\S]*?<\/footer>/gi, '');
+      const inline = node => [...node.childNodes].map(child => {
+        if (child.nodeType === 3) return child.textContent.replace(/\s+/g, ' ');
+        if (child.nodeType !== 1) return '';
+        const tag = child.tagName.toLowerCase();
+        const text = inline(child);
+        if (tag === 'strong' || tag === 'b') return text.trim() ? `**${text.trim()}**` : '';
+        if (tag === 'em' || tag === 'i') return text.trim() ? `*${text.trim()}*` : '';
+        if (tag === 'br') return '\n';
+        if (tag === 'a') return child.getAttribute('href') ? `[${text.trim()}](${child.getAttribute('href')})` : text;
+        if (tag === 'img') return `![${child.getAttribute('alt') || ''}](${child.getAttribute('src') || ''})`;
+        return text;
+      }).join('');
+      const block = node => [...node.childNodes].map(child => {
+        if (child.nodeType === 3) return child.textContent.trim() ? `${child.textContent.trim()}\n\n` : '';
+        if (child.nodeType !== 1) return '';
+        const tag = child.tagName.toLowerCase();
+        if (/^h[1-6]$/.test(tag)) return `${'#'.repeat(Number(tag[1]))} ${inline(child).trim()}\n\n`;
+        if (tag === 'p' || tag === 'figcaption') return inline(child).trim() ? `${inline(child).trim()}\n\n` : '';
+        if (tag === 'ul' || tag === 'ol') return `${[...child.children].filter(li => li.tagName.toLowerCase() === 'li').map((li, index) => `${tag === 'ol' ? `${index + 1}.` : '-'} ${inline(li).trim()}`).join('\n')}\n\n`;
+        if (tag === 'table') {
+          const rows = [...child.querySelectorAll('tr')].map(tr => [...tr.children].map(cell => inline(cell).trim().replace(/\|/g, '\\|')));
+          if (!rows.length) return '';
+          const width = Math.max(...rows.map(row => row.length));
+          const line = row => `| ${Array.from({ length: width }, (_, i) => row[i] || '').join(' | ')} |`;
+          return `${line(rows[0])}\n| ${Array.from({ length: width }, () => '---').join(' | ')} |\n${rows.slice(1).map(line).join('\n')}\n\n`;
+        }
+        if (tag === 'img') return `${inline({ childNodes: [child] })}\n\n`;
+        if (tag === 'script' || tag === 'style' || tag === 'button') return '';
+        return block(child);
+      }).join('');
+      return block(container).replace(/\n{3,}/g, '\n\n').trim();
+    }
+
+    function openAiMaterialReportsForPdf(subject, reports) {
+      const modal = document.getElementById('readerModal');
+      const content = document.getElementById('readerModalContent');
+      const titleEl = document.getElementById('readerModalTitle');
+      const subtitleEl = document.getElementById('readerModalSubtitle');
+      if (!modal || !content) return;
+      const title = reports.length === 1 ? reports[0].title : `Relatórios • ${subject}`;
+      const html = reports.length === 1
+        ? reports[0].html
+        : buildSubjectFullReportHtml(subject, reports.map(report => ({ name: report.name, html: report.html })), { title });
+      activeAcademicReportData = { title, subject, html, createdAt: new Date().toISOString() };
+      if (titleEl) titleEl.textContent = title;
+      if (subtitleEl) subtitleEl.textContent = `${reports.length} relatório(s) • Buscar com IA`;
+      content.innerHTML = html;
+      content.scrollTop = 0;
+      document.getElementById('aiMaterialSearchModal')?.classList.remove('active');
+      modal.classList.add('active');
+      // Imagens precisam carregar antes do diálogo de impressão (Safari).
+      setTimeout(() => printAcademicReport(), 300);
+    }
+
+    window.openAiMaterialSearchModal = openAiMaterialSearchModal;
+    window.closeAiMaterialSearchModal = closeAiMaterialSearchModal;
+    window.searchAiMaterials = searchAiMaterials;
+    window.setAiMaterialSearchView = setAiMaterialSearchView;
+    window.downloadAiMaterialReports = downloadAiMaterialReports;
+
     // O navegador usa document.title como nome sugerido do PDF ("Salvar como
     // PDF") e no cabeçalho da impressão. Troca pelo título do relatório só
     // durante a impressão e restaura o título do app depois.
@@ -17304,7 +17695,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }
     }
 
-    function exportReportToWord(reportTitle, reportHtml) {
+    function buildWordReportDocument(reportTitle, reportHtml) {
       const cleanTitle = (reportTitle || 'Tratado_Academico_MedTutor').replace(/[^\w\s-]/gi, '').replace(/\s+/g, '_');
       const wordSiteUrl = getMedTutorReportSiteUrl();
       const wordBodyHtml = String(reportHtml || '').replace(/<footer\s+class="academic-report-print-footer"[\s\S]*?<\/footer>/i, '');
@@ -17407,17 +17798,74 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         </body>
         </html>
       `;
-      const blob = new Blob(['\ufeff' + wordDocument], { type: 'application/msword;charset=utf-8' });
+      return { fileName: `${cleanTitle || 'Relatorio_MedTutor'}.doc`, content: '\ufeff' + wordDocument };
+    }
+
+    function downloadBlobFile(blob, fileName) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${cleanTitle}.doc`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       setTimeout(() => {
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
       }, 250);
+    }
+
+    function exportReportToWord(reportTitle, reportHtml) {
+      const { fileName, content } = buildWordReportDocument(reportTitle, reportHtml);
+      downloadBlobFile(new Blob([content], { type: 'application/msword;charset=utf-8' }), fileName);
+    }
+
+    // .zip sem compressão (método "store"): vários relatórios em um só
+    // download, sem biblioteca extra. Nomes em UTF-8 (bit 11).
+    function buildStoredZip(files) {
+      const encoder = new TextEncoder();
+      const crcTable = buildStoredZip.crcTable || (buildStoredZip.crcTable = Array.from({ length: 256 }, (_, n) => {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+        return c >>> 0;
+      }));
+      const crc32 = bytes => {
+        let crc = 0xFFFFFFFF;
+        for (let i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+        return (crc ^ 0xFFFFFFFF) >>> 0;
+      };
+      const usedNames = new Set();
+      const parts = [];
+      const central = [];
+      let offset = 0;
+      files.forEach(file => {
+        let name = String(file.name || 'arquivo').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'arquivo';
+        if (usedNames.has(name)) {
+          const dot = name.lastIndexOf('.');
+          let n = 2;
+          while (usedNames.has(`${name.slice(0, dot)} (${n})${name.slice(dot)}`)) n++;
+          name = `${name.slice(0, dot)} (${n})${name.slice(dot)}`;
+        }
+        usedNames.add(name);
+        const nameBytes = encoder.encode(name);
+        const data = typeof file.content === 'string' ? encoder.encode(file.content) : file.content;
+        const crc = crc32(data);
+        const local = new DataView(new ArrayBuffer(30));
+        local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x0800, true);
+        local.setUint32(14, crc, true); local.setUint32(18, data.length, true); local.setUint32(22, data.length, true);
+        local.setUint16(26, nameBytes.length, true);
+        const entry = new DataView(new ArrayBuffer(46));
+        entry.setUint32(0, 0x02014b50, true); entry.setUint16(4, 20, true); entry.setUint16(6, 20, true); entry.setUint16(8, 0x0800, true);
+        entry.setUint32(16, crc, true); entry.setUint32(20, data.length, true); entry.setUint32(24, data.length, true);
+        entry.setUint16(28, nameBytes.length, true); entry.setUint32(42, offset, true);
+        parts.push(new Uint8Array(local.buffer), nameBytes, data);
+        central.push(new Uint8Array(entry.buffer), nameBytes);
+        offset += 30 + nameBytes.length + data.length;
+      });
+      const centralSize = central.reduce((sum, part) => sum + part.length, 0);
+      const end = new DataView(new ArrayBuffer(22));
+      end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+      end.setUint32(12, centralSize, true); end.setUint32(16, offset, true);
+      return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
     }
 
     function toggleReaderTheme() {
@@ -31291,6 +31739,7 @@ ${rawText}`;
                   <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="openAcademicReportForSubject('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Gerar Relatório Acadêmico Formal (Artigo & Prova)">📄 Relatório</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openDisciplineReviewModal('${escapedName}')" title="Usar texto/TXT/PDF como tema e complementar apenas com materiais pertinentes desta disciplina">📖 Gerar revisão</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openTopicReportModal('${escapedName}')" title="Escreva o que você precisa: o app acha as matérias desta disciplina que tratam disso e junta tudo em um relatório">🔎 Relatório por tema</button>
+                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openAiMaterialSearchModal('${escapedName}')" title="Cole uma lista de temas (ex.: patologias): a IA lista as matérias desta disciplina que tratam de cada um e baixa os relatórios">✨ Buscar com IA</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="synchronizeSubjectQuestions('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Ler todos os arquivos enviados desta disciplina e criar os primeiros Quiz e Flashcards">🔄 Sincronizar Questões</button>
                   <button class="btn-outline-action danger" style="padding: 4px 10px; font-size: 11px;" onclick="deleteSubjectAllMaterials('${escapedName}')" title="Excluir todas as aulas de ${escapedName}">🗑️ Excluir Aulas</button>
                 `;
@@ -31300,6 +31749,7 @@ ${rawText}`;
                   <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="openAcademicReportForSubject('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Ver Relatório Acadêmico Formal (Artigo & Prova)">📄 Relatório</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openDisciplineReviewModal('${escapedName}')" title="Usar texto/TXT/PDF como tema e complementar apenas com materiais pertinentes desta disciplina">📖 Gerar revisão</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openTopicReportModal('${escapedName}')" title="Escreva o que você precisa: o app acha as matérias desta disciplina que tratam disso e junta tudo em um relatório">🔎 Relatório por tema</button>
+                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openAiMaterialSearchModal('${escapedName}')" title="Cole uma lista de temas (ex.: patologias): a IA lista as matérias desta disciplina que tratam de cada um e baixa os relatórios">✨ Buscar com IA</button>
                   <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openSubjectInTab('${matchedSubjectKey.replace(/'/g, "\\'")}', 'quizzes')" title="Ver Quizzes desta disciplina">📝 Quizzes</button>
                   <button class="btn-outline-action danger" style="padding: 4px 10px; font-size: 11px;" onclick="deleteSubjectAllMaterials('${escapedName}')" title="Excluir todas as aulas de ${escapedName}">🗑️ Excluir Aulas</button>
                 `;
