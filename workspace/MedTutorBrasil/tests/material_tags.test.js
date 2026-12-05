@@ -60,7 +60,7 @@ assert.strictEqual(T.activeTags(revived.state).length, 2);
 
 // Estado vindo da nuvem com lixo é limpo.
 const dirty = T.normalizeState({ catalog: { x: { name: '', color: 'azul' }, y: { name: 'Ok', color: 'rosa' } }, assign: { m1: ['x', 'y', 'y'], m2: 'y' } });
-assert.deepStrictEqual(dirty, { catalog: { y: { name: 'Ok', color: 'cinza', createdAt: '' } }, assign: { m1: ['y'] } });
+assert.deepStrictEqual(dirty, { catalog: { y: { name: 'Ok', color: 'cinza', createdAt: '' } }, assign: { m1: ['y'] }, qassign: {} });
 
 // Ligação com a tela.
 const web = p => fs.readFileSync(path.join(__dirname, '..', 'web', p), 'utf8');
@@ -81,3 +81,26 @@ assert(app.includes('data-material-tags="${escapeHtml(String(item.id))}"'), 'tag
 console.log('material_tags.test.js OK');
 assert(app.includes('class="mt-tag-add"') && app.includes('event.preventDefault();event.stopPropagation();openMaterialTagModal('), '+ Tag em cada matéria do Buscar com IA, sem marcar/desmarcar a caixa');
 console.log('material_tags + Tag OK');
+
+// Questões soltas: mesma tag, lista separada (qassign).
+{
+  let st = T.normalizeState({});
+  const c = T.createTag(st, 'AV2', 'azul', { makeId: () => 'av2' });
+  st = T.setTagOnMaterials(c.state, 'av2', ['aula-1'], true).state;
+  const q = T.setTagOnItems(st, 'av2', ['q-10', 'q-11'], true, 'qassign');
+  st = q.state;
+  assert.deepStrictEqual(q.patch, { qassign: { 'q-10': ['av2'], 'q-11': ['av2'] } }, 'grava só as questões');
+  assert.deepStrictEqual(st.assign, { 'aula-1': ['av2'] }, 'aulas não mudam');
+  assert.deepStrictEqual(T.countByTag(st, null, 'qassign'), { av2: 2 });
+  assert.strictEqual(T.selectionState(st, 'av2', ['q-10'], 'qassign'), 'on');
+  assert.strictEqual(T.selectionState(st, 'av2', ['q-10']), 'off', 'aula e questão com o mesmo id não se misturam');
+  assert.deepStrictEqual(T.tagsOf(st, 'q-11', 'qassign').map(t => t.name), ['AV2']);
+  const gone = T.deleteTag(st, 'av2');
+  assert.deepStrictEqual(gone.patch.qassign, { 'q-10': [], 'q-11': [] }, 'apagar a tag tira das questões');
+  assert.deepStrictEqual(gone.patch.assign, { 'aula-1': [] });
+  assert.deepStrictEqual(T.normalizeState({ catalog: { a: { name: 'A' } }, qassign: { q1: ['a', 'x'] } }).qassign, { q1: ['a'] });
+  assert(app.includes('onclick="openQuestionTagModal([${jsAttrArg(item.id)}])"'), 'botão 🏷 Tag na questão do quiz');
+  assert(app.includes('onclick="tagCurrentFlashcard()"'), 'botão Tag no flashcard');
+  assert(app.includes('taggedQuestions.has(String(question?.id))'), 'Estudar por tag inclui questões marcadas');
+  console.log('material_tags questões OK');
+}
