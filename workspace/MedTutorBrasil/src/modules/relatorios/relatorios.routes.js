@@ -8,6 +8,7 @@ const consultaController = require('./consulta.controller');
 
 router.post('/revisao', withAccess((req, res) => revisionController.generate(req, res)));
 router.post('/consulta/termos', withAccess((req, res) => consultaController.expand(req, res)));
+router.post('/consulta/temas', withAccess((req, res) => consultaController.expandTopics(req, res)));
 router.post('/consulta', withAccess((req, res) => consultaController.generate(req, res)));
 router.post('/gerar', withAccess((req, res) => relatoriosController.generate(req, res)));
 router.get('/:id', withAccess((req, res) => relatoriosController.getById(req, res)));
