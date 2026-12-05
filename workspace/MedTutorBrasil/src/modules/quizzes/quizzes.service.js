@@ -2,6 +2,8 @@ const { GoogleGenerativeAI, SchemaType } = require('@google/generative-ai');
 const crypto = require('crypto');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
 const { GENERAL_FLASH_MODELS, generateContentWithFallback } = require('../../shared/gemini-model-fallback');
+const { generatePremiumClinicalCase } = require('./clinical-case-premium');
+const { buildExamplesBlock } = require('./clinical-case-examples');
 const { reviewGeneratedQuestions } = require('./question-review');
 const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('./visual-reference.guard');
 const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument } = require('./vague-stem.rewrite');
@@ -1255,6 +1257,13 @@ ${source}`;
     if (payload.generationMode === 'concepts') payload = { ...payload, examStyle: 'bloom', difficulty: 'balanced' };
     const examStyle = ['enare', 'enamed'].includes(payload.examStyle) ? payload.examStyle : 'bloom';
     const amount = Number(payload.quantidade || payload.amount || payload.total || 5) || 5;
+    if (examStyle !== 'bloom' && (payload.difficulty || 'balanced') === 'balanced' && !payload.__difficultyPlan && payload.skipAdvanced === true) {
+      // O aplicativo pede as avançadas do deck inteiro de uma vez, num pedido à
+      // parte (uma chamada ao Hydrogen para várias questões sai bem mais barata
+      // que uma por lote); aqui o lote fica só com os outros níveis.
+      const plan = buildDifficultyPlan(amount, 'balanced').map(level => (CLINICAL_CASE_ADVANCED_LEVELS.has(level) ? 'intermediario' : level));
+      return this.generateQuestionsWithRetry({ ...payload, __difficultyPlan: plan });
+    }
     if (examStyle !== 'bloom' && (payload.difficulty || 'balanced') === 'balanced' && !payload.__difficultyPlan) {
       const plan = buildDifficultyPlan(amount, 'balanced');
       const advancedCount = plan.filter(level => CLINICAL_CASE_ADVANCED_LEVELS.has(level)).length;
@@ -1619,7 +1628,22 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
 `;
 
     try {
-      const generated = await generateContentWithFallback(genAI, quizModelOptions, prompt, quizModelsFor(examStyle, difficultyPlan, payload.allowPremiumModel !== false), (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
+      const candidateModels = quizModelsFor(examStyle, difficultyPlan, payload.allowPremiumModel !== false);
+      const advancedClinicalCase = examStyle !== 'bloom' && difficultyPlan.length > 0 && difficultyPlan.every(level => CLINICAL_CASE_ADVANCED_LEVELS.has(level));
+      // Avançado no Flash-Lite (cota esgotada ou Hydrogen fora): casos do Hydrogen como exemplo.
+      const examplesBlock = advancedClinicalCase ? buildExamplesBlock(payload.clinicalCaseExamples) : '';
+      const flashGenerate = flashPrompt => generateContentWithFallback(genAI, quizModelOptions, flashPrompt, GENERAL_FLASH_MODELS, (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload)));
+      const generated = candidateModels === CLINICAL_CASE_QUIZ_MODELS
+        ? await generatePremiumClinicalCase({
+          genAI,
+          options: quizModelOptions,
+          prompt,
+          fallbackPrompt: examplesBlock + prompt,
+          run: runWithAiLimit,
+          fallback: flashGenerate
+        })
+        : await flashGenerate(examplesBlock + prompt);
+      if (generated.tier) console.info('[ENARE] Avançado gerado', { modelo: generated.modelName, modo: generated.tier, exemplos: examplesBlock ? (payload.clinicalCaseExamples || []).length : 0 });
       const result = generated.result;
       const quizModel = generated.modelName;
       const responseText = result.response.text();
