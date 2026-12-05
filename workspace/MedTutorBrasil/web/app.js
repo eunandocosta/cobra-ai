@@ -19538,11 +19538,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         ? institutionCuratedStudyQuestions.filter(item => getCuratedQuestionTypes(item).flashcards)
         : (srsQueueFilter === 'all' ? list
           : (srsQueueFilter === 'mistakes' ? list.filter(isInMistakeNotebook) : list.filter(item => getFlashcardQueueKey(item) === srsQueueFilter)));
-      const sorted = selected.slice().sort((a, b) => {
-        const aDate = a.srs?.dueDate || a.srs?.newScheduledDate || a.createdAt || '';
-        const bDate = b.srs?.dueDate || b.srs?.newScheduledDate || b.createdAt || '';
-        return String(aDate).localeCompare(String(bDate));
-      });
+      const sorted = orderFlashcards(selected, getFlashcardOrderPreference());
       // O card que está na tela continua no lugar até o aluno avaliar ou sair dele,
       // mesmo que a correção o tenha mudado de fila (ex.: erro em "Não feitos").
       const sticky = flashcardStickyCard;
@@ -19553,6 +19549,108 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       return sorted;
     }
     var flashcardStickyCard = null;
+
+    // Ordem dos flashcards. Antes a fila ordenava pela data agendada, mas todo card
+    // "Não feito" recebe a mesma data (hoje): o empate deixava a ordem do banco, que
+    // muda a cada sincronização. Agora a ordem é sempre determinística: "da aula"
+    // (material → trecho → ordem de geração) ou embaralhada por uma semente salva,
+    // que só muda quando o aluno toca "Reembaralhar".
+    const FLASHCARD_ORDER_STORAGE_KEY = 'medtutor_flashcard_order_v1';
+
+    function readFlashcardOrderPreferences() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(FLASHCARD_ORDER_STORAGE_KEY) || '{}');
+        return saved && typeof saved === 'object' ? saved : {};
+      } catch (error) {
+        return {};
+      }
+    }
+
+    function getFlashcardOrderScopeKey() {
+      return String(currentStudySubject || 'todas');
+    }
+
+    function getFlashcardOrderPreference() {
+      const saved = readFlashcardOrderPreferences()[getFlashcardOrderScopeKey()];
+      if (saved?.mode === 'shuffle' && Number.isFinite(saved.seed)) return { mode: 'shuffle', seed: saved.seed };
+      return { mode: 'lesson' };
+    }
+
+    function setFlashcardOrderPreference(preference) {
+      const all = readFlashcardOrderPreferences();
+      all[getFlashcardOrderScopeKey()] = preference;
+      try {
+        localStorage.setItem(FLASHCARD_ORDER_STORAGE_KEY, JSON.stringify(all));
+      } catch (error) {
+        console.warn('[Flashcards] Não foi possível salvar a ordem escolhida.', error);
+      }
+    }
+
+    // Momento de criação e posição no lote, lidos do id (q-<ms>-<n>-…, deriv_<ms>_…)
+    // porque o createdAt de cards antigos vindos da nuvem pode ser a hora do carregamento.
+    function getFlashcardCreationKey(item) {
+      const match = String(item?.id || '').match(/(\d{13})(?:[-_](\d{1,4})(?=[-_]|$))?/);
+      if (match) return [Number(match[1]), Number(match[2] || 0)];
+      const created = Date.parse(item?.createdAt || '');
+      return [Number.isFinite(created) ? created : Number.MAX_SAFE_INTEGER, 0];
+    }
+
+    function compareFlashcardsByLesson(a, b) {
+      const materialA = String(a?.materialName || a?.slideName || '');
+      const materialB = String(b?.materialName || b?.slideName || '');
+      const byMaterial = materialA.localeCompare(materialB, 'pt-BR', { numeric: true, sensitivity: 'base' });
+      if (byMaterial) return byMaterial;
+      const startA = Number(a?.sourceRange?.start);
+      const startB = Number(b?.sourceRange?.start);
+      const rangeA = Number.isFinite(startA) ? startA : Number.MAX_SAFE_INTEGER;
+      const rangeB = Number.isFinite(startB) ? startB : Number.MAX_SAFE_INTEGER;
+      if (rangeA !== rangeB) return rangeA - rangeB;
+      const [timeA, indexA] = getFlashcardCreationKey(a);
+      const [timeB, indexB] = getFlashcardCreationKey(b);
+      if (timeA !== timeB) return timeA - timeB;
+      if (indexA !== indexB) return indexA - indexB;
+      return String(a?.id || '').localeCompare(String(b?.id || ''));
+    }
+
+    // Hash FNV-1a de semente + id: cada card tem uma posição fixa para a semente,
+    // e um card novo entra sempre no mesmo lugar sem desarrumar os outros.
+    function getFlashcardShuffleRank(seed, id) {
+      let hash = 0x811c9dc5 ^ (seed >>> 0);
+      const text = String(id || '');
+      for (let index = 0; index < text.length; index++) {
+        hash ^= text.charCodeAt(index);
+        hash = Math.imul(hash, 0x01000193);
+      }
+      hash ^= hash >>> 15;
+      hash = Math.imul(hash, 0x2c1b3c6d);
+      hash ^= hash >>> 12;
+      return hash >>> 0;
+    }
+
+    function orderFlashcards(list, preference = { mode: 'lesson' }) {
+      const items = (list || []).slice();
+      if (preference?.mode === 'shuffle' && Number.isFinite(preference.seed)) {
+        return items
+          .map(item => ({ item, rank: getFlashcardShuffleRank(preference.seed, item?.id) }))
+          .sort((a, b) => (a.rank - b.rank) || compareFlashcardsByLesson(a.item, b.item))
+          .map(entry => entry.item);
+      }
+      return items.sort(compareFlashcardsByLesson);
+    }
+
+    function applyFlashcardOrder(mode) {
+      const preference = mode === 'shuffle'
+        ? { mode: 'shuffle', seed: Math.floor(Math.random() * 0xffffffff) }
+        : { mode: 'lesson' };
+      setFlashcardOrderPreference(preference);
+      flashcardStickyCard = null;
+      currentCardIndex = 0;
+      updateCardDisplay();
+      saveStudyNavigationState();
+      if (typeof showToast === 'function') {
+        showToast(mode === 'shuffle' ? 'Cards embaralhados. Esta ordem fica até você reembaralhar.' : 'Cards na ordem da aula.');
+      }
+    }
 
     function getLearningMapAxis(item) {
       const axis = String(item?.learningAxis || item?.eixo_aprendizagem || '').trim().toLowerCase();
@@ -41239,6 +41337,7 @@ function escapeHtmlText(str) {
         ${item('auto_awesome', 'Pergunta com contexto', 'derived', 'Nova questão sobre o mesmo trecho da aula')}
         ${item('edit_note', 'Anotar', 'note')}
         ${item('info', 'Detalhes do card', 'details', 'Nível, eixo, modelo e curadoria')}
+        <div data-focus-order-items></div>
         ${item('tune', 'Trocar baralho ou fila', 'filters', 'Sai do modo foco')}
         ${item('keyboard', 'Atalhos de teclado', 'keys', '', 'fc-focus-menu-keys')}
         <div class="fc-focus-menu-sep" role="separator"></div>
@@ -41254,6 +41353,8 @@ function escapeHtmlText(str) {
         else if (action === 'filters') setFlashcardFocus(false);
         else if (action === 'keys') toggleAnswerDockShortcuts(true);
         else if (action === 'delete') confirmDeleteCurrentCard();
+        else if (action === 'order-lesson') applyFlashcardOrder('lesson');
+        else if (action === 'order-shuffle') applyFlashcardOrder('shuffle');
       });
       deck.append(menu);
       const scrim = document.createElement('div');
@@ -41276,9 +41377,19 @@ function escapeHtmlText(str) {
       const menu = document.getElementById('fcFocusMenu');
       if (!menu) return;
       if (!menu.hidden) { closeFlashcardFocusMenu(); return; }
+      renderFlashcardOrderMenuItems(menu);
       menu.hidden = false;
       document.querySelector('#flashcardDeck .fc-focus-scrim')?.removeAttribute('hidden');
       document.querySelector('[data-focus-menu-button]')?.setAttribute('aria-expanded', 'true');
+    }
+
+    function renderFlashcardOrderMenuItems(menu) {
+      const slot = menu?.querySelector('[data-focus-order-items]');
+      if (!slot) return;
+      const shuffled = getFlashcardOrderPreference().mode === 'shuffle';
+      const item = (icon, label, action, hint, active) => `<button type="button" role="menuitemradio" aria-checked="${active}" class="fc-focus-menu-item${active ? ' is-active' : ''}" data-focus-action="${action}"><span class="material-symbol-font" aria-hidden="true">${icon}</span><span>${label}<small>${hint}</small></span></button>`;
+      slot.innerHTML = item('format_list_numbered', 'Ordem da aula', 'order-lesson', shuffled ? 'Volta à sequência do material' : 'Em uso', !shuffled)
+        + item('shuffle', shuffled ? 'Reembaralhar' : 'Embaralhar', 'order-shuffle', shuffled ? 'Em uso · sorteia uma nova ordem fixa' : 'A ordem fica fixa até reembaralhar', shuffled);
     }
 
     function closeFlashcardFocusMenu() {
