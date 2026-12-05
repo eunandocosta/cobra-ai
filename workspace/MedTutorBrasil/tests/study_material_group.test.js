@@ -7,7 +7,7 @@ const index = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), '
 function extract(name) {
   const m = app.match(new RegExp(`function\\s+${name}\\s*\\(`));
   let depth = 0;
-  for (let i = app.indexOf('{', m.index); i < app.length; i++) {
+  for (let i = app.indexOf(') {', m.index) + 2; i < app.length; i++) {
     if (app[i] === '{') depth++;
     else if (app[i] === '}' && --depth === 0) return app.slice(m.index, i + 1);
   }
@@ -54,3 +54,22 @@ assert(gen.includes('extractTopicPassages') && gen.includes('customInstructions'
 assert(extract('openStudyAiSearch').includes("origin: 'study'"), 'busca do estudo abre no modo gerar');
 assert(index.includes('onclick="generateAiMaterialStudy()"') && index.includes('id="aiMaterialStudyCount"'));
 console.log('study_material_group (gerar pela busca) OK');
+
+// Várias aulas: a janela de progresso não fecha entre uma aula e outra.
+const progressSrc = extract('setStudyGenerationProgress');
+const calls = [];
+const doc = { getElementById: () => null, createElement: () => ({ style: {}, set innerHTML(v) {} }), body: { appendChild() {} } };
+const run = new Function('document', 'window', 'showToast', 'calls', `var studyProcessingTimer = null, studyProcessingStartedAt = 0; var studyGenerationBatch = null;
+  ${progressSrc.replace("let overlay = document.getElementById('studyGenerationOverlay');", "calls.push(state); let overlay = document.getElementById('studyGenerationOverlay');")}
+  studyGenerationBatch = { current: 2, total: 15, name: 'Aula HIV', next: 'Aula 3', stopRequested: false };
+  setStudyGenerationProgress({ done: true });
+  setStudyGenerationProgress({ title: 'Gerando questão 1 de 5', current: 1, total: 5 });
+  studyGenerationBatch = null;
+  setStudyGenerationProgress({ batchDone: true });`);
+run(doc, { setInterval() {}, clearInterval() {} }, () => {}, calls);
+assert.strictEqual(calls[0].done, undefined, 'fim de uma aula não fecha a janela');
+assert(/Aula 2 de 15 concluída/.test(calls[0].title) && /Aula 3/.test(calls[0].detail));
+assert(/^Aula 2 de 15 · Gerando questão 1 de 5/.test(calls[1].title) && calls[1].actions.length === 1, 'mostra a aula e o botão de parar');
+assert.strictEqual(calls[2].done, true, 'fim do lote fecha a janela');
+assert(extract('generateAiMaterialStudy').includes('studyGenerationBatch = { current: 0, total: picked.length'), 'lote marca as aulas');
+console.log('study_material_group (progresso em lote) OK');
