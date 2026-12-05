@@ -10501,13 +10501,14 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
     // Proibido qualquer trava ou corte artificial de tokens na geração de artigos e respostas.
     // Estimativas de custo padrão por milhão de tokens (USD). O custo real pode
     // ser zero no Free Tier e pode variar por modalidade/grounding.
-    const CHAT_GEMINI_MODEL_FALLBACKS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+    const CHAT_GEMINI_MODEL_FALLBACKS = ['auto', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
     let chatGeminiModels = [...CHAT_GEMINI_MODEL_FALLBACKS];
     let chatGeminiModelsLoaded = false;
 
     function getChatModelPreferenceKey() {
       const uid = firebaseAuth?.currentUser?.uid || 'local';
-      return `medtutor-chat-gemini-model-v1:${uid}`;
+      // v2: a opção "Automático" (cadeia econômica do servidor) virou o padrão.
+      return `medtutor-chat-gemini-model-v2:${uid}`;
     }
 
     function getSelectedChatModel() {
@@ -10516,6 +10517,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
     }
 
     function chatGeminiModelLabel(model) {
+      if (model === 'auto') return 'Automático';
       return String(model || '').replace(/^gemini-/i, 'Gemini ').replace(/-flash-lite$/i, ' Flash-Lite').replace(/-flash$/i, ' Flash').replace(/\b(\d+)\.(\d+)\b/g, '$1.$2');
     }
 
@@ -10527,12 +10529,12 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       if (currentLabel) currentLabel.textContent = chatGeminiModelLabel(selected);
       const pickerButton = document.getElementById('chatModelPickerButton');
       if (pickerButton) {
-        pickerButton.title = `Escolher o modelo Google Gemini usado nas respostas do chat. Atual: ${chatGeminiModelLabel(selected)}.`;
+        pickerButton.title = `Escolher o modelo usado nas respostas do chat. Atual: ${chatGeminiModelLabel(selected)}.`;
         pickerButton.setAttribute('aria-label', `Modelo de chat selecionado: ${chatGeminiModelLabel(selected)}. Clique para escolher outra versão.`);
       }
       list.innerHTML = chatGeminiModels.map((model, index) => `
-        <button class="chat-model-option" type="button" role="option" aria-selected="${model === selected}" onclick="selectChatGeminiModel('${model}')" title="Usar ${chatGeminiModelLabel(model)} nas respostas do chat${index === 0 ? ' (versão estável mais recente disponível)' : ''}">
-          <span>${chatGeminiModelLabel(model)}</span><small>${index === 0 ? 'Mais recente' : (model.endsWith('-lite') ? 'Mais leve' : 'Flash')}</small>
+        <button class="chat-model-option" type="button" role="option" aria-selected="${model === selected}" onclick="selectChatGeminiModel('${model}')" title="${model === 'auto' ? 'Deixar o MedTutor escolher o modelo mais econômico que responde bem' : `Usar ${chatGeminiModelLabel(model)} nas respostas do chat${index === 1 ? ' (versão estável mais recente disponível)' : ''}`}">
+          <span>${chatGeminiModelLabel(model)}</span><small>${model === 'auto' ? 'Mais econômico' : (index <= 1 ? 'Mais recente' : (model.endsWith('-lite') ? 'Mais leve' : 'Flash'))}</small>
         </button>`).join('');
     }
 
@@ -10608,6 +10610,18 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       questionModels: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash'],
       flashLiteModel: 'gemini-3.5-flash-lite',
       pricing: {
+        'claude-haiku-5-5': {
+          label: 'Claude Haiku 5.5 (estimativa, até 100 mil tokens)',
+          inputPerMillion: 0.10,
+          outputPerMillion: 0.50,
+          cachedInputPerMillion: 0.01,
+        },
+        'gpt-6-luna': {
+          label: 'GPT-6 Luna (estimativa, tarifa padrão)',
+          inputPerMillion: 0.10,
+          outputPerMillion: 0.50,
+          cachedInputPerMillion: 0.01,
+        },
         'gemini-3.5-flash-lite': {
           label: 'Gemini 3.5 Flash-Lite (estimativa, tarifa padrão)',
           inputPerMillion: 0.30,
@@ -10709,7 +10723,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       normalizeModelKey(model) {
         const value = String(model || '').toLowerCase().replace(/_/g, '-');
         if (value.includes('local') || value.includes('heuristic')) return 'local-heuristic';
-        const match = value.match(/gemini-3\.[5678]-flash(?:-lite)?/);
+        const match = value.match(/gemini-3\.[5678]-flash(?:-lite)?|claude-haiku-5-5|gpt-6-luna/);
         return match ? match[0] : value;
       },
 

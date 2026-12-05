@@ -5,13 +5,15 @@ const quota = require('../src/modules/quizzes/clinical-case-quota');
 (async () => {
   console.log('🧪 Testando custo do ENARE/ENAMED (modelo por nível e cota)...');
 
-  // 1. Só o avançado ENARE/ENAMED vai para o Hydrogen; sem cota, cai no Flash-Lite.
-  assert.strictEqual(service.quizModelsFor('bloom', ['avancado'])[0], 'gemini-3.5-flash-lite');
+  // 1. Só o avançado ENARE/ENAMED vai para o Hydrogen; sem cota, segue a cadeia de questões (Haiku primeiro).
+  const QUESTIONS_FIRST = require('../src/shared/gemini-model-fallback').modelChain('questions')[0];
+  assert.strictEqual(service.quizModelsFor('bloom', ['avancado'])[0], QUESTIONS_FIRST);
   assert.strictEqual(service.quizModelsFor('enare', ['avancado', 'avancado'])[0], 'gemini-4-hydrogen');
   assert.strictEqual(service.quizModelsFor('enamed', ['super_dificil'])[0], 'gemini-4-hydrogen');
-  assert.strictEqual(service.quizModelsFor('enare', ['iniciante', 'intermediario'])[0], 'gemini-3.5-flash-lite');
-  assert.strictEqual(service.quizModelsFor('enare', ['iniciante', 'avancado'])[0], 'gemini-3.5-flash-lite');
-  assert.strictEqual(service.quizModelsFor('enare', ['avancado'], false)[0], 'gemini-3.5-flash-lite');
+  assert.strictEqual(service.quizModelsFor('enare', ['avancado'])[1], QUESTIONS_FIRST, 'se o Hydrogen falhar, cai no Haiku, que empatou melhor que o Flash-Lite no ENARE');
+  assert.strictEqual(service.quizModelsFor('enare', ['iniciante', 'intermediario'])[0], QUESTIONS_FIRST);
+  assert.strictEqual(service.quizModelsFor('enare', ['iniciante', 'avancado'])[0], QUESTIONS_FIRST);
+  assert.strictEqual(service.quizModelsFor('enare', ['avancado'], false)[0], QUESTIONS_FIRST);
   console.log('  [PASS] Hydrogen só no lote todo avançado do ENARE/ENAMED, e só com cota');
 
   // 2. ENARE equilibrado: o avançado vira um pedido à parte, em paralelo.
