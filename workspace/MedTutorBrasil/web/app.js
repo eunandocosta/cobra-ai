@@ -2714,7 +2714,7 @@
       },
 
       // Recupera o conjunto autoritativo de materiais de uma disciplina diretamente do Firestore
-      async getAuthoritativeSubjectText(subjectName, { strict = false, onProgress = () => {} } = {}) {
+      async getAuthoritativeSubjectText(subjectName, { strict = false, partial = false, docTimeoutMs = 30000, onProgress = () => {} } = {}) {
         const uid = this.getUserId();
         const reportProgress = progress => { try { onProgress(progress); } catch (error) {} };
         const isBoilerplate = text => typeof text === 'string' && (
@@ -2795,7 +2795,14 @@
           const subjectSnapshots = [...subjectDocs.values()];
           let loadedCount = 0;
           reportProgress({ stage: 'content', current: 0, total: subjectSnapshots.length || 1, message: `Lendo texto integral e chunks de ${subjectSnapshots.length} documento(s)…` });
-          const loadedMaterials = await mapLimit(subjectSnapshots, 3, async doc => {
+          // Cada aula tem tempo limite e uma nova tentativa: uma leitura que não
+          // responde deixava a tela parada em "Lendo texto integral…" para sempre.
+          const withTimeout = (promise, label) => new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error(`${label} não respondeu em ${Math.round(docTimeoutMs / 1000)} s`)), docTimeoutMs);
+            promise.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
+          });
+          const failedMaterials = [];
+          const loadOne = async doc => {
             const data = doc.data() || {};
             if (!isSameCurriculumSubject(data.disciplina || data.subject, subjectName)) {
               loadedCount += 1;
@@ -2836,9 +2843,31 @@
             loadedCount += 1;
             reportProgress({ stage: 'content', current: loadedCount, total: subjectSnapshots.length || 1, message: `Texto carregado ${loadedCount}/${subjectSnapshots.length}: ${data.nome || doc.id}.` });
             return completeText ? { name: data.nome || doc.id, text: completeText, id: doc.id } : null;
+          };
+          const loadedMaterials = await mapLimit(subjectSnapshots, 3, async doc => {
+            const label = doc.data()?.nome || doc.id;
+            for (let attempt = 1; attempt <= 2; attempt += 1) {
+              try {
+                return await withTimeout(loadOne(doc), label);
+              } catch (loadError) {
+                if (attempt < 2) {
+                  reportProgress({ stage: 'content', current: loadedCount, total: subjectSnapshots.length || 1, message: `${label}: tentando de novo (${loadError.message || loadError})…` });
+                  continue;
+                }
+                if (!partial) throw loadError;
+                // Na busca, uma aula com problema não pode travar as outras.
+                failedMaterials.push({ id: doc.id, name: label, error: String(loadError.message || loadError).slice(0, 160) });
+                loadedCount += 1;
+                reportProgress({ stage: 'content', current: loadedCount, total: subjectSnapshots.length || 1, message: `Não foi possível ler ${label}; seguindo com as outras (${loadedCount}/${subjectSnapshots.length}).` });
+                return null;
+              }
+            }
+            return null;
           });
           materialsFound.push(...loadedMaterials.filter(Boolean));
-          cloudLoadComplete = true;
+          materialsFound.failed = failedMaterials;
+          // Só guarda no cache uma leitura completa.
+          cloudLoadComplete = failedMaterials.length === 0;
         } catch (error) {
           console.warn('[Firestore] Erro ao carregar materiais da disciplina:', error);
           if (strict) throw error;
@@ -2851,12 +2880,14 @@
           currentRevisionCache[subjectCacheKey] = { revision: remoteRevision, materials: materialsFound };
           await MedTutorLocalDB.set('materials', cacheKey, currentRevisionCache);
         }
-        if (materialsFound.length === 0) return { text: '', source: 'none', count: 0, materials: [] };
+        const failed = Array.isArray(materialsFound.failed) ? materialsFound.failed : [];
+        if (materialsFound.length === 0) return { text: '', source: 'none', count: 0, materials: [], failed };
         const combinedText = materialsFound.map(m => `--- INÍCIO DA AULA: ${m.name} ---\n\n${m.text}\n\n--- FIM DA AULA: ${m.name} ---`).join('\n\n');
         return {
           text: combinedText,
           source: 'firestore_subject',
           count: materialsFound.length,
+          failed,
           materials: materialsFound
         };
       },
@@ -6136,6 +6167,7 @@
       } else if (currentTab === 'curriculum') {
         if (typeof renderCurriculumView === 'function') renderCurriculumView();
         if (typeof renderCurriculumGrid === 'function') renderCurriculumGrid();
+        if (typeof renderMaterialTagBar === 'function') renderMaterialTagBar();
       } else if (currentTab === 'sce') {
         if (typeof renderSceTimeline === 'function') renderSceTimeline();
         if (typeof renderSceBars === 'function') renderSceBars();
@@ -6200,6 +6232,18 @@
           } });
         });
       }
+      if (q && window.MaterialTags && typeof MaterialTagStore !== 'undefined') {
+        const counts = window.MaterialTags.countByTag(MaterialTagStore.state);
+        // Tags primeiro: quem digita o nome de uma tag quer as aulas dela.
+        window.MaterialTags.searchTags(MaterialTagStore.state, query).forEach(tag => {
+          results.unshift({ group: 'Tags', label: tag.name, hint: `${counts[tag.id] || 0} aula(s) com esta tag`, icon: 'sell', run: () => {
+            navigateTab('curriculum');
+            selectedMaterialTagId = tag.id;
+            renderMaterialTagBar();
+            setTimeout(() => document.getElementById('materialTagBar')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
+          } });
+        });
+      }
       APP_SEARCH_ACTIONS.forEach(action => {
         if (matches(action.label) || (q && matches(action.hint))) results.push({ group: 'No app', ...action });
       });
@@ -6231,6 +6275,8 @@
       document.getElementById('userProfileDropdown')?.classList.remove('active');
       input.value = '';
       renderAppSearchResults('');
+      // Carrega as tags para a busca achar pelo nome delas.
+      if (typeof MaterialTagStore !== 'undefined') MaterialTagStore.load().then(() => { if (input.value) renderAppSearchResults(input.value); });
       modal.classList.add('active');
       setTimeout(() => input.focus(), 30);
     }
@@ -17336,22 +17382,30 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (statusEl) statusEl.textContent = '⏳ Carregando as matérias desta disciplina…';
       modal.classList.add('active');
       setTimeout(() => document.getElementById('aiMaterialSearchQuery')?.focus(), 50);
+      if (typeof MaterialTagStore !== 'undefined') MaterialTagStore.load().then(() => refreshMaterialTagPills()).catch(() => {});
       try {
         const result = await MedTutorFirebaseService.getAuthoritativeSubjectText(subject, {
           strict: true,
+          partial: true,
           onProgress: progress => {
-            if (isCurrentLoad() && statusEl && progress?.message) statusEl.textContent = `⏳ ${progress.message}`;
+            if (!isCurrentLoad() || !statusEl || !progress?.message) return;
+            const counter = progress.stage === 'content' && progress.total > 1 ? ` (${progress.current} de ${progress.total})` : '';
+            statusEl.textContent = `⏳ ${progress.message}${counter && !progress.message.includes(`${progress.current}/`) ? counter : ''}`;
           }
         });
         if (!isCurrentLoad()) return;
         if (result?.source === 'auth_required') throw new Error('Entre na conta que contém as matérias desta disciplina.');
         aiMaterialSearchContext.materials = Array.isArray(result?.materials) ? result.materials : [];
+        aiMaterialSearchContext.failedMaterials = Array.isArray(result?.failed) ? result.failed : [];
         aiMaterialSearchContext.materialsLoaded = true;
         if (subjectEl) subjectEl.textContent = `Disciplina: ${subject} · ${aiMaterialSearchContext.materials.length} matéria(s)`;
         if (statusEl) {
-          statusEl.textContent = aiMaterialSearchContext.materials.length
-            ? 'Cole os temas, um por linha (ou separados por vírgula), e toque em Buscar.'
-            : '⚠️ Nenhuma matéria com texto foi encontrada nesta disciplina.';
+          const failed = aiMaterialSearchContext.failedMaterials;
+          statusEl.textContent = !aiMaterialSearchContext.materials.length
+            ? `⚠️ Nenhuma matéria com texto foi carregada.${failed.length ? ` ${failed.length} não responderam; tente de novo.` : ''}`
+            : failed.length
+              ? `⚠️ ${failed.length} matéria(s) não carregaram (${failed.map(item => item.name).join(', ')}). A busca usa as outras ${aiMaterialSearchContext.materials.length}.`
+              : 'Cole os temas ou objetivos, um por linha, e toque em Buscar.';
         }
         if (searchButton) searchButton.disabled = !aiMaterialSearchContext.materials.length;
       } catch (error) {
@@ -17371,9 +17425,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       document.getElementById('aiMaterialSearchModal')?.classList.remove('active');
     }
 
-    async function fetchAiMaterialSearchExpansion(subject, topics) {
+    async function fetchAiMaterialSearchExpansion(subject, topics, timeoutMs = 20000) {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
       try {
         const response = await fetch('/api/relatorios/consulta/temas', {
           method: 'POST',
@@ -17425,18 +17479,22 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (statusEl) statusEl.textContent = '⚠️ O módulo de busca não carregou. Recarregue a página.';
         return;
       }
-      const topics = search.parseTopicList(document.getElementById('aiMaterialSearchQuery')?.value || '');
+      const items = search.parseTopicItems(document.getElementById('aiMaterialSearchQuery')?.value || '');
+      const topics = items.map(item => item.label);
       if (!topics.length) {
         if (statusEl) statusEl.textContent = '⚠️ Escreva pelo menos um tema (um por linha).';
         return;
       }
       if (searchButton) { searchButton.disabled = true; searchButton.textContent = '⏳ Buscando…'; }
-      if (statusEl) statusEl.textContent = `⏳ Procurando sinônimos e siglas de ${topics.length} tema(s)…`;
+      const objectives = topics.filter(topic => search.isObjective(topic)).length;
+      if (statusEl) statusEl.textContent = objectives
+        ? `⏳ A IA está separando os conceitos de ${objectives} objetivo(s)${topics.length > objectives ? ` e os sinônimos de ${topics.length - objectives} tema(s)` : ''}…`
+        : `⏳ Procurando sinônimos e siglas de ${topics.length} tema(s)…`;
       try {
-        const expansions = await fetchAiMaterialSearchExpansion(subject, topics);
+        const expansions = await fetchAiMaterialSearchExpansion(subject, items, objectives ? 60000 : 20000);
         if (statusEl) statusEl.textContent = `⏳ Procurando em ${materials.length} matéria(s)…`;
         const startedAt = performance.now();
-        const result = search.searchTopicList(topics, materials, { expansions });
+        const result = search.searchTopicList(items, materials, { expansions });
         const elapsed = (performance.now() - startedAt) / 1000;
         aiMaterialSearchContext.result = result;
         aiMaterialSearchContext.reportStatus = {};
@@ -17471,7 +17529,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!resultsEl || !result) return;
       const previous = preserveSelection && resultsEl.querySelector('input[data-ai-material]') ? getAiMaterialSelection() : null;
       const isChecked = item => previous ? previous.has(String(item.id)) : item.hasMain;
-      const chip = hit => `<span class="ai-search-chip${hit.strength === 'principal' ? '' : ' is-minor'}" title="${hit.mentions} menção(ões) em ${hit.passages} trecho(s)${hit.inTitle ? ', no título' : ''}">${escapeHtml(hit.topic)} · ${hit.strength}</span>`;
+      const chip = hit => `<span class="ai-search-chip${hit.strength === 'principal' ? '' : ' is-minor'}" title="${escapeHtml(hit.kind === 'objetivo' ? `${hit.fullTopic} — ${hit.passages} trecho(s) com os conceitos` : `${hit.mentions} menção(ões) em ${hit.passages} trecho(s)${hit.inTitle ? ', no título' : ''}`)}">${escapeHtml(hit.topic)} · ${hit.strength}</span>`;
       const status = item => reportStatus[item.id] === 'pronto'
         ? '<span class="ai-search-status is-ready">Relatório pronto</span>'
         : '<span class="ai-search-status is-pending">Será gerado</span>';
@@ -17481,14 +17539,18 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           <span class="ai-search-item-body">
             <span class="ai-search-item-head"><strong>${escapeHtml(item.name)}</strong>${status(item)}</span>
             <span class="ai-search-chips">${ref ? chip(item.topics.find(hit => hit.topic === group) || { ...ref, topic: group, mentions: 0, passages: 0 }) : item.topics.map(chip).join('')}</span>
+            <span class="mt-tag-line"><span class="mt-tag-pills" data-material-tags="${escapeHtml(String(item.id))}">${typeof renderMaterialTagPillsHtml === 'function' ? renderMaterialTagPillsHtml(item.id) : ''}</span><button type="button" class="mt-tag-add" onclick="event.preventDefault();event.stopPropagation();openMaterialTagModal(['${escapeHtml(String(item.id)).replace(/'/g, '&#39;')}'])" title="Pôr ou tirar tags desta aula">+ Tag</button></span>
             <span class="ai-search-lock-note" hidden></span>
           </span>
         </label>`;
       const missingHtml = result.missing.length
-        ? `<div class="ai-search-missing">⚠️ Não encontrados: ${result.missing.map(topic => {
-            const terms = (result.topics.find(entry => entry.topic === topic)?.terms || []).filter(term => term !== topic);
-            return `<b title="${escapeHtml(terms.length ? `Também procuramos: ${terms.join(', ')}` : '')}">${escapeHtml(topic)}</b>`;
-          }).join(', ')}.</div>`
+        ? `<div class="ai-search-missing">⚠️ Não encontrados (${result.missing.length}): ${result.topics.filter(entry => !entry.materials.length).map(entry => {
+            const terms = (entry.terms || []).filter(term => term !== entry.topic);
+            const hint = entry.kind === 'objetivo'
+              ? `${entry.fullTopic}${terms.length ? ` — conceitos procurados: ${terms.join(', ')}` : ''}`
+              : (terms.length ? `Também procuramos: ${terms.join(', ')}` : '');
+            return `<b title="${escapeHtml(hint)}">${escapeHtml(entry.topic)}</b>`;
+          }).join(' · ')}.</div>`
         : '';
       let listHtml = '';
       if (!result.materials.length) {
@@ -17497,7 +17559,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const byId = new Map(result.materials.map(item => [String(item.id), item]));
         listHtml = result.topics.filter(entry => entry.materials.length).map(entry => `
           <div class="ai-search-group">
-            <div class="ai-search-group-title">${escapeHtml(entry.topic)} <span>${entry.materials.length} matéria(s)</span></div>
+            <div class="ai-search-group-title">${escapeHtml(entry.topic)} <span>${entry.materials.length} matéria(s)</span>${entry.kind === 'objetivo' && !entry.fullTopic.startsWith(entry.topic.replace(/…$/, '')) ? `<small>${escapeHtml(entry.fullTopic)}</small>` : ''}</div>
             ${entry.materials.map(ref => {
               const item = byId.get(String(ref.id));
               // Uma matéria em vários temas aparece em todos; as repetições
@@ -17506,7 +17568,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             }).join('')}
           </div>`).join('');
       } else {
-        listHtml = result.materials.map(materialRow).join('');
+        // map passa (item, índice, lista): sem o embrulho, o índice virava o tema da etiqueta ("1 · undefined").
+        listHtml = result.materials.map(item => materialRow(item)).join('');
       }
       const minorCount = result.materials.filter(item => !item.hasMain).length;
       resultsEl.innerHTML = `
@@ -17568,6 +17631,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const toGenerate = selected.filter(id => reportStatus[id] !== 'pronto').length;
       if (selectedButton) { selectedButton.disabled = aiMaterialDownloadRunning || !selected.length; selectedButton.textContent = `⬇ Baixar marcados (${selected.length})`; }
       if (allButton) { allButton.disabled = aiMaterialDownloadRunning || !total; allButton.textContent = `⬇ Baixar todos (${total})`; }
+      const tagButton = document.getElementById('btnAiMaterialTag');
+      if (tagButton) { tagButton.disabled = !selected.length; tagButton.textContent = `🏷 Marcar com tag (${selected.length})`; }
       if (summaryEl) {
         summaryEl.textContent = !result ? '' : !selected.length
           ? 'Marque as matérias que quer baixar.'
@@ -17729,6 +17794,268 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.searchAiMaterials = searchAiMaterials;
     window.setAiMaterialSearchView = setAiMaterialSearchView;
     window.downloadAiMaterialReports = downloadAiMaterialReports;
+
+    // =========================================================
+    // TAGS DAS AULAS (nome até 12 caracteres + cor)
+    // Estado em users/{uid}.material_tags (uma escrita para várias aulas) e
+    // cópia no aparelho para abrir na hora. Filtro na tela Matérias e na
+    // busca do topo; marcar pelo Buscar com IA e pelo card de cada aula.
+    // =========================================================
+    const MaterialTagStore = {
+      state: { catalog: {}, assign: {} },
+      uid: '',
+      loaded: false,
+      loading: null,
+      localKey(uid) { return `medtutor_material_tags_${uid || 'anon'}`; },
+      readLocal(uid) {
+        try { return JSON.parse(localStorage.getItem(this.localKey(uid)) || 'null'); } catch (error) { return null; }
+      },
+      writeLocal() {
+        try { localStorage.setItem(this.localKey(this.uid), JSON.stringify(this.state)); } catch (error) {}
+      },
+      load({ force = false } = {}) {
+        const uid = MedTutorFirebaseService?.getUserId?.() || '';
+        if (!force && this.loaded && this.uid === uid) return Promise.resolve(this.state);
+        if (this.loading && this.uid === uid) return this.loading;
+        this.uid = uid;
+        if (!window.MaterialTags) return Promise.resolve(this.state);
+        this.state = window.MaterialTags.normalizeState(this.readLocal(uid) || {});
+        this.loading = (async () => {
+          try {
+            const canReadCloud = typeof firestoreDb !== 'undefined' && firestoreDb && typeof isFirebaseCloudActive !== 'undefined' && isFirebaseCloudActive &&
+              MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(uid);
+            if (canReadCloud) {
+              const snapshot = await firestoreDb.collection('users').doc(uid).get();
+              const remote = snapshot.data()?.material_tags;
+              if (remote) {
+                this.state = window.MaterialTags.normalizeState(remote);
+                this.writeLocal();
+              }
+            }
+          } catch (error) {
+            console.warn('[Tags] Usando as tags guardadas no aparelho:', error?.message || error);
+          } finally {
+            this.loaded = true;
+            this.loading = null;
+          }
+          return this.state;
+        })();
+        return this.loading;
+      },
+      async save(nextState, patch) {
+        this.state = window.MaterialTags.normalizeState(nextState);
+        this.writeLocal();
+        const uid = this.uid;
+        const canWriteCloud = typeof firestoreDb !== 'undefined' && firestoreDb && typeof isFirebaseCloudActive !== 'undefined' && isFirebaseCloudActive &&
+          MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(uid);
+        if (!canWriteCloud) return false;
+        try {
+          await firestoreDb.collection('users').doc(uid).set({ material_tags: patch }, { merge: true });
+          return true;
+        } catch (error) {
+          console.error('[Tags] Falha ao salvar na conta:', error);
+          if (typeof showToast === 'function') showToast('⚠️ A tag ficou salva só neste aparelho. Confira a conexão.');
+          return false;
+        }
+      }
+    };
+    window.MaterialTagStore = MaterialTagStore;
+
+    let selectedMaterialTagId = '';
+    let materialTagModalContext = { ids: [], label: '', toggles: {}, color: 'azul' };
+
+    function renderMaterialTagPillsHtml(materialId) {
+      if (!window.MaterialTags) return '';
+      return window.MaterialTags.tagsOf(MaterialTagStore.state, materialId)
+        .map(tag => `<span class="mt-tag-pill" style="--tag:${tag.hex}">${escapeHtml(tag.name)}</span>`).join('');
+    }
+
+    function refreshMaterialTagPills() {
+      document.querySelectorAll('[data-material-tags]').forEach(el => { el.innerHTML = renderMaterialTagPillsHtml(el.dataset.materialTags); });
+    }
+
+    function getAllMaterialsForTags() {
+      const list = typeof chatDriveMaterials !== 'undefined' && Array.isArray(chatDriveMaterials) ? chatDriveMaterials : [];
+      return list.map(material => (typeof normalizeMaterial === 'function' ? normalizeMaterial(material) : material))
+        .filter(material => material && material.id);
+    }
+
+    function openMaterialFromTag(materialId) {
+      const material = getAllMaterialsForTags().find(item => String(item.id) === String(materialId));
+      if (!material) return;
+      if (material.subject) selectStudySubject(material.subject);
+      navigateTab('study');
+      handleSlideSelectChange(material.name);
+    }
+
+    async function renderMaterialTagBar() {
+      const bar = document.getElementById('materialTagBar');
+      const panel = document.getElementById('materialTagResults');
+      if (!bar || !window.MaterialTags) return;
+      await MaterialTagStore.load();
+      const materials = getAllMaterialsForTags();
+      const tags = window.MaterialTags.activeTags(MaterialTagStore.state);
+      const counts = window.MaterialTags.countByTag(MaterialTagStore.state, materials.map(item => item.id));
+      if (selectedMaterialTagId && !tags.some(tag => tag.id === selectedMaterialTagId)) selectedMaterialTagId = '';
+      bar.innerHTML = tags.length
+        ? `<span class="mt-tag-bar-label">🏷 Tags</span>${tags.map(tag => `<button type="button" class="mt-tag-chip${tag.id === selectedMaterialTagId ? ' is-on' : ''}" style="--tag:${tag.hex}" onclick="selectMaterialTag('${tag.id}')" aria-pressed="${tag.id === selectedMaterialTagId}"><i></i>${escapeHtml(tag.name)} · ${counts[tag.id] || 0}</button>`).join('')}`
+        : '<span class="mt-tag-bar-label">🏷 Tags: marque aulas pelo ✨ Buscar com IA ou pelo botão 🏷 de cada aula, e filtre aqui.</span>';
+      if (!panel) return;
+      const tag = tags.find(item => item.id === selectedMaterialTagId);
+      if (!tag) { panel.innerHTML = ''; return; }
+      const tagged = materials.filter(item => (MaterialTagStore.state.assign[String(item.id)] || []).includes(tag.id))
+        .sort((a, b) => String(a.subject || '').localeCompare(String(b.subject || ''), 'pt-BR') || String(a.name).localeCompare(String(b.name), 'pt-BR'));
+      const subjects = new Set(tagged.map(item => item.subject || ''));
+      panel.innerHTML = `
+        <div class="mt-tag-panel">
+          <div class="mt-tag-panel-head">
+            <span class="mt-tag-pill" style="--tag:${tag.hex}">${escapeHtml(tag.name)}</span>
+            <span>${tagged.length} aula(s) em ${subjects.size} disciplina(s)</span>
+            <button type="button" class="btn-outline-action danger" style="padding:4px 10px;font-size:11px;margin-left:auto;" onclick="deleteMaterialTag('${tag.id}')">Apagar tag</button>
+          </div>
+          ${tagged.length ? tagged.map(item => {
+            const safeId = escapeHtml(String(item.id)).replace(/'/g, '&#39;');
+            return `
+            <div class="mt-tag-row">
+              <div class="mt-tag-row-main"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.subject || 'Sem disciplina')}</small></div>
+              <span class="mt-tag-pills" data-material-tags="${escapeHtml(String(item.id))}">${renderMaterialTagPillsHtml(item.id)}</span>
+              <button type="button" class="btn-outline-action" style="padding:4px 10px;font-size:11px;" onclick="openMaterialTagModal(['${safeId}'])">+ Tag</button>
+              <button type="button" class="btn-outline-action primary" style="padding:4px 10px;font-size:11px;" onclick="openMaterialFromTag('${safeId}')">Estudar</button>
+            </div>`;
+          }).join('') : '<div class="mt-tag-empty">Nenhuma aula com esta tag.</div>'}
+        </div>`;
+    }
+
+    function selectMaterialTag(tagId) {
+      selectedMaterialTagId = selectedMaterialTagId === tagId ? '' : tagId;
+      renderMaterialTagBar();
+    }
+
+    async function deleteMaterialTag(tagId) {
+      const tag = MaterialTagStore.state.catalog[tagId];
+      if (!tag) return;
+      const confirmed = await appConfirm(`Apagar a tag "${tag.name}"? As aulas continuam no app; só a marcação some.`, { title: 'Apagar tag', confirmLabel: 'Apagar', tone: 'danger' });
+      if (!confirmed) return;
+      const result = window.MaterialTags.deleteTag(MaterialTagStore.state, tagId);
+      await MaterialTagStore.save(result.state, result.patch);
+      selectedMaterialTagId = '';
+      materialTagsChanged();
+    }
+
+    function materialTagsChanged() {
+      renderMaterialTagBar();
+      refreshMaterialTagPills();
+      if (typeof setAiMaterialSearchFooter === 'function') setAiMaterialSearchFooter();
+    }
+
+    async function openMaterialTagModal(materialIds, label = '') {
+      const ids = [...new Set((materialIds || []).map(String).filter(Boolean))];
+      if (!ids.length || !window.MaterialTags) return;
+      await MaterialTagStore.load();
+      materialTagModalContext = { ids, label, toggles: {}, color: 'azul' };
+      const input = document.getElementById('materialTagNewName');
+      if (input) input.value = '';
+      renderMaterialTagModal();
+      document.getElementById('materialTagModal')?.classList.add('active');
+    }
+
+    function closeMaterialTagModal(event) {
+      if (event && event.target !== event.currentTarget) return;
+      document.getElementById('materialTagModal')?.classList.remove('active');
+    }
+
+    function renderMaterialTagModal() {
+      const { ids, toggles, color } = materialTagModalContext;
+      const T = window.MaterialTags;
+      const title = document.getElementById('materialTagModalTitle');
+      if (title) title.textContent = ids.length === 1
+        ? `🏷 Tags de "${(getAllMaterialsForTags().find(item => String(item.id) === ids[0])?.name || materialTagModalContext.label || 'aula')}"`
+        : `🏷 Marcar ${ids.length} aulas`;
+      const list = document.getElementById('materialTagExisting');
+      if (list) {
+        const tags = T.activeTags(MaterialTagStore.state);
+        list.innerHTML = tags.length ? tags.map(tag => {
+          const current = T.selectionState(MaterialTagStore.state, tag.id, ids);
+          const shown = toggles[tag.id] || current;
+          const mark = shown === 'on' ? ' ✓' : shown === 'some' ? ' –' : '';
+          return `<button type="button" class="mt-tag-chip${shown === 'on' ? ' is-on' : shown === 'some' ? ' is-some' : ''}" style="--tag:${tag.hex}" onclick="toggleMaterialTagInModal('${tag.id}')" title="${shown === 'some' ? 'Só algumas das aulas têm esta tag' : ''}"><i></i>${escapeHtml(tag.name)}${mark}</button>`;
+        }).join('') : '<span class="mt-tag-bar-label">Você ainda não tem tags. Crie a primeira abaixo.</span>';
+      }
+      const swatches = document.getElementById('materialTagSwatches');
+      if (swatches) {
+        swatches.innerHTML = T.PALETTE.map(item => `<button type="button" class="mt-tag-swatch${item.id === color ? ' is-on' : ''}" style="--tag:${item.hex}" onclick="pickMaterialTagColor('${item.id}')" aria-label="${item.label}" aria-pressed="${item.id === color}"></button>`).join('');
+      }
+      updateMaterialTagNameCounter();
+    }
+
+    function toggleMaterialTagInModal(tagId) {
+      const { ids, toggles } = materialTagModalContext;
+      const current = toggles[tagId] || window.MaterialTags.selectionState(MaterialTagStore.state, tagId, ids);
+      toggles[tagId] = current === 'on' ? 'off' : 'on';
+      renderMaterialTagModal();
+    }
+
+    function pickMaterialTagColor(colorId) {
+      materialTagModalContext.color = colorId;
+      renderMaterialTagModal();
+    }
+
+    function updateMaterialTagNameCounter() {
+      const input = document.getElementById('materialTagNewName');
+      const counter = document.getElementById('materialTagNameCount');
+      if (!input || !counter) return;
+      const clean = window.MaterialTags.cleanName(input.value);
+      if (Array.from(input.value).length > window.MaterialTags.MAX_NAME) input.value = Array.from(input.value).slice(0, window.MaterialTags.MAX_NAME).join('');
+      counter.textContent = `${Array.from(clean).length}/${window.MaterialTags.MAX_NAME}`;
+    }
+
+    async function applyMaterialTagModal() {
+      const T = window.MaterialTags;
+      const { ids, toggles, color } = materialTagModalContext;
+      let state = MaterialTagStore.state;
+      const patch = { catalog: {}, assign: {} };
+      const merge = part => {
+        Object.assign(patch.catalog, part.catalog || {});
+        Object.assign(patch.assign, part.assign || {});
+      };
+      const name = T.cleanName(document.getElementById('materialTagNewName')?.value || '');
+      if (name) {
+        const created = T.createTag(state, name, color);
+        state = created.state;
+        merge(created.patch);
+        toggles[created.tagId] = 'on';
+      }
+      Object.entries(toggles).forEach(([tagId, desired]) => {
+        const result = T.setTagOnMaterials(state, tagId, ids, desired === 'on');
+        state = result.state;
+        merge(result.patch);
+      });
+      // O patch de cada aula precisa da lista final de tags dela.
+      Object.keys(patch.assign).forEach(materialId => { patch.assign[materialId] = state.assign[materialId] || []; });
+      if (!Object.keys(patch.catalog).length && !Object.keys(patch.assign).length) { closeMaterialTagModal(); return; }
+      await MaterialTagStore.save(state, patch);
+      closeMaterialTagModal();
+      materialTagsChanged();
+      if (typeof showToast === 'function') showToast(`🏷 Tags atualizadas em ${ids.length} aula(s).`);
+    }
+
+    function tagAiMaterialSelection() {
+      const ids = typeof getAiMaterialSelection === 'function' ? [...getAiMaterialSelection()] : [];
+      if (!ids.length) { showToast('Marque as matérias que quer etiquetar.'); return; }
+      openMaterialTagModal(ids);
+    }
+
+    window.openMaterialTagModal = openMaterialTagModal;
+    window.closeMaterialTagModal = closeMaterialTagModal;
+    window.toggleMaterialTagInModal = toggleMaterialTagInModal;
+    window.pickMaterialTagColor = pickMaterialTagColor;
+    window.updateMaterialTagNameCounter = updateMaterialTagNameCounter;
+    window.applyMaterialTagModal = applyMaterialTagModal;
+    window.selectMaterialTag = selectMaterialTag;
+    window.deleteMaterialTag = deleteMaterialTag;
+    window.openMaterialFromTag = openMaterialFromTag;
+    window.renderMaterialTagBar = renderMaterialTagBar;
+    window.tagAiMaterialSelection = tagAiMaterialSelection;
 
     // O navegador usa document.title como nome sugerido do PDF ("Salvar como
     // PDF") e no cabeçalho da impressão. Troca pelo título do relatório só
@@ -31580,6 +31907,7 @@ ${rawText}`;
 
     function openSubjectDetailModal(subjectName) {
       if (!subjectName) return;
+      if (typeof MaterialTagStore !== 'undefined') MaterialTagStore.load().then(() => refreshMaterialTagPills()).catch(() => {});
       currentDetailedSubjectName = subjectName;
       let foundObj = null;
       let foundPeriod = '';
@@ -31714,6 +32042,7 @@ ${rawText}`;
                     ${escapeHtml(contentDescription)} ${m.sizeStr ? '• ' + m.sizeStr : ''}
                   </div>
                   ${renderMaterialCardDates(m)}
+                  <span class="mt-tag-pills" data-material-tags="${escapeHtml(String(m.id || m.name))}">${typeof renderMaterialTagPillsHtml === 'function' ? renderMaterialTagPillsHtml(m.id || m.name) : ''}</span>
                 </div>
               </div>
               <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
@@ -31733,6 +32062,9 @@ ${rawText}`;
                 </button>
                 <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openSubjectInTab('${safeSubj}', 'flashcards'); handleSlideSelectChange('${safeName}')" title="Ver Flashcards deste slide">
                   🗂️ Card
+                </button>
+                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="openMaterialTagModal(['${safeMatId}'])" title="Marcar esta aula com uma tag (nome e cor que você escolhe)">
+                  + Tag
                 </button>
                 <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openChangeMaterialDisciplineModal('${safeName}', '${safeSubj}')" title="Mover este slide para outra disciplina da grade">
                   🔄 Mover
