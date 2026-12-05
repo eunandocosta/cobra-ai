@@ -17853,6 +17853,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       load({ force = false } = {}) {
         const uid = MedTutorFirebaseService?.getUserId?.() || '';
         if (!force && this.loaded && this.uid === uid) return Promise.resolve(this.state);
+        // Antes do login terminar não há conta: não marca como carregado, senão
+        // as tags da conta nunca chegavam e a faixa "Estudar por tag" ficava vazia.
+        if (!uid) return Promise.resolve(this.state);
         if (this.loading && this.uid === uid) return this.loading;
         this.uid = uid;
         if (!window.MaterialTags) return Promise.resolve(this.state);
@@ -18318,13 +18321,15 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     let studyGroupTagsLoading = false;
     function renderStudyGroupBars() {
       if (!window.MaterialTags) return;
-      if (!MaterialTagStore.loaded && !studyGroupTagsLoading) {
+      const accountUid = MedTutorFirebaseService?.getUserId?.() || '';
+      if (accountUid && (!MaterialTagStore.loaded || MaterialTagStore.uid !== accountUid) && !studyGroupTagsLoading) {
         studyGroupTagsLoading = true;
         MaterialTagStore.load().then(() => { studyGroupTagsLoading = false; renderStudyGroupBars(); refreshMaterialTagPills(); }).catch(() => { studyGroupTagsLoading = false; });
       }
       const materials = getAllMaterialsForTags();
       const tags = window.MaterialTags.activeTags(MaterialTagStore.state);
-      const counts = window.MaterialTags.countByTag(MaterialTagStore.state, materials.map(item => item.id));
+      // Lista de aulas ainda vazia (carregando): conta todas as marcações em vez de esconder as tags.
+      const counts = window.MaterialTags.countByTag(MaterialTagStore.state, materials.length ? materials.map(item => item.id) : null);
       const questionCounts = window.MaterialTags.countByTag(MaterialTagStore.state, null, 'qassign');
       const group = studyMaterialGroup;
       let html;
