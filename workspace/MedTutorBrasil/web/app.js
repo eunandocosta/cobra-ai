@@ -17440,12 +17440,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const status = item => reportStatus[item.id] === 'pronto'
         ? '<span class="ai-search-status is-ready">Relatório pronto</span>'
         : '<span class="ai-search-status is-pending">Será gerado</span>';
-      const materialRow = item => `
+      const materialRow = (item, group = '', ref = null) => `
         <label class="ai-search-item">
-          <input type="checkbox" data-ai-material="${escapeHtml(String(item.id))}" ${isChecked(item) ? 'checked' : ''}>
+          <input type="checkbox" data-ai-material="${escapeHtml(String(item.id))}" data-ai-group="${escapeHtml(group)}" ${isChecked(item) ? 'checked' : ''}>
           <span class="ai-search-item-body">
             <span class="ai-search-item-head"><strong>${escapeHtml(item.name)}</strong>${status(item)}</span>
-            <span class="ai-search-chips">${item.topics.map(chip).join('')}</span>
+            <span class="ai-search-chips">${ref ? chip(item.topics.find(hit => hit.topic === group) || { ...ref, topic: group, mentions: 0, passages: 0 }) : item.topics.map(chip).join('')}</span>
+            <span class="ai-search-lock-note" hidden></span>
           </span>
         </label>`;
       const missingHtml = result.missing.length
@@ -17459,17 +17460,14 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         listHtml = '<div class="ai-search-empty">Nenhuma matéria desta disciplina trata desses temas. Confira a grafia ou tente outro nome.</div>';
       } else if (view === 'tema') {
         const byId = new Map(result.materials.map(item => [String(item.id), item]));
-        const seen = new Set();
         listHtml = result.topics.filter(entry => entry.materials.length).map(entry => `
           <div class="ai-search-group">
             <div class="ai-search-group-title">${escapeHtml(entry.topic)} <span>${entry.materials.length} matéria(s)</span></div>
             ${entry.materials.map(ref => {
               const item = byId.get(String(ref.id));
-              if (!item) return '';
-              // Uma matéria em vários temas aparece em todos, mas só a primeira tem a caixa.
-              if (seen.has(String(item.id))) return `<div class="ai-search-item is-repeat"><span class="ai-search-item-body"><span class="ai-search-item-head"><span>${escapeHtml(item.name)}</span><span class="ai-search-chip${ref.strength === 'principal' ? '' : ' is-minor'}">${ref.strength}</span></span></span></div>`;
-              seen.add(String(item.id));
-              return materialRow(item);
+              // Uma matéria em vários temas aparece em todos; as repetições
+              // ficam travadas na mesma marcação (ver syncAiMaterialDuplicates).
+              return item ? materialRow(item, entry.topic, ref) : '';
             }).join('')}
           </div>`).join('');
       } else {
@@ -17487,9 +17485,42 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         ${missingHtml}
         <div class="ai-search-list">${listHtml}</div>
         ${minorCount ? `<div class="ai-search-note">"citada" = o tema aparece só de passagem. As ${minorCount} matéria(s) só com temas citados vêm desmarcadas.</div>` : ''}`;
-      resultsEl.querySelectorAll('input[data-ai-material]').forEach(input => input.addEventListener('change', () => setAiMaterialSearchFooter()));
+      resultsEl.querySelectorAll('input[data-ai-material]').forEach(input => input.addEventListener('change', () => {
+        syncAiMaterialDuplicates(input);
+        setAiMaterialSearchFooter();
+      }));
+      syncAiMaterialDuplicates();
       if (statusEl) statusEl.textContent = '';
       setAiMaterialSearchFooter();
+    }
+
+    // Na vista "Por tema" a mesma matéria aparece em vários grupos. A primeira
+    // ocorrência marcada é a dona da marcação: as outras ficam marcadas, cinza
+    // e travadas, dizendo onde foi marcada. Desmarcar a dona destrava todas.
+    function syncAiMaterialDuplicates(changed = null) {
+      const groups = new Map();
+      document.querySelectorAll('#aiMaterialSearchResults input[data-ai-material]').forEach(input => {
+        const id = input.dataset.aiMaterial;
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(input);
+      });
+      groups.forEach((inputs, id) => {
+        const owner = changed && changed.dataset.aiMaterial === id
+          ? (changed.checked ? changed : null)
+          : inputs.find(input => input.checked) || null;
+        inputs.forEach(input => {
+          const locked = Boolean(owner) && input !== owner;
+          input.checked = Boolean(owner);
+          input.disabled = locked;
+          const row = input.closest('.ai-search-item');
+          row?.classList.toggle('is-locked', locked);
+          const note = row?.querySelector('.ai-search-lock-note');
+          if (note) {
+            note.hidden = !locked;
+            note.textContent = locked ? `Já marcada em ${owner.dataset.aiGroup || 'outro tema'}. Desmarque lá para mudar.` : '';
+          }
+        });
+      });
     }
 
     function setAiMaterialSearchFooter() {
