@@ -943,7 +943,11 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(
 .ai-search-list{display:flex;flex-direction:column;gap:7px}
 .ai-search-item{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--mt-line);border-radius:10px;background:var(--mt-surface);cursor:pointer}
 .ai-search-item input{margin-top:3px;width:18px;height:18px;flex:none;accent-color:var(--mt-brand)}
-.ai-search-item.is-repeat{cursor:default;opacity:.75;padding-left:40px}
+.ai-search-item.is-locked{cursor:not-allowed;background:var(--mt-bg)}
+.ai-search-item.is-locked input{accent-color:var(--mt-ink-2);opacity:.6;cursor:not-allowed}
+.ai-search-item.is-locked strong{color:var(--mt-ink-2);font-weight:600}
+.ai-search-lock-note{display:block;margin-top:4px;font-size:11px;color:var(--mt-ink-2)}
+.ai-search-lock-note[hidden]{display:none}
 .ai-search-item-body{flex:1;min-width:0}
 .ai-search-item-head{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:13px}
 .ai-search-item-head strong{overflow-wrap:anywhere}
