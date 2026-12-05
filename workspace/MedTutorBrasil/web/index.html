@@ -33,7 +33,7 @@
   <!-- Contingência de Storage para imagens de materiais; a chave é publicável. -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261204-modo-foco-v2">
+  <link rel="stylesheet" href="/design-system.css?v=20261205-busca-ia-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -1970,6 +1970,40 @@
       <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
         <button class="btn-outline-action" type="button" onclick="closeTopicReportModal()">Cancelar</button>
         <button class="btn-outline-action primary" id="btnGenerateTopicReport" type="button" onclick="generateTopicReport()" disabled>✨ Gerar relatório</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="aiMaterialSearchModal" onclick="closeAiMaterialSearchModal(event)">
+    <div class="modal-window ai-search-window" onclick="event.stopPropagation()">
+      <div class="ai-search-header">
+        <div>
+          <h2>✨ Buscar com IA</h2>
+          <div id="aiMaterialSearchSubject" class="ai-search-subtitle"></div>
+        </div>
+        <button class="btn-close-modal" type="button" onclick="closeAiMaterialSearchModal()" aria-label="Fechar">
+          <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <label for="aiMaterialSearchQuery" class="ai-search-label">
+        Quais temas você procura?
+        <textarea id="aiMaterialSearchQuery" maxlength="3000" placeholder="Um tema por linha. Ex.:&#10;- Hanseníase&#10;- Impetigo&#10;- Erisipela"></textarea>
+      </label>
+      <div class="ai-search-actions">
+        <span class="ai-search-note">Um tema por linha (ou separados por vírgula). A busca roda no seu aparelho; a IA só sugere sinônimos e siglas.</span>
+        <button class="btn-outline-action primary" id="btnAiMaterialSearch" type="button" onclick="searchAiMaterials()" disabled>🔎 Buscar</button>
+      </div>
+      <div id="aiMaterialSearchStatus" role="status" aria-live="polite" class="ai-search-status-line"></div>
+      <div id="aiMaterialSearchResults" class="ai-search-results"></div>
+      <div class="ai-search-footer">
+        <span id="aiMaterialSearchSelection" class="ai-search-note"></span>
+        <span class="ai-search-format" role="radiogroup" aria-label="Formato do download">
+          <label><input type="radio" name="aiMaterialDownloadFormat" value="word" checked><span>Word</span></label>
+          <label><input type="radio" name="aiMaterialDownloadFormat" value="pdf"><span>PDF</span></label>
+          <label><input type="radio" name="aiMaterialDownloadFormat" value="md"><span>Markdown</span></label>
+        </span>
+        <button class="btn-outline-action" id="btnAiMaterialDownloadSelected" type="button" onclick="downloadAiMaterialReports('selected')" disabled>⬇ Baixar marcados (0)</button>
+        <button class="btn-outline-action primary" id="btnAiMaterialDownloadAll" type="button" onclick="downloadAiMaterialReports('all')" disabled>⬇ Baixar todos (0)</button>
       </div>
     </div>
   </div>
@@ -4319,12 +4353,12 @@
   <script defer src="/academic-report-renderer.js?v=20261129-erro-422-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
   <script defer src="/admin-image-repair.js?v=20261129-erro-422-v1"></script>
-  <script defer src="/topic-report-search.js?v=20261130-relatorio-tema-v1"></script>
+  <script defer src="/topic-report-search.js?v=20261205-busca-ia-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261203-poda-dias-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261204-modo-foco-v2"></script>
+  <script defer src="/app.min.js?v=20261205-busca-ia-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
