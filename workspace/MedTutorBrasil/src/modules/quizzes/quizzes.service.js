@@ -1,7 +1,7 @@
 const { GoogleGenerativeAI, SchemaType } = require('@google/generative-ai');
 const crypto = require('crypto');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
-const { GENERAL_FLASH_MODELS, generateContentWithFallback } = require('../../shared/gemini-model-fallback');
+const { GENERAL_FLASH_MODELS, generateContentWithFallback, modelChain } = require('../../shared/gemini-model-fallback');
 const { reviewGeneratedQuestions } = require('./question-review');
 const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('./visual-reference.guard');
 const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument } = require('./vague-stem.rewrite');
@@ -31,6 +31,11 @@ function conceptFieldsFor(question, conceptPlan, payload = {}, used = new Set())
 // Chamadas curtas no Flash-Lite (explicação, conferência), na fila de concorrência da IA.
 function limitedFlashGenerate(genAI, options, prompt) {
   return generateContentWithFallback(genAI, options, prompt, GENERAL_FLASH_MODELS, (model, request) => runWithAiLimit(() => model.generateContent(request)));
+}
+
+// Mesma chamada, mas com a cadeia de modelos da função (questões, correção, escrita, explicação).
+function chainGenerate(task) {
+  return (genAI, options, prompt) => generateContentWithFallback(genAI, options, prompt, modelChain(task), (model, request) => runWithAiLimit(() => model.generateContent(request)));
 }
 
 function questionTokenSet(value) {
@@ -469,7 +474,7 @@ const CLINICAL_CASE_SYSTEM_OVERRIDE = `
 // chegou a 83%. No ENARE ele custa ~US$ 28 por mil questões (contra ~2,5), por isso
 // só gera o nível avançado; os outros níveis, a revisão e o Bloom ficam no Flash-Lite.
 // Se o Hydrogen falhar, cai no Flash-Lite.
-const CLINICAL_CASE_QUIZ_MODELS = Object.freeze(['gemini-4-hydrogen', ...GENERAL_FLASH_MODELS]);
+const CLINICAL_CASE_QUIZ_MODELS = Object.freeze(['gemini-4-hydrogen', ...modelChain('questions')]);
 const CLINICAL_CASE_ADVANCED_LEVELS = new Set(['avancado', 'super_dificil']);
 
 const PREMIUM_QUIZ_MODEL = CLINICAL_CASE_QUIZ_MODELS[0];
@@ -477,7 +482,7 @@ const PREMIUM_QUIZ_MODEL = CLINICAL_CASE_QUIZ_MODELS[0];
 // allowPremium = false quando a cota semanal do aluno acabou: o avançado segue no Flash-Lite.
 function quizModelsFor(examStyle, difficultyPlan, allowPremium = true) {
   const advancedOnly = difficultyPlan.length > 0 && difficultyPlan.every(level => CLINICAL_CASE_ADVANCED_LEVELS.has(level));
-  return examStyle !== 'bloom' && advancedOnly && allowPremium ? CLINICAL_CASE_QUIZ_MODELS : GENERAL_FLASH_MODELS;
+  return examStyle !== 'bloom' && advancedOnly && allowPremium ? CLINICAL_CASE_QUIZ_MODELS : modelChain('questions');
 }
 
 // Padrão ENARE/ENAMED: toda questão parte de um caso clínico, e o nível muda o
@@ -1630,14 +1635,14 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
         materialText,
         subject: payload.subject || payload.disciplina || payload.targetSubject || '',
         modelOptions: { generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } },
-        generateWithFallback: (ai, options, prompt) => generateContentWithFallback(ai, options, prompt, GENERAL_FLASH_MODELS, (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload))),
+        generateWithFallback: (ai, options, prompt) => generateContentWithFallback(ai, options, prompt, modelChain('questions'), (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload))),
         validators: { isValidStem: isSharedQuestionStemValid, hasUnresolvedContext: hasUnresolvedQuestionContext }
       });
       // Alternativa correta muito mais longa que as outras entrega a resposta.
       const questoes = await balanceAlternativeLengths(questoesReescritas, {
         genAI,
         modelOptions: { generationConfig: { temperature: 0.3, responseMimeType: 'application/json' } },
-        generateWithFallback: (ai, options, prompt) => generateContentWithFallback(ai, options, prompt, GENERAL_FLASH_MODELS, (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload)))
+        generateWithFallback: (ai, options, prompt) => generateContentWithFallback(ai, options, prompt, modelChain('questions'), (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload)))
       });
       const pendingByIndex = new Map(authoredQuestionsMissingFromDeck.map(source => [source.index, source.question]));
       const usedSourceIndexes = new Set();
@@ -1808,7 +1813,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       const review = await reviewGeneratedQuestions(questoesNormalizadas, {
         genAI,
         modelOptions: { generationConfig: { temperature: 0, responseMimeType: 'application/json' } },
-        generateWithFallback: (ai, options, reviewPrompt) => generateContentWithFallback(ai, options, reviewPrompt, GENERAL_FLASH_MODELS, (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload))),
+        generateWithFallback: (ai, options, reviewPrompt) => generateContentWithFallback(ai, options, reviewPrompt, modelChain('questions'), (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload))),
         shouldReview: question => question?.origem_pergunta !== 'reaproveitada_da_fonte',
         clinicalCaseStyle: examStyle !== 'bloom'
       });
@@ -2023,12 +2028,12 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
 
   // "Explicar melhor" numa questão já salva.
   async explainQuestion(payload = {}) {
-    return explanation.explainQuestion(payload, { genAI: getGenAI(), generateWithFallback: limitedFlashGenerate });
+    return explanation.explainQuestion(payload, { genAI: getGenAI(), generateWithFallback: chainGenerate('explain') });
   }
 
   // "Fixe com suas palavras" → "Conferir": retorno curto, sem nota.
   async checkWrittenAnswer(payload = {}) {
-    return explanation.checkWrittenAnswer(payload, { genAI: getGenAI(), generateWithFallback: limitedFlashGenerate });
+    return explanation.checkWrittenAnswer(payload, { genAI: getGenAI(), generateWithFallback: chainGenerate('written') });
   }
 
   submitAnswer(data) {
@@ -2044,7 +2049,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
   }
 
   /**
-   * Avalia a resposta discursiva digitada no flashcard usando o motor de menor custo (gemini-3.5-flash-lite).
+   * Avalia a resposta discursiva digitada no flashcard com a cadeia de correção (modelChain('grading')).
    * Regras de pontuação (cada questão vale 1.0 ponto):
    * - Acurácia > 80%: 1.0 ponto (Completamente correta)
    * - Acurácia > 50% e <= 80%: 0.5 ponto (Parcialmente correta)
@@ -2108,7 +2113,7 @@ Retorne EXCLUSIVAMENTE um objeto JSON contendo:
 - "feedback": síntese pedagógica encorajadora e orientações clínicas.`;
 
     try {
-      const generated = await generateContentWithFallback(genAI, modelOptions, prompt, GENERAL_FLASH_MODELS, (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
+      const generated = await generateContentWithFallback(genAI, modelOptions, prompt, modelChain('grading'), (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
       const res = generated.result;
       const modelName = generated.modelName;
       const rawText = res.response.text();

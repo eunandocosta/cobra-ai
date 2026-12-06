@@ -1,6 +1,9 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
-const { sendChatMessageWithFallback } = require('../../shared/gemini-model-fallback');
+const { sendChatMessageWithFallback, modelChain, providerFor } = require('../../shared/gemini-model-fallback');
+
+// Opção "Automático" do seletor do chat: segue a cadeia econômica modelChain('chat').
+const CHAT_AUTO_MODEL = 'auto';
 
 const MAX_USER_PROMPTS_PER_SESSION = 100;
 const MAX_MESSAGE_CHARS = 6_000;
@@ -236,10 +239,13 @@ Estruture o documento de forma formal, completa e pronta para impressão/exporta
     const chatOptions = { systemInstruction };
     const requestedModel = String(model || '').trim();
     const availableModels = await this.listAvailableModels();
-    const selectedModel = availableModels.includes(requestedModel) ? requestedModel : availableModels[0];
+    // Um Gemini escolhido no seletor é respeitado; "Automático" (ou nada) segue a cadeia do chat.
+    const useAutoChain = !availableModels.includes(requestedModel);
+    const autoChain = useAutoChain ? modelChain('chat') : [];
+    const selectedModel = useAutoChain ? autoChain[0] : requestedModel;
     // Gemini 3.8 Flash usa configuração de geração atualizada; omitir os
     // parâmetros antigos evita incompatibilidade com o endpoint mais recente.
-    if (!/^gemini-3\.8-flash(?:-lite)?$/i.test(selectedModel)) {
+    if (providerFor(selectedModel) === 'gemini' && !/^gemini-3\.8-flash(?:-lite)?$/i.test(selectedModel)) {
       chatOptions.generationConfig = {
         temperature: 0.3,
         topP: 0.8,
@@ -262,8 +268,10 @@ Dúvida do aluno: ${message}
     }
 
     try {
-      const fallbackModels = availableModels.filter(candidate => compareGeminiVersions(candidate, selectedModel) > 0);
-      const generated = await sendChatMessageWithFallback(genAI, chatOptions, session.history, promptPayload, [selectedModel, ...fallbackModels], (chat, payload) => runWithAiLimit(() => chat.sendMessage(payload)));
+      const chatModels = useAutoChain
+        ? [...autoChain, ...availableModels]
+        : [selectedModel, ...availableModels.filter(candidate => compareGeminiVersions(candidate, selectedModel) > 0)];
+      const generated = await sendChatMessageWithFallback(genAI, chatOptions, session.history, promptPayload, chatModels, (chat, payload) => runWithAiLimit(() => chat.sendMessage(payload)));
       const result = generated.result;
       const chatModel = generated.modelName;
       const replyText = result.response.text();
@@ -296,7 +304,7 @@ Dúvida do aluno: ${message}
       return {
         sessionId: sId,
         reply: replyText,
-        generatorEngine: 'backend-gemini',
+        generatorEngine: `backend-${providerFor(chatModel)}`,
         generatorModel: chatModel,
         usage: {
           promptTokens: usage.promptTokenCount || 0,
@@ -350,4 +358,5 @@ Dúvida do aluno: ${message}
 const chatServiceInstance = new ChatService();
 module.exports = chatServiceInstance;
 module.exports.ChatService = ChatService;
+module.exports.CHAT_AUTO_MODEL = CHAT_AUTO_MODEL;
 module.exports.default = chatServiceInstance;
