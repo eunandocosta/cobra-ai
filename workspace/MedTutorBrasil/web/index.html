@@ -29,7 +29,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261206-caso-clinico-v1">
+  <link rel="stylesheet" href="/styles.css?v=20261206-tela-nivel-v1">
   <link rel="stylesheet" href="/design-system.css?v=20261206-janelas-envio-v2">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
@@ -4071,30 +4071,33 @@
     </section>
   </div>
 
-  <div class="level-up-overlay" id="levelUpModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="levelUpHeader">
-    <div class="level-up-confetti" aria-hidden="true">
-      <span class="level-up-confetti-piece" style="--x:2%;--delay:0s"></span><span class="level-up-confetti-piece" style="--x:6%;--delay:.24s"></span><span class="level-up-confetti-piece" style="--x:10%;--delay:.08s"></span><span class="level-up-confetti-piece" style="--x:14%;--delay:.4s"></span><span class="level-up-confetti-piece" style="--x:18%;--delay:.16s"></span><span class="level-up-confetti-piece" style="--x:23%;--delay:.52s"></span><span class="level-up-confetti-piece" style="--x:28%;--delay:.28s"></span><span class="level-up-confetti-piece" style="--x:33%;--delay:.04s"></span><span class="level-up-confetti-piece" style="--x:38%;--delay:.36s"></span><span class="level-up-confetti-piece" style="--x:43%;--delay:.2s"></span><span class="level-up-confetti-piece" style="--x:48%;--delay:.56s"></span><span class="level-up-confetti-piece" style="--x:53%;--delay:.12s"></span><span class="level-up-confetti-piece" style="--x:58%;--delay:.44s"></span><span class="level-up-confetti-piece" style="--x:63%;--delay:.32s"></span><span class="level-up-confetti-piece" style="--x:68%;--delay:.08s"></span><span class="level-up-confetti-piece" style="--x:73%;--delay:.48s"></span><span class="level-up-confetti-piece" style="--x:78%;--delay:.24s"></span><span class="level-up-confetti-piece" style="--x:83%;--delay:.04s"></span><span class="level-up-confetti-piece" style="--x:88%;--delay:.4s"></span><span class="level-up-confetti-piece" style="--x:93%;--delay:.16s"></span><span class="level-up-confetti-piece" style="--x:97%;--delay:.52s"></span>
-    </div>
-    <section class="level-up-card">
-      <div class="level-up-mark" aria-hidden="true"><span class="material-symbols-outlined">military_tech</span></div>
-      <p class="level-up-kicker">Sua jornada continua evoluindo</p>
-      <h2 class="level-up-heading" id="levelUpHeader">Você passou de nível, parabéns!</h2>
-      <div class="level-up-transition" id="levelUpTransition" aria-live="polite">Nível 1 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span> Nível 2</div>
-      <div class="level-up-hero" aria-live="polite">
-        <div class="level-up-light-beam" aria-hidden="true"></div>
-        <strong id="levelUpNewLevel">2</strong>
+  <!-- Subiu de nível (2026-12-06): estrela no anel de XP, ondas de luz e fogo azul. -->
+  <div class="lvx-overlay" id="levelUpModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="levelUpHeader">
+    <div class="lvx-dim" aria-hidden="true"></div>
+    <div class="lvx-fire" aria-hidden="true"></div>
+    <div class="lvx-sparks" aria-hidden="true"><i style="--x:0%;--y:0%;--d:0.0s"></i><i style="--x:37%;--y:53%;--d:0.4s"></i><i style="--x:74%;--y:36%;--d:0.8s"></i><i style="--x:11%;--y:19%;--d:1.2s"></i><i style="--x:48%;--y:2%;--d:1.6s"></i><i style="--x:85%;--y:55%;--d:2.0s"></i><i style="--x:22%;--y:38%;--d:2.4s"></i><i style="--x:59%;--y:21%;--d:0.0s"></i><i style="--x:96%;--y:4%;--d:0.4s"></i><i style="--x:33%;--y:57%;--d:0.8s"></i><i style="--x:70%;--y:40%;--d:1.2s"></i><i style="--x:7%;--y:23%;--d:1.6s"></i><i style="--x:44%;--y:6%;--d:2.0s"></i><i style="--x:81%;--y:59%;--d:2.4s"></i><i style="--x:18%;--y:42%;--d:0.0s"></i><i style="--x:55%;--y:25%;--d:0.4s"></i><i style="--x:92%;--y:8%;--d:0.8s"></i><i style="--x:29%;--y:61%;--d:1.2s"></i><i style="--x:66%;--y:44%;--d:1.6s"></i><i style="--x:3%;--y:27%;--d:2.0s"></i><i style="--x:40%;--y:10%;--d:2.4s"></i><i style="--x:77%;--y:63%;--d:0.0s"></i><i style="--x:14%;--y:46%;--d:0.4s"></i><i style="--x:51%;--y:29%;--d:0.8s"></i><i style="--x:88%;--y:12%;--d:1.2s"></i><i style="--x:25%;--y:65%;--d:1.6s"></i><i style="--x:62%;--y:48%;--d:2.0s"></i><i style="--x:99%;--y:31%;--d:2.4s"></i></div>
+    <section class="lvx-content">
+      <p class="lvx-kicker">Subiu de nível</p>
+      <div class="level-up-emblem" aria-hidden="true">
+        <i class="lvx-wave"></i><i class="lvx-wave lvx-w2"></i><i class="lvx-wave lvx-w3"></i>
+        <svg viewBox="0 0 150 150" width="150" height="150" focusable="false">
+          <defs><linearGradient id="lvxRing" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7FE7FF"/><stop offset="1" stop-color="#6D4BFF"/></linearGradient></defs>
+          <circle cx="75" cy="75" r="56" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="12"/>
+          <circle cx="75" cy="75" r="56" fill="none" stroke="url(#lvxRing)" stroke-width="12"/>
+          <g class="lvx-rays" stroke="#BFF3FF" stroke-width="4" stroke-linecap="round"><line x1="145.0" y1="75.0" x2="159.0" y2="75.0"/><line x1="135.6" y1="110.0" x2="147.7" y2="117.0"/><line x1="110.0" y1="135.6" x2="117.0" y2="147.7"/><line x1="75.0" y1="145.0" x2="75.0" y2="159.0"/><line x1="40.0" y1="135.6" x2="33.0" y2="147.7"/><line x1="14.4" y1="110.0" x2="2.3" y2="117.0"/><line x1="5.0" y1="75.0" x2="-9.0" y2="75.0"/><line x1="14.4" y1="40.0" x2="2.3" y2="33.0"/><line x1="40.0" y1="14.4" x2="33.0" y2="2.3"/><line x1="75.0" y1="5.0" x2="75.0" y2="-9.0"/><line x1="110.0" y1="14.4" x2="117.0" y2="2.3"/><line x1="135.6" y1="40.0" x2="147.7" y2="33.0"/></g>
+          <path class="lvx-star" d="M75 42l9 19 21 3-15 15 3.6 21L75 90l-18.6 10 3.6-21-15-15 21-3z" fill="#FFF6C8"/>
+        </svg>
       </div>
-      <div class="level-up-progress-copy">
-        <span id="levelUpProgressLabel">Progresso para o nível 3</span>
-        <strong id="levelUpProgressValue">0 / 225 XP</strong>
+      <h2 class="lvx-title" id="levelUpHeader">Nível <span id="levelUpNewLevel">2</span>!</h2>
+      <p class="lvx-sub"><span id="levelUpTotalXp">0 XP</span> no total</p>
+      <div class="lvx-bar" role="progressbar" id="levelUpProgressTrack" aria-label="Progresso para o próximo nível" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="levelUpProgressFill"></span></div>
+      <p class="lvx-next" id="levelUpProgressValue">0 de 80 XP para o nível 3</p>
+      <div class="lvx-chips" aria-label="Resumo da jornada">
+        <article><strong id="levelUpStreak">0</strong><span>dias seguidos</span></article>
+        <article><strong id="levelUpGoldMedals">0</strong><span>medalhas de ouro</span></article>
+        <article><strong id="levelUpStudyTime">0 min</strong><span>de estudo</span></article>
       </div>
-      <div class="level-up-progress-track" role="progressbar" id="levelUpProgressTrack" aria-label="Progresso para o próximo nível" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="levelUpProgressFill"></span></div>
-      <p class="level-up-remaining">Faltam <strong id="levelUpXpRemaining">225 XP</strong> para o próximo nível</p>
-      <div class="level-up-stats" aria-label="Resumo da jornada">
-        <article><strong id="levelUpTotalXp">0 XP</strong><span>XP total</span></article>
-        <article><strong id="levelUpStudyTime">0 min</strong><span>Tempo ativo de estudo</span></article>
-      </div>
-      <button class="level-up-continue" id="levelUpContinueButton" type="button" onclick="closeLevelUpModal()">Vamos continuar aprendendo juntos!</button>
+      <button class="lvx-continue" id="levelUpContinueButton" type="button" onclick="closeLevelUpModal()">Continuar</button>
     </section>
   </div>
 
@@ -4128,8 +4131,8 @@
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261206-medalhas-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
-  <script defer src="/material-icons.js?v=20261206-menu-perfil-v1"></script>
-  <script defer src="/app.min.js?v=20261206-caso-clinico-v1"></script>
+  <script defer src="/material-icons.js?v=20261206-tela-nivel-v1"></script>
+  <script defer src="/app.min.js?v=20261206-tela-nivel-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
