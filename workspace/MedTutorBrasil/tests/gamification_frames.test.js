@@ -167,3 +167,29 @@ console.log('🎉 Testes do catálogo de molduras concluídos!\n');
   assert.deepStrictEqual(catalog.normalizeProgress(JSON.parse(JSON.stringify(progress))).laurelIds, { 2: ['q1'] }, 'resposta da curadoria fica gravada uma vez por período');
   console.log('  [PASS] Louros: só curadoria, período a período, Quiz ou flashcard');
 }
+
+// Progresso das molduras na nuvem: juntar aparelhos não perde nada.
+{
+  let phone = catalog.createProgress();
+  phone = catalog.recordQuizAnswer(phone, { questionId: 'p1', curated: true, dayKey: '2026-12-05' });
+  phone = catalog.recordLaurelAnswer(phone, { questionId: 'p1', period: 2 });
+  phone.legacySeen = ['laurel-2'];
+  let pc = catalog.createProgress();
+  pc = catalog.recordQuizAnswer(pc, { questionId: 'c1', dayKey: '2026-12-06' });
+  pc = catalog.recordLaurelAnswer(pc, { questionId: 'c2', period: 2 });
+  pc.unlocked = { 'laco-1': 5 };
+  const merged = catalog.mergeProgress(phone, pc);
+  assert.deepStrictEqual([...merged.answeredIds].sort(), ['c1', 'p1']);
+  assert.deepStrictEqual(merged.curatedIds, ['p1']);
+  assert.deepStrictEqual([...merged.laurelIds[2]].sort(), ['c2', 'p1'], 'contagem dos louros soma os dois aparelhos');
+  assert.deepStrictEqual(merged.activeDays, ['2026-12-05', '2026-12-06']);
+  assert.strictEqual(merged.bestStreak, 2, 'dias seguidos em aparelhos diferentes formam sequência');
+  assert.deepStrictEqual(merged.legacySeen, ['laurel-2']);
+  assert.deepStrictEqual(JSON.stringify(catalog.mergeProgress(merged, pc)), JSON.stringify(merged), 'juntar de novo não muda nada');
+  assert.strictEqual(catalog.mergeProgress(catalog.createProgress(), catalog.createProgress()).legacySeen, null);
+  const app = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  assert(app.includes('async commitFrameProgressMerge(') && app.includes("transaction.update(profileRef, { molduras_progresso:"), 'progresso das molduras sobe por transação');
+  assert(app.includes('const { molduras_progresso: _frameProgress, ...cloudProfile } = profileData;'), 'salvar o perfil não sobrescreve o progresso das molduras com cópia antiga');
+  assert(app.includes('MedTutorFrameCatalog.mergeProgress(progress, cloudProgress)'), 'a leitura junta o progresso da nuvem');
+  console.log('  [PASS] Progresso das molduras junta aparelho e nuvem');
+}

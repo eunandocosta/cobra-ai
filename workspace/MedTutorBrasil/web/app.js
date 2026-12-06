@@ -1736,7 +1736,11 @@
         // 2. Persistência no Cloud Firestore se conectado
         if (firestoreDb && isFirebaseCloudActive && MedTutorAuthService.accessGranted === true) {
           try {
-            await firestoreDb.collection('users').doc(uid).set(profileData, { merge: true });
+            // O progresso das molduras só é gravado pela transação que junta
+            // aparelho e nuvem (commitFrameProgressMerge); uma cópia antiga
+            // aqui apagaria o que outro aparelho já salvou.
+            const { molduras_progresso: _frameProgress, ...cloudProfile } = profileData;
+            await firestoreDb.collection('users').doc(uid).set(cloudProfile, { merge: true });
           } catch (e) {
             console.warn('[Firestore] Erro ao salvar perfil na nuvem:', e);
           }
@@ -1787,6 +1791,24 @@
           const merged = MedTutorGamificationRules.mergeStates(remoteState, localState);
           transaction.update(profileRef, { gamification: merged });
           return { state: merged, changed: true };
+        }));
+      },
+
+      // Progresso das molduras (contagens, louros, dias, combos): junta o do
+      // aparelho com o da nuvem numa transação e grava o resultado.
+      async commitFrameProgressMerge(uid, localProgress) {
+        if (!this.hasAuthenticatedCloudSession(uid)) throw new Error('Sessão em nuvem indisponível.');
+        const profileRef = firestoreDb.collection('users').doc(uid);
+        return this.queueGamificationWrite(() => firestoreDb.runTransaction(async transaction => {
+          const snapshot = await transaction.get(profileRef);
+          if (!snapshot.exists) throw new Error('Perfil em nuvem não encontrado para salvar as molduras.');
+          const remote = MedTutorFrameCatalog.normalizeProgress(snapshot.data()?.molduras_progresso);
+          const merged = MedTutorFrameCatalog.mergeProgress(localProgress, remote);
+          const { comboRun: _remoteRun, ...remoteKey } = remote;
+          const { comboRun: _mergedRun, ...mergedKey } = merged;
+          const changed = JSON.stringify(mergedKey) !== JSON.stringify(remoteKey);
+          if (changed) transaction.update(profileRef, { molduras_progresso: { ...merged, comboRun: 0 } });
+          return { progress: merged, changed };
         }));
       },
 
@@ -4769,7 +4791,10 @@
       if (typeof MedTutorFrameCatalog === 'undefined') return { unlocked: {} };
       let stored = null;
       try { stored = JSON.parse(localStorage.getItem(frameCatalogProgressKey()) || 'null'); } catch (error) { stored = null; }
-      const progress = MedTutorFrameCatalog.normalizeProgress(stored);
+      let progress = MedTutorFrameCatalog.normalizeProgress(stored);
+      // A nuvem guarda o progresso de todos os aparelhos: entra sempre na conta.
+      const cloudProgress = MedTutorAuthService?.userProfile?.molduras_progresso;
+      if (cloudProgress && typeof cloudProgress === 'object') progress = MedTutorFrameCatalog.mergeProgress(progress, cloudProgress);
       const fromProfile = MedTutorAuthService?.userProfile?.molduras_conquistadas;
       if (Array.isArray(fromProfile)) {
         fromProfile.forEach(id => { if (MedTutorFrameCatalog.isCatalogFrame(id) && !progress.unlocked[id]) progress.unlocked[id] = 1; });
@@ -4778,6 +4803,46 @@
     }
     function writeFrameCatalogProgress(progress) {
       try { localStorage.setItem(frameCatalogProgressKey(), JSON.stringify(progress)); } catch (error) {}
+      scheduleFrameProgressCloudSync();
+    }
+    // Sobe o progresso das molduras para a nuvem (junto com o que já estiver
+    // lá). Sem nuvem no momento, fica marcado e sobe na próxima chance.
+    // var: o perfil pode sincronizar molduras antes deste trecho ser executado.
+    var frameProgressCloudTimer = null;
+    var frameProgressCloudPending = false;
+    var frameProgressFirstSyncDone = false;
+    function scheduleFrameProgressCloudSync(delayMs = 2500) {
+      frameProgressCloudPending = true;
+      clearTimeout(frameProgressCloudTimer);
+      frameProgressCloudTimer = setTimeout(() => { syncFrameProgressWithCloud(); }, delayMs);
+    }
+    async function syncFrameProgressWithCloud() {
+      const uid = MedTutorAuthService?.currentUser?.uid;
+      if (!uid || typeof MedTutorFrameCatalog === 'undefined' || !MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(uid)) return false;
+      try {
+        let local = null;
+        try { local = JSON.parse(localStorage.getItem(frameCatalogProgressKey()) || 'null'); } catch (error) { local = null; }
+        const result = await MedTutorFirebaseService.commitFrameProgressMerge(uid, MedTutorFrameCatalog.normalizeProgress(local));
+        frameProgressCloudPending = false;
+        if (MedTutorAuthService.userProfile) MedTutorAuthService.userProfile.molduras_progresso = result.progress;
+        try { localStorage.setItem(frameCatalogProgressKey(), JSON.stringify(result.progress)); } catch (error) {}
+        gamificationFrameCountsCache = null;
+        return true;
+      } catch (error) {
+        console.warn('[Molduras] Progresso não sincronizado com a nuvem; nova tentativa depois:', error);
+        return false;
+      }
+    }
+    if (typeof window !== 'undefined') {
+      // Voltar para a aba ou para a rede traz o que o outro aparelho fez.
+      let frameProgressLastPull = 0;
+      const pullFrameProgress = force => {
+        if (!force && Date.now() - frameProgressLastPull < 60000 && !frameProgressCloudPending) return;
+        frameProgressLastPull = Date.now();
+        syncFrameProgressWithCloud();
+      };
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pullFrameProgress(false); });
+      window.addEventListener('online', () => pullFrameProgress(true));
     }
     function isNeuroQuestion(item) {
       return /nervos|neuro/i.test([item?.subject, item?.disciplina, item?.topic, item?.period].filter(Boolean).join(' '));
@@ -4870,6 +4935,8 @@
       }
 
       const signedIn = Boolean(MedTutorAuthService?.currentUser?.uid && MedTutorAuthService?.userProfile);
+      // Na primeira leitura com conta, sobe o que este aparelho já tinha.
+      if (signedIn && !frameProgressFirstSyncDone) { frameProgressFirstSyncDone = true; scheduleFrameProgressCloudSync(1500); }
       const missingInProfile = signedIn && Object.keys(progress.unlocked).some(id => !(MedTutorAuthService.userProfile.molduras_conquistadas || []).includes(id));
       if (JSON.stringify(progress) !== JSON.stringify(stored)) writeFrameCatalogProgress(progress);
       if (newlyUnlocked.length || missingInProfile) saveFrameCatalogUnlocksToProfile(progress);

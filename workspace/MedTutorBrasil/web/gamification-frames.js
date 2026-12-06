@@ -586,6 +586,34 @@
     };
   }
 
+  // Junta o progresso de dois aparelhos (ou do aparelho e da nuvem). Tudo é
+  // conjunto ou máximo, então juntar de novo não muda nada e nada se perde.
+  function mergeProgress(first, second) {
+    const a = normalizeProgress(first);
+    const b = normalizeProgress(second);
+    const union = (x, y) => [...new Set([...(x || []), ...(y || [])])].slice(-MAX_TRACKED_IDS);
+    const unlocked = { ...b.unlocked };
+    Object.entries(a.unlocked).forEach(([id, at]) => {
+      unlocked[id] = unlocked[id] ? Math.min(unlocked[id] || at, at || unlocked[id]) : at;
+    });
+    const monthAnswered = { ...b.monthAnswered };
+    Object.entries(a.monthAnswered).forEach(([month, ids]) => { monthAnswered[month] = union(monthAnswered[month], ids); });
+    const laurelIds = { ...b.laurelIds };
+    Object.entries(a.laurelIds).forEach(([period, ids]) => { laurelIds[period] = union(laurelIds[period], ids).slice(-MAX_LAUREL_IDS); });
+    const activeDays = [...new Set([...a.activeDays, ...b.activeDays])].sort().slice(-MAX_TRACKED_DAYS);
+    return normalizeProgress({
+      version: 1, unlocked, monthAnswered, activeDays, laurelIds,
+      answeredIds: union(a.answeredIds, b.answeredIds),
+      curatedIds: union(a.curatedIds, b.curatedIds),
+      neuroIds: union(a.neuroIds, b.neuroIds),
+      bestStreak: Math.max(a.bestStreak, b.bestStreak, longestStreak(activeDays)),
+      comboRun: a.comboRun,
+      bestCombo: Math.max(a.bestCombo, b.bestCombo),
+      legacySeen: a.legacySeen === null && b.legacySeen === null ? null : union(a.legacySeen, b.legacySeen),
+      retroGiftShown: a.retroGiftShown || b.retroGiftShown
+    });
+  }
+
   // Louros acadêmicos: cada louro pede 50 questões únicas da CURADORIA do
   // próprio período, no Quiz ou no flashcard. Só a curadoria conta para que
   // ninguém gere questões de períodos avançados só para colecionar louros
@@ -632,7 +660,7 @@
   }
 
   return {
-    FAMILIES, LACO_MIN_ANSWERS, ANUAL_TIERS, LAUREL_MIN_ANSWERS, isAnsweredForLaurel, laurelRequirement, recordLaurelAnswer,
+    FAMILIES, LACO_MIN_ANSWERS, ANUAL_TIERS, LAUREL_MIN_ANSWERS, isAnsweredForLaurel, laurelRequirement, recordLaurelAnswer, mergeProgress,
     getDefinitions, getDefinition, isCatalogFrame, buildSvg, buildLegacySvg, laurelWreath,
     RETROACTIVE_YEAR,
     createProgress, normalizeProgress, recordActiveDay, recordQuizAnswer, longestStreak, backfillProgress,
