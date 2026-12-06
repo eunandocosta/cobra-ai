@@ -33,7 +33,7 @@ assert.ok(app.includes("if (gamificationEvent) gamificationEvent.outcome = 'inco
 
 // +XP sobe da alternativa certa.
 assert.ok(app.includes('anchor: document.getElementById(`opt_${qId}_${correctIndex}`)'));
-assert.ok(app.includes('function showFloatingXp(anchor, award)'));
+assert.ok(app.includes('function showFloatingXp(anchor, award, strip = null)'));
 
 // Escrita: 8 palavras, uma vez por questão por dia, nos dois caminhos (salvar e conferir).
 assert.strictEqual((app.match(/awardWritingXp\(item, text, input, result\);/g) || []).length, 2);
@@ -62,3 +62,10 @@ assert.ok(app.includes('const MAX_PARTICLES = 650;') && app.includes('canvas.wid
 assert.ok(app.includes('Encerrar por hoje') && app.includes("prefers-reduced-motion: reduce)').matches"), 'fim claro de sessão e respeito a reduzir movimento');
 for (const selector of ['.goal-fire-overlay', '.home-streak-day.is-protected', '#homeContinueBtn.is-goal-reached']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
 console.log('✅ Hoje: meta no Continuar, sequência com fogo e fogo na tela validados.');
+
+// Card de XP opção A (2026-12-06): XP entra na faixa do combo, sem cobrir a questão.
+assert.ok(app.includes('class="xp-combo-level"') && app.includes('class="xp-combo-bar"'), 'faixa do combo mostra XP e barra de nível');
+assert.ok(app.includes('function findVisibleComboStrip(') && app.includes('showFloatingXp(anchor, award, strip)'), 'o +XP voa até a faixa do combo');
+assert.ok(app.includes('combo >= 2 || Boolean(gain)'), 'faixa aparece ao ganhar XP mesmo antes do combo 2');
+for (const selector of ['.xp-combo-gain', '.xp-combo-strip.is-xp-landed', '.xp-float.is-flying']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
+console.log('✅ Card de XP na faixa do combo validado.');

@@ -4157,7 +4157,7 @@
         // Errar não tira XP nem toca som: a tela fica neutra e o combo zera.
         const gained = Number(award.earnedXp) > 0;
         if (award.fast) showFastAnswerHint();
-        if (award.combo !== undefined) renderComboStrips(this.state, { milestone: award.comboBonus > 0 });
+        if (award.combo !== undefined) renderComboStrips(this.state, { milestone: award.comboBonus > 0, gain: gained ? award : null, previousTotalXp });
         const soundType = award.levelUp ? 'levelUp' : (gained ? 'correct' : null);
         const comboStep = award.combo >= 10 ? 3 : (award.combo >= 5 ? 2 : (award.combo >= 3 ? 1 : 0));
         const playSound = () => { if (soundType) MedTutorGamificationPreferences.play(soundType, { rate: soundType === 'correct' ? [1, 1.06, 1.12, 1.19][comboStep] : 1 }).catch(() => false); };
@@ -4177,8 +4177,14 @@
           return;
         }
         if (award.mistakeWon) showMistakeWonBanner(award);
+        const strip = findVisibleComboStrip();
         if (anchor?.isConnected && anchor.getClientRects().length) {
-          showFloatingXp(anchor, award);
+          showFloatingXp(anchor, award, strip);
+          playSound();
+          return;
+        }
+        if (strip) {
+          // O XP já entrou na faixa do combo: nada por cima da questão.
           playSound();
           return;
         }
@@ -4258,13 +4264,22 @@
         <b class="xp-flame-num">${escapeHtml(String(value))}</b>
       </span>`;
     }
-    function renderComboStrips(state, { milestone = false } = {}) {
+    // Último XP ganho fica na faixa por alguns segundos, mesmo se ela for redesenhada.
+    let lastComboGain = null;
+    const COMBO_GAIN_VISIBLE_MS = 8000;
+    function renderComboStrips(state, { milestone = false, gain = null, previousTotalXp = null } = {}) {
+      if (gain) lastComboGain = { earnedXp: gain.earnedXp, mistakeWon: Boolean(gain.mistakeWon), at: Date.now() };
+      else if (lastComboGain && Date.now() - lastComboGain.at < COMBO_GAIN_VISIBLE_MS) {
+        gain = lastComboGain;
+        previousTotalXp = null;
+      } else lastComboGain = null;
       const strips = document.querySelectorAll('[data-combo-strip]');
       if (!strips.length) return;
       const combo = Math.max(0, Math.floor(Number(state?.combo) || 0));
       const lastAt = Number(state?.lastActivityAt) || 0;
       const fresh = lastAt && Date.now() - lastAt <= 30 * 60 * 1000 && state?.lastActivityDay === getLocalDateKey();
-      const visible = fresh && combo >= 2;
+      // Com XP ganho agora a faixa aparece mesmo antes do combo 2: é ali que o XP entra.
+      const visible = fresh && (combo >= 2 || Boolean(gain));
       const tier = comboFlameTier(combo);
       const nextStep = [3, 5, 10].find(step => combo < step) || (Math.floor(combo / 10) + 1) * 10;
       strips.forEach(strip => {
@@ -4278,10 +4293,21 @@
         strip.hidden = false;
         strip.dataset.combo = String(combo);
         strip.className = `xp-combo-strip is-tier-${tier}`;
+        const level = MedTutorGamificationRules.getLevel(state?.totalXp);
+        const pct = level.xpToNextLevel ? Math.min(100, Math.round((level.xpIntoLevel / level.xpToNextLevel) * 100)) : 0;
+        const before = gain && Number.isFinite(previousTotalXp) ? MedTutorGamificationRules.getLevel(previousTotalXp) : null;
+        // Barra começa onde estava e enche até o novo valor (ou do zero, se subiu de nível).
+        const fromPct = before ? (before.level === level.level ? Math.round((before.xpIntoLevel / before.xpToNextLevel) * 100) : 0) : pct;
+        const gainHtml = gain ? `<b class="xp-combo-gain${gain.mistakeWon ? ' is-double' : ''}">+${Number(gain.earnedXp).toLocaleString('pt-BR')} XP${gain.mistakeWon ? ' ×2' : ''}</b>` : '';
         strip.innerHTML = `${renderComboFlameHtml(combo, { tier })}
-          <span class="xp-combo-copy"><strong>${combo} seguidas</strong><small>${combo >= 10 ? 'Em chamas! Bônus a cada 10.' : `Próximo bônus em ${nextStep}`}</small></span>
+          <span class="xp-combo-copy"><strong>${combo} ${combo === 1 ? 'seguida' : 'seguidas'}</strong><small>${combo >= 10 ? 'Em chamas! Bônus a cada 10.' : `Próximo bônus em ${nextStep}`}</small></span>
           <span class="xp-combo-steps" aria-hidden="true">${[3, 5, 10].map(step => `<span class="xp-combo-step${combo >= step ? ' is-on' : ''}">${step}</span>`).join('')}</span>
+          <span class="xp-combo-level" aria-hidden="true">${gainHtml}<span class="xp-combo-bar"><i style="width:${fromPct}%"></i></span><small>Nível ${level.level} · ${level.xpIntoLevel}/${level.xpToNextLevel}</small></span>
           <span class="visually-hidden">${combo} acertos seguidos</span>`;
+        if (fromPct !== pct) {
+          const fill = strip.querySelector('.xp-combo-bar > i');
+          requestAnimationFrame(() => requestAnimationFrame(() => { if (fill) fill.style.width = `${pct}%`; }));
+        }
         if (combo > previous) {
           strip.classList.remove('is-bump', 'is-milestone');
           void strip.offsetWidth;
@@ -4304,7 +4330,15 @@
     }
 
     // "+7 XP" sobe da própria alternativa certa (ou do botão usado).
-    function showFloatingXp(anchor, award) {
+    function findVisibleComboStrip() {
+      return Array.from(document.querySelectorAll('[data-combo-strip]')).find(strip => {
+        if (strip.hidden || !strip.getClientRects().length) return false;
+        const rect = strip.getBoundingClientRect();
+        return rect.bottom > 0 && rect.top < window.innerHeight;
+      }) || null;
+    }
+
+    function showFloatingXp(anchor, award, strip = null) {
       const rect = anchor.getBoundingClientRect();
       const float = document.createElement('div');
       float.className = `xp-float${award.mistakeWon ? ' is-double' : ''}${award.comboBonus > 0 ? ' is-combo' : ''}`;
@@ -4313,6 +4347,30 @@
       float.style.left = `${Math.round(Math.min(window.innerWidth - 16, Math.max(16, rect.right - 18)))}px`;
       float.style.top = `${Math.round(Math.max(70, rect.top + 4))}px`;
       document.body.appendChild(float);
+      const target = strip?.querySelector('.xp-combo-gain') || strip?.querySelector('.xp-combo-level');
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (target && !reduced && typeof float.animate === 'function') {
+        // Sobe da resposta e voa até a faixa do combo, onde o XP fica.
+        const end = target.getBoundingClientRect();
+        const dx = Math.round(end.left + end.width - parseFloat(float.style.left));
+        const dy = Math.round(end.top + end.height / 2 - parseFloat(float.style.top));
+        float.classList.add('is-flying');
+        strip.classList.add('is-awaiting-xp');
+        const flight = float.animate([
+          { transform: 'translate(-100%,-50%) scale(.7)', opacity: 0 },
+          { transform: 'translate(-100%,-110%) scale(1.1)', opacity: 1, offset: 0.28 },
+          { transform: `translate(calc(-100% + ${dx}px), calc(-50% + ${dy}px)) scale(.6)`, opacity: 0.2 }
+        ], { duration: 900, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
+        flight.onfinish = () => {
+          float.remove();
+          strip.classList.remove('is-awaiting-xp');
+          strip.classList.remove('is-xp-landed');
+          void strip.offsetWidth;
+          strip.classList.add('is-xp-landed');
+        };
+        setTimeout(() => { float.remove(); strip.classList.remove('is-awaiting-xp'); }, 1400);
+        return;
+      }
       setTimeout(() => float.remove(), 1500);
     }
 
