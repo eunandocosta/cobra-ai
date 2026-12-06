@@ -30,7 +30,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261205-barra-quiz-v8">
+  <link rel="stylesheet" href="/design-system.css?v=20261206-sem-barra-modo-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -1035,7 +1035,7 @@
                     ⋮ Opções ▾
                   </button>
                   <div class="dropdown-menu-list study-more-menu" role="menu" id="qzStudyMoreMenu" style="right: 0; left: auto; min-width: 230px;">
-                    <div class="study-menu-group-title">Praticar</div><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="startGlobalSubjectQuiz()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">casino</span><span class="study-menu-label">Banco global da matéria</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="toggleSuperQuestionsFilter('qz')"><span class="material-symbol-font study-menu-icon" aria-hidden="true">star</span><span class="study-menu-label">Super questões (★)</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="toggleMistakeNotebookFilter()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">cancel</span><span class="study-menu-label">Caderno de erros</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openPvpChallengeModal()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">sports_martial_arts</span><span class="study-menu-label">Desafio PvP</span></button>
+                    <div class="study-menu-group-title">Praticar</div><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="startGlobalSubjectQuiz()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">casino</span><span class="study-menu-label">Banco global da matéria</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="toggleSuperQuestionsFilter('qz')"><span class="material-symbol-font study-menu-icon" aria-hidden="true">star</span><span class="study-menu-label">Super questões (★)</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="toggleMistakeNotebookFilter()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">cancel</span><span class="study-menu-label">Caderno de erros</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" id="btnQuizStartExam" onclick="setQuizStudyMode('exam')"><span class="material-symbol-font study-menu-icon" aria-hidden="true">timer</span><span class="study-menu-label">Simulado ENARE / prova</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openPvpChallengeModal()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">sports_martial_arts</span><span class="study-menu-label">Desafio PvP</span></button>
                     <div class="study-menu-divider" role="separator"></div>
                     <div class="study-menu-group-title">Material</div><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openQuizPrintModal()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">print</span><span class="study-menu-label">Imprimir quiz (prova/lista)</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openActiveReadingDoc()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">menu_book</span><span class="study-menu-label">Ler apostila dos slides</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="if (document.getElementById('qzChangeDisciplineBtn')?.disabled) { showToast('Nenhum material vinculado a esta disciplina para mover'); } else { openChangeMaterialDisciplineModal(); }"><span class="material-symbol-font study-menu-icon" aria-hidden="true">swap_horiz</span><span class="study-menu-label">Trocar disciplina</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="auditCurrentSubjectRedundancy()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">shield</span><span class="study-menu-label">Auditoria de redundância</span></button>
                     <div class="study-menu-divider" role="separator"></div>
@@ -1068,25 +1068,14 @@
             <p>Selecione uma disciplina e slide acima para praticar ou envie novas aulas em <strong>Matérias › Enviar aula</strong>.</p>
           </div>
 
-          <!-- BARRA DE MODOS DE QUIZ (MODO TUTOR vs MODO SIMULADO ENARE) -->
+          <!-- BARRA DO SIMULADO: só aparece durante um simulado (o início fica em Opções › Simulado) -->
           <div id="quizModeBar" class="quiz-mode-bar" style="display: none; justify-content: space-between; align-items: center; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 16px; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;">
-            <div style="display: flex; gap: 8px; align-items: center;">
-              <span style="font-size: 12px; font-weight: 700; color: var(--text-secondary);">Modo de Estudo:</span>
-              <div class="mode-toggle-group" style="display: inline-flex; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 8px; padding: 2px;">
-                <button type="button" class="btn-mode active" id="btnQuizModeTutor" onclick="setQuizStudyMode('tutor')" style="border-radius: 6px; padding: 4px 12px; font-size: 11.5px; font-weight: 600;">
-                  🩺 Modo Tutor (Feedback Imediato)
-                </button>
-                <button type="button" class="btn-mode" id="btnQuizModeExam" onclick="setQuizStudyMode('exam')" style="border-radius: 6px; padding: 4px 12px; font-size: 11.5px; font-weight: 600;">
-                  ⏱️ Simulado ENARE / Prova
-                </button>
-              </div>
+            <div style="display: flex; gap: 10px; align-items: center;">
+              <span class="material-symbol-font" aria-hidden="true" style="color: var(--neon);">timer</span>
+              <strong style="font-size: 13px;">Simulado em andamento</strong>
             </div>
 
             <div style="display: flex; align-items: center; gap: 8px;">
-              <button class="btn-outline-action" id="btnQuizModeBarPrint" onclick="openQuizPrintModal()" title="Imprimir este quiz em folha A4 (Múltipla Escolha ou Discursivo)" style="font-size: 11.5px; padding: 4px 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px;">
-                🖨️ Imprimir
-              </button>
-
               <!-- CONTROLES DO MODO SIMULADO (CRONÔMETRO + FINALIZAR) -->
               <div id="quizExamControls" style="display: none; align-items: center; gap: 10px;">
                 <span id="quizExamTimer" style="font-size: 12.5px; font-weight: 700; color: var(--neon); background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); padding: 4px 10px; border-radius: 6px;">
@@ -4384,13 +4373,13 @@
   <script defer src="/academic-report-renderer.js?v=20261129-erro-422-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
   <script defer src="/admin-image-repair.js?v=20261129-erro-422-v1"></script>
-  <script defer src="/topic-report-search.js?v=20261205-barra-quiz-v8"></script>
-  <script defer src="/material-tags.js?v=20261205-barra-quiz-v8"></script>
+  <script defer src="/topic-report-search.js?v=20261206-sem-barra-modo-v1"></script>
+  <script defer src="/material-tags.js?v=20261206-sem-barra-modo-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261203-poda-dias-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261205-barra-quiz-v8"></script>
+  <script defer src="/app.min.js?v=20261206-sem-barra-modo-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
