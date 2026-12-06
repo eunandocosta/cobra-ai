@@ -13,7 +13,7 @@ function extract(name) {
   }
 }
 const normalizeStudyComparisonText = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-const build = new Function('normalizeStudyComparisonText', `${extract('buildStudyMaterialMatcher')}; return buildStudyMaterialMatcher;`)(normalizeStudyComparisonText);
+const build = new Function('normalizeStudyComparisonText', `var studyGroupBucketMemo = new WeakMap();\n${extract('studyGroupBucketOf')}\n${extract('buildStudyMaterialMatcher')}; return buildStudyMaterialMatcher;`)(normalizeStudyComparisonText);
 
 const matches = build([
   { id: 'm009-a', name: 'Aula 03 · Imunoglobulinas', subject: 'M009' },
