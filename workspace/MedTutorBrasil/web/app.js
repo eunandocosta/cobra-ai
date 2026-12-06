@@ -24530,6 +24530,8 @@ Retorne EXCLUSIVAMENTE um JSON:
     function openQuizExplainPanel(qId) {
       const id = String(qId);
       if (!quizExplainFullHtml.has(id)) return;
+      // Um painel lateral por vez: a explicação fecha o tutor.
+      if (typeof closeTutorPanel === 'function') closeTutorPanel();
       const panel = ensureQuizExplainPanel();
       quizExplainPanelState.id = id;
       renderQuizExplainPanel();
@@ -44195,7 +44197,7 @@ function escapeHtmlText(str) {
     function tutorRenderKnows(item) {
       const ctx = tutorItemContext(item);
       const knows = [
-        ctx.stem ? 'Esta questão' + (ctx.studentAnswer ? ` e a sua resposta (${escapeHtml(ctx.studentAnswer.slice(0, 2))})` : '') : '',
+        ctx.stem ? 'Esta questão' + (ctx.studentAnswer ? ` e a sua resposta (${escapeHtml(ctx.studentAnswer.slice(0, 1))})` : '') : '',
         tutorState.material ? `Sua aula: ${escapeHtml(tutorState.material.name || 'aula')}` : 'Sem aula ligada a esta questão: o tutor busca em artigos',
       ].filter(Boolean);
       return `<div class="mt-tutor-knows">${knows.map(text => `<div><span class="material-symbol-font" aria-hidden="true">check_circle</span>${text}</div>`).join('')}</div>
@@ -44260,6 +44262,7 @@ function escapeHtmlText(str) {
       const chips = (a.fontes || []).map(id => tutorSourceChip(id, message)).join('');
       const articles = (a.artigos || []).map(article => `<a class="mt-tutor-src is-extra" href="${escapeHtml(article.url || '#')}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(article.reference || '')}"><span class="material-symbol-font" aria-hidden="true">article</span>${escapeHtml(article.cite || article.title || 'Artigo')}<i>além da aula</i></a>`).join('');
       return `<div class="mt-tutor-who"><span class="mt-tutor-avatar sm"><span class="material-symbol-font" aria-hidden="true">school</span></span>Tutor${a.coberto === false && !(a.artigos || []).length ? ' · a aula cobre só em parte' : ''}</div>
+        ${a.resposta ? `<div class="mt-tutor-blk is-answer"><p>${studyRichInline(a.resposta)}</p></div>` : ''}
         ${block('', 'settings', 'Mecanismo', a.mecanismo)}
         ${block('', 'trending_flat', 'Consequência', a.consequencia)}
         ${block('is-ex', 'stethoscope', 'No paciente', a.no_paciente)}
@@ -44354,6 +44357,8 @@ function escapeHtmlText(str) {
 
     async function openTutorPanel(item) {
       if (!item) return;
+      // Um painel lateral por vez: o tutor fecha a explicação completa.
+      if (typeof closeQuizExplainPanel === 'function') closeQuizExplainPanel();
       const panel = ensureTutorPanel();
       if (tutorState.item?.id !== item.id) {
         tutorState = { item, material: tutorFindMaterial(item), index: null, messages: [], pendingTest: null, busy: false, summary: '' };
@@ -44493,7 +44498,7 @@ function escapeHtmlText(str) {
         state.messages.push({ role: 'tutor', data, trechos });
         state.summary = `${state.summary} Aluno perguntou: "${text.slice(0, 140)}".`.slice(-600);
         if (data.teste_rapido) {
-          state.pendingTest = { question: data.teste_rapido, trechos: trechos.filter(t => (data.fontes || []).includes(t.id)), reference: [data.mecanismo, data.consequencia].filter(Boolean).join(' ') };
+          state.pendingTest = { question: data.teste_rapido, trechos: trechos.filter(t => (data.fontes || []).includes(t.id)), reference: [data.resposta, data.mecanismo, data.consequencia].filter(Boolean).join(' ') };
         }
         done();
       } catch (error) {
