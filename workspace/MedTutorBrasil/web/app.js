@@ -4232,12 +4232,31 @@
       },
 
       award(event, { quiet = false, anchor = null } = {}) {
-        const task = this.queue.then(() => this.processAward(event, quiet, anchor));
+        // Efeito e som saem já no clique, com o XP previsto pelas mesmas regras;
+        // a nuvem continua sendo a contagem oficial (processAward abaixo).
+        const instant = quiet ? null : this.showInstantReward(event, anchor);
+        const task = this.queue.then(() => this.processAward(event, quiet, anchor, instant));
         this.queue = task.catch(() => null);
         return task;
       },
 
-      async processAward(event, quiet, anchor = null) {
+      showInstantReward(event, anchor) {
+        if (!anchor || !event?.eventId || this.state.recentEventIds.includes(event.eventId)) return null;
+        try {
+          // Cópia dos baralhos do dia: a prévia não pode marcar bônus no estado real.
+          const draft = { ...this.state, dailyDecks: JSON.parse(JSON.stringify(this.state.dailyDecks || {})) };
+          const preview = MedTutorGamificationRules.applyEvent(draft, { ...event, dayKey: event.dayKey || getLocalDateKey() }, Date.now());
+          const award = preview?.award;
+          if (preview?.duplicate || !award || !(Number(award.earnedXp) > 0) || award.levelUp) return null;
+          const fx = MedTutorGamificationPreferences.enabled('alerts') ? showAnswerHit(anchor, award) : false;
+          MedTutorGamificationPreferences.play('correct', { rate: comboSoundRate(award.combo) }).catch(() => false);
+          return { fx, sound: true };
+        } catch (error) {
+          return null;
+        }
+      },
+
+      async processAward(event, quiet, anchor = null, instant = null) {
         const normalized = { ...event, dayKey: event.dayKey || getLocalDateKey(), createdAt: Number(event.createdAt) || Date.now() };
         if (!normalized.eventId || this.state.recentEventIds.includes(normalized.eventId)) return null;
         const previousState = MedTutorGamificationRules.normalizeState(this.state);
@@ -4267,7 +4286,7 @@
         recordFrameCatalogActiveDay(normalized.dayKey);
         this.render({ transitionFromState: previousState });
         if (!result.duplicate && typeof MedTutorTurma !== 'undefined') MedTutorTurma.recordAward(normalized, result.award);
-        if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp, { anchor });
+        if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp, { anchor, instant });
         return result;
       },
 
@@ -4303,18 +4322,21 @@
         renderComboStrips(this.state);
       },
 
-      showReward(award, event, previousTotalXp = this.state.totalXp - (Number(award?.earnedXp) || 0), { anchor = null } = {}) {
+      showReward(award, event, previousTotalXp = this.state.totalXp - (Number(award?.earnedXp) || 0), { anchor = null, instant = null } = {}) {
         if (!award) return;
         // Errar não tira XP nem toca som: a tela fica neutra e o combo zera.
         const gained = Number(award.earnedXp) > 0;
         if (award.fast) showFastAnswerHint();
         if (award.combo !== undefined) renderComboStrips(this.state, { milestone: award.comboBonus > 0, gain: gained ? award : null, previousTotalXp });
         const soundType = award.levelUp ? 'levelUp' : (gained ? 'correct' : null);
-        // Cada acerto seguido sobe uma nota (até uma oitava no 10º).
-        const playSound = () => { if (soundType) MedTutorGamificationPreferences.play(soundType, { rate: soundType === 'correct' ? comboSoundRate(award.combo) : 1 }).catch(() => false); };
+        // Cada acerto seguido sobe uma nota (até uma oitava no 10º). Se o som
+        // do acerto já tocou no clique, não repete.
+        const playSound = () => {
+          if (!soundType || (soundType === 'correct' && instant?.sound)) return;
+          MedTutorGamificationPreferences.play(soundType, { rate: soundType === 'correct' ? comboSoundRate(award.combo) : 1 }).catch(() => false);
+        };
         if (award.levelUp) {
           document.getElementById('gamificationRewardCard')?.remove();
-          if (award.mistakeWon && MedTutorGamificationPreferences.enabled('alerts')) showMistakeWonBanner(award);
           showLevelUpModal(award, previousTotalXp);
           // Dispara no mesmo ciclo visual, depois de ativar o modal.
           playSound();
@@ -4327,15 +4349,12 @@
           playSound();
           return;
         }
-        if (award.mistakeWon) showMistakeWonBanner(award);
-        if (award.kind !== 'writing') showAnswerBurst(anchor, award.combo);
-        const strip = findVisibleComboStrip();
-        if (anchor?.isConnected && anchor.getClientRects().length) {
-          showFloatingXp(anchor, award, strip);
+        // O efeito já saiu no clique; senão, sai agora no lugar da resposta.
+        if (instant?.fx || (anchor && showAnswerHit(anchor, award))) {
           playSound();
           return;
         }
-        if (strip) {
+        if (findVisibleComboStrip()) {
           // O XP já entrou na faixa do combo: nada por cima da questão.
           playSound();
           return;
@@ -4481,65 +4500,12 @@
       live.textContent = award.mistakeWon ? `Erro vencido! Você ganhou ${award.earnedXp} XP, o dobro.` : `Você ganhou ${award.earnedXp} XP.`;
     }
 
-    // "+7 XP" sobe da própria alternativa certa (ou do botão usado).
     function findVisibleComboStrip() {
       return Array.from(document.querySelectorAll('[data-combo-strip]')).find(strip => {
         if (strip.hidden || !strip.getClientRects().length) return false;
         const rect = strip.getBoundingClientRect();
         return rect.bottom > 0 && rect.top < window.innerHeight;
       }) || null;
-    }
-
-    function showFloatingXp(anchor, award, strip = null) {
-      const rect = anchor.getBoundingClientRect();
-      const float = document.createElement('div');
-      float.className = `xp-float${award.mistakeWon ? ' is-double' : ''}${award.comboBonus > 0 ? ' is-combo' : ''}`;
-      float.setAttribute('aria-hidden', 'true');
-      float.innerHTML = `<strong>+${Number(award.earnedXp).toLocaleString('pt-BR')} XP</strong>${award.comboBonus > 0 ? `<small>combo ${award.combo}</small>` : ''}`;
-      float.style.left = `${Math.round(Math.min(window.innerWidth - 16, Math.max(16, rect.right - 18)))}px`;
-      float.style.top = `${Math.round(Math.max(70, rect.top + 4))}px`;
-      document.body.appendChild(float);
-      const target = strip?.querySelector('.xp-combo-gain') || strip?.querySelector('.xp-combo-level');
-      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (target && !reduced && typeof float.animate === 'function') {
-        // Sobe da resposta e voa até a faixa do combo, onde o XP fica.
-        const end = target.getBoundingClientRect();
-        const dx = Math.round(end.left + end.width - parseFloat(float.style.left));
-        const dy = Math.round(end.top + end.height / 2 - parseFloat(float.style.top));
-        float.classList.add('is-flying');
-        strip.classList.add('is-awaiting-xp');
-        const flight = float.animate([
-          { transform: 'translate(-100%,-50%) scale(.7)', opacity: 0 },
-          { transform: 'translate(-100%,-110%) scale(1.1)', opacity: 1, offset: 0.28 },
-          { transform: `translate(calc(-100% + ${dx}px), calc(-50% + ${dy}px)) scale(.6)`, opacity: 0.2 }
-        ], { duration: 900, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
-        flight.onfinish = () => {
-          float.remove();
-          strip.classList.remove('is-awaiting-xp');
-          strip.classList.remove('is-xp-landed');
-          void strip.offsetWidth;
-          strip.classList.add('is-xp-landed');
-        };
-        setTimeout(() => { float.remove(); strip.classList.remove('is-awaiting-xp'); }, 1400);
-        return;
-      }
-      setTimeout(() => float.remove(), 1500);
-    }
-
-    function showMistakeWonBanner(award) {
-      document.getElementById('xpMistakeWon')?.remove();
-      const banner = document.createElement('div');
-      banner.id = 'xpMistakeWon';
-      banner.className = 'xp-mistake-won';
-      banner.setAttribute('aria-hidden', 'true');
-      banner.innerHTML = `<span class="xp-mistake-won-spark s1">✦</span><span class="xp-mistake-won-spark s2">✦</span><span class="xp-mistake-won-spark s3">✦</span><span class="xp-mistake-won-spark s4">✦</span>
-        <span class="material-symbol-font xp-mistake-won-icon">military_tech</span>
-        <strong>Erro vencido!</strong>
-        <small>Saiu do Caderno de Erros</small>
-        <em>+${Number(award.earnedXp).toLocaleString('pt-BR')} XP · ×2</em>`;
-      document.body.appendChild(banner);
-      setTimeout(() => banner.classList.add('is-leaving'), 2100);
-      setTimeout(() => banner.remove(), 2500);
     }
 
     function ensureAppNotificationStack() {
@@ -6578,118 +6544,103 @@
       const n = Math.floor(Number(combo) || 0);
       return n === 3 || n === 5 || (n >= 10 && n % 5 === 0);
     }
-    function answerBurstColors(combo) {
-      const n = Number(combo) || 0;
-      if (n >= 10) return ['#3BC8FF', '#6D4BFF', '#00A3FF', '#9B7BFF'];
-      if (n >= 5) return ['#FF7A1A', '#E8361C', '#FF3B6B', '#FFB020'];
-      if (n >= 3) return ['#FFB020', '#FF7A1A', '#F59E0B'];
-      return ['#F5B400', '#16A34A', '#22C55E', '#F59E0B'];
+    // Acerto no lugar do clique (Fernando, 2026-12-06): uma camada criada uma
+    // vez (brilho, 2 anéis, 28 partículas e o selo "+XP"), posicionada no ponto
+    // do clique e animada só com transform/opacity. Nada cobre o resto da tela
+    // e nada mede o layout quando há um clique recente.
+    const ANSWER_HIT_PARTS = 28;
+    const ANSWER_HIT_COLORS = {
+      't1': ['#16A34A', '#22C55E', '#F5B400', '#FF5FA2', '#3BC8FF'],
+      't2': ['#FF7A1A', '#FFB020', '#16A34A', '#FF5FA2', '#3BC8FF'],
+      't3': ['#E8361C', '#FF7A1A', '#FFB020', '#FF3B6B', '#8B5CF6'],
+      't4': ['#2F6BFF', '#3BC8FF', '#8B5CF6', '#FFB020', '#FF5FA2'],
+      gold: ['#E7B84A', '#B7791F', '#FFD166', '#16A34A', '#FF7A1A']
+    };
+    const answerHitFx = { root: null, parts: [], value: null, tag: null, flip: false, timer: 0, pointer: null };
+    if (typeof document !== 'undefined') {
+      // Guarda só o último ponto tocado: o efeito nasce ali, sem ler o layout.
+      document.addEventListener('pointerdown', event => {
+        answerHitFx.pointer = { x: event.clientX, y: event.clientY, at: Date.now() };
+      }, { capture: true, passive: true });
     }
-    const answerBurstFx = { canvas: null, ctx: null, parts: [], rings: [], running: false, dpr: 1 };
-    function ensureAnswerBurstCanvas() {
-      let canvas = answerBurstFx.canvas;
-      if (!canvas || !canvas.isConnected) {
-        canvas = document.createElement('canvas');
-        canvas.className = 'answer-burst-canvas';
-        canvas.setAttribute('aria-hidden', 'true');
-        document.body.appendChild(canvas);
-        answerBurstFx.canvas = canvas;
-        answerBurstFx.ctx = canvas.getContext('2d');
-      }
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const W = window.innerWidth, H = window.innerHeight;
-      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-        canvas.width = Math.round(W * dpr);
-        canvas.height = Math.round(H * dpr);
-      }
-      answerBurstFx.dpr = dpr;
-      return answerBurstFx;
+    function ensureAnswerHitFx() {
+      if (answerHitFx.root?.isConnected) return answerHitFx;
+      if (typeof document === 'undefined' || !document.body) return null;
+      const root = document.createElement('div');
+      root.className = 'xp-hit';
+      root.setAttribute('aria-hidden', 'true');
+      root.innerHTML = '<i class="xp-hit-glow"></i><i class="xp-hit-ring"></i><i class="xp-hit-ring is-second"></i><span class="xp-hit-parts"></span><span class="xp-hit-chip"><span class="xp-hit-value"></span><em></em></span>';
+      const host = root.querySelector('.xp-hit-parts');
+      answerHitFx.parts = Array.from({ length: ANSWER_HIT_PARTS }, (_, index) => {
+        const part = document.createElement('i');
+        part.className = `xp-hit-p${index % 3 === 0 ? ' is-star' : index % 3 === 1 ? ' is-confetti' : ''}`;
+        host.appendChild(part);
+        return part;
+      });
+      answerHitFx.value = root.querySelector('.xp-hit-value');
+      answerHitFx.tag = root.querySelector('.xp-hit-chip em');
+      document.body.appendChild(root);
+      answerHitFx.root = root;
+      return answerHitFx;
     }
-    function pushAnswerBurst(fx, x, y, combo, count, speed) {
-      const colors = answerBurstColors(combo);
-      for (let i = 0; i < count && fx.parts.length < 700; i++) {
-        const a = Math.random() * Math.PI * 2, v = speed * (.35 + Math.random());
-        fx.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5, life: 1, dec: .012 + Math.random() * .018, r: 3 + Math.random() * 4, c: colors[i % colors.length], star: i % 3 === 0 });
-      }
+    // Monta a camada com o app parado, para o 1º acerto não pagar a criação.
+    if (typeof window !== 'undefined') {
+      const prepareAnswerHit = () => (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(() => ensureAnswerHitFx());
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepareAnswerHit, { once: true });
+      else prepareAnswerHit();
     }
-    function drawAnswerBurstStar(ctx, x, y, r, rot, color) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(rot);
-      ctx.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const a = i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * .45 : r;
-        ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      }
-      ctx.closePath();
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.restore();
+    function answerHitPoint(anchor) {
+      const pointer = answerHitFx.pointer;
+      if (pointer && Date.now() - pointer.at < 1200) return pointer;
+      if (!anchor?.isConnected || !anchor.getClientRects().length) return null;
+      const rect = anchor.getBoundingClientRect();
+      return { x: rect.left + Math.min(rect.width / 2, 160), y: rect.top + rect.height / 2 };
     }
-    function runAnswerBurst() {
-      const fx = answerBurstFx;
-      if (fx.running) return;
-      fx.running = true;
-      const step = () => {
-        const { ctx, canvas, dpr } = fx;
-        if (!canvas?.isConnected) { fx.running = false; fx.parts = []; fx.rings = []; return; }
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        fx.parts = fx.parts.filter(p => (p.life -= p.dec) > 0);
-        for (const p of fx.parts) {
-          p.x += p.vx; p.y += p.vy; p.vy += .12;
-          ctx.globalAlpha = Math.min(1, p.life * 1.4);
-          if (p.star) drawAnswerBurstStar(ctx, p.x, p.y, p.r * 1.6, p.life * 4, p.c);
-          else { ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (.4 + p.life * .6), 0, 7); ctx.fill(); }
-        }
-        fx.rings = fx.rings.filter(r => (r.t += 1 / 60) < r.dur);
-        for (const r of fx.rings) {
-          if (r.t < 0) continue;
-          const k = r.t / r.dur;
-          ctx.globalAlpha = 1 - k;
-          ctx.strokeStyle = r.c;
-          ctx.lineWidth = r.w * (1 - k) + 1;
-          ctx.beginPath();
-          ctx.arc(r.x, r.y, r.r0 + (r.r1 - r.r0) * (1 - Math.pow(1 - k, 3)), 0, 7);
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-        if (fx.parts.length || fx.rings.length) requestAnimationFrame(step);
-        else {
-          fx.running = false;
-          canvas.width = canvas.height = 0; // libera a memória do desenho
-        }
-      };
-      requestAnimationFrame(step);
-    }
-    function showAnswerBurst(anchor, combo) {
-      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-      if (document.getElementById('goalFireOverlay')) return;
-      const n = Math.max(1, Math.floor(Number(combo) || 1));
-      const fx = ensureAnswerBurstCanvas();
-      const W = window.innerWidth, H = window.innerHeight;
-      const rect = anchor?.isConnected && anchor.getClientRects().length ? anchor.getBoundingClientRect() : null;
-      const x = rect ? rect.left + rect.width / 2 : W / 2;
-      const y = rect ? rect.top + rect.height / 2 : H * .45;
-      const step = Math.min(n, 10);
-      const colors = answerBurstColors(n);
-      pushAnswerBurst(fx, x, y, n, 22 + step * 9, 3 + step * .45);
-      fx.rings.push({ x, y, r0: 10, r1: 90 + step * 22, t: 0, dur: .6, c: colors[1], w: 6 });
-      if (n >= 5) fx.rings.push({ x, y, r0: 10, r1: 160 + step * 30, t: -.12, dur: .8, c: colors[2], w: 4 });
-      if (isComboHighlight(n)) {
-        const big = n >= 10;
-        pushAnswerBurst(fx, W / 2, H * .4, n, big ? 260 : n >= 5 ? 180 : 120, big ? 9 : 7);
-        fx.rings.push({ x: W / 2, y: H * .4, r0: 20, r1: Math.max(W, H) * (big ? 1 : .7), t: 0, dur: 1.1, c: colors[big ? 3 : 1], w: 10 });
-        document.getElementById('answerBurstTitle')?.remove();
-        const title = document.createElement('div');
-        title.id = 'answerBurstTitle';
-        title.className = `answer-burst-title is-tier-${n >= 10 ? 3 : n >= 5 ? 2 : 1}`;
-        title.setAttribute('aria-hidden', 'true');
-        title.textContent = `${n} seguidas!`;
-        document.body.appendChild(title);
-        setTimeout(() => title.remove(), 1700);
+    function showAnswerHit(anchor, award) {
+      if (document.getElementById('goalFireOverlay')) return false;
+      const point = answerHitPoint(anchor);
+      const fx = point && ensureAnswerHitFx();
+      if (!fx) return false;
+      const combo = Math.max(1, Math.floor(Number(award?.combo) || 1));
+      const won = Boolean(award?.mistakeWon);
+      const highlight = award?.kind !== 'writing' && isComboHighlight(combo);
+      const big = highlight || won;
+      const tier = won ? 'gold' : combo >= 10 ? 't4' : combo >= 5 ? 't3' : combo >= 3 ? 't2' : 't1';
+      const palette = ANSWER_HIT_COLORS[tier];
+      const count = big ? ANSWER_HIT_PARTS : 18;
+      const reach = big ? 150 : 105;
+      fx.parts.forEach((part, index) => {
+        if (index >= count) { part.style.cssText = 'display:none'; return; }
+        const angle = (index / count) * Math.PI * 2 + Math.random() * 0.4;
+        const distance = reach * (0.45 + Math.random() * 0.6);
+        part.style.cssText = `--x:${Math.round(Math.cos(angle) * distance)}px;--y:${Math.round(Math.sin(angle) * distance * 0.8 - 20)}px;--g:${Math.round(30 + Math.random() * 40)}px;--r:${Math.round(Math.random() * 540 - 270)}deg;--t:${(0.75 + Math.random() * 0.4).toFixed(2)}s;--pc:${palette[index % palette.length]}`;
+      });
+      fx.value.textContent = `+${Number(award.earnedXp).toLocaleString('pt-BR')} XP${won ? ' ×2' : ''}`;
+      fx.tag.textContent = won ? 'Erro vencido!' : highlight ? `🔥 ${combo} seguidas!` : '';
+      // O selo nunca sai da tela: largura estimada pelo texto, sem medir.
+      const half = (fx.value.textContent.length + fx.tag.textContent.length) * (big ? 7.6 : 6.6) + (fx.tag.textContent ? 40 : 16);
+      const width = window.innerWidth;
+      const shift = Math.min(0, width - 8 - half - point.x) + Math.max(0, 8 + half - point.x);
+      fx.flip = !fx.flip;
+      fx.root.className = `xp-hit is-on is-${tier} ${fx.flip ? 'is-a' : 'is-b'}${big ? ' is-big' : ''}`;
+      fx.root.style.cssText = `transform:translate3d(${Math.round(point.x)}px,${Math.round(point.y)}px,0);--rs:${big ? 1.9 : 1.3};--cx:${Math.round(shift)}px`;
+      if (anchor?.classList && award?.kind !== 'writing') {
+        anchor.classList.remove('xp-hit-pop');
+        requestAnimationFrame(() => anchor.classList.add('xp-hit-pop'));
       }
-      runAnswerBurst();
+      clearTimeout(fx.timer);
+      fx.timer = setTimeout(() => {
+        fx.root.className = 'xp-hit';
+        anchor?.classList?.remove('xp-hit-pop');
+      }, 1400);
+      return true;
+    }
+    // Faz fn depois que a tela pintar o clique (o efeito sai antes do trabalho pesado).
+    function runAfterNextPaint(fn) {
+      let done = false;
+      const run = () => { if (!done) { done = true; fn(); } };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(run, 0));
+      setTimeout(run, 150);
     }
 
     // Semana com o dia de hoje já carimbado (mesma regra do cartão da Home).
@@ -24974,12 +24925,8 @@ Retorne EXCLUSIVAMENTE um JSON:
         mistakeWon = true;
         if (!MedTutorGamificationPreferences.enabled('alerts')) showToast('✅ Erro vencido! A questão saiu do Caderno de Erros e valeu XP dobrado.');
       }
-      saveSharedQuestionsBank();
-      updateMistakeNotebookCount();
-      recordFrameCatalogQuizAnswer(item, isCorrect);
-      refreshGamificationFramesAfterQuiz();
-      showQuizCarouselItem(quizCarouselIndex, { scroll: false });
-      renderSceBars();
+      // Prêmio primeiro: o efeito e o som saem no próprio clique. Salvar e
+      // redesenhar ficam para depois que a tela pintar o acerto.
       awardQuizGamification(item, {
         outcome: isCorrect ? 'correct' : 'incorrect',
         fast: answeredTooFast,
@@ -24987,14 +24934,22 @@ Retorne EXCLUSIVAMENTE um JSON:
         anchor: document.getElementById(`opt_${qId}_${correctIndex}`)
       });
 
-      renderQuizFeedbackHtml(item, isCorrect, optIdx);
+      runAfterNextPaint(() => {
+        saveSharedQuestionsBank();
+        updateMistakeNotebookCount();
+        recordFrameCatalogQuizAnswer(item, isCorrect);
+        refreshGamificationFramesAfterQuiz();
+        showQuizCarouselItem(quizCarouselIndex, { scroll: false });
+        renderSceBars();
+        renderQuizFeedbackHtml(item, isCorrect, optIdx);
 
-      if (typeof AppExpenseTracker !== 'undefined') {
-        AppExpenseTracker.recordAction({
-          actionName: `Resposta de Questão: ${item.disease || item.subject || 'Quiz Clínico'}`,
-          isLocal: true
-        });
-      }
+        if (typeof AppExpenseTracker !== 'undefined') {
+          AppExpenseTracker.recordAction({
+            actionName: `Resposta de Questão: ${item.disease || item.subject || 'Quiz Clínico'}`,
+            isLocal: true
+          });
+        }
+      });
     }
 
     function syncItemCorrectIndexMetadata(item, correctIdx, options) {
@@ -36316,9 +36271,12 @@ ${rawText}`;
       if (Number(rating) >= 2) recordQuestionMedal(item, true);
       if (recordLaurelCuratedAnswer(item)) syncFrameCatalogUnlocks();
       const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');
-      saveSharedQuestionsBank();
-      if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
+      // Prêmio primeiro (efeito e som no clique); salvar fica para depois da pintura.
       if (gamificationEvent) MedTutorGamification.award(gamificationEvent, { anchor: ratingAnchor });
+      runAfterNextPaint(() => {
+        saveSharedQuestionsBank();
+        if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
+      });
       const ratingNames = { 1: 'Repetir', 2: 'Difícil', 3: 'Bom', 4: 'Fácil' };
       showToast(`🧠 ${ratingNames[rating]}: Próxima revisão em ${item.srs.interval} dia${item.srs.interval > 1 ? 's' : ''}.`);
       if (typeof AppExpenseTracker !== 'undefined') {

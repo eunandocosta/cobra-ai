@@ -13261,27 +13261,8 @@ html:root :is(.btn-danger, .btn-danger-action, [class*="danger"]) .material-symb
 @keyframes mtFlamePop{0%{transform:scale(1) rotate(0)}30%{transform:scale(1.55) rotate(-8deg)}60%{transform:scale(.92) rotate(5deg)}100%{transform:scale(1) rotate(0)}}
 @keyframes mtComboGlow{0%{box-shadow:0 0 0 0 rgba(255,120,0,.55)}100%{box-shadow:0 0 0 14px rgba(255,120,0,0)}}
 
-.xp-float{position:fixed;z-index:9000;pointer-events:none;transform:translate(-100%,-50%);display:flex;flex-direction:column;align-items:flex-end;animation:mtXpRise 1.4s cubic-bezier(.2,.8,.3,1) forwards}
-.xp-float strong{white-space:nowrap;font-family:var(--mt-font-display,'Sora',sans-serif);font-weight:800;font-size:24px;color:#4ADE80;text-shadow:0 2px 8px rgba(0,0,0,.45)}
-.xp-float small{white-space:nowrap;margin-top:2px;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:800;color:#fff;background:#E8590C}
-:root[data-theme="light"] .xp-float strong{white-space:nowrap;color:#127A4A;text-shadow:0 2px 0 #fff,0 0 10px rgba(255,255,255,.9)}
 
-.xp-float.is-double strong{color:#E7B84A;font-size:28px}
-:root[data-theme="light"] .xp-float.is-double strong{color:#B7791F}
-@keyframes mtXpRise{0%{opacity:0;margin-top:0;scale:.6}15%{opacity:1;scale:1.18}30%{scale:1}75%{opacity:1}100%{opacity:0;margin-top:-70px}}
 
-.xp-mistake-won{position:fixed;z-index:9001;left:50%;top:22%;transform:translateX(-50%);width:min(320px,90vw);pointer-events:none;text-align:center;padding:18px 16px 16px;border-radius:22px;border:2px solid #E7B84A;background:radial-gradient(circle at 50% 0%,#3A2C0E,#1A150B 75%);color:#FFE7A8;box-shadow:0 18px 50px rgba(0,0,0,.45),0 0 30px rgba(231,184,74,.35);display:flex;flex-direction:column;align-items:center;gap:2px;animation:mtWonIn .55s cubic-bezier(.2,.9,.3,1.35) both}
-:root[data-theme="light"] .xp-mistake-won{background:radial-gradient(circle at 50% 0%,#FFF6D6,#fff 72%);color:#7A4B00;box-shadow:0 18px 50px rgba(6,34,58,.22),0 0 30px rgba(231,184,74,.4)}
-.xp-mistake-won.is-leaving{animation:mtWonOut .4s ease-in both}
-.xp-mistake-won-icon{font-size:44px!important;color:#E7B84A;animation:mtFlamePop .8s .15s both}
-.xp-mistake-won strong{font-family:var(--mt-font-display,'Sora',sans-serif);font-size:26px;font-weight:800}
-.xp-mistake-won small{font-size:13px;opacity:.85}
-.xp-mistake-won em{margin-top:10px;font-style:normal;font-family:var(--mt-font-display,'Sora',sans-serif);font-weight:800;font-size:22px;color:#fff;background:linear-gradient(90deg,#E8590C,#C9971C);border-radius:12px;padding:4px 14px}
-.xp-mistake-won-spark{position:absolute;color:#E7B84A;font-size:18px;animation:mtSpark 1.2s ease-in-out infinite}
-.xp-mistake-won-spark.s1{left:16px;top:14px}.xp-mistake-won-spark.s2{right:20px;top:24px;animation-delay:.3s}.xp-mistake-won-spark.s3{left:36px;bottom:16px;font-size:13px;animation-delay:.6s}.xp-mistake-won-spark.s4{right:40px;bottom:20px;font-size:13px;animation-delay:.9s}
-@keyframes mtWonIn{0%{opacity:0;transform:translateX(-50%) scale(.6)}100%{opacity:1;transform:translateX(-50%) scale(1)}}
-@keyframes mtWonOut{to{opacity:0;transform:translateX(-50%) translateY(-24px) scale(.95)}}
-@keyframes mtSpark{0%,100%{opacity:.3;transform:scale(.7)}50%{opacity:1;transform:scale(1.2)}}
 
 .study-written-xp{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:12.5px}
 .study-written-xp-badge{display:inline-flex;align-items:center;gap:4px;border-radius:20px;padding:4px 10px;font-weight:800;font-family:var(--mt-font-display,'Sora',sans-serif);background:rgba(46,158,100,.16);color:#4ADE80;animation:mtFlameBump .45s cubic-bezier(.2,.9,.3,1.4)}
@@ -13290,10 +13271,8 @@ html:root :is(.btn-danger, .btn-danger-action, [class*="danger"]) .material-symb
 .study-written-xp-count,.study-written-xp-hint{color:var(--mt-muted,var(--text-secondary));font-weight:600}
 
 @media (prefers-reduced-motion: reduce){
-  .xp-flame-body,.xp-combo-strip.is-bump .xp-flame,.xp-combo-strip.is-milestone,.xp-combo-strip.is-milestone .xp-flame,.xp-mistake-won,.xp-mistake-won-icon,.xp-mistake-won-spark,.study-written-xp-badge{animation:none!important}
-  .xp-float{animation:mtXpFade 1.4s linear forwards}
+  .xp-flame-body,.xp-combo-strip.is-bump .xp-flame,.xp-combo-strip.is-milestone,.xp-combo-strip.is-milestone .xp-flame,.study-written-xp-badge{animation:none!important}
 }
-@keyframes mtXpFade{0%,80%{opacity:1}100%{opacity:0}}
 .xp-flame.is-tier-2 .xp-flame-num{font-size:20px;margin-top:22px}.xp-flame.is-tier-3 .xp-flame-num{font-size:22px;margin-top:26px}
 
 /* ---- Hoje: meta dentro do Continuar, sequência com fogo e fogo na tela (2026-12-06) ---- */
@@ -13406,9 +13385,6 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
 .xp-combo-level{display:flex;align-items:center;gap:10px;min-width:0;flex:0 1 330px;margin-left:8px;padding-left:16px;border-left:1px solid rgba(255,160,60,.45)}
 .xp-combo-gain{flex:none;font-family:var(--mt-font-display,'Sora',sans-serif);font-size:20px;font-weight:800;white-space:nowrap;color:#FF9A3C;animation:xpGainIn .5s cubic-bezier(.2,.9,.3,1.5) both}
 .xp-combo-gain.is-double{color:#E7B84A}
-.xp-combo-strip.is-awaiting-xp .xp-combo-gain{visibility:hidden;animation:none}
-.xp-combo-strip.is-xp-landed .xp-combo-gain{animation:xpGainIn .5s cubic-bezier(.2,.9,.3,1.5) both}
-.xp-combo-strip.is-xp-landed .xp-combo-bar{animation:xpBarGlow .9s ease-out}
 .xp-combo-bar{flex:1 1 90px;min-width:70px;height:9px;border-radius:9px;overflow:hidden;background:rgba(255,160,60,.22)}
 .xp-combo-bar>i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#F59E0B,#EA580C);transition:width .9s cubic-bezier(.3,.8,.3,1) .35s}
 .xp-combo-strip.is-tier-3 .xp-combo-bar>i{background:linear-gradient(90deg,#7FE7FF,#6D4BFF)}
@@ -13418,13 +13394,10 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
 :root[data-theme="light"] .xp-combo-gain.is-double{color:#B7791F}
 :root[data-theme="light"] .xp-combo-bar{background:#FFE0C2}
 :root[data-theme="light"] .xp-combo-level{border-left-color:#F3B35B}
-.xp-float strong{color:#FF9A3C}
-.xp-float.is-flying{animation:none}
-:root[data-theme="light"] .xp-float strong{color:#EA580C;text-shadow:0 2px 8px rgba(255,255,255,.9),0 0 2px #fff}
 @keyframes xpGainIn{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.25);opacity:1}100%{transform:scale(1)}}
 @keyframes xpBarGlow{0%{box-shadow:0 0 0 0 rgba(255,140,0,.7)}100%{box-shadow:0 0 14px 2px rgba(255,140,0,0)}}
 @media (max-width:700px){.xp-combo-strip{flex-wrap:wrap}.xp-combo-gain{font-size:16px}.xp-combo-level{order:5;flex:1 1 100%;margin:0 0 4px;padding:8px 2px 0 6px;border-left:0;border-top:1px solid rgba(255,160,60,.35)}:root[data-theme="light"] .xp-combo-level{border-top-color:#F3B35B}}
-@media (prefers-reduced-motion: reduce){.xp-combo-gain,.xp-combo-strip.is-xp-landed .xp-combo-bar{animation:none!important}.xp-combo-bar>i{transition:none}}
+@media (prefers-reduced-motion: reduce){.xp-combo-gain{animation:none!important}.xp-combo-bar>i{transition:none}}
 /* Aviso de XP fora do quiz (sem faixa de combo): escuro, nas cores do app, no topo. */
 #appNotificationStack .gamification-reward-card,:root[data-theme="light"] .gamification-reward-card{border-color:rgba(255,154,60,.5);background:#06223A;color:#fff;box-shadow:0 14px 36px rgba(6,34,58,.35)}
 .gamification-reward-icon,:root[data-theme="light"] .gamification-reward-icon{color:#FF9A3C;background:rgba(255,154,60,.14)}
@@ -13577,12 +13550,6 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
 @media (max-width: 640px) { .lvx-overlay.lvx-laurel .level-up-emblem, .lvx-overlay.lvx-laurel .level-up-emblem svg { width: 180px; height: 180px; } }
 @media (prefers-reduced-motion: reduce) { .lvx-overlay.active .lvx-rain { display: none; } .lvx-leaf, .lvx-ribbon { opacity: 1; } .lvx-stem { stroke-dashoffset: 0; } }
 
-/* Explosão na alternativa a cada acerto (opção A, 2026-12-06). */
-.answer-burst-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 9400; pointer-events: none; }
-.answer-burst-title.is-tier-1 { text-shadow: 0 0 30px #FF9A1A, 0 4px 0 #B4500A; }
-.answer-burst-title.is-tier-2 { text-shadow: 0 0 30px #FF3B1A, 0 4px 0 #9E1A0A; }
-.answer-burst-title { position: fixed; left: 50%; top: 40%; z-index: 9401; pointer-events: none; white-space: nowrap; color: #fff; font: 800 clamp(40px, 7vw, 84px) Sora, Inter, sans-serif; text-shadow: 0 0 30px #6D4BFF, 0 4px 0 #3B2AA8; transform: translate(-50%, -50%); animation: answerBurstTitle 1.6s cubic-bezier(.2,.9,.3,1.4) forwards; }
-@keyframes answerBurstTitle { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.4); } 25% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); } 70% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -70%) scale(.9); } }
 /* Moldura legível na Coleção: desenho maior, iniciais escuras e a equipada
    marcada por borda + etiqueta (o fundo azul deixava o FC branco sobre branco). */
 .gamification-frame-option { min-height: 150px; }
@@ -13715,3 +13682,50 @@ html:root[data-theme] .turma-hero.is-empty p { color: #DDE6FA; }
 html:root[data-theme] .turma-trophy-title { color: #fff; }
 html:root[data-theme] .turma-trophy-sub { color: #C9D6F2; }
 html:root[data-theme] .turma-trophy-kick { color: #BFD3FF; }
+
+/* Acerto no lugar do clique (Fernando, 2026-12-06): uma camada criada uma vez,
+   posicionada no ponto do clique e animada só com transform/opacity. */
+.xp-hit{position:fixed;left:0;top:0;width:0;height:0;z-index:9600;pointer-events:none;contain:layout style;visibility:hidden}
+.xp-hit.is-on{visibility:visible}
+.xp-hit i,.xp-hit .xp-hit-chip{position:absolute;left:0;top:0;opacity:0}
+.xp-hit-glow{width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;background:radial-gradient(circle,var(--xh-c2) 0,transparent 65%)}
+.xp-hit-ring{width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:4px solid var(--xh-c1)}
+.xp-hit-ring.is-second{border-width:3px;border-color:var(--xh-c3)}
+.xp-hit-p{width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--pc)}
+.xp-hit-p.is-star{width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:0;clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)}
+.xp-hit-p.is-confetti{width:7px;height:13px;margin:-6.5px 0 0 -3.5px;border-radius:2px}
+.xp-hit-chip{display:flex;align-items:center;gap:8px;white-space:nowrap;padding:6px 14px 6px 12px;border-radius:999px;background:#0B2A45;color:#4ADE80;box-shadow:0 6px 20px rgba(0,0,0,.35);font-family:var(--mt-font-display,'Sora',sans-serif);font-weight:800;font-size:21px;letter-spacing:-.01em}
+:root[data-theme="light"] .xp-hit-chip{background:#fff;color:#127A4A;box-shadow:0 6px 20px rgba(15,27,61,.2)}
+.xp-hit-chip em{font-style:normal;font-size:14px;font-weight:800;padding:3px 10px;border-radius:999px;background:var(--xh-c1);color:#fff}
+.xp-hit-chip em:empty{display:none}
+.xp-hit.is-big .xp-hit-chip{font-size:25px;padding:8px 16px 8px 14px}
+.xp-hit.is-big .xp-hit-chip em{font-size:16px}
+.xp-hit.is-t1{--xh-c1:#16A34A;--xh-c2:rgba(245,180,0,.45);--xh-c3:#F5B400}
+.xp-hit.is-t2{--xh-c1:#FF7A1A;--xh-c2:rgba(255,176,32,.5);--xh-c3:#FFB020}
+.xp-hit.is-t3{--xh-c1:#E8361C;--xh-c2:rgba(255,122,26,.5);--xh-c3:#FF7A1A}
+.xp-hit.is-t4{--xh-c1:#2F6BFF;--xh-c2:rgba(59,200,255,.5);--xh-c3:#3BC8FF}
+.xp-hit.is-gold{--xh-c1:#B7791F;--xh-c2:rgba(231,184,74,.55);--xh-c3:#E7B84A}
+.xp-hit.is-gold .xp-hit-chip{color:#E7B84A}
+:root[data-theme="light"] .xp-hit.is-gold .xp-hit-chip{color:#8A5A12}
+/* Duas cópias de cada animação (a/b): trocar o nome reinicia sem forçar layout. */
+.xp-hit.is-a .xp-hit-ring{animation:xpHitRingA .6s cubic-bezier(.2,.7,.3,1) both}
+.xp-hit.is-b .xp-hit-ring{animation:xpHitRingB .6s cubic-bezier(.2,.7,.3,1) both}
+.xp-hit.is-a .xp-hit-ring.is-second,.xp-hit.is-b .xp-hit-ring.is-second{animation-delay:.1s;animation-duration:.7s}
+.xp-hit.is-a .xp-hit-glow{animation:xpHitGlowA .5s ease-out}
+.xp-hit.is-b .xp-hit-glow{animation:xpHitGlowB .5s ease-out}
+.xp-hit.is-a .xp-hit-p{animation:xpHitPA var(--t,.9s) cubic-bezier(.12,.75,.3,1) both}
+.xp-hit.is-b .xp-hit-p{animation:xpHitPB var(--t,.9s) cubic-bezier(.12,.75,.3,1) both}
+.xp-hit.is-a .xp-hit-chip{animation:xpHitChipA 1.3s cubic-bezier(.2,.8,.3,1)}
+.xp-hit.is-b .xp-hit-chip{animation:xpHitChipB 1.3s cubic-bezier(.2,.8,.3,1)}
+@keyframes xpHitRingA{0%{opacity:.95;transform:scale(.1)}100%{opacity:0;transform:scale(var(--rs,1))}}
+@keyframes xpHitRingB{0%{opacity:.95;transform:scale(.1)}100%{opacity:0;transform:scale(var(--rs,1))}}
+@keyframes xpHitGlowA{0%{opacity:1;transform:scale(.3)}100%{opacity:0;transform:scale(1.6)}}
+@keyframes xpHitGlowB{0%{opacity:1;transform:scale(.3)}100%{opacity:0;transform:scale(1.6)}}
+@keyframes xpHitPA{0%{opacity:1;transform:translate(0,0) rotate(0) scale(.4)}12%{opacity:1;transform:translate(calc(var(--x)*.45),calc(var(--y)*.45)) rotate(calc(var(--r)*.3)) scale(1.15)}55%{opacity:1;transform:translate(var(--x),var(--y)) rotate(calc(var(--r)*.7)) scale(1)}100%{opacity:0;transform:translate(var(--x),calc(var(--y) + var(--g))) rotate(var(--r)) scale(.6)}}
+@keyframes xpHitPB{0%{opacity:1;transform:translate(0,0) rotate(0) scale(.4)}12%{opacity:1;transform:translate(calc(var(--x)*.45),calc(var(--y)*.45)) rotate(calc(var(--r)*.3)) scale(1.15)}55%{opacity:1;transform:translate(var(--x),var(--y)) rotate(calc(var(--r)*.7)) scale(1)}100%{opacity:0;transform:translate(var(--x),calc(var(--y) + var(--g))) rotate(var(--r)) scale(.6)}}
+@keyframes xpHitChipA{0%{opacity:0;transform:translate(calc(-50% + var(--cx,0px)),-30%) scale(.4)}14%{opacity:1;transform:translate(calc(-50% + var(--cx,0px)),-125%) scale(1.18)}24%{transform:translate(calc(-50% + var(--cx,0px)),-135%) scale(1)}82%{opacity:1;transform:translate(calc(-50% + var(--cx,0px)),-150%)}100%{opacity:0;transform:translate(calc(-50% + var(--cx,0px)),-180%)}}
+@keyframes xpHitChipB{0%{opacity:0;transform:translate(calc(-50% + var(--cx,0px)),-30%) scale(.4)}14%{opacity:1;transform:translate(calc(-50% + var(--cx,0px)),-125%) scale(1.18)}24%{transform:translate(calc(-50% + var(--cx,0px)),-135%) scale(1)}82%{opacity:1;transform:translate(calc(-50% + var(--cx,0px)),-150%)}100%{opacity:0;transform:translate(calc(-50% + var(--cx,0px)),-180%)}}
+/* A alternativa certa dá um pulinho. */
+.xp-hit-pop{animation:xpHitPop .45s cubic-bezier(.3,1.6,.5,1)}
+@keyframes xpHitPop{40%{transform:scale(1.025)}}
+@media (prefers-reduced-motion: reduce){.xp-hit i{display:none}.xp-hit.is-a .xp-hit-chip,.xp-hit.is-b .xp-hit-chip{animation-duration:1.6s}.xp-hit-pop{animation:none}}
