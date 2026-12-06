@@ -22,6 +22,12 @@ function maxFileBytes() {
   return Number.isSafeInteger(value) && value > 0 ? value : 100 * MIB;
 }
 
+// Guardar na nuvem só funciona com o Storage do Firebase ativo (plano Blaze).
+// Até o Fernando decidir o plano, fica desligado e todos só abrem do aparelho.
+function storageEnabled() {
+  return String(process.env.PDF_STORAGE_ENABLED || '').trim().toLowerCase() === 'true';
+}
+
 function storageBucketName() {
   return String(process.env.FIREBASE_STORAGE_BUCKET || 'cobra-ai-6549d.firebasestorage.app').trim();
 }
@@ -86,4 +92,4 @@ function serializePdf(id, data = {}) {
   };
 }
 
-module.exports = { GIB, MIB, quotaBytes, maxFileBytes, storageBucketName, canStore, newPdfId, isValidPdfId, storagePath, cleanPdfName, cleanSubject, checkUpload, serializePdf };
+module.exports = { GIB, MIB, storageEnabled, quotaBytes, maxFileBytes, storageBucketName, canStore, newPdfId, isValidPdfId, storagePath, cleanPdfName, cleanSubject, checkUpload, serializePdf };

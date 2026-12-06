@@ -198,6 +198,11 @@
           el('div', { class: 'mtpdf-usage-label' }, [`Espaço usado: `, el('b', { text: `${formatBytes(used)} de ${formatBytes(quota)}` }), ` · ${lib.files.length} PDF${lib.files.length === 1 ? '' : 's'}`]),
           el('div', { class: 'mtpdf-usage-track', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100' }, el('div', { class: 'mtpdf-usage-fill', style: `width:${pct}%` }))
         ]));
+      } else if (!lib.error && lib.storageEnabled === false) {
+        body.append(el('div', { class: 'mtpdf-banner' }, [
+          icon('cloud_off'),
+          el('div', {}, [el('b', { text: 'Guardar PDFs na nuvem ainda não está ligado. ' }), 'Por enquanto, abra o PDF do aparelho para ler; ao fechar ele não fica salvo.'])
+        ]));
       } else if (!lib.error) {
         body.append(el('div', { class: 'mtpdf-banner' }, [
           icon('lock'),
@@ -374,7 +379,7 @@
         icon(canStore ? 'info' : 'lock'),
         el('div', {}, canStore
           ? [el('b', { text: 'Este PDF ainda não está guardado. ' }), 'Toque em Guardar para ler em qualquer aparelho.']
-          : [el('b', { text: 'Este PDF não fica guardado. ' }), 'Você pode ler agora, mas ao fechar ele sai do app. Guardar PDFs é do Premium.'])
+          : [el('b', { text: 'Este PDF não fica guardado. ' }), state.library?.storageEnabled === false ? 'Você pode ler agora, mas ao fechar ele sai do app.' : 'Você pode ler agora, mas ao fechar ele sai do app. Guardar PDFs é do Premium.'])
       ]);
     }
 

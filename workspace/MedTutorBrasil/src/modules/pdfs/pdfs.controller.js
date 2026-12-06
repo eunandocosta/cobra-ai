@@ -33,7 +33,8 @@ async function accountState(db, uid) {
     role,
     isAdmin: role === 'admin',
     premium: service.canStore({ premium: premiumData }),
-    canStore: service.canStore({ role, premium: premiumData }),
+    storageEnabled: service.storageEnabled(),
+    canStore: service.storageEnabled() && service.canStore({ role, premium: premiumData }),
     usedBytes: Math.max(0, Number(library.exists ? library.get('usedBytes') || 0 : 0))
   };
 }
@@ -52,6 +53,7 @@ async function list(req, res) {
     const snapshot = await db.collection(LIBRARY).doc(uid).collection('arquivos').orderBy('createdAt', 'desc').limit(500).get();
     res.json({
       canStore: state.canStore,
+      storageEnabled: state.storageEnabled,
       isAdmin: state.isAdmin,
       premium: state.premium,
       usedBytes: state.usedBytes,
@@ -89,6 +91,10 @@ async function upload(req, res) {
     const uid = await authenticatedUid(req);
     const db = getFirebaseFirestore();
     const state = await accountState(db, uid);
+    if (!state.storageEnabled) {
+      req.resume();
+      return res.status(503).json({ error: 'Guardar PDFs na nuvem ainda não está ligado. Você pode abrir e ler o PDF do aparelho.', code: 'storage_disabled' });
+    }
     const declaredBytes = Number(req.headers['content-length']);
     const verdict = service.checkUpload({ allowed: state.canStore, declaredBytes, usedBytes: state.usedBytes });
     if (!verdict.ok) {

@@ -92,6 +92,19 @@ function uploadReq(token, buffer, name = 'Aula%201.pdf') {
 const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
 
 (async () => {
+  // Guardar desligado (padrão até decidir o plano do Firebase): nem admin guarda.
+  delete process.env.PDF_STORAGE_ENABLED;
+  store.set('users/admin', { role: 'admin' });
+  let off = fakeRes();
+  await controller.list({ headers: { authorization: 'Bearer tok-admin' } }, off);
+  assert.equal(off.body.canStore, false);
+  assert.equal(off.body.storageEnabled, false);
+  off = fakeRes();
+  await controller.upload(uploadReq('tok-admin', pdfBytes), off);
+  assert.equal(off.body.code, 'storage_disabled');
+  assert.equal(objects.size, 0, 'com o Storage desligado nada vai para o bucket');
+  process.env.PDF_STORAGE_ENABLED = 'true';
+
   store.set('users/free', { role: 'user' });
   store.set('users/premium', { role: 'user' });
   store.set('users/admin', { role: 'admin' });
