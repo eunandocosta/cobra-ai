@@ -3,10 +3,14 @@
   if (typeof module === 'object' && module.exports) module.exports = rules;
   if (root) root.MedTutorGamificationRules = rules;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function createMedTutorGamificationRules() {
-  const FLASHCARD_XP = { easy: 8, medium: 10, hard: 12 };
-  const QUIZ_XP = { easy: 2, medium: 3, hard: 4 };
+  // Regra de XP (Fernando, 2026-12-06, opção A): quiz vale mais que flashcard,
+  // revisão que fixa (prata/ouro) e meta do dia pagam XP.
+  const FLASHCARD_XP = { easy: 4, medium: 5, hard: 6 };
+  const QUIZ_XP = { easy: 5, medium: 7, hard: 10 };
+  const MEDAL_XP = { 2: 5, 3: 15 };
+  const GOAL_DAY_XP = 20;
   // Errar não tira XP (2026-12-06): o erro só zera o combo.
-  const WRITING_XP = 3;
+  const WRITING_XP = 5;
   const WRITING_MIN_WORDS = 8;
   const MISTAKE_WON_MULTIPLIER = 2;
   // Resposta mais rápida que isso é chute ou pulo: não rende XP nem conta no combo.
@@ -207,11 +211,11 @@
   // Desafio semanal da Turma por tag (Fernando, 2026-12-06): conta o XP e os
   // acertos das questões com a tag de segunda a domingo. Entram os amigos que
   // têm uma tag com o mesmo nome. Meta = 250 XP por pessoa. Batendo, quem fez
-  // pelo menos 50 XP ganha +200 XP; quem participou e a turma não bateu, +50.
+  // pelo menos 50 XP ganha +100 XP; quem participou e a turma não bateu, +30.
   const TURMA_GOAL_PER_MEMBER = 250;
   const TURMA_MIN_CONTRIBUTION = 50;
-  const TURMA_HIT_XP = 200;
-  const TURMA_PARTICIPATION_XP = 50;
+  const TURMA_HIT_XP = 100;
+  const TURMA_PARTICIPATION_XP = 30;
 
   function turmaWeekKey(date = new Date()) {
     const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -397,23 +401,23 @@
     if (state.recentEventIds.includes(eventId)) return { state, duplicate: true, award: null };
 
     const dateKey = String(event.dayKey || new Date(now).toISOString().slice(0, 10));
-    // Desafio semanal da Turma: bônus fixo (200 meta batida, 50 participação), sem mexer no combo.
-    if (event.kind === 'turma-bonus') {
-      const earnedXp = event.bonus === 'hit' ? TURMA_HIT_XP : event.bonus === 'participation' ? TURMA_PARTICIPATION_XP : 0;
+    // Bônus fixos, sem mexer no combo: Turma (100 meta batida, 30 participação),
+    // medalha da questão (prata +5, ouro +15) e meta do dia (+20, registra o dia).
+    if (event.kind === 'turma-bonus' || event.kind === 'medal' || event.kind === 'goal-day') {
+      let earnedXp = 0;
+      if (event.kind === 'turma-bonus') earnedXp = event.bonus === 'hit' ? TURMA_HIT_XP : event.bonus === 'participation' ? TURMA_PARTICIPATION_XP : 0;
+      if (event.kind === 'medal') earnedXp = MEDAL_XP[Math.floor(Number(event.medal) || 0)] || 0;
+      if (event.kind === 'goal-day') {
+        earnedXp = GOAL_DAY_XP;
+        state.goalDays = normalizeGoalDays([...state.goalDays, dateKey]);
+      }
       const previousLevel = getLevel(state.totalXp).level;
       state.totalXp += earnedXp;
       state.recentEventIds.push(eventId);
       state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
       const level = getLevel(state.totalXp).level;
-      return { state, duplicate: false, award: { base: earnedXp, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp, kind: 'turma-bonus', outcome: 'bonus', fast: false, mistakeWon: false, combo: state.combo, level, levelUp: level > previousLevel } };
-    }
-    // Meta do dia batida: só registra o dia (sem XP, sem mexer no combo).
-    if (event.kind === 'goal-day') {
-      state.goalDays = normalizeGoalDays([...state.goalDays, dateKey]);
-      state.recentEventIds.push(eventId);
-      state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
-      const level = getLevel(state.totalXp).level;
-      return { state, duplicate: false, award: { base: 0, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: 0, kind: 'goal-day', outcome: 'goal', fast: false, mistakeWon: false, combo: state.combo, level, levelUp: false, goalDay: dateKey } };
+      const outcome = event.kind === 'goal-day' ? 'goal' : 'bonus';
+      return { state, duplicate: false, award: { base: earnedXp, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp, kind: event.kind, outcome, fast: false, mistakeWon: false, combo: state.combo, level, levelUp: level > previousLevel, ...(event.kind === 'goal-day' ? { goalDay: dateKey } : {}) } };
     }
     if (state.quizQuestionsDay !== dateKey) {
       state.quizQuestionsDay = dateKey;
@@ -510,6 +514,8 @@
     DAILY_COMBO_BONUS_CAP,
     COMBO_MILESTONES,
     WRITING_XP,
+    MEDAL_XP,
+    GOAL_DAY_XP,
     WRITING_MIN_WORDS,
     MISTAKE_WON_MULTIPLIER,
     MIN_ANSWER_MS,
