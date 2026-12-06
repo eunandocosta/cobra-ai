@@ -1714,3 +1714,12 @@ html.fc-focus body:has(#tab-flashcards.active #flashcardDeck:not([style*="none"]
   .mt-sheet__win--reader > .modal-head > div:last-child { width: 100%; margin-left: 0; }
 }
 .mt-sheet__flow input.written-textarea { min-height: 0 !important; height: 44px !important; }
+/* Tratado: a regra antiga #readerModal .modal-window (styles.css) prendia 92vh e padding 0. */
+#readerModal.mt-sheet .modal-window.mt-sheet__win--reader { width: min(1080px, 94vw) !important; max-width: none !important; height: 100% !important; max-height: none !important; padding: 0 22px !important; overflow-y: auto !important; }
+#readerModal.mt-sheet #readerModalContent { flex: none !important; overflow: visible !important; padding: 0 !important; margin: 16px 0 24px !important; background: transparent !important; }
+@media (min-width: 761px) { .mt-sheet__win--reader > .modal-head > div:last-child { flex-wrap: nowrap !important; } }
+@media (max-width: 760px) {
+  #readerModal.mt-sheet .modal-window.mt-sheet__win--reader { width: 100% !important; height: auto !important; max-height: 92dvh !important; padding: 0 16px !important; }
+}
+#readerModal.mt-sheet #readerModalContent { color: var(--mt-ink) !important; }
+.mt-sheet__win--reader > .modal-head > div:last-child > button { white-space: nowrap; }
