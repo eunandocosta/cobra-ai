@@ -158,6 +158,23 @@ function run() {
   assert.strictEqual(rules.countWords('No pênfigo o anticorpo ataca a desmogleína fixa'), 8);
   assert.strictEqual(rules.countWords('a b c - -'), 3);
 
+  // Sequência de dias com meta batida: 1 protetor por semana (seg-dom).
+  const streakOf = (days, today) => rules.computeGoalStreak(days, today);
+  let streakInfo = streakOf(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'], '2026-12-06');
+  assert.deepStrictEqual([streakInfo.streak, streakInfo.todayDone], [5, false], 'hoje ainda sem meta não quebra a sequência');
+  assert.strictEqual(streakInfo.week.map(day => day.status[0]).join(''), 'mdddddt');
+  streakInfo = streakOf(['2026-12-01', '2026-12-02', '2026-12-04', '2026-12-05', '2026-12-06'], '2026-12-06');
+  assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays], [5, ['2026-12-03']], 'um dia perdido na semana é protegido');
+  streakInfo = streakOf(['2026-12-01', '2026-12-04', '2026-12-05'], '2026-12-06');
+  assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays, streakInfo.total], [2, [], 3], 'dois dias perdidos na mesma semana quebram; o total continua');
+  streakInfo = streakOf(['2026-11-27', '2026-11-28', '2026-11-30', '2026-12-01'], '2026-12-01');
+  assert.strictEqual(streakInfo.streak, 4, 'o protetor de uma semana não gasta o da outra');
+  assert.strictEqual(streakOf([], '2026-12-06').streak, 0);
+  state = rules.createInitialState();
+  outcome = rules.applyEvent(state, { eventId: '2026-12-06:goal-day', dayKey: '2026-12-06', kind: 'goal-day' }, 4_000_000);
+  assert.deepStrictEqual([outcome.award.earnedXp, outcome.state.goalDays, outcome.state.combo], [0, ['2026-12-06'], 0], 'meta batida só registra o dia');
+  assert.deepStrictEqual(rules.normalizeState({ goalDays: ['x', '2026-12-02', '2026-12-01', '2026-12-02'] }).goalDays, ['2026-12-01', '2026-12-02']);
+
   // Baralhos antigos são podados ao ler (o documento chegou a 41 e ~500 KB).
   const bloated = { dailyDecks: {} };
   for (let day = 1; day <= 41; day++) {
