@@ -30,7 +30,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261206-carimbo-tela-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261206-tutor-sobreposto-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261206-config-ferramentas-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -1351,8 +1351,8 @@
   <!-- =========================================================
        SUPORTE: relatório técnico sem conteúdo médico ou chaves
        ========================================================= -->
-  <div class="modal-overlay" id="supportModal" onclick="closeModals(event)">
-    <div class="modal-window support-modal-window" onclick="event.stopPropagation()">
+  <div class="modal-overlay mt-sheet" id="supportModal" onclick="closeModals(event)">
+    <div class="modal-window support-modal-window mt-sheet__win mt-sheet__flow" onclick="event.stopPropagation()">
       <div class="modal-head">
         <div style="display: flex; align-items: center; gap: 10px;">
           <div class="support-modal-icon"><svg class="icon" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 16 0v4a3 3 0 0 1-3 3h-2l-3 3v-3H9a3 3 0 0 1-3-3z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg></div>
@@ -1367,7 +1367,7 @@
       <pre id="supportDiagnostic" class="support-diagnostic" aria-live="polite">Nenhuma solicitação registrada nesta sessão.</pre>
       <div class="support-modal-actions">
         <button class="btn-outline-action" type="button" onclick="closeModals()">Fechar</button>
-        <button class="btn-outline-action primary" type="button" onclick="copySupportReport()"><svg class="icon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg> Copiar para suporte</button>
+        <button class="btn-outline-action primary mt-solid" type="button" onclick="copySupportReport()"><svg class="icon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg> Copiar para suporte</button>
       </div>
     </div>
   </div>
@@ -1635,23 +1635,23 @@
   <!-- =========================================================
        MODAL DE LEITURA FOCADA (CLEAN READER MODE)
        ========================================================= -->
-  <div class="modal-overlay" id="readerModal" onclick="closeModals(event)">
-    <div class="modal-window" onclick="event.stopPropagation()" style="max-width: 1080px; width: 95vw; max-height: 92vh; display: flex; flex-direction: column;">
+  <div class="modal-overlay mt-sheet" id="readerModal" onclick="closeModals(event)">
+    <div class="modal-window mt-sheet__win mt-sheet__flow mt-sheet__win--reader" onclick="event.stopPropagation()">
       <div class="modal-head" style="border-bottom: 1px solid var(--border); padding-bottom: 12px;">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <span style="font-size: 22px;">📖</span>
+          <span class="mt-icontile" aria-hidden="true"><span class="material-symbol-font " aria-hidden="true">menu_book</span></span>
           <div>
             <h2 id="readerModalTitle" style="font-size: 16px; margin: 0;">Tratado Acadêmico de Medicina</h2>
             <span id="readerModalSubtitle" style="font-size: 11px; color: var(--text-secondary);">Documento Formal de Estudo • Diretrizes SUS / CFM</span>
           </div>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <button class="btn-outline-action" id="btnToggleReaderTheme" style="padding: 4px 10px; font-size: 12px;" onclick="toggleReaderTheme()" title="Alternar entre visualização Papel Editorial A4 e Dark">📄 Papel A4</button>
+          <button class="btn-outline-action" id="btnToggleReaderTheme" style="padding: 4px 10px; font-size: 12px;" onclick="toggleReaderTheme()" title="Alternar entre visualização Papel Editorial A4 e Dark"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">description</span> Papel A4</button>
           <button class="btn-outline-action" style="padding: 4px 10px; font-size: 12px;" onclick="changeReaderFontSize(-1)" title="Diminuir fonte">A-</button>
           <button class="btn-outline-action" style="padding: 4px 10px; font-size: 12px;" onclick="changeReaderFontSize(1)" title="Aumentar fonte">A+</button>
-          <button class="btn-outline-action" style="padding: 4px 10px; font-size: 12px;" onclick="printAcademicReport()" title="Imprimir ou Salvar como PDF em formato A4">🖨️ PDF / Imprimir</button>
-          <button class="btn-outline-action" style="padding: 4px 10px; font-size: 12px;" onclick="downloadActiveReportAsWord()" title="Exportar para Microsoft Word (.doc)">📥 Word (.doc)</button>
-          <button class="btn-outline-action primary" style="padding: 4px 12px; font-size: 12px;" onclick="copyReaderModalText()">📋 Copiar</button>
+          <button class="btn-outline-action" style="padding: 4px 10px; font-size: 12px;" onclick="printAcademicReport()" title="Imprimir ou Salvar como PDF em formato A4"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">print</span> PDF / Imprimir</button>
+          <button class="btn-outline-action" style="padding: 4px 10px; font-size: 12px;" onclick="downloadActiveReportAsWord()" title="Exportar para Microsoft Word (.doc)"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">move_to_inbox</span> Word (.doc)</button>
+          <button class="btn-outline-action primary" style="padding: 4px 12px; font-size: 12px;" onclick="copyReaderModalText()"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">assignment</span> Copiar</button>
           <button class="btn-close-modal" onclick="closeModals()">
             <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
@@ -1717,11 +1717,11 @@
     </div>
   </div>
 
-  <div class="modal-overlay" id="aiMaterialSearchModal" onclick="closeAiMaterialSearchModal(event)">
-    <div class="modal-window ai-search-window" onclick="event.stopPropagation()">
+  <div class="modal-overlay mt-sheet" id="aiMaterialSearchModal" onclick="closeAiMaterialSearchModal(event)">
+    <div class="modal-window ai-search-window mt-sheet__win mt-sheet__flow mt-sheet__win--wide" onclick="event.stopPropagation()">
       <div class="ai-search-header">
         <div>
-          <h2>✨ Buscar com IA</h2>
+          <h2><span class="material-symbol-font mt-inline-icon" aria-hidden="true">auto_awesome</span> Buscar com IA</h2>
           <div id="aiMaterialSearchSubject" class="ai-search-subtitle"></div>
         </div>
         <button class="btn-close-modal" type="button" onclick="closeAiMaterialSearchModal()" aria-label="Fechar">
@@ -1734,7 +1734,7 @@
       </label>
       <div class="ai-search-actions">
         <span class="ai-search-note">Um tema ou objetivo por linha. Pode colar o roteiro da prova com os títulos. A busca roda no seu aparelho; a IA só sugere sinônimos e conceitos.</span>
-        <button class="btn-outline-action primary" id="btnAiMaterialSearch" type="button" onclick="searchAiMaterials()" disabled>🔎 Buscar</button>
+        <button class="btn-outline-action primary mt-solid" id="btnAiMaterialSearch" type="button" onclick="searchAiMaterials()" disabled><span class="material-symbol-font mt-inline-icon" aria-hidden="true">search</span> Buscar</button>
       </div>
       <div id="aiMaterialSearchStatus" role="status" aria-live="polite" class="ai-search-status-line"></div>
       <div id="aiMaterialSearchResults" class="ai-search-results"></div>
@@ -1748,15 +1748,15 @@
         <label class="ai-search-study-only ai-search-count">Questões por aula
           <select id="aiMaterialStudyCount" onchange="setAiMaterialSearchFooter()"><option value="3">3</option><option value="5" selected>5</option><option value="10">10</option></select>
         </label>
-        <label class="ai-search-study-only ai-search-tag" title="As questões geradas saem com esta tag. Apague o nome para gerar sem tag.">🏷 Tag
+        <label class="ai-search-study-only ai-search-tag" title="As questões geradas saem com esta tag. Apague o nome para gerar sem tag."><span class="material-symbol-font mt-inline-icon" aria-hidden="true">sell</span> Tag
           <input id="aiMaterialStudyTag" type="text" maxlength="12" placeholder="sem tag" autocomplete="off">
           <button type="button" class="ai-search-tag-clear" onclick="clearAiMaterialStudyTag()" aria-label="Gerar sem tag">×</button>
         </label>
-        <button class="btn-outline-action primary ai-search-study-only" id="btnAiMaterialGenerate" type="button" onclick="generateAiMaterialStudy()" disabled>⚡ Gerar quiz e flashcards (0)</button>
+        <button class="btn-outline-action primary ai-search-study-only" id="btnAiMaterialGenerate" type="button" onclick="generateAiMaterialStudy()" disabled><span class="material-symbol-font mt-inline-icon" aria-hidden="true">bolt</span> Gerar quiz e flashcards (0)</button>
         <button class="btn-outline-action" id="btnAiMaterialStudy" type="button" onclick="studyAiMaterialSelection()" disabled title="Abrir quiz e flashcards só destas aulas">▶ Estudar marcadas (0)</button>
-        <button class="btn-outline-action" id="btnAiMaterialTag" type="button" onclick="tagAiMaterialSelection()" disabled>🏷 Marcar com tag (0)</button>
-        <button class="ai-search-report-only btn-outline-action" id="btnAiMaterialDownloadSelected" type="button" onclick="downloadAiMaterialReports('selected')" disabled>⬇ Baixar marcados (0)</button>
-        <button class="ai-search-report-only btn-outline-action primary" id="btnAiMaterialDownloadAll" type="button" onclick="downloadAiMaterialReports('all')" disabled>⬇ Baixar todos (0)</button>
+        <button class="btn-outline-action" id="btnAiMaterialTag" type="button" onclick="tagAiMaterialSelection()" disabled><span class="material-symbol-font mt-inline-icon" aria-hidden="true">sell</span> Marcar com tag (0)</button>
+        <button class="ai-search-report-only btn-outline-action" id="btnAiMaterialDownloadSelected" type="button" onclick="downloadAiMaterialReports('selected')" disabled>Baixar marcados (0)</button>
+        <button class="ai-search-report-only btn-outline-action primary" id="btnAiMaterialDownloadAll" type="button" onclick="downloadAiMaterialReports('all')" disabled>Baixar todos (0)</button>
       </div>
     </div>
   </div>
@@ -1861,207 +1861,142 @@
   <!-- =========================================================
        MODAL DE CONFIGURAÇÕES
        ========================================================= -->
-  <div class="modal-overlay" id="configModal" onclick="closeModals(event)">
-    <div class="modal-window" onclick="event.stopPropagation()">
+    <div class="modal-overlay mt-sheet" id="configModal" onclick="closeModals(event)">
+    <div class="modal-window mt-sheet__win mt-sheet__flow cfg-sheet" onclick="event.stopPropagation()" role="dialog" aria-labelledby="configModalTitle">
       <div class="modal-head">
-        <h2>Configurações do App</h2>
-        <button class="btn-close-modal" onclick="closeModals()">
+        <span class="mt-icontile" aria-hidden="true"><span class="material-symbol-font">settings</span></span>
+        <div>
+          <h2 id="configModalTitle">Configurações</h2>
+          <p class="cfg-sub">Aparência, estudo e dados da sua conta.</p>
+        </div>
+        <button class="btn-close-modal" onclick="closeModals()" aria-label="Fechar">
           <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
 
-      <div style="display: flex; flex-direction: column; gap: 14px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px; background: var(--bg-surface); border-radius: 12px; border: 1px solid var(--border);">
-          <div>
-            <div style="font-weight: 700; font-size: 14px;">Modo Visual</div>
-            <div style="font-size: 12px; color: var(--text-secondary);" id="themeSettingsDescription">Modo atual: Noite</div>
+      <section class="cfg-section" aria-labelledby="cfgLookTitle">
+        <h3 class="mt-eyebrow" id="cfgLookTitle">Aparência</h3>
+        <div class="cfg-card">
+          <div class="cfg-row">
+            <span class="cfg-row__icon material-symbol-font" aria-hidden="true">light_mode</span>
+            <div class="cfg-row__text"><strong>Tema</strong><small id="themeSettingsDescription">Modo atual: Noite</small></div>
+            <button class="mt-btn mt-btn--outline theme-settings-toggle" id="themeSettingsToggle" type="button" onclick="toggleTheme()" aria-pressed="false">
+              <svg class="icon" id="themeIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              <span id="themeSettingsLabel">Ativar modo claro</span>
+            </button>
           </div>
-          <button class="btn-outline-action theme-settings-toggle" id="themeSettingsToggle" type="button" onclick="toggleTheme()" aria-pressed="false">
-            <svg class="icon" id="themeIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-            <span id="themeSettingsLabel">Ativar modo claro</span>
+          <div class="cfg-row">
+            <span class="cfg-row__icon material-symbol-font" aria-hidden="true">account_circle</span>
+            <div class="cfg-row__text"><strong>Moldura do perfil</strong><small>Escolha a moldura que aparece no seu avatar.</small></div>
+            <button class="mt-btn mt-btn--outline" id="cfgFrameShortcut" type="button" onclick="openProfileFrameCollection()">Escolher moldura</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="cfg-section" aria-labelledby="cfgStudyTitle">
+        <h3 class="mt-eyebrow" id="cfgStudyTitle">Estudo</h3>
+        <div class="cfg-card">
+          <div class="cfg-row">
+            <span class="cfg-row__icon material-symbol-font" aria-hidden="true">campaign</span>
+            <div class="cfg-row__text"><strong>Sons</strong><small>Som ao acertar e ao subir de nível.</small></div>
+            <button class="cfg-switch" id="gamificationSoundsToggle" type="button" onclick="toggleGamificationPreference('sounds')" aria-pressed="true" aria-label="Sons">Ativados</button>
+          </div>
+          <div class="cfg-row">
+            <span class="cfg-row__icon material-symbol-font" aria-hidden="true">celebration</span>
+            <div class="cfg-row__text"><strong>Avisos de XP</strong><small>Mostra o XP ganho e a subida de nível na tela.</small></div>
+            <button class="cfg-switch" id="gamificationAlertsToggle" type="button" onclick="toggleGamificationPreference('alerts')" aria-pressed="true" aria-label="Avisos de XP">Ativados</button>
+          </div>
+          <div class="cfg-row">
+            <span class="cfg-row__icon material-symbol-font" aria-hidden="true">auto_awesome</span>
+            <div class="cfg-row__text"><strong>Correções com IA hoje</strong><small id="quotaStatusText">Ativo • 20/20 correções restantes</small></div>
+          </div>
+        </div>
+      </section>
+
+      <details class="cfg-section cfg-advanced">
+        <summary class="cfg-advanced__summary">
+          <span class="material-symbol-font" aria-hidden="true">tune</span>
+          <span><strong>Avançado</strong><small>Chave da IA, gastos e nuvem</small></span>
+          <span class="material-symbol-font cfg-advanced__chev" aria-hidden="true">expand_more</span>
+        </summary>
+
+        <div class="cfg-card cfg-card--pad">
+          <div class="cfg-card__title"><strong>Chave própria do Gemini</strong><span id="geminiKeySavedBadge" class="mt-chip mt-chip--ok" style="display: none;">Ativo</span></div>
+          <p class="cfg-help">Opcional. Com a sua chave do Google AI Studio, a leitura da ementa usa a IA. Sem ela, o app lê a ementa sozinho, sem custo.</p>
+          <div class="cfg-inline">
+            <input type="password" id="geminiApiKeyInput" class="cfg-input" placeholder="Chave do AI Studio (AIzaSy...)">
+            <button class="mt-btn mt-btn--soft" type="button" onclick="saveGeminiApiKey()">Salvar chave</button>
+          </div>
+        </div>
+
+        <div class="cfg-card cfg-card--pad">
+          <div class="cfg-card__title"><strong>Gastos com IA nesta sessão</strong><span id="expenseTrackerSessionActionsBadge" class="mt-chip mt-chip--quiet">0 ações</span></div>
+          <p class="cfg-help">Quando o teto é atingido, o app para de chamar a IA paga e usa o modo gratuito.</p>
+          <div class="cfg-meter">
+            <div class="cfg-meter__row"><span>Teto de gastos</span><strong id="budgetCapUsageText">R$ 0,0000 / R$ 10,00 (0.0%)</strong></div>
+            <div class="cfg-meter__track"><div id="budgetCapProgressBar" class="cfg-meter__bar" style="width: 0%;"></div></div>
+            <div class="cfg-meter__row">
+              <span id="budgetCapStatusBadge">Dentro do limite</span>
+              <label class="cfg-meter__cap" for="inputUserBudgetCapBRL">Teto (R$)
+                <input id="inputUserBudgetCapBRL" class="cfg-input cfg-input--num" type="number" step="1.00" min="0.50" max="100.00" value="10.00" onchange="AppExpenseTracker.setUserBudgetCapBRL(this.value)">
+              </label>
+            </div>
+          </div>
+          <dl class="cfg-stats">
+            <div><dt>Total (US$)</dt><dd id="expenseTrackerTotalUSDEl">US$ 0,000000</dd></div>
+            <div><dt>Total (R$)</dt><dd id="expenseTrackerTotalBRLEl">R$ 0,0000</dd></div>
+            <div><dt>Tokens de entrada</dt><dd id="expenseTrackerTokensInEl">0</dd></div>
+            <div><dt>Tokens de saída</dt><dd id="expenseTrackerTokensOutEl">0</dd></div>
+            <div><dt>Tokens em cache</dt><dd id="expenseTrackerCachedTokensEl">0</dd></div>
+            <div><dt>Economia com cache</dt><dd id="expenseTrackerCachedSavingsEl">R$ 0,0000</dd></div>
+          </dl>
+          <button class="mt-btn mt-btn--outline cfg-full" type="button" onclick="AppExpenseTracker.resetSession()">
+            <span class="material-symbol-font" aria-hidden="true">refresh</span> Zerar contagem
           </button>
         </div>
 
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px; background: var(--bg-surface); border-radius: 12px; border: 1px solid var(--border);">
-          <div>
-            <div style="font-weight: 700; font-size: 14px;">Sons de gamificação</div>
-            <div style="font-size: 12px; color: var(--text-secondary);">Efeitos para respostas corretas/incorretas e subida de nível</div>
-          </div>
-          <button class="btn-outline-action" id="gamificationSoundsToggle" type="button" onclick="toggleGamificationPreference('sounds')" aria-pressed="true">Ativados</button>
-        </div>
-
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px; background: var(--bg-surface); border-radius: 12px; border: 1px solid var(--border);">
-          <div>
-            <div style="font-weight: 700; font-size: 14px;">Alertas visuais de gamificação</div>
-            <div style="font-size: 12px; color: var(--text-secondary);">Mostra ou oculta os cartões temporários de XP e subida de nível</div>
-          </div>
-          <button class="btn-outline-action" id="gamificationAlertsToggle" type="button" onclick="toggleGamificationPreference('alerts')" aria-pressed="true">Ativados</button>
-        </div>
-
-        <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px; background: var(--bg-surface); border-radius: 12px; border: 1px solid var(--border);">
-          <div>
-            <div style="font-weight: 700; font-size: 14px;">Cota da IA Gratuita (Gemini 2.5 Flash)</div>
-            <div style="font-size: 12px; color: var(--text-secondary);" id="quotaStatusText">Ativo • 20/20 correções restantes</div>
-          </div>
-          <span style="font-size: 11px; font-weight: 700; color: var(--neon);">100% OK</span>
-        </div>
-
-        <div style="display: flex; justify-content: space-between; align-items: center; padding: 14px; background: rgba(255, 68, 68, 0.06); border-radius: 12px; border: 1px solid rgba(255, 68, 68, 0.3);">
-          <div>
-            <div style="font-weight: 700; font-size: 14px; color: var(--danger); display: flex; align-items: center; gap: 6px;">
-              <svg class="icon" viewBox="0 0 24 24" style="width: 16px; height: 16px;"><polyline points="1 4 1 10 7 10"/><polyline points="23 20 23 14 17 14"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"/></svg>
-              Zerar Uploads (Hot Reload)
-            </div>
-            <div style="font-size: 12px; color: var(--text-secondary); margin-top: 2px;">Limpa todos os arquivos do Drive/Uploads, materiais de leitura, histórico do Chat, Flashcards e Ementa para novos testes</div>
-          </div>
-          <button class="btn-outline-action danger" onclick="closeModals(); confirmResetAllUploadedData();" style="white-space: nowrap; font-weight: 700;">
-            Zerar Uploads (Hot Reload)
-          </button>
-        </div>
-
-        <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px; background: var(--bg-surface); border-radius: 12px; border: 1px solid var(--border);">
-          <div>
-            <div style="font-weight: 700; font-size: 14px;">Restaurar Demonstração Inicial</div>
-            <div style="font-size: 12px; color: var(--text-secondary);">Recarrega as aulas e questões exemplo de Dermatologia</div>
-          </div>
-          <button class="btn-outline-action" onclick="restoreDemoData()">Restaurar Demo</button>
-        </div>
-
-        <div style="padding: 14px; background: var(--bg-surface); border-radius: 12px; border: 1px solid var(--border);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-            <div style="font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px;">
-              <span>⚡ Google Gemini IA</span>
-              <span style="font-size: 10px; background: rgba(var(--accent-rgb, 0, 255, 102), 0.15); color: var(--neon); padding: 2px 6px; border-radius: 4px; font-weight: 700;">2.5 Flash (65k Tokens • Alta Densidade)</span>
-            </div>
-            <span id="geminiKeySavedBadge" style="font-size: 11px; color: var(--neon); font-weight: 700; display: none;">✓ Ativo</span>
-          </div>
-          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 10px; line-height: 1.35;">
-            Conecte sua chave do Google AI Studio para que o Gemini analise qualquer ementário (mesmo layouts complexos ou tabelas) com custo reduzido e retorno estruturado em JSON. Se não informada, a IA usa o parser heurístico local gratuito.
-          </div>
-          <div style="display: flex; gap: 8px;">
-            <input type="password" id="geminiApiKeyInput" placeholder="Chave AI Studio (AIzaSy...)" style="flex: 1; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 12px; color: var(--text-primary); outline: none;">
-            <button class="btn-outline-action primary" onclick="saveGeminiApiKey()">Salvar Chave</button>
-          </div>
-        </div>
-
-        <!-- CONTROLE DE GASTOS, TETO (BUDGET CAP) & CONTEXT CACHING -->
-        <div style="padding: 14px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.04); border-radius: 12px; border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <div style="font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; color: var(--neon);">
-              <span>💸 Controle de Gastos, Teto & Context Caching</span>
-            </div>
-            <span id="expenseTrackerSessionActionsBadge" style="font-size: 11px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.15); color: var(--neon); padding: 2px 8px; border-radius: 6px; font-weight: 700;">0 ações</span>
-          </div>
-          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 10px; line-height: 1.4;">
-            Monitoramento em tempo real de tokens consumidos, custos por ação e trava de segurança (Budget Cap). Ao atingir o limite, o sistema bloqueia chamadas externas e redireciona 100% para o Motor Local gratuito.
-          </div>
-
-          <!-- BARRA DE PROGRESSO DO TETO DE GASTOS (BUDGET CAP) -->
-          <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.3)); border: 1px solid var(--soft-border, rgba(255, 255, 255, 0.08)); border-radius: 8px; padding: 10px; margin-bottom: 10px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; margin-bottom: 6px;">
-              <span style="color: var(--text-muted); font-weight: 600;">Teto de Gastos (Budget Cap):</span>
-              <strong id="budgetCapUsageText" style="color: var(--neon, #00FF66);">R$ 0,0000 / R$ 10,00 (0.0%)</strong>
-            </div>
-            <div style="height: 8px; background: rgba(255, 255, 255, 0.08); border-radius: 4px; overflow: hidden; position: relative;">
-              <div id="budgetCapProgressBar" style="height: 100%; width: 0%; background: linear-gradient(90deg, #00e5ff, var(--neon, #00ff66)); transition: width 0.3s ease, background 0.3s ease;"></div>
-            </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 11px; flex-wrap: wrap; gap: 6px;">
-              <span id="budgetCapStatusBadge" style="color: var(--neon, #00FF66); display: flex; align-items: center; gap: 4px;">
-                🟢 Dentro do limite (Gemini Flash-Lite ativo)
-              </span>
-              <div style="display: flex; align-items: center; gap: 4px;">
-                <label for="inputUserBudgetCapBRL" style="color: var(--text-muted); font-size: 10.5px;">Ajustar Teto (R$):</label>
-                <input id="inputUserBudgetCapBRL" type="number" step="1.00" min="0.50" max="100.00" value="10.00" style="width: 60px; padding: 2px 6px; font-size: 11px; background: var(--field-dim-bg, rgba(0, 0, 0, 0.4)); border: 1px solid var(--border); border-radius: 4px; color: var(--ink-on-surface, #ffffff); text-align: right;" onchange="AppExpenseTracker.setUserBudgetCapBRL(this.value)">
-              </div>
-            </div>
-          </div>
-
-          <!-- GRID DE MÉTRICAS -->
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: var(--soft-surface, rgba(0, 0, 0, 0.2)); padding: 10px; border-radius: 8px; font-size: 11.5px; margin-bottom: 10px;">
-            <div>
-              <span style="color: var(--text-muted); display: block;">Total Acumulado (USD):</span>
-              <strong id="expenseTrackerTotalUSDEl" style="color: var(--neon, #00FF66); font-size: 13px;">US$ 0,000000</strong>
-            </div>
-            <div>
-              <span style="color: var(--text-muted); display: block;">Total Estimado (BRL):</span>
-              <strong id="expenseTrackerTotalBRLEl" style="color: var(--neon); font-size: 13px;">R$ 0,0000</strong>
-            </div>
-            <div>
-              <span style="color: var(--text-muted); display: block;">Tokens de Entrada:</span>
-              <span id="expenseTrackerTokensInEl" style="color: var(--ink-on-surface, #ffffff); font-weight: 600;">0</span>
-            </div>
-            <div>
-              <span style="color: var(--text-muted); display: block;">Tokens de Saída:</span>
-              <span id="expenseTrackerTokensOutEl" style="color: var(--ink-on-surface, #ffffff); font-weight: 600;">0</span>
-            </div>
-            <div style="grid-column: span 2; border-top: 1px dashed rgba(255, 255, 255, 0.1); padding-top: 6px; display: flex; justify-content: space-between; align-items: center; font-size: 11px;">
-              <div>
-                <span style="color: var(--text-muted);">Tokens Cacheados:</span>
-                <span id="expenseTrackerCachedTokensEl" style="color: var(--neon); font-weight: 600; margin-left: 4px;">0</span>
-              </div>
-              <div>
-                <span style="color: var(--text-muted);">Economia Context Caching:</span>
-                <strong id="expenseTrackerCachedSavingsEl" style="color: var(--neon, #00FF66); font-weight: 700; margin-left: 4px;">R$ 0,0000</strong>
-              </div>
-            </div>
-          </div>
-          <button class="btn-outline-action" style="width: 100%; justify-content: center; font-size: 11.5px;" onclick="AppExpenseTracker.resetSession()">
-            🔄 Resetar Métricas
-          </button>
-        </div>
-
-        <!-- PERSISTÊNCIA EM NUVEM: FIREBASE FIRESTORE & CLOUD STORAGE -->
-        <div style="padding: 14px; background: rgba(var(--accent-rgb, 0, 255, 102), 0.04); border-radius: 12px; border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.25);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <div style="font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; color: var(--neon);">
-              <span>🔥 Firebase Firestore & Storage (Nuvem & F5)</span>
-            </div>
-            <span id="firebaseStatusBadge" style="font-size: 11px; background: rgba(var(--accent-rgb, 0, 255, 102), 0.15); color: var(--neon); padding: 2px 8px; border-radius: 6px; font-weight: 700;">🟢 Modo Local (Anti-F5 Ativo)</span>
-          </div>
-          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 10px; line-height: 1.4;">
-            Sincronização em tempo real de matérias, flashcards SM-2, quizzes, chats com a Dra. Sofia e upload de imagens médicas (.webp) para o Firebase Storage.
-          </div>
-
-          <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.25)); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; font-size: 11.5px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-              <span style="color: var(--text-muted);">Estudante Autenticado:</span>
-              <strong id="firebaseAuthUserDisplay" style="color: var(--ink-on-surface, #ffffff);">Convidado Local</strong>
-            </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-              <span style="color: var(--text-muted);">ID do Usuário (UID):</span>
-              <span id="firebaseAuthUidDisplay" style="color: var(--neon); font-family: monospace; font-size: 10.5px;">local_guest</span>
-            </div>
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-              <span style="color: var(--text-muted);">Persistência Offline:</span>
-              <span style="color: var(--neon, #00FF66); font-weight: 600;">✓ IndexedDB Ativo (Zero perda no F5)</span>
-            </div>
-          </div>
-
-          <!-- Campos Opcionais de Credenciais Personalizadas -->
-          <details style="margin-bottom: 10px;">
-            <summary style="font-size: 11.5px; color: var(--neon); font-weight: 600; cursor: pointer; margin-bottom: 8px;">
-              ⚙️ Configuração Personalizada do Firebase (Opcional)
-            </summary>
-            <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 8px;">
-              <input type="text" id="firebaseConfigApiKey" placeholder="Firebase API Key (ex: AIzaSyBoqV...)" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 11.5px; color: var(--text-primary);">
-              <input type="text" id="firebaseConfigProjectId" placeholder="Project ID (ex: cobra-ai-6549d)" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 11.5px; color: var(--text-primary);">
-              <input type="text" id="firebaseConfigAppId" placeholder="App ID (ex: 1:275562725419:web:015ed34d8e933ef64bea6e)" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 11.5px; color: var(--text-primary);">
-              <input type="text" id="firebaseConfigStorageBucket" placeholder="Storage Bucket (ex: cobra-ai-6549d.firebasestorage.app)" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 11.5px; color: var(--text-primary);">
-              <button class="btn-outline-action" style="justify-content: center; font-size: 11.5px; padding: 6px 12px;" onclick="saveCustomFirebaseConfig()">
-                💾 Salvar e Reconectar Firebase
-              </button>
+        <div class="cfg-card cfg-card--pad">
+          <div class="cfg-card__title"><strong>Nuvem</strong><span id="firebaseStatusBadge" class="mt-chip mt-chip--quiet">Modo local</span></div>
+          <p class="cfg-help">Suas matérias, questões, flashcards e conversas ficam salvos na nuvem e no aparelho.</p>
+          <dl class="cfg-stats cfg-stats--list">
+            <div><dt>Conta</dt><dd id="firebaseAuthUserDisplay">Convidado Local</dd></div>
+            <div><dt>ID do usuário</dt><dd id="firebaseAuthUidDisplay" class="cfg-mono">local_guest</dd></div>
+            <div><dt>Cópia no aparelho</dt><dd>Ativa</dd></div>
+          </dl>
+          <details class="cfg-sub-details">
+            <summary>Usar outro projeto do Firebase</summary>
+            <div class="cfg-stack">
+              <input type="text" id="firebaseConfigApiKey" class="cfg-input" placeholder="API Key (ex: AIzaSyBoqV...)">
+              <input type="text" id="firebaseConfigProjectId" class="cfg-input" placeholder="Project ID (ex: cobra-ai-6549d)">
+              <input type="text" id="firebaseConfigAppId" class="cfg-input" placeholder="App ID (ex: 1:275562725419:web:015ed34d8e933ef64bea6e)">
+              <input type="text" id="firebaseConfigStorageBucket" class="cfg-input" placeholder="Storage Bucket (ex: cobra-ai-6549d.firebasestorage.app)">
+              <button class="mt-btn mt-btn--outline" type="button" onclick="saveCustomFirebaseConfig()">Salvar e reconectar</button>
             </div>
           </details>
+          <button class="mt-btn mt-btn--soft cfg-full" type="button" onclick="syncAllDataToFirebaseCloud(true)">
+            <span class="material-symbol-font" aria-hidden="true">cloud_sync</span> Sincronizar agora
+          </button>
+        </div>
+      </details>
 
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button class="btn-outline-action primary" style="flex: 1 1 160px; justify-content: center; font-size: 11.5px; font-weight: 700; padding: 7px 10px;" onclick="syncAllDataToFirebaseCloud(true)">
-              ☁️ Sincronizar Tudo na Nuvem Agora
-            </button>
-            <button class="btn-outline-action" style="flex: 1 1 160px; justify-content: center; font-size: 11.5px; font-weight: 700; padding: 7px 10px;" onclick="restoreDemoData()" title="Restaura e sincroniza toda a grade médica oficial (56 matérias), aulas e questões">
-              🔄 Restaurar Base Completa na Nuvem
-            </button>
+      <section class="cfg-section" aria-labelledby="cfgDataTitle">
+        <h3 class="mt-eyebrow" id="cfgDataTitle">Dados</h3>
+        <div class="cfg-card cfg-card--danger">
+          <div class="cfg-row">
+            <span class="cfg-row__icon material-symbol-font" aria-hidden="true">replay</span>
+            <div class="cfg-row__text"><strong>Restaurar demonstração</strong><small>Troca suas matérias pelas aulas e questões de exemplo de Dermatologia.</small></div>
+            <button class="mt-btn cfg-danger-btn" type="button" onclick="confirmRestoreDemoData()">Restaurar</button>
+          </div>
+          <div class="cfg-row">
+            <span class="cfg-row__icon material-symbol-font" aria-hidden="true">delete</span>
+            <div class="cfg-row__text"><strong>Apagar meus envios</strong><small>Apaga aulas enviadas, leituras, conversas, flashcards e a ementa.</small></div>
+            <button class="mt-btn cfg-danger-btn" type="button" onclick="closeModals(); confirmResetAllUploadedData();">Apagar</button>
           </div>
         </div>
+      </section>
+
+      <div class="cfg-foot">
+        <button class="mt-btn mt-btn--primary" type="button" onclick="closeModals()">Pronto</button>
       </div>
     </div>
   </div>
@@ -2069,8 +2004,8 @@
   <!-- =========================================================
        MODAL DE EMENTA & GRADE CURRICULAR DE MEDICINA
        ========================================================= -->
-  <div class="modal-overlay" id="syllabusModal" onclick="closeModals(event)">
-    <div class="modal-window" onclick="event.stopPropagation()">
+  <div class="modal-overlay mt-sheet" id="syllabusModal" onclick="closeModals(event)">
+    <div class="modal-window mt-sheet__win mt-sheet__flow" onclick="event.stopPropagation()">
       <div class="modal-head">
         <h2>Ementa da Faculdade</h2>
         <button class="btn-close-modal" onclick="closeModals()">
@@ -2092,7 +2027,7 @@
         <div style="font-size: 13px; font-weight: 600; color: var(--text-primary);">Clique ou arraste o arquivo aqui</div>
         <div style="font-size: 11px; color: var(--text-secondary); margin-top: 4px;" id="syllabusDropZoneLabel">PDF, DOCX ou TXT da ementa da sua faculdade</div>
       </div>
-      <input type="file" id="syllabusFileInput" accept=".pdf,.docx,.doc,.txt" style="display: none;" onchange="handleSyllabusFile(this); document.getElementById('syllabusDropZoneLabel').textContent = this.files[0] ? '✅ ' + this.files[0].name : 'PDF, DOCX ou TXT da ementa da sua faculdade';">
+      <input type="file" id="syllabusFileInput" accept=".pdf,.docx,.doc,.txt" style="display: none;" onchange="handleSyllabusFile(this); document.getElementById('syllabusDropZoneLabel').textContent = this.files[0] ? this.files[0].name : 'PDF, DOCX ou TXT da ementa da sua faculdade';">
 
       <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px;">
         <div style="flex:1; height: 1px; background: var(--border);"></div>
@@ -2105,7 +2040,7 @@
       <!-- Indicador da análise exclusiva pelo Gemini no servidor -->
       <div style="margin-top: 10px; padding: 8px 12px; background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.2); border-radius: 8px; display: flex; align-items: center; justify-content: space-between; font-size: 11.5px;">
         <div style="display: flex; align-items: center; gap: 6px;">
-          <span style="font-size: 14px;">⚡</span>
+          <span style="font-size: 14px;"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">bolt</span> </span>
           <span id="syllabusAiModeStatus">Verificando Gemini do servidor...</span>
         </div>
       </div>
@@ -2113,7 +2048,7 @@
       <div style="display: flex; gap: 10px; margin-top: 16px;">
         <button class="btn-outline-action" style="flex: 1; justify-content: center;" onclick="closeModals()">Cancelar</button>
         <button class="btn-outline-action danger" style="justify-content: center;" onclick="deleteCurriculum(); closeModals();" title="Limpar grade">Excluir Ementa</button>
-        <button class="btn-outline-action primary" style="flex: 1.2; justify-content: center;" onclick="processSyllabusText()">✨ Integrar à Grade</button>
+        <button class="btn-outline-action primary mt-solid" style="flex: 1.2; justify-content: center;" onclick="processSyllabusText()"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">auto_awesome</span> Integrar à Grade</button>
       </div>
     </div>
   </div>
@@ -2329,11 +2264,11 @@
   <!-- =========================================================
        MODAL DE GERAR PERGUNTA DERIVADA COM NOVO CONTEXTO
        ========================================================= -->
-  <div class="modal-overlay" id="derivedQuestionModal" onclick="if (!this.dataset.busy) closeModals(event)">
-    <div class="modal-window" onclick="event.stopPropagation()" style="max-width: 620px;">
+  <div class="modal-overlay mt-sheet" id="derivedQuestionModal" onclick="if (!this.dataset.busy) closeModals(event)">
+    <div class="modal-window mt-sheet__win mt-sheet__flow" onclick="event.stopPropagation()">
       <div class="modal-head">
         <div style="display: flex; align-items: center; gap: 8px;">
-          <span style="font-size: 20px;">✨</span>
+          <span class="mt-icontile" aria-hidden="true"><span class="material-symbol-font " aria-hidden="true">auto_awesome</span></span>
           <h3 style="font-size: 16px; margin: 0; color: var(--text-primary);">Gerar Nova Pergunta com Novo Contexto</h3>
         </div>
         <button class="btn-close-modal" onclick="closeModals()">
@@ -2347,7 +2282,7 @@
 
       <!-- REFERÊNCIA DA PERGUNTA ORIGINAL -->
       <div id="derivedOriginalRefCard" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.04); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 12px; padding: 14px; margin-bottom: 16px; max-height: 170px; overflow-y: auto;">
-        <div style="font-size: 11px; font-weight: 700; color: var(--neon); text-transform: uppercase; margin-bottom: 4px;">📖 Pergunta & Explicação de Origem:</div>
+        <div style="font-size: 11px; font-weight: 700; color: var(--neon); text-transform: uppercase; margin-bottom: 4px;"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">menu_book</span> Pergunta & Explicação de Origem:</div>
         <div id="derivedOriginalRefText" style="font-size: 12.5px; color: var(--text-primary); line-height: 1.45;"></div>
       </div>
 
@@ -2364,8 +2299,8 @@
 
       <div style="display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px;">
         <button class="btn-outline-action" type="button" onclick="closeModals()">Cancelar</button>
-        <button class="btn-outline-action primary" id="btnSubmitDerivedQuestion" type="button" onclick="submitDerivedQuestionWithContext()" style="padding: 8px 18px; font-weight: 700; font-size: 13px;">
-          ⚡ Gerar Pergunta com Novo Contexto
+        <button class="btn-outline-action primary mt-solid" id="btnSubmitDerivedQuestion" type="button" onclick="submitDerivedQuestionWithContext()" style="padding: 8px 18px; font-weight: 700; font-size: 13px;">
+          <span class="material-symbol-font mt-inline-icon" aria-hidden="true">bolt</span> Gerar Pergunta com Novo Contexto
         </button>
       </div>
     </div>
@@ -3160,11 +3095,11 @@
   <!-- =========================================================
        MODAL DE PÉROLAS CLÍNICAS SALVAS (REVISÃO RÁPIDA DE PLANTÃO)
        ========================================================= -->
-  <div class="modal-overlay" id="pinnedPearlsModal" onclick="closeModals(event)">
-    <div class="modal-window" onclick="event.stopPropagation()" style="max-width: 680px; max-height: 85vh; display: flex; flex-direction: column;">
+  <div class="modal-overlay mt-sheet" id="pinnedPearlsModal" onclick="closeModals(event)">
+    <div class="modal-window mt-sheet__win mt-sheet__flow" onclick="event.stopPropagation()">
       <div class="modal-head">
         <div style="display: flex; align-items: center; gap: 8px;">
-          <span style="font-size: 20px;">⭐</span>
+          <span class="mt-icontile" aria-hidden="true"><span class="material-symbol-font " aria-hidden="true">star</span></span>
           <div>
             <h2 style="font-size: 16px;">Pérolas Clínicas Salvas</h2>
             <div style="font-size: 11px; color: var(--text-muted);">Revisão rápida de plantão e véspera de prova</div>
@@ -3188,11 +3123,11 @@
   <!-- =========================================================
        MODAL DE SALVAMENTO DE APOSTILA / QUESTÕES DO CHAT NA DISCIPLINA
        ========================================================= -->
-  <div class="modal-overlay" id="saveBookletModal" onclick="closeModals(event)">
-    <div class="modal-window" onclick="event.stopPropagation()" style="max-width: 520px; display: flex; flex-direction: column;">
+  <div class="modal-overlay mt-sheet" id="saveBookletModal" onclick="closeModals(event)">
+    <div class="modal-window mt-sheet__win mt-sheet__flow" onclick="event.stopPropagation()">
       <div class="modal-head">
         <div style="display: flex; align-items: center; gap: 8px;">
-          <span style="font-size: 20px;">📥</span>
+          <span class="mt-icontile" aria-hidden="true"><span class="material-symbol-font " aria-hidden="true">move_to_inbox</span></span>
           <div>
             <h2 style="font-size: 16px;">Salvar na Disciplina</h2>
             <div style="font-size: 11px; color: var(--text-muted);">Guardar questões e flashcards do chat no banco da matéria</div>
@@ -3225,15 +3160,15 @@
           <input type="text" id="saveBookletCustomSubjectInput" class="written-textarea" placeholder="Ex: Neuroanatomia, Cardiologia..." style="height: 38px; padding: 8px 12px; font-size: 13px; margin: 0; width: 100%;">
         </div>
 
-        <div id="saveBookletSummaryBox" style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 8px; padding: 12px; font-size: 12px; color: var(--text-primary);">
+        <div id="saveBookletSummaryBox" class="mt-sheet-note">
           <!-- Resumo de quantas questões e flashcards serão salvos -->
         </div>
       </div>
 
       <div style="display: flex; justify-content: flex-end; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border); margin-top: 10px;">
-        <button class="btn-clean-action" onclick="closeModals()">Cancelar</button>
-        <button class="btn-accent-action" id="btnConfirmSaveBooklet" style="background: #10b981; color: #000; font-weight: 700;" onclick="confirmSaveBookletToSubject()">
-          💾 Confirmar e Salvar
+        <button class="mt-btn mt-btn--outline" type="button" onclick="closeModals()">Cancelar</button>
+        <button class="mt-btn mt-btn--primary" id="btnConfirmSaveBooklet" type="button" onclick="confirmSaveBookletToSubject()">
+          <span class="material-symbol-font mt-inline-icon" aria-hidden="true">save</span> Confirmar e Salvar
         </button>
       </div>
     </div>
@@ -3499,8 +3434,8 @@
   </div>
 
   <!-- DIÁLOGO DE APOIO A UMA QUESTÃO DE QUIZ OU FLASHCARD -->
-  <div class="modal-overlay" id="questionDiscussionModal" onclick="closeQuestionDiscussion(event)">
-    <div class="modal-window question-discussion-modal" onclick="event.stopPropagation()">
+  <div class="modal-overlay mt-sheet" id="questionDiscussionModal" onclick="closeQuestionDiscussion(event)">
+    <div class="modal-window question-discussion-modal mt-sheet__win mt-sheet__flow" onclick="event.stopPropagation()">
       <div class="question-discussion-header">
         <div>
           <p>APOIO À QUESTÃO</p>
@@ -3513,7 +3448,7 @@
       <textarea id="questionDiscussionInput" rows="3" maxlength="3000" placeholder="Ex.: por que essa estrutura produz esse efeito?" onkeydown="if((event.ctrlKey||event.metaKey) && event.key==='Enter'){event.preventDefault(); submitQuestionDiscussion();}"></textarea>
       <div class="question-discussion-actions">
         <span>⌘/Ctrl + Enter para enviar</span>
-        <button class="btn-outline-action primary" type="button" onclick="submitQuestionDiscussion()">✨ Perguntar à IA</button>
+        <button class="btn-outline-action primary mt-solid" type="button" onclick="submitQuestionDiscussion()"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">auto_awesome</span> Perguntar à IA</button>
       </div>
       <div class="question-discussion-answer" id="questionDiscussionAnswer" aria-live="polite"></div>
     </div>
@@ -3892,11 +3827,11 @@
   <!-- =========================================================
        MODAL DE IMPRESSÃO DE QUIZZES (MÚLTIPLA ESCOLHA vs DISCURSIVO COM LINHAS)
        ========================================================= -->
-  <div class="modal-overlay quiz-print-overlay" id="quizPrintModal" onclick="handleQuizPrintBackdrop(event)" aria-modal="true" role="dialog" aria-labelledby="quizPrintModalTitle" aria-hidden="true">
-    <div class="modal-window quiz-print-window" onclick="event.stopPropagation()">
+  <div class="modal-overlay mt-sheet quiz-print-overlay" id="quizPrintModal" onclick="handleQuizPrintBackdrop(event)" aria-modal="true" role="dialog" aria-labelledby="quizPrintModalTitle" aria-hidden="true">
+    <div class="modal-window quiz-print-window mt-sheet__win mt-sheet__flow mt-sheet__win--wide" onclick="event.stopPropagation()">
       <div class="modal-head">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <div class="quiz-print-icon-badge" aria-hidden="true">🖨️</div>
+          <div class="quiz-print-icon-badge" aria-hidden="true"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">print</span> </div>
           <div>
             <h2 id="quizPrintModalTitle" style="margin: 0; font-size: 17px; font-weight: 700;">Imprimir Quiz / Avaliação Formativa</h2>
             <small style="color: var(--text-secondary); display: block; margin-top: 2px;">
@@ -3904,7 +3839,7 @@
             </small>
           </div>
         </div>
-        <button class="btn-close-modal" type="button" aria-label="Fechar" onclick="closeQuizPrintModal()">✕</button>
+        <button class="btn-close-modal" type="button" aria-label="Fechar" onclick="closeQuizPrintModal()"></button>
       </div>
 
       <div class="quiz-print-body" style="display: flex; flex-direction: column; gap: 16px; padding: 16px 0 6px 0;">
@@ -3918,7 +3853,7 @@
             <div class="quiz-print-format-card active" id="quizPrintFormatMultiple" onclick="selectQuizPrintFormat('multiple')" role="button" tabindex="0">
               <div class="format-card-header">
                 <span class="format-radio-indicator"></span>
-                <span class="format-icon">📝</span>
+                <span class="format-icon"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">edit_note</span> </span>
                 <strong class="format-title">Múltipla Escolha</strong>
               </div>
               <p class="format-desc">
@@ -3931,7 +3866,7 @@
             <div class="quiz-print-format-card" id="quizPrintFormatDiscursive" onclick="selectQuizPrintFormat('discursive')" role="button" tabindex="0">
               <div class="format-card-header">
                 <span class="format-radio-indicator"></span>
-                <span class="format-icon">✍️</span>
+                <span class="format-icon"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">edit</span> </span>
                 <strong class="format-title">Formato Discursivo</strong>
               </div>
               <p class="format-desc">
@@ -3946,7 +3881,7 @@
         <div id="quizPrintDiscursiveOptions" style="display: none; background: rgba(var(--accent-rgb, 0, 229, 255), 0.04); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.18); border-radius: 12px; padding: 14px 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
             <label style="font-size: 12.5px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
-              <span>📏</span> Linhas pautadas por questão:
+               Linhas pautadas por questão:
             </label>
             <span style="font-size: 11px; color: var(--text-muted);">Espaçamento adequado para caligrafia (~32px)</span>
           </div>
@@ -3982,19 +3917,19 @@
         <button class="btn-outline-action" type="button" onclick="closeQuizPrintModal()">
           Cancelar
         </button>
-        <button class="btn-outline-action primary" type="button" id="btnExecuteQuizPrint" onclick="executeQuizPrint()" style="font-weight: 700; padding: 8px 22px; font-size: 13px;">
-          🖨️ Imprimir / Salvar em PDF
+        <button class="btn-outline-action primary mt-solid" type="button" id="btnExecuteQuizPrint" onclick="executeQuizPrint()" style="font-weight: 700; padding: 8px 22px; font-size: 13px;">
+          <span class="material-symbol-font mt-inline-icon" aria-hidden="true">print</span> Imprimir / Salvar em PDF
         </button>
       </div>
     </div>
   </div>
 
   <!-- CONVERSOR ILIMITADO PARA PDF (arquivos, pastas e .zip; Word, Markdown, PowerPoint e TXT) -->
-  <div class="modal-overlay" id="pdfConverterModal" onclick="if (!this.dataset.busy) closeModals(event)">
-    <div class="modal-window" onclick="event.stopPropagation()" style="max-width: 600px;">
+  <div class="modal-overlay mt-sheet" id="pdfConverterModal" onclick="if (!this.dataset.busy) closeModals(event)">
+    <div class="modal-window mt-sheet__win mt-sheet__flow" onclick="event.stopPropagation()">
       <div class="modal-head">
         <div style="display: flex; align-items: center; gap: 8px;">
-          <span style="font-size: 20px;">📄</span>
+          <span class="mt-icontile" aria-hidden="true"><span class="material-symbol-font " aria-hidden="true">description</span></span>
           <h3 style="font-size: 16px; margin: 0; color: var(--text-primary);">Conversor para PDF</h3>
         </div>
         <button class="btn-close-modal" onclick="closeModals()">
@@ -4006,11 +3941,11 @@
       </p>
       <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
         <label class="btn-outline-action" style="cursor: pointer; padding: 6px 12px; font-size: 12.5px;">
-          📄 Escolher arquivos ou .zip
+          <span class="material-symbol-font mt-inline-icon" aria-hidden="true">description</span> Escolher arquivos ou .zip
           <input type="file" id="pdfConverterInput" accept=".docx,.pptx,.md,.markdown,.txt,.zip" multiple onchange="renderPdfConverterList()" style="display: none;">
         </label>
         <label class="btn-outline-action" style="cursor: pointer; padding: 6px 12px; font-size: 12.5px;">
-          📁 Escolher pasta
+          <span class="material-symbol-font mt-inline-icon" aria-hidden="true">folder</span> Escolher pasta
           <input type="file" id="pdfConverterFolder" webkitdirectory multiple onchange="renderPdfConverterList()" style="display: none;">
         </label>
       </div>
@@ -4018,8 +3953,8 @@
       <p id="pdfConverterStatus" style="font-size: 12px; color: var(--text-secondary); min-height: 16px; margin: 0 0 10px 0;"></p>
       <div style="display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px;">
         <button class="btn-outline-action" type="button" onclick="closeModals()">Fechar</button>
-        <button class="btn-outline-action primary" id="btnRunPdfConverter" type="button" onclick="runPdfConverter()" style="padding: 8px 18px; font-weight: 700; font-size: 13px;">
-          🖨️ Converter e imprimir
+        <button class="btn-outline-action primary mt-solid" id="btnRunPdfConverter" type="button" onclick="runPdfConverter()" style="padding: 8px 18px; font-weight: 700; font-size: 13px;">
+          <span class="material-symbol-font mt-inline-icon" aria-hidden="true">print</span> Converter e imprimir
         </button>
       </div>
     </div>
@@ -4027,11 +3962,11 @@
   <!-- CONTAINER DE IMPRESSÃO ISOLADO DO QUIZ (OCULTO NA TELA, VISÍVEL NO PRINT) -->
   <div id="quizPrintArea" class="quiz-print-area" aria-hidden="true"></div>
 
-  <div class="modal-overlay gamification-modal-overlay" id="gamificationModal" onclick="handleGamificationBackdrop(event)" aria-modal="true" role="dialog" aria-labelledby="gamificationModalTitle" aria-hidden="true">
-    <section class="modal-window gamification-modal-window" onclick="event.stopPropagation()">
+  <div class="modal-overlay mt-sheet gamification-modal-overlay" id="gamificationModal" onclick="handleGamificationBackdrop(event)" aria-modal="true" role="dialog" aria-labelledby="gamificationModalTitle" aria-hidden="true">
+    <section class="modal-window gamification-modal-window mt-sheet__win mt-sheet__flow" onclick="event.stopPropagation()">
       <header class="modal-head gamification-modal-header">
         <div><h2 id="gamificationModalTitle" style="margin:0">Perfil do estudante</h2><small style="color:var(--text-secondary)">Sua jornada, conquistas e itens desbloqueados.</small></div>
-        <button class="btn-close-modal" type="button" onclick="closeGamificationModal()" aria-label="Fechar">✕</button>
+        <button class="btn-close-modal" type="button" onclick="closeGamificationModal()" aria-label="Fechar"></button>
       </header>
       <div class="gamification-modal-tabs" role="tablist" aria-label="Perfil e coleção">
         <button class="gamification-modal-tab active" id="gamificationProfileTab" type="button" role="tab" aria-selected="true" aria-controls="gamificationProfileView" onclick="setGamificationModalView('profile')">Perfil</button>
@@ -4063,7 +3998,7 @@
       <section class="gamification-modal-page gamification-level-info" id="gamificationLevelInfoView" hidden aria-label="Regras de progressão">
         <button class="gamification-back-button" type="button" onclick="showGamificationProfile()"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Voltar ao perfil</button>
         <div class="gamification-modal-level">
-          <div class="gamification-level-mark" aria-hidden="true">✦</div>
+          <div class="gamification-level-mark" aria-hidden="true"></div>
           <div class="gamification-level-details"><strong id="gamificationModalLevel">Nível 1</strong><span id="gamificationModalXp">0 XP total</span><div class="gamification-progress-track"><span class="gamification-progress-fill" id="gamificationModalProgressFill"></span></div><small id="gamificationModalNextLevel">150 XP para o próximo nível</small><small class="gamification-study-time">Tempo ativo registrado: <strong id="gamificationModalStudyTime">0 min</strong></small></div>
         </div>
         <div class="gamification-rules-grid">
@@ -4142,7 +4077,7 @@
   <script defer src="/gamification-rules.js?v=20261206-carimbo-tela-v1"></script>
   <script defer src="/gamification-frames.js?v=20261206-molduras-nuvem-v1"></script>
   <script defer src="/material-icons.js?v=20261206-tela-nivel-v1"></script>
-  <script defer src="/app.min.js?v=20261206-estilo-professor-v7"></script>
+  <script defer src="/app.min.js?v=20261206-config-ferramentas-v2"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
