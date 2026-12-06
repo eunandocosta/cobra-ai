@@ -6350,12 +6350,6 @@
       return 0;
     }
 
-    function renderGoalWeekDots(week) {
-      const letters = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
-      const names = { done: 'meta batida', protected: 'congelado', today: 'hoje', missed: 'sem meta', future: '' };
-      return week.map((entry, index) => `<span class="home-streak-day is-${entry.status}" title="${entry.day.split('-').reverse().slice(0, 2).join('/')}${names[entry.status] ? ` · ${names[entry.status]}` : ''}">${entry.status === 'protected' ? '<span class="material-symbol-font" aria-hidden="true">ac_unit</span>' : letters[index]}</span>`).join('');
-    }
-
     // ---- Carimbo do dia (2026-12-06) ----
     // A semana em 7 blocos: o de hoje enche conforme as respostas e ganha o
     // carimbo de fogo ao bater a meta; dia coberto por congelamento vira gelo.
@@ -6643,24 +6637,55 @@
       runAnswerBurst();
     }
 
+    // Semana com o dia de hoje já carimbado (mesma regra do cartão da Home).
+    function goalStampWeek(info, todayKey = localDayKey(new Date())) {
+      return info.week.map(entry => entry.day === todayKey ? { ...entry, status: 'done', today: true } : entry);
+    }
+
+    function goalStampTitle(todayKey = localDayKey(new Date())) {
+      const weekday = goalWeekdayName(todayKey);
+      return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} carimbado!`;
+    }
+
+    // Sem avisos na tela: o carimbo aparece pequeno no topo, em qualquer página.
+    function showGoalStampToast(status, info) {
+      document.getElementById('goalStampToast')?.remove();
+      const streakDays = Math.max(1, info.streak);
+      const toast = document.createElement('div');
+      toast.id = 'goalStampToast';
+      toast.className = 'goal-stamp-toast';
+      toast.setAttribute('role', 'status');
+      toast.innerHTML = `<span class="goal-stamp-toast-seal" aria-hidden="true"><span class="material-symbol-font">local_fire_department</span><span class="goal-stamp-ok"><span class="material-symbol-font">check</span></span></span>
+        <span class="goal-stamp-toast-copy"><strong>${escapeHtml(goalStampTitle())}</strong><small>${status.done} de ${status.goal} questões · ${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'}</small></span>`;
+      document.body.appendChild(toast);
+      requestAnimationFrame(() => toast.classList.add('is-on'));
+      setTimeout(() => { toast.classList.remove('is-on'); setTimeout(() => toast.remove(), 400); }, 4500);
+    }
+
     function celebrateDailyGoal(status) {
+      const info = getGoalStreakInfo();
+      const todayKey = localDayKey(new Date());
+      // O carimbo já foi visto aqui: a Home não repete a animação.
+      try { localStorage.setItem(GOAL_STAMP_SEEN_KEY, todayKey); } catch (error) {}
       if (!MedTutorGamificationPreferences.enabled('alerts')) {
-        showToast(`🎯 Meta do dia batida: ${status.done} de ${status.goal}! Pode parar aqui ou seguir no bônus.`);
+        showGoalStampToast(status, info);
         if (MedTutorGamificationPreferences.enabled('sounds')) preloadGoalFireSound()?.play?.().catch(() => {});
         return;
       }
       document.getElementById('goalFireOverlay')?.remove();
-      const info = getGoalStreakInfo();
       const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const streakDays = Math.max(1, info.streak);
       const overlay = document.createElement('div');
       overlay.id = 'goalFireOverlay';
       overlay.className = 'goal-fire-overlay';
       overlay.innerHTML = `<div class="goal-fire-dim"></div>
         ${reduceMotion ? '' : '<canvas class="goal-fire-canvas" aria-hidden="true"></canvas>'}
-        <div class="goal-fire-title" aria-hidden="true">${renderComboFlameHtml(status.done, { tier: 2 })}<strong>Meta do dia batida!</strong><span>${status.done} de ${status.goal} questões e cards</span></div>
+        <div class="goal-fire-title" aria-hidden="true">
+          <span class="goal-fire-seal"><span class="material-symbol-font">local_fire_department</span><span class="goal-stamp-ok"><span class="material-symbol-font">check</span></span><b>Hoje</b></span>
+          <strong>${escapeHtml(goalStampTitle(todayKey))}</strong><span>${status.done} de ${status.goal} questões · ${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'}</span></div>
         <div class="goal-fire-card" role="dialog" aria-modal="true" aria-labelledby="goalFireCardTitle" hidden>
-          <div class="goal-fire-days">${renderGoalWeekDots(info.week)}</div>
-          <h3 id="goalFireCardTitle">Meta feita${info.streak > 1 ? `. ${info.streak} dias seguidos!` : '!'}</h3>
+          <div class="goal-stamp-week goal-fire-week" aria-label="Semana: dias com a meta batida">${renderGoalStampTiles(goalStampWeek(info, todayKey), { done: status.done, goal: status.goal, animateStamp: true })}</div>
+          <h3 id="goalFireCardTitle">Meta feita${streakDays > 1 ? `. ${streakDays} dias seguidos!` : '!'}</h3>
           <p>Pode parar aqui com a consciência tranquila. Se quiser seguir, tudo agora é bônus.</p>
           <div class="goal-fire-actions"><button type="button" class="btn-outline-action" data-goal-fire="bonus">Seguir no bônus</button><button type="button" class="btn-outline-action primary" data-goal-fire="end">Encerrar por hoje</button></div>
         </div>`;
