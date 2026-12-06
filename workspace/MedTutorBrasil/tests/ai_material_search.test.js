@@ -83,7 +83,7 @@ const routes = fs.readFileSync(path.join(root, 'src/modules/relatorios/relatorio
 assert.ok(routes.includes("router.post('/consulta/temas'"));
 const app = fs.readFileSync(path.join(root, 'web/app.js'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'web/index.html'), 'utf8');
-assert.equal((app.match(/openAiMaterialSearchModal\('\$\{escapedName\}'\)/g) || []).length, 2, 'botão nas duas versões do card da disciplina');
+assert.ok(app.includes("{ icon: 'auto_awesome', label: 'Buscar com IA', run: () => openAiMaterialSearchModal(subjectName) }"), 'Buscar com IA no ⋯ de cada disciplina');
 assert.ok(index.includes('id="aiMaterialSearchModal"') && index.includes("downloadAiMaterialReports('all')") && index.includes("downloadAiMaterialReports('selected')"));
 assert.ok(app.includes('AcademicReportAgent.generateReport({ materialId: item.id'), 'relatórios que faltam usam o mesmo gerador do relatório por matéria');
 // Na vista "Por tema", repetições da mesma matéria têm caixa travada (cinza) que segue a marcação da primeira.

@@ -63,8 +63,7 @@ console.log('  [PASS] Botões de ordenação com IA ligados ao novo fluxo');
 
 // Exclusão de materiais vazios (somente dev/admin).
 {
-  assert(/id="btnRemoveEmptyMaterials" hidden onclick="removeEmptyMaterials\(\)"/.test(html), 'botão começa oculto');
-  assert(/emptyCleanupBtn\.hidden = !\['developer', 'admin'\]\.includes\(/.test(app), 'botão aparece só para dev/admin');
+  assert(app.includes("isBetaDeveloperUser() ? { icon: 'cleaning_services', label: 'Excluir aulas vazias (admin)', run: () => removeEmptyMaterials() } : null"), 'item do ⋯ da grade aparece só para dev/admin');
   const finder = app.slice(app.indexOf('async function findEmptyCloudMaterials('), app.indexOf('var emptyMaterialCleanupRunning'));
   const inspect = app.slice(app.indexOf('async function inspectCloudMaterialEmptiness('), app.indexOf('async function findEmptyCloudMaterials('));
   assert(/collection\('conteudo_chunks'\)\.get\(\{ source: 'server' \}\)/.test(inspect), 'lê todas as partes direto do servidor');
