@@ -30,7 +30,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261206-medalhas-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261206-menu-perfil-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261206-janela-nova-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -2137,69 +2137,61 @@
   <!-- =========================================================
        MODAL DE DETALHES DA DISCIPLINA (EMENTA E TÓPICOS)
        ========================================================= -->
-  <div class="modal-overlay" id="subjectDetailModal" onclick="closeModals(event)">
-    <div class="modal-window" onclick="event.stopPropagation()" style="max-width: 650px;">
-      <div class="modal-head">
-        <h2 id="modalSubjectDetailTitle" style="font-size: 16px; color: var(--text-primary);">Disciplina</h2>
-        <button class="btn-close-modal" onclick="closeModals()">
-          <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
-      <div style="display: flex; gap: 8px; align-items: center; margin: 6px 0 14px 0; flex-wrap: wrap;">
-        <span id="modalSubjectPeriodBadge" class="disease-tag" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); font-size: 11px; font-weight: 700;">Período</span>
-        <span id="modalSubjectCycleBadge" class="disease-tag" style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.12); color: var(--neon, #00FF66); font-size: 11px; font-weight: 700;">Ciclo</span>
-        <span id="modalSubjectMaterialsBadge" class="disease-tag" style="background: rgba(255, 255, 255, 0.08); color: var(--text-secondary); font-size: 11px;">0 Aulas</span>
-      </div>
-      <div id="modalSubjectDescContainer" style="margin-bottom: 14px;">
-        <div style="font-size: 12px; font-weight: 700; color: var(--neon); margin-bottom: 4px;">📖 Ementa Oficial:</div>
-        <div id="modalSubjectDescText" style="font-size: 12px; color: var(--text-secondary); line-height: 1.5; background: var(--bg-surface); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border); max-height: 160px; overflow-y: auto; white-space: pre-wrap;"></div>
-      </div>
-      <div id="modalSubjectTopicsContainer" style="margin-bottom: 16px;">
-        <div style="font-size: 12px; font-weight: 700; color: var(--neon); margin-bottom: 6px;">🎯 Tópicos Programáticos Mapeados:</div>
-        <div id="modalSubjectTopicsList" style="display: flex; flex-wrap: wrap; gap: 6px; max-height: 140px; overflow-y: auto;"></div>
-      </div>
-
-      <!-- SEÇÃO DE MATÉRIAS ESPECÍFICAS / SLIDES / AULAS COM BOTÃO ÚNICO DE GERAÇÃO -->
-      <!-- SEÇÃO DE MATÉRIAS ESPECÍFICAS / SLIDES / AULAS COM BOTÃO ÚNICO DE GERAÇÃO & ORDEM PEDAGÓGICA -->
-      <div id="modalSubjectMaterialsContainer" style="margin-bottom: 16px; display: none;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px;">
-          <div>
-            <div style="font-size: 12.5px; font-weight: 700; color: var(--neon); display: flex; align-items: center; gap: 6px;">
-              <span>🎯</span> Ordem de Aprendizado Recomendada • Roteiro Pedagógico
-            </div>
-            <div style="font-size: 11px; color: var(--text-secondary); margin-top: 1px;">
-              Organizado pelo Motor Free Tier de IA em sequência lógica: Fundamentos ➔ Fisiologia ➔ Semiologia ➔ Patologia ➔ Farmacologia ➔ Casos
-            </div>
-          </div>
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <span id="modalSubjectLearningOrderBadge" style="font-size: 10px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); color: var(--neon); padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); font-weight: 700;">
-              ⚡ Motor IA Free Tier Ativo
-            </span>
-            <button class="btn-outline-action" style="padding: 2px 8px; font-size: 10px;" onclick="reoptimizeCurrentSubjectWithAiFreeTier('cronologica')" title="Data de criação do arquivo primeiro; depois, ordem pedagógica definida pela IA">
-              ✨ Reordenar c/ IA
-            </button>
-            <button class="btn-outline-action" style="padding: 2px 8px; font-size: 10px;" onclick="reoptimizeCurrentSubjectWithAiFreeTier('pedagogica')" title="Somente a ordem pedagógica definida pela IA, ignorando as datas dos arquivos">
-              🧠 Só ordem pedagógica (IA)
-            </button>
-            <button class="btn-outline-action" id="modalSubjectReviewNamesBtn" style="padding: 2px 8px; font-size: 10px; display: none; border-color: var(--neon); color: var(--neon);" onclick="reviewSubjectMaterialNamesWithAi()" title="Somente desenvolvedor/admin: a IA lê o conteúdo de cada aula e sugere um nome; você revisa antes de renomear">
-              ✏️ Revisar nomes (admin)
-            </button>
-            <button class="btn-outline-action danger" id="modalSubjectDeleteAllHeaderBtn" style="padding: 2px 8px; font-size: 10px; display: none;" onclick="deleteSubjectAllMaterials(currentDetailedSubjectName)" title="Excluir todos os conteúdos anexados a esta matéria">
-              🗑️ Excluir Todos os Conteúdos
-            </button>
-          </div>
+  <div class="modal-overlay mt-sheet" id="subjectDetailModal" onclick="closeModals(event)">
+    <div class="modal-window mt-sheet__win" role="dialog" aria-modal="true" aria-labelledby="modalSubjectDetailTitle" onclick="event.stopPropagation()">
+      <div class="mt-sheet__grab" aria-hidden="true"></div>
+      <header class="mt-sheet__head">
+        <span class="mt-icontile mt-only-phone" aria-hidden="true"><span class="material-symbol-font" aria-hidden="true">menu_book</span></span>
+        <div class="mt-sheet__titles">
+          <div class="mt-eyebrow mt-eyebrow--brand mt-only-pc" id="modalSubjectEyebrow">Disciplina</div>
+          <h2 id="modalSubjectDetailTitle">Disciplina</h2>
+          <p class="mt-sheet__sub mt-only-phone" id="modalSubjectSummary"></p>
         </div>
-        <div id="modalSubjectMaterialsList" style="display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto;"></div>
+        <button type="button" class="mt-sheet__close" onclick="closeModals()" aria-label="Fechar"><span class="material-symbol-font" aria-hidden="true">close</span></button>
+      </header>
+      <div class="subj-kpis mt-only-pc" id="modalSubjectKpis"></div>
+      <div class="mt-sheet__tabs mt-only-pc" role="tablist" aria-label="Seções da disciplina">
+        <button type="button" role="tab" class="is-on" data-subj-tab="aulas" onclick="setSubjectDetailTab('aulas')"><span class="material-symbol-font" aria-hidden="true">menu_book</span> Aulas <span class="mt-sheet__tabcount" id="modalSubjectTabCount"></span></button>
+        <button type="button" role="tab" data-subj-tab="ementa" onclick="setSubjectDetailTab('ementa')"><span class="material-symbol-font" aria-hidden="true">description</span> Ementa</button>
+        <button type="button" role="tab" data-subj-tab="ajustes" onclick="setSubjectDetailTab('ajustes')"><span class="material-symbol-font" aria-hidden="true">tune</span> Ajustes</button>
       </div>
-
-      <div id="modalSubjectActionsBar" style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 14px;">
-        <button class="btn-outline-action danger" id="modalSubjectDeleteAllBtn" style="margin-right: auto; display: none;" onclick="deleteSubjectAllMaterials(currentDetailedSubjectName)" title="Excluir todos os conteúdos anexados a esta matéria">
-          🗑️ Excluir Conteúdos da Matéria
-        </button>
-        <button class="btn-outline-action" onclick="closeModals()">Fechar</button>
-        <button class="btn-outline-action" id="modalSubjectFlashcardsBtn" style="display: none;">🗂️ Flashcards</button>
-        <button class="btn-outline-action" id="modalSubjectQuizzesBtn" style="display: none;">📝 Quizzes</button>
+      <div class="mt-sheet__body">
+        <div class="subj-study mt-only-phone" data-subj-study-row>
+          <button type="button" class="mt-btn mt-btn--primary mt-btn--lg" data-subj-study="quizzes"><span class="material-symbol-font" aria-hidden="true">quiz</span> Estudar quizzes</button>
+          <button type="button" class="mt-btn mt-btn--outline mt-btn--lg" data-subj-study="flashcards"><span class="material-symbol-font" aria-hidden="true">style</span> Flashcards</button>
+        </div>
+        <section class="subj-panel is-on" data-subj-panel="aulas" id="modalSubjectMaterialsContainer">
+          <div class="mt-sheet__sec">
+            <span>Aulas <span id="modalSubjectMaterialsCount"></span></span>
+            <button type="button" class="mt-link mt-only-phone" aria-haspopup="menu" aria-expanded="false" onclick="openSubjectOrderMenu(this)"><span class="material-symbol-font" aria-hidden="true">format_list_numbered</span> Ordem de estudo</button>
+          </div>
+          <div id="modalSubjectMaterialsList" class="subj-aulas"></div>
+          <div class="subj-empty" id="modalSubjectMaterialsEmpty" hidden>
+            <p>Nenhuma aula nesta disciplina ainda.</p>
+            <button type="button" class="mt-btn mt-btn--primary" onclick="closeModals(); openGeneralUploadModal()"><span class="material-symbol-font" aria-hidden="true">upload_file</span> Enviar aula</button>
+          </div>
+        </section>
+        <section class="subj-panel" data-subj-panel="ementa">
+          <div class="mt-sheet__sec"><span>Ementa oficial</span></div>
+          <div id="modalSubjectDescText" class="subj-desc"></div>
+          <div class="mt-sheet__sec"><span>Tópicos mapeados</span></div>
+          <div id="modalSubjectTopicsList" class="subj-topics"></div>
+        </section>
+        <section class="subj-panel mt-only-pc" data-subj-panel="ajustes">
+          <div class="mt-sheet__sec"><span>Ordem de estudo</span></div>
+          <button type="button" class="subj-setting" onclick="reoptimizeCurrentSubjectWithAiFreeTier('cronologica')"><span class="material-symbol-font" aria-hidden="true">auto_awesome</span><span><strong>Reordenar com IA</strong><small>Data do arquivo primeiro, depois a ordem pedagógica</small></span></button>
+          <button type="button" class="subj-setting" onclick="reoptimizeCurrentSubjectWithAiFreeTier('pedagogica')"><span class="material-symbol-font" aria-hidden="true">format_list_numbered</span><span><strong>Só a ordem pedagógica</strong><small>A IA ordena sem olhar as datas dos arquivos</small></span></button>
+          <button type="button" class="subj-setting" id="modalSubjectReviewNamesBtn" style="display: none;" onclick="reviewSubjectMaterialNamesWithAi()"><span class="material-symbol-font" aria-hidden="true">edit</span><span><strong>Revisar nomes das aulas</strong><small>Só admin: a IA sugere nomes e você revisa antes</small></span></button>
+          <div class="mt-sheet__sec"><span>Zona de exclusão</span></div>
+          <button type="button" class="subj-setting is-danger" id="modalSubjectDeleteAllHeaderBtn" style="display: none;" onclick="deleteSubjectAllMaterials(currentDetailedSubjectName)"><span class="material-symbol-font" aria-hidden="true">delete</span><span><strong>Excluir conteúdos da matéria</strong><small>Apaga todas as aulas e questões desta disciplina</small></span></button>
+        </section>
       </div>
+      <footer class="mt-sheet__foot">
+        <button type="button" class="mt-sheet__danger mt-only-phone" id="modalSubjectDeleteAllBtn" style="display: none;" onclick="deleteSubjectAllMaterials(currentDetailedSubjectName)"><span class="material-symbol-font" aria-hidden="true">delete</span> Excluir conteúdos</button>
+        <button type="button" class="mt-btn mt-btn--outline mt-only-phone" style="margin-left: auto;" onclick="closeModals()">Fechar</button>
+        <button type="button" class="mt-btn mt-btn--primary mt-btn--lg mt-only-pc" data-subj-study="quizzes"><span class="material-symbol-font" aria-hidden="true">quiz</span> Estudar quizzes</button>
+        <button type="button" class="mt-btn mt-btn--outline mt-btn--lg mt-only-pc" data-subj-study="flashcards"><span class="material-symbol-font" aria-hidden="true">style</span> Flashcards</button>
+      </footer>
     </div>
   </div>
 
@@ -4139,7 +4131,7 @@
   <script defer src="/gamification-rules.js?v=20261206-medalhas-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261206-menu-perfil-v1"></script>
-  <script defer src="/app.min.js?v=20261206-medalhas-v1"></script>
+  <script defer src="/app.min.js?v=20261206-janela-nova-v2"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
