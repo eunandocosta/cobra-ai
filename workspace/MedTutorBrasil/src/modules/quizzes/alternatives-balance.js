@@ -4,7 +4,7 @@
 // acerta pela aparência. No teste com o material M007 isso ocorreu em 70% das
 // questões. Aqui pedimos à IA distratores novos, do mesmo tamanho e nível de
 // detalhe, sem tocar no enunciado nem na alternativa correta.
-const LETTERS = ['A', 'B', 'C', 'D'];
+const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 const wordCount = value => String(value || '').trim().split(/\s+/).filter(Boolean).length;
 
 function correctIndexOf(question) {
@@ -18,7 +18,7 @@ function correctIndexOf(question) {
 function hasLengthCue(question) {
   const options = Array.isArray(question?.alternativas) ? question.alternativas.map(String) : [];
   const correct = correctIndexOf(question);
-  if (options.length !== 4 || correct < 0) return false;
+  if (options.length < 4 || options.length > 5 || correct < 0 || correct >= options.length) return false;
   const correctWords = wordCount(options[correct]);
   const others = options.filter((_, index) => index !== correct).map(wordCount);
   const mean = others.reduce((sum, value) => sum + value, 0) / others.length;
@@ -26,11 +26,13 @@ function hasLengthCue(question) {
 }
 
 function isAcceptableBalance(question, distractors) {
-  if (!Array.isArray(distractors) || distractors.length !== 3) return false;
+  // 3 erradas em questão de 4 alternativas; 4 erradas no estilo do professor com 5.
+  const expected = (Array.isArray(question?.alternativas) ? question.alternativas.length : 4) - 1;
+  if (!Array.isArray(distractors) || distractors.length !== expected) return false;
   const correct = String(question.alternativas[correctIndexOf(question)] || '').trim();
   const clean = distractors.map(item => String(item?.alternativa || '').replace(/\s+/g, ' ').trim());
   if (clean.some(text => text.length < 2 || text.toLowerCase() === correct.toLowerCase())) return false;
-  if (new Set(clean.map(text => text.toLowerCase())).size !== 3) return false;
+  if (new Set(clean.map(text => text.toLowerCase())).size !== expected) return false;
   const next = { ...question, alternativas: question.alternativas.map((option, index) => index === correctIndexOf(question) ? option : '') };
   let cursor = 0;
   next.alternativas = next.alternativas.map(option => option || clean[cursor++]);
@@ -44,7 +46,7 @@ async function balanceAlternativeLengths(questions, deps) {
   if (!targets.length || !genAI) return list;
 
   const prompt = `Nas questões abaixo a alternativa correta é visivelmente mais longa e detalhada que as erradas, e o aluno acerta pela aparência.
-Para cada questão, reescreva SOMENTE as 3 alternativas erradas: mesmo número aproximado de palavras da correta, mesmo nível de detalhe (mecanismo, número, termo técnico), mesmo universo clínico, plausíveis e inequivocamente erradas segundo o conceito cobrado. Não altere o enunciado nem a alternativa correta. Não use "todas as anteriores" ou "nenhuma das anteriores".
+Para cada questão, reescreva SOMENTE as alternativas erradas (todas as que a questão tiver): mesmo número aproximado de palavras da correta, mesmo nível de detalhe (mecanismo, número, termo técnico), mesmo universo clínico, plausíveis e inequivocamente erradas segundo o conceito cobrado. Não altere o enunciado nem a alternativa correta. Não use "todas as anteriores" ou "nenhuma das anteriores".
 
 ${targets.map(target => {
     const correct = correctIndexOf(target.question);
