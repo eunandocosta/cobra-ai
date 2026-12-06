@@ -10,7 +10,10 @@ const jsContent = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf-8'
 
 // 1. Verificação dos botões e gatilhos de impressão no index.html
 assert(htmlContent.includes('id="qzPrintQuizBtn"'), 'Botão qzPrintQuizBtn deve existir na barra de estudo de Quizzes');
-assert(htmlContent.includes('id="btnQuizModeBarPrint"'), 'Botão rápido btnQuizModeBarPrint deve existir no quizModeBar');
+const quizModeBarHtml = htmlContent.slice(htmlContent.indexOf('id="quizModeBar"'), htmlContent.indexOf('id="quizExamResultBanner"'));
+assert(!quizModeBarHtml.includes('openQuizPrintModal') && !quizModeBarHtml.includes('btnQuizModeTutor'), 'a barra Modo de Estudo saiu: Imprimir e Modo Tutor não ficam mais acima da questão');
+assert(htmlContent.includes('<span class="study-menu-label">Imprimir quiz (prova/lista)</span>') && htmlContent.includes('id="btnQuizStartExam" onclick="setQuizStudyMode(\'exam\')"'), 'Imprimir e Simulado ficam no menu Opções do quiz');
+assert(/qzModeBar\.style\.display = hasQuizItems && quizStudyMode === 'exam'/.test(fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8')), 'a barra só aparece durante o simulado');
 assert(htmlContent.includes('openQuizPrintModal()'), 'openQuizPrintModal deve ser chamado pelos botões de impressão');
 
 // 2. Verificação da estrutura do modal de impressão no index.html
