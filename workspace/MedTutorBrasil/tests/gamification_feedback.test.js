@@ -50,3 +50,15 @@ for (const selector of ['.xp-combo-strip[hidden]', '.xp-flame.is-tier-3', '.xp-f
 assert.ok(index.includes('<h3>Erro vencido</h3>') && index.includes('8 palavras ou mais'));
 
 console.log('✅ Estímulos de XP: acerto, combo com fogo, Erro vencido e escrita validados.');
+
+// Hoje: meta dentro do Continuar, sequência com fogo e fogo enchendo a tela (2026-12-06).
+assert.ok(index.includes('id="homeContinueGoal"') && index.includes('class="home-streak" id="homeGoalCard"'), 'meta no botão e sequência no cartão Hoje');
+assert.ok(app.includes('MedTutorGamificationRules.computeGoalStreak(') && app.includes("kind: 'goal-day'"), 'sequência usa os dias de meta salvos no progresso');
+assert.ok(app.includes("'dias'} de meta no total"), 'quando a sequência quebra, mostra o total e nunca "você perdeu"');
+assert.ok(!/perdeu (a|sua) sequ/i.test(app));
+assert.ok(app.includes("new Audio('/assets/audio/gamification/goal-fire.mp3')") && fs.existsSync(path.join(web, 'assets/audio/gamification/goal-fire.mp3')), 'som de brasa existe e só carrega perto da meta');
+assert.ok(fs.statSync(path.join(web, 'assets/audio/gamification/goal-fire.mp3')).size < 80_000, 'som de brasa leve');
+assert.ok(app.includes('const MAX_PARTICLES = 650;') && app.includes('canvas.width = canvas.height = 0;'), 'fogo limitado e memória liberada no fim');
+assert.ok(app.includes('Encerrar por hoje') && app.includes("prefers-reduced-motion: reduce)').matches"), 'fim claro de sessão e respeito a reduzir movimento');
+for (const selector of ['.goal-fire-overlay', '.home-streak-day.is-protected', '#homeContinueBtn.is-goal-reached']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
+console.log('✅ Hoje: meta no Continuar, sequência com fogo e fogo na tela validados.');

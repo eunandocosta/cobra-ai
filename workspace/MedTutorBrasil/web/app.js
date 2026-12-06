@@ -6042,22 +6042,224 @@
       return { settings, done, due, goal: settings.goal, reached: done >= settings.goal };
     }
 
+    // Respostas por dia (mesma regra de countTodayStudyAnswers), para recuperar
+    // dias de meta batida de antes da sequência existir.
+    function countStudyAnswersByDay(questions = sharedQuestionsBank) {
+      const counts = {};
+      (questions || []).forEach(question => {
+        (question?.quizStats?.history || []).forEach(entry => { if (entry?.d) counts[entry.d] = (counts[entry.d] || 0) + 1; });
+        (question?.srs?.history || []).forEach(entry => {
+          if (!entry?.date || entry.source === 'quiz') return;
+          const date = new Date(entry.date);
+          if (!Number.isNaN(date.getTime())) { const key = localDayKey(date); counts[key] = (counts[key] || 0) + 1; }
+        });
+      });
+      return counts;
+    }
+
+    // Sequência = dias com a meta batida (salvos no progresso, que sincroniza
+    // entre aparelhos) + dias do histórico que já passaram da meta atual.
+    function getGoalStreakInfo(now = new Date()) {
+      const goal = readDailyGoalSettings().goal;
+      const counts = countStudyAnswersByDay();
+      const fromHistory = Object.keys(counts).filter(day => counts[day] >= goal);
+      const saved = MedTutorGamification.state.goalDays || [];
+      return MedTutorGamificationRules.computeGoalStreak([...saved, ...fromHistory], localDayKey(now));
+    }
+
+    function streakFlameTier(days) {
+      if (days >= 30) return 3;
+      if (days >= 7) return 2;
+      if (days >= 3) return 1;
+      return 0;
+    }
+
+    function renderGoalWeekDots(week) {
+      const letters = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
+      const names = { done: 'meta batida', protected: 'protegido', today: 'hoje', missed: 'sem meta', future: '' };
+      return week.map((entry, index) => `<span class="home-streak-day is-${entry.status}" title="${entry.day.split('-').reverse().slice(0, 2).join('/')}${names[entry.status] ? ` · ${names[entry.status]}` : ''}">${entry.status === 'protected' ? '<span class="material-symbol-font" aria-hidden="true">shield</span>' : letters[index]}</span>`).join('');
+    }
+
     function renderDailyGoalCard() {
       const card = document.getElementById('homeGoalCard');
       if (!card) return;
       const { settings, done, goal, reached } = getDailyGoalStatus();
-      const pct = Math.min(100, Math.round(done / goal * 100));
-      const hint = [
-        reached ? 'Meta batida! O que vier agora é bônus.' : `Faltam ${goal - done}.`,
-        settings.reminderEnabled ? `Lembrete às ${settings.reminderTime}.` : ''
-      ].filter(Boolean).join(' ');
-      card.innerHTML = `<div class="home-goal-main">
-          <div class="home-goal-head"><span class="home-goal-kicker">Meta de hoje</span><button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()" title="Ajustar meta e lembrete" aria-label="Ajustar meta e lembrete"><span class="material-symbol-font" aria-hidden="true">more_horiz</span></button></div>
-          <strong class="home-goal-count">${done} / ${goal} <small>questões e cards</small></strong>
-          <div class="home-goal-track${reached ? ' is-reached' : ''}" role="progressbar" aria-label="Progresso da meta de hoje" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.min(done, goal)}"><i style="width:${pct}%"></i></div>
-          <p class="home-goal-hint">${hint}</p>
-        </div>`;
+      const info = getGoalStreakInfo();
+      let title;
+      let hint;
+      if (info.streak > 0) {
+        title = `${info.streak} ${info.streak === 1 ? 'dia seguido' : 'dias seguidos'}`;
+        hint = info.todayDone ? 'Meta de hoje feita.' : `Bata a meta hoje para ir a ${info.streak + 1}.`;
+        if (!info.todayDone && info.protectorAvailable) hint += ' 1 protetor nesta semana.';
+      } else if (info.total > 0) {
+        // Quebrou: mostra o que já foi feito, nunca "você perdeu".
+        title = `${info.total} ${info.total === 1 ? 'dia' : 'dias'} de meta no total`;
+        hint = 'Bata a meta hoje para acender uma nova sequência.';
+      } else {
+        title = 'Sua sequência começa hoje';
+        hint = `Bata a meta de ${goal} para acender o fogo.`;
+      }
+      if (settings.reminderEnabled) hint += ` Lembrete às ${settings.reminderTime}.`;
+      card.classList.toggle('is-reached', reached);
+      card.innerHTML = `${renderComboFlameHtml(info.streak, { tier: streakFlameTier(info.streak) }).replace('class="xp-flame', `class="xp-flame${info.streak ? '' : ' is-off'}`)}
+        <div class="home-streak-copy"><strong>${title}</strong><small>${escapeHtml(hint)}</small></div>
+        <div class="home-streak-days" aria-label="Semana: dias com a meta batida">${renderGoalWeekDots(info.week)}</div>
+        <button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()" title="Ajustar meta e lembrete" aria-label="Ajustar meta e lembrete"><span class="material-symbol-font" aria-hidden="true">more_horiz</span></button>`;
+      renderHomeGoalButton({ done, goal, reached });
     }
+
+    // A meta do dia mora dentro do botão Continuar.
+    function renderHomeGoalButton({ done, goal, reached }) {
+      const box = document.getElementById('homeContinueGoal');
+      const button = document.getElementById('homeContinueBtn');
+      if (!box || !button) return;
+      const hasMaterials = Array.isArray(chatDriveMaterials) && chatDriveMaterials.length > 0;
+      box.hidden = !hasMaterials;
+      button.classList.toggle('has-goal', hasMaterials);
+      button.classList.toggle('is-goal-reached', hasMaterials && reached);
+      if (!hasMaterials) return;
+      const pct = Math.min(100, Math.round(done / Math.max(1, goal) * 100));
+      const fill = box.querySelector('.home-next-goal-track > i');
+      if (fill) fill.style.width = `${pct}%`;
+      const doneEl = document.getElementById('homeContinueGoalDone');
+      const targetEl = document.getElementById('homeContinueGoalTarget');
+      if (doneEl) doneEl.textContent = reached ? `Meta batida: ${done} hoje` : `${done} de ${goal} hoje`;
+      if (targetEl) targetEl.textContent = reached ? 'tudo agora é bônus' : `meta: ${goal}`;
+      button.setAttribute('aria-label', `${document.getElementById('homeContinueLabel')?.textContent || 'Continuar'}. ${doneEl?.textContent || ''}`);
+    }
+
+    // ---- Meta do dia batida: fogo enche a tela + som de brasa (2026-12-06) ----
+    // Uma vez por dia. O canvas existe só durante a animação (~4 s) e usa
+    // resolução 1x (o fogo é desfocado de propósito): no PC são ~5 MB, liberados no fim.
+    let goalFireAudio = null;
+    function preloadGoalFireSound() {
+      if (goalFireAudio || !MedTutorGamificationPreferences.enabled('sounds')) return goalFireAudio;
+      try {
+        goalFireAudio = new Audio('/assets/audio/gamification/goal-fire.mp3');
+        goalFireAudio.preload = 'auto';
+        goalFireAudio.volume = 0.55;
+        goalFireAudio.load();
+      } catch (error) { goalFireAudio = null; }
+      return goalFireAudio;
+    }
+
+    function runGoalFireCanvas(canvas, { duration = 4.2, onDone } = {}) {
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width = window.innerWidth;
+      const H = canvas.height = window.innerHeight;
+      const SC = Math.min(3.2, W / 390);
+      const big = SC > 2;
+      const palette = [[255, 214, 110], [255, 150, 30], [235, 70, 10], [150, 20, 5]];
+      const MAX_PARTICLES = 650;
+      let parts = [];
+      const started = performance.now();
+      const color = k => {
+        const i = Math.min(palette.length - 1.001, k * (palette.length - 1));
+        const a = palette[Math.floor(i)], b = palette[Math.ceil(i)], f = i - Math.floor(i);
+        return a.map((v, j) => Math.round(v + (b[j] - v) * f));
+      };
+      const spawn = (x, y, o) => {
+        if (parts.length >= MAX_PARTICLES) return;
+        parts.push({ x, y, vx: (Math.random() - .5) * (o.spread || .6), vy: -(o.speed || 2) * (.6 + Math.random() * .8), r: (o.size || 14) * (.6 + Math.random() * .7), life: 0, max: (o.life || 60) * (.7 + Math.random() * .6), ember: o.ember });
+      };
+      const step = now => {
+        const t = (now - started) / 1000;
+        const level = t < 1.7 ? Math.min(1, t / 1.2) : Math.max(0, (duration - .5 - t) / 2);
+        if (level > 0) {
+          const n = Math.round(12 * level * SC);
+          for (let i = 0; i < n; i++) spawn(Math.random() * W, H + 10, { size: (26 + 40 * level) * (big ? 1.25 : 1), speed: (3 + 7 * level) * (big ? 1.3 : 1), life: 60 + 30 * level, spread: 1.2 });
+          for (let i = 0; i < 4 * level * SC; i++) spawn(Math.random() * W, H - Math.random() * H * level * .8, { ember: true, speed: 3, life: 100, spread: 2 });
+        }
+        ctx.clearRect(0, 0, W, H);
+        ctx.globalCompositeOperation = 'lighter';
+        parts = parts.filter(p => p.life < p.max);
+        for (const p of parts) {
+          p.life++;
+          const k = p.life / p.max;
+          p.x += p.vx + Math.sin((p.life + p.y) * .08) * .4;
+          p.y += p.vy;
+          p.vy *= p.ember ? .99 : .985;
+          const r = p.ember ? 2.2 * (1 - k) + .6 : p.r * (1 - k * .75);
+          const [R, G, B] = color(k);
+          const alpha = (1 - k) * (p.ember ? 1 : .26);
+          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+          g.addColorStop(0, `rgba(${R},${G},${B},${alpha})`);
+          g.addColorStop(1, `rgba(${R},${G},${B},0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, 7);
+          ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        if (t < duration && canvas.isConnected) requestAnimationFrame(step);
+        else {
+          parts = [];
+          canvas.width = canvas.height = 0; // libera a memória do desenho
+          canvas.remove();
+          onDone?.();
+        }
+      };
+      requestAnimationFrame(step);
+    }
+
+    function celebrateDailyGoal(status) {
+      if (!MedTutorGamificationPreferences.enabled('alerts')) {
+        showToast(`🎯 Meta do dia batida: ${status.done} de ${status.goal}! Pode parar aqui ou seguir no bônus.`);
+        if (MedTutorGamificationPreferences.enabled('sounds')) preloadGoalFireSound()?.play?.().catch(() => {});
+        return;
+      }
+      document.getElementById('goalFireOverlay')?.remove();
+      const info = getGoalStreakInfo();
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const overlay = document.createElement('div');
+      overlay.id = 'goalFireOverlay';
+      overlay.className = 'goal-fire-overlay';
+      overlay.innerHTML = `<div class="goal-fire-dim"></div>
+        ${reduceMotion ? '' : '<canvas class="goal-fire-canvas" aria-hidden="true"></canvas>'}
+        <div class="goal-fire-title" aria-hidden="true">${renderComboFlameHtml(status.done, { tier: 2 })}<strong>Meta do dia batida!</strong><span>${status.done} de ${status.goal} questões e cards</span></div>
+        <div class="goal-fire-card" role="dialog" aria-modal="true" aria-labelledby="goalFireCardTitle" hidden>
+          <div class="goal-fire-days">${renderGoalWeekDots(info.week)}</div>
+          <h3 id="goalFireCardTitle">Meta feita${info.streak > 1 ? `. ${info.streak} dias seguidos!` : '!'}</h3>
+          <p>Pode parar aqui com a consciência tranquila. Se quiser seguir, tudo agora é bônus.</p>
+          <div class="goal-fire-actions"><button type="button" class="btn-outline-action" data-goal-fire="bonus">Seguir no bônus</button><button type="button" class="btn-outline-action primary" data-goal-fire="end">Encerrar por hoje</button></div>
+        </div>`;
+      document.body.appendChild(overlay);
+      const previousFocus = document.activeElement;
+      const close = goHome => {
+        document.removeEventListener('keydown', onKey, true);
+        overlay.classList.add('is-leaving');
+        setTimeout(() => overlay.remove(), 260);
+        if (goHome) navigateTab('home');
+        else previousFocus?.focus?.();
+      };
+      const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); close(false); } };
+      document.addEventListener('keydown', onKey, true);
+      overlay.addEventListener('click', event => {
+        const action = event.target.closest('[data-goal-fire]')?.dataset.goalFire;
+        if (action) close(action === 'end');
+        else if (!event.target.closest('.goal-fire-card') && !overlay.querySelector('.goal-fire-card').hidden) close(false);
+      });
+      const showCard = () => {
+        if (!overlay.isConnected) return;
+        overlay.querySelector('.goal-fire-title')?.classList.add('is-leaving');
+        const card = overlay.querySelector('.goal-fire-card');
+        card.hidden = false;
+        card.querySelector('[data-goal-fire="end"]')?.focus();
+      };
+      requestAnimationFrame(() => overlay.classList.add('is-on'));
+      if (MedTutorGamificationPreferences.enabled('sounds')) {
+        const audio = preloadGoalFireSound();
+        try { if (audio) { audio.currentTime = 0; audio.play().catch(() => {}); } } catch (error) {}
+      }
+      const canvas = overlay.querySelector('.goal-fire-canvas');
+      if (canvas) {
+        runGoalFireCanvas(canvas);
+        setTimeout(showCard, 3100);
+      } else {
+        setTimeout(showCard, 900);
+      }
+    }
+    window.celebrateDailyGoal = celebrateDailyGoal;
 
     function startDailyGoalSession() {
       const { due } = getDailyGoalStatus();
@@ -6078,9 +6280,12 @@
         const status = getDailyGoalStatus();
         renderDailyGoalCard();
         const today = localDayKey();
+        if (!status.reached && status.done >= status.goal - 3) preloadGoalFireSound();
         if (status.reached && status.done > 0 && status.settings.celebratedDay !== today) {
           writeDailyGoalSettings({ ...status.settings, celebratedDay: today });
-          showToast(`🎯 Meta do dia batida: ${status.done} de ${status.goal}! Bom trabalho.`);
+          MedTutorGamification.award({ eventId: `${today}:goal-day`, kind: 'goal-day', dayKey: today }, { quiet: true })
+            .catch(() => null)
+            .then(() => { renderDailyGoalCard(); celebrateDailyGoal(status); });
         }
       }, 400);
     }
@@ -6187,7 +6392,9 @@
       if (dueCount > 0) {
         return { kind: 'due', dueCount, materialsCount, subject, mode, title: `${dueCount} ${dueCount === 1 ? 'revisão vence' : 'revisões vencem'} hoje`, sub: subject ? `${subject} · cerca de ${Math.max(1, Math.round(dueCount * 0.5))} min` : '', label: 'Começar revisão', icon: 'play_arrow' };
       }
-      return { kind: 'resume', dueCount, materialsCount, subject, mode, title: 'Nenhuma revisão vencida', sub: subject ? `Continue de onde parou: ${mode === 'quizzes' ? 'quiz' : 'flashcards'} de ${subject}` : 'Escolha uma matéria e pratique.', label: 'Continuar estudando', icon: 'play_arrow' };
+      const goalStatus = typeof getDailyGoalStatus === 'function' ? getDailyGoalStatus() : null;
+      const goalTitle = goalStatus ? (goalStatus.reached ? 'Meta do dia batida' : `Faltam ${goalStatus.goal - goalStatus.done} para a meta`) : 'Nenhuma revisão vencida';
+      return { kind: 'resume', dueCount, materialsCount, subject, mode, title: goalTitle, sub: subject ? `Continue de onde parou: ${mode === 'quizzes' ? 'quiz' : 'flashcards'} de ${subject}` : 'Escolha uma matéria e pratique.', label: 'Continuar estudando', icon: 'play_arrow' };
     }
 
     function continueFromHome() {
