@@ -43552,6 +43552,17 @@ function escapeHtmlText(str) {
       return (h >>> 0).toString(36) + value.length.toString(36);
     }
 
+    // Mesma limpeza do servidor: figuras e links (com token) não entram no índice nem na tela.
+    function tutorStripNonText(value) {
+      return String(value || '')
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+        .replace(/<img\b[^>]*>/gi, ' ')
+        .replace(/\[([^\]]*)\]\((?:https?:|data:)[^)]*\)/g, '$1')
+        .replace(/data:[a-z]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi, ' ')
+        .replace(/https?:\/\/\S+/g, ' ')
+        .replace(/[ \t]{2,}/g, ' ');
+    }
+
     function tutorDecodeVector(base64) {
       try {
         const raw = atob(String(base64 || ''));
@@ -43623,8 +43634,8 @@ function escapeHtmlText(str) {
 
     async function tutorEnsureIndex(material) {
       if (!material) return null;
-      const text = typeof getMaterialStudyText === 'function' ? getMaterialStudyText(material) : '';
-      if (String(text).trim().length < 200) return null;
+      const text = tutorStripNonText(typeof getMaterialStudyText === 'function' ? getMaterialStudyText(material) : '');
+      if (text.trim().length < 200) return null;
       const key = `${material.id || material.name}:${tutorHash(text)}`;
       if (tutorIndexMemory.has(key)) return tutorIndexMemory.get(key);
       let index = await tutorIdbGet(key);
@@ -43718,7 +43729,7 @@ function escapeHtmlText(str) {
       ].filter(Boolean);
       return `<div class="mt-tutor-knows">${knows.map(text => `<div><span class="material-symbol-font" aria-hidden="true">check_circle</span>${text}</div>`).join('')}</div>
         <div class="mt-tutor-label">Sugestões</div>
-        ${tutorSuggestions(item).map(s => `<button type="button" class="mt-tutor-sug" onclick="askTutorSuggestion(this)"><span class="material-symbol-font" aria-hidden="true">${s.icon}</span><span>${escapeHtml(s.text)}</span></button>`).join('')}`;
+        ${tutorSuggestions(item).map(s => `<button type="button" class="mt-tutor-sug" data-text="${escapeHtml(s.text)}" onclick="askTutorSuggestion(this)"><span class="material-symbol-font" aria-hidden="true">${s.icon}</span><span>${escapeHtml(s.text)}</span></button>`).join('')}`;
     }
 
     function tutorRender() {
@@ -43744,7 +43755,7 @@ function escapeHtmlText(str) {
       const excerpt = (message.trechos || []).find(t => t.id === id);
       if (excerpt) {
         return `<button type="button" class="mt-tutor-src" onclick="toggleTutorSource(this)" aria-expanded="false"><span class="material-symbol-font" aria-hidden="true">slideshow</span>Sua aula · trecho ${escapeHtml(id.replace(/^t/, ''))}</button>
-          <div class="mt-tutor-src-text" hidden><strong>${escapeHtml(tutorState.material?.name || 'Sua aula')}</strong><p>${escapeHtml(excerpt.text)}</p></div>`;
+          <div class="mt-tutor-src-text" hidden><strong>${escapeHtml(tutorState.material?.name || 'Sua aula')}</strong><p>${escapeHtml(tutorStripNonText(excerpt.text).trim())}</p></div>`;
       }
       return '';
     }
@@ -43810,7 +43821,8 @@ function escapeHtmlText(str) {
     function askTutorSuggestion(button) {
       const input = document.querySelector('#tutorPanel [data-tutor-input]');
       if (!input) return;
-      input.value = button.textContent.trim();
+      // Só o texto da sugestão: o nome do ícone (stethoscope) também é texto do botão.
+      input.value = button.dataset.text || button.querySelector('span:last-child')?.textContent.trim() || '';
       submitTutorMessage();
     }
 
@@ -43868,7 +43880,7 @@ function escapeHtmlText(str) {
             tutorRecordCost('Tutor: buscar na aula', query.usage);
             const ranked = tutorRankChunks(state.index, tutorDecodeVector(query.vec));
             foraDaAula = !ranked.length || ranked[0].score < TUTOR_MIN_SCORE;
-            trechos = foraDaAula ? [] : ranked.map(({ id, text: chunk }) => ({ id, text: chunk }));
+            trechos = foraDaAula ? [] : ranked.map(({ id, text: chunk }) => ({ id, text: tutorStripNonText(chunk).trim() }));
           }
         }
         if (foraDaAula) loading.text = 'A aula não fala disso. Buscando em artigos…';
