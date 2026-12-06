@@ -32,37 +32,46 @@
   }
   const ECG_PATH = ecgRingPath();
 
-  function asclepioMedallion(c) {
-    return `<g class="pf-breathe"><circle cx="80" cy="14" r="13.5" fill="${c[2]}" stroke="${c[0]}" stroke-width="2"/>` +
-      `<line x1="80" y1="4" x2="80" y2="25" stroke="${c[1]}" stroke-width="2.6" stroke-linecap="round"/><circle cx="80" cy="4" r="1.9" fill="${c[1]}"/>` +
-      `<path d="M74.5 23 C86 21.5 86 18 80 16.5 C74 15 74 11.5 80 10 C85 8.8 85 6.6 82.6 5.6" fill="none" stroke="${c[0]}" stroke-width="2.1" stroke-linecap="round"/>` +
-      `<ellipse cx="83.6" cy="5.2" rx="2" ry="1.4" fill="${c[0]}" transform="rotate(-25 83.6 5.2)"/></g>`;
+  // Bastão de Asclépio e Selo da Curadoria: brasão com escudo e fita na base.
+  // Tudo que fica no centro respeita o círculo das iniciais (raio ~39), então
+  // escudo e fita começam abaixo dele e nada é coberto pelo avatar.
+  const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'];
+  const asclepioRod = (h, color, w = 1) =>
+    `<line x1="0" y1="${-h}" x2="0" y2="${h}" stroke="${color}" stroke-width="${3 * w}" stroke-linecap="round"/>` +
+    `<circle cx="0" cy="${-h}" r="${2 * w}" fill="${color}"/>` +
+    `<path d="M${f2(-h * .1)} ${f2(h * .62)} C${f2(-h * .55)} ${f2(h * .52)} ${f2(-h * .5)} ${f2(h * .22)} 0 ${f2(h * .16)} C${f2(h * .5)} ${f2(h * .1)} ${f2(h * .55)} ${f2(-h * .2)} 0 ${f2(-h * .26)} C${f2(-h * .48)} ${f2(-h * .32)} ${f2(-h * .42)} ${f2(-h * .58)} ${f2(-h * .02)} ${f2(-h * .6)}" fill="none" stroke="${color}" stroke-width="${1.7 * w}" stroke-linecap="round"/>` +
+    `<ellipse cx="${f2(h * .16)}" cy="${f2(-h * .6)}" rx="${2.4 * w}" ry="${1.6 * w}" fill="${color}"/>`;
+  const curatorCheck = (size, color, w = 1) => `<path d="M${f2(-size)} 0 L${f2(-size * .3)} ${f2(size * .7)} L${f2(size)} ${f2(-size * .75)}" fill="none" stroke="${color}" stroke-width="${3 * w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+  // stage 1 a 5 decide os enfeites; label vai na fita.
+  function crestSvg(c, { stage, label, emblem }) {
+    const id = `pfcr${++svgInstance}`;
+    let s = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c[1]}"/><stop offset=".45" stop-color="${c[0]}"/><stop offset="1" stop-color="${c[2]}"/></linearGradient></defs>`;
+    s += ring(65, c[2], 6) + `<circle cx="80" cy="80" r="65" fill="none" stroke="url(#${id})" stroke-width="3.6"/>` + ring(71, c[0], 1.2, 'opacity=".7"');
+    if (stage >= 2) {
+      const pairs = stage >= 4 ? 8 : 5;
+      [-1, 1].forEach(side => {
+        for (let index = 0; index < pairs; index++) {
+          const angle = 180 + side * (36 + index * 13);
+          const [x, y] = polar(71, angle);
+          s += `<ellipse cx="${f2(x)}" cy="${f2(y)}" rx="7" ry="3" fill="${index % 2 ? c[1] : c[0]}" stroke="${c[2]}" stroke-width=".9" transform="rotate(${f2(angle + 90 + side * 30)} ${f2(x)} ${f2(y)})"/>`;
+        }
+      });
+    }
+    if (stage >= 3) s += [-1, 1].map(side => `<g transform="translate(${80 + side * 14} 134) scale(${side} 1)"><path d="M0 0 C10 -10 22 -12 32 -8 C24 -4 18 0 0 7Z" fill="${c[1]}" stroke="${c[2]}" stroke-width="1.1"/><path d="M2 6 C12 2 20 1 28 2 C20 6 12 9 2 11Z" fill="${c[0]}" stroke="${c[2]}" stroke-width=".9"/></g>`).join('');
+    s += stage >= 4
+      ? `<g class="pf-crown"><path d="M64 20 L67 6 L74 14 L80 3 L86 14 L93 6 L96 20 Z" fill="url(#${id})" stroke="${c[2]}" stroke-width="1.4" stroke-linejoin="round"/><circle cx="80" cy="3.5" r="2.3" fill="${c[1]}" stroke="${c[2]}"/></g>`
+      : `<circle cx="80" cy="15" r="4.2" fill="url(#${id})" stroke="${c[2]}" stroke-width="1.3"/>`;
+    if (stage >= 5) s += [40, 320, 75, 285].map((angle, index) => { const [x, y] = polar(80, angle); return star4(x, y, 4.5, c[1], 'pf-twinkle', (index * 0.3).toFixed(1)); }).join('');
+    s += `<g class="pf-breathe"><path d="M63 119 H97 V134 C97 145 89 151 80 155 C71 151 63 145 63 134Z" fill="${c[2]}" stroke="url(#${id})" stroke-width="3.2" stroke-linejoin="round"/>` +
+      `<path d="M67 123 H93 V133 C93 141 87 146 80 149 C73 146 67 141 67 133Z" fill="none" stroke="${c[1]}" stroke-width=".7" opacity=".7"/>` +
+      `<g transform="translate(80 133)">${emblem === 'check' ? curatorCheck(6.5, c[1], 1.1) : asclepioRod(10.5, c[1], 1.1)}</g></g>` +
+      `<g transform="translate(80 153)"><path d="M-25 -7.5 H25 L20 0 L25 7.5 H-25 L-20 0Z" fill="url(#${id})" stroke="${c[2]}" stroke-width="1.3" stroke-linejoin="round"/>` +
+      `<text x="0" y="3.8" text-anchor="middle" font-family="inherit" font-size="${String(label).length > 3 ? 9.5 : 11}" font-weight="900" letter-spacing=".5" fill="${c[2]}">${label}</text></g>`;
+    return s;
   }
-  const asclepioWings = c => [-1, 1].map(side => `<g transform="translate(${80 + side * 13} 15) scale(${side} 1)"><path d="M0 0 C6 -6 14 -8 22 -6 C16 -3 10 -1 0 3Z" fill="${c[0]}" stroke="${c[1]}" stroke-width=".8"/><path d="M2 3 C8 1 14 1 19 2 C13 4 8 6 1 6Z" fill="${c[1]}" opacity=".85"/></g>`).join('');
-  const asclepioLaurel = (c, pairs) => Array.from({ length: pairs }, (_, index) => [150 + index * 12, 210 - index * 12].map(angle => {
-    const [x, y] = polar(70, angle);
-    return `<ellipse cx="${f2(x)}" cy="${f2(y)}" rx="7" ry="3" fill="${c[2]}" stroke="${c[0]}" stroke-width=".9" transform="rotate(${angle + 90} ${f2(x)} ${f2(y)})"/>`;
-  }).join('')).join('');
-  const asclepioRays = c => '<g class="pf-spin-slow">' + Array.from({ length: 24 }, (_, index) => {
-    const angle = index * 15 + 7.5;
-    const [x1, y1] = polar(76, angle);
-    const [x2, y2] = polar(index % 2 ? 79 : 82, angle);
-    return `<line x1="${f2(x1)}" y1="${f2(y1)}" x2="${f2(x2)}" y2="${f2(y2)}" stroke="${c[1]}" stroke-width="1.2" opacity=".75"/>`;
-  }).join('') + '</g>';
-  const asclepioOrbit = c => '<g class="pf-spin">' + [30, 210].map(angle => {
-    const [x, y] = polar(78, angle);
-    return `<path d="M${f2(x)} ${f2(y - 5)} L${f2(x + 1.3)} ${f2(y - 1.3)} L${f2(x + 5)} ${f2(y)} L${f2(x + 1.3)} ${f2(y + 1.3)} L${f2(x)} ${f2(y + 5)} L${f2(x - 1.3)} ${f2(y + 1.3)} L${f2(x - 5)} ${f2(y)} L${f2(x - 1.3)} ${f2(y - 1.3)}Z" fill="${c[1]}"/>`;
-  }).join('') + '</g>';
-  function asclepioSvg(c, tier) {
-    return (tier >= 16 ? asclepioRays(c) : '') +
-      (tier >= 3 ? ring(69, c[2], 4) : '') + ring(64, c[0], 3) +
-      (tier >= 5 ? ring(73, c[1], 1, 'opacity=".8" stroke-dasharray="10 4 2 4" class="pf-spin"') : '') +
-      (tier >= 9 ? asclepioLaurel(c, tier >= 13 ? 6 : 4) : '') +
-      (tier >= 7 ? gem(c, 90) + gem(c, 270) : '') +
-      (tier >= 12 ? gem(c, 135, 73, 4.5) + gem(c, 225, 73, 4.5) : '') +
-      (tier >= 11 ? asclepioWings(c) : '') + asclepioMedallion(c) +
-      (tier >= 18 ? asclepioOrbit(c) : '');
-  }
+  // Asclépio: um enfeite novo a cada 4 níveis.
+  const asclepioSvg = (c, tier) => crestSvg(c, { stage: Math.ceil(tier / 4), label: ROMAN[tier], emblem: 'rod' });
 
   function maratonistaSvg(c, tier) {
     return ring(66, c[0], 3) + '<g class="pf-spin-slow">' + Array.from({ length: 60 }, (_, index) => {
@@ -75,15 +84,8 @@
       (tier >= 3 ? [70, 290].map(angle => gem(c, angle, 80, 6)).join('') : '');
   }
 
-  function curadoriaSvg(c, tier) {
-    return '<g class="pf-spin-slow">' + Array.from({ length: 24 }, (_, index) => {
-      const [x, y] = polar(69, index * 15);
-      return `<circle cx="${f2(x)}" cy="${f2(y)}" r="7" fill="${c[2]}" stroke="${c[0]}" stroke-width="${tier >= 4 ? 1 : 0}"/>`;
-    }).join('') + '</g>' + ring(64, c[0], 3) +
-      `<path d="M66 140 L60 158 L70 154 L74 162 L78 144 M94 140 L100 158 L90 154 L86 162 L82 144" fill="${c[0]}" stroke="${c[1]}" stroke-width="1"/>` +
-      `<g class="pf-beat"><circle cx="80" cy="12" r="9" fill="${c[0]}" stroke="${c[1]}" stroke-width="1.5"/><path d="M75 12 l3.5 3.5 6.5 -7" fill="none" stroke="${c[2]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>` +
-      (tier >= 3 ? [62, 298].map(angle => gem(c, angle, 80, 6)).join('') : '');
-  }
+  // Curadoria: um enfeite novo por nível; a fita mostra quantas questões curadas.
+  const curadoriaSvg = (c, tier, min) => crestSvg(c, { stage: tier, label: min, emblem: 'check' });
 
   const RIBBON_PATH = 'M80 128 C66 112 72 98 80 106 C88 98 94 112 80 128 L68 156 M80 128 L92 156';
   function lacoSvg(c, year) {
@@ -302,7 +304,7 @@
     })),
     ...CURADORIA_TIERS.map(([name, min, colors], index) => ({
       id: `curadoria-${index + 1}`, family: 'curadoria', title: `Curadoria · ${name}`, colors, glow: index + 1 >= 4,
-      rule: { type: 'curatedAnswered', min }, svg: c => curadoriaSvg(c, index + 1)
+      rule: { type: 'curatedAnswered', min }, svg: c => curadoriaSvg(c, index + 1, min)
     }))
   ];
 
@@ -363,12 +365,16 @@
   }
   function isCatalogFrame(id) { return Boolean(getDefinition(id)); }
 
+  const CREST_FAMILIES = new Set(['asclepio', 'curadoria']);
   function buildSvg(id) {
     const definition = getDefinition(id);
     if (!definition) return '';
     // Todas brilham como o Pulso Neon; a iridescente já tem o próprio brilho.
-    const classes = ['profile-frame-svg', 'pf-catalog', definition.iridescent ? 'pf-iridescent' : 'pf-glow'].join(' ');
+    // Brasões (Asclépio e Curadoria) ficam sem a luz neon: metal fosco, sem halo.
+    const crest = CREST_FAMILIES.has(definition.family);
+    const classes = ['profile-frame-svg', 'pf-catalog', crest ? 'pf-crest' : '', definition.iridescent ? 'pf-iridescent' : (crest ? '' : 'pf-glow')].filter(Boolean).join(' ');
     const art = definition.svg(definition.colors);
+    if (crest) return `<svg class="${classes}" viewBox="0 0 160 160" aria-hidden="true">${art}</svg>`;
     // Gradientes (<defs>) precisam vir antes; a luz entra logo depois, por baixo do desenho.
     const defsEnd = art.indexOf('</defs>');
     const lit = defsEnd >= 0
