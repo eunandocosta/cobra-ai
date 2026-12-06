@@ -1290,6 +1290,7 @@ html:root .mt-dock-mini .mt-dock-explain[aria-expanded="true"]{background:var(--
 .quiz-explain-evidence-title{font:600 12.5px/1.2 var(--mt-font-display);color:var(--mt-ink-2);margin-bottom:6px}
 .quiz-explain-evidence-links{display:flex;flex-wrap:wrap;gap:6px}
 .quiz-explain-scrim{display:none}
+.quiz-explain-panel[hidden]{display:none !important}
 body.has-quiz-explain .quiz-explain-scrim{display:block;position:fixed;inset:0;z-index:945;background:color-mix(in srgb,var(--mt-deep) 28%,transparent);animation:fadeIn .2s ease}
 .ai-feedback-banner:has(> .quiz-feedback-lean){padding:0;border:0;background:transparent;box-shadow:none}
 @media (max-width:999px){
