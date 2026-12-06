@@ -2274,6 +2274,7 @@
               <option value="bloom" selected>🎓 Acadêmico (Taxonomia de Bloom)</option>
               <option value="enare">🏥 Padrão ENARE (FGV / Residência)</option>
               <option value="enamed">🩺 Padrão ENAMED (Avaliação MEC / DCNs)</option>
+              <option value="professor">🧑‍🏫 Como meu professor (prova da disciplina)</option>
             </select>
           </div>
 
@@ -2289,6 +2290,14 @@
               <option value="super_dificil">⚫ Super difícil (estilo ENAMED/ENARE)</option>
             </select>
           </div>
+        </div>
+
+        <div id="generateStudyProfessorStyleBox" style="display: none; margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--border-color, rgba(128,128,128,0.3)); border-radius: 10px;">
+          <div style="font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 6px;">Prova do professor desta disciplina</div>
+          <div id="generateStudyProfessorStyleStatus" style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px;">Nenhuma prova enviada ainda.</div>
+          <input type="file" id="generateStudyProfessorExamInput" accept="application/pdf,image/*" multiple style="display: none;" onchange="handleProfessorExamUpload(this)">
+          <button type="button" class="btn-outline-action" style="padding: 6px 12px; font-size: 12px;" onclick="document.getElementById('generateStudyProfessorExamInput').click()">📄 Enviar prova (PDF ou foto)</button>
+          <div style="font-size: 11px; color: var(--text-secondary); margin-top: 8px;">O app guarda só o jeito de escrever da prova (tamanho do enunciado, número de alternativas, tipo de pegadinha). As questões continuam saindo das suas aulas.</div>
         </div>
 
         <div style="margin-bottom: 14px;">
@@ -4140,7 +4149,7 @@
   <script defer src="/gamification-rules.js?v=20261203-poda-dias-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261206-grupo-mescla-v1"></script>
+  <script defer src="/app.min.js?v=20261206-estilo-professor-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
