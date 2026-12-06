@@ -1580,3 +1580,40 @@ html.fc-focus body:has(#tab-flashcards.active #flashcardDeck:not([style*="none"]
   #subjectDetailModal .subj-aula:last-child { border-bottom: 0; }
   .subj-aula__text strong.material-name-editable { -webkit-line-clamp: 1; }
 }
+
+/* ---------- Janelas antigas no molde novo (PR 2: envio e geração) ----------
+   mt-sheet__flow: a janela inteira rola; cabeçalho preso no alto e a última
+   linha de botões presa embaixo. Corrige letra miúda e o botão principal. */
+.modal-overlay.mt-sheet .mt-sheet__flow { padding: 0 22px; gap: 16px; overflow-y: auto; overscroll-behavior: contain; }
+.modal-overlay.mt-sheet .mt-sheet__win--wide { width: min(720px, 100vw); }
+.mt-sheet__flow > .modal-head { position: sticky; top: 0; z-index: 3; margin: 0 -22px; padding: 20px 22px 14px; background: var(--mt-surface); border-bottom: 1px solid var(--mt-line); display: flex; align-items: flex-start; gap: 12px; }
+.mt-sheet__flow > .modal-head :is(h2, h3) { font: 700 19px/1.25 var(--mt-font-display) !important; color: var(--mt-ink) !important; margin: 0; }
+.mt-sheet__flow > .modal-head .btn-close-modal { margin-left: auto; flex: none; }
+.mt-sheet__flow > div:last-child:has(> button, > div > button) { position: sticky; bottom: 0; z-index: 3; margin: 4px -22px 0 !important; padding: 14px 22px calc(14px + env(safe-area-inset-bottom, 0px)) !important; background: var(--mt-surface); border-top: 1px solid var(--mt-line) !important; }
+.mt-sheet__flow :is([style*="font-size: 9"], [style*="font-size: 10"], [style*="font-size: 11"], [style*="font-size: 12px"], [style*="font-size: 12.5px"], small, .pill-chip) { font-size: 13px !important; }
+.mt-sheet__flow label { font-size: 13.5px; }
+.mt-sheet__flow .btn-outline-action { min-height: 44px; border-radius: var(--mt-radius-md); font-family: var(--mt-font-display); white-space: normal; }
+/* Um só botão azul cheio por janela: a ação principal. Os outros "primary" ficam no azul claro. */
+.mt-sheet__flow .btn-outline-action.primary { background: var(--mt-brand-soft) !important; border-color: transparent !important; color: var(--mt-brand) !important; }
+.mt-sheet__flow :is(#btnStartUniversalUpload, #btnConfirmImportStudy, #btnConfirmGenerateStudy, #btnExecuteValidatedGeneration, #btnImportDriveFiles, #btnConfirmDriveSemesterReview, #btnConfirmChangeMaterialDiscipline, #btnConfirmSuggestedSubject) { background: var(--mt-brand) !important; border-color: var(--mt-brand) !important; color: var(--mt-on-brand) !important; }
+.mt-sheet__flow :is(#btnStartUniversalUpload, #btnConfirmImportStudy, #btnConfirmGenerateStudy, #btnExecuteValidatedGeneration, #btnImportDriveFiles, #btnConfirmDriveSemesterReview, #btnConfirmChangeMaterialDiscipline, #btnConfirmSuggestedSubject):hover { background: var(--mt-brand-hover) !important; }
+.mt-sheet__flow .btn-outline-action.primary .material-symbol-font { color: inherit !important; }
+.mt-sheet__flow .mt-icontile .material-symbol-font { font-size: 22px; }
+.mt-inline-icon { font-size: 1.15em; vertical-align: -0.2em; margin-right: 2px; }
+.mt-sheet__flow .mt-inline-icon { color: inherit; }
+@media (max-width: 760px) {
+  .modal-overlay.mt-sheet .mt-sheet__flow { padding: 0 16px; }
+  .mt-sheet__flow > .modal-head { margin: 0 -16px; padding: 16px 16px 12px; }
+  .mt-sheet__flow > div:last-child:has(> button, > div > button) { margin: 4px -16px 0 !important; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)) !important; flex-wrap: wrap; }
+  .mt-sheet__flow > div:last-child:has(> button, > div > button) > button { flex: 1 1 100% !important; }
+}
+
+/* Janela pequena de progresso (Mapeando aulas): fica no meio, sem animação lateral */
+.mt-dialog-sm { border-radius: var(--mt-radius-lg) !important; }
+.mt-dialog-sm :is([style*="font-size: 10"], [style*="font-size: 11"]) { font-size: 13px !important; }
+.modal-overlay.mt-sheet .validate-material-modal { width: min(720px, 100vw) !important; max-height: none !important; overflow-y: auto !important; padding: 0 22px !important; }
+@media (max-width: 760px) { .modal-overlay.mt-sheet .validate-material-modal { width: 100% !important; max-height: 92dvh !important; padding: 0 16px !important; } }
+.mt-sheet__flow > * { flex-shrink: 0; }
+.mt-sheet__flow > .modal-head { flex-wrap: nowrap !important; }
+.mt-sheet__flow textarea { min-height: 220px; }
+.mt-sheet__flow .validate-modal-text-wrap { flex: none !important; height: auto !important; min-height: 0 !important; overflow: visible !important; }
