@@ -1364,3 +1364,13 @@ body.has-quiz-explain .quiz-explain-scrim{display:block;position:fixed;inset:0;z
   .quiz-opt-why{margin-left:0}
 }
 .quiz-opt .quiz-opt-why{font-weight:400;color:var(--mt-ink)}.quiz-opt .quiz-opt-why strong{font-weight:700}
+
+/* Menu do perfil: fica acima da navegação presa da questão (Anterior/Próxima),
+   sem rolagem lateral e com o selo "Exclusivo ADM" cabendo na linha. */
+html:root[data-theme] .topbar { position: relative; z-index: 60; }
+html:root[data-theme] .user-profile-dropdown { overflow-x: hidden; }
+@media (min-width: 761px) { html:root[data-theme] .user-profile-dropdown { width: 300px; } }
+html:root[data-theme] .user-profile-dropdown .user-dropdown-item { min-width: 0; }
+html:root[data-theme] .user-profile-dropdown .user-dropdown-item > span:not(.material-symbol-font):not(.resource-badge-tag) { min-width: 0; flex: 1 1 auto; }
+html:root[data-theme] .user-profile-dropdown .user-dropdown-item .resource-badge-tag { flex: none; white-space: nowrap; }
+html:root[data-theme] .user-profile-dropdown .user-dropdown-item select { min-width: 0; max-width: 60%; }
