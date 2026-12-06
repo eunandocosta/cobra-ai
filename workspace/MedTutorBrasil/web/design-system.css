@@ -1258,10 +1258,10 @@ body.is-study-group-loading #quizDeck,body.is-study-group-loading #flashcardBox{
 
 /* ===== Chat tutor =====
    Abre da questão ou do flashcard já sabendo o contexto. No celular é uma folha
-   que sobe de baixo; no computador, um painel fixo à direita que empurra o estudo. */
+   que sobe de baixo; no computador, um painel à direita por cima do estudo, com a tela escurecida. */
 .mt-tutor{display:none}
 .mt-tutor.is-open{display:block}
-.mt-tutor-veil{position:fixed;inset:0;z-index:1300;background:color-mix(in srgb,var(--mt-deep) 50%,transparent)}
+.mt-tutor-veil{position:fixed;inset:0;z-index:1300;background:color-mix(in srgb,var(--mt-deep) 50%,transparent);animation:fadeIn .2s ease}
 .mt-tutor-sheet{position:fixed;left:0;right:0;bottom:0;z-index:1301;height:86vh;height:86dvh;display:flex;flex-direction:column;background:var(--mt-bg);color:var(--mt-ink);border-radius:var(--mt-radius-lg) var(--mt-radius-lg) 0 0;box-shadow:var(--mt-shadow-float);border-top:1px solid var(--mt-line)}
 .mt-tutor-grab{width:40px;height:4px;border-radius:var(--mt-radius-pill);background:var(--mt-line);margin:8px auto 0;flex:0 0 auto}
 .mt-tutor-head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--mt-line);flex:0 0 auto}
@@ -1317,10 +1317,10 @@ html:root .mt-tutor-src[aria-expanded="true"]{border-color:var(--mt-brand);color
 .mt-tutor-err{color:var(--mt-bad)}
 .mt-tutor-loading .loader-spinner{width:16px;height:16px}
 @media (min-width:1100px){
-  .mt-tutor-veil{display:none}
-  .mt-tutor-sheet{left:auto;top:0;width:420px;height:100vh;height:100dvh;border-radius:0;border-top:0;border-left:1px solid var(--mt-line);box-shadow:none}
+  /* No computador o tutor abre por cima do conteúdo, com a tela escurecida atrás, como a Explicação completa. */
+  .mt-tutor-veil{background:color-mix(in srgb,var(--mt-deep) 28%,transparent)}
+  .mt-tutor-sheet{left:auto;top:0;width:min(440px,40vw);min-width:380px;height:100vh;height:100dvh;border-radius:0;border-top:0;border-left:1px solid var(--mt-line);box-shadow:var(--mt-shadow-float)}
   .mt-tutor-grab{display:none}
-  body.mt-tutor-open .main-viewport{padding-right:420px}
 }
 /* Virar treino: o erro do teste rápido vira caso clínico + flashcard */
 .mt-tutor-train{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px dashed var(--mt-brand);border-radius:var(--mt-radius-md);background:var(--mt-surface)}
@@ -1450,7 +1450,6 @@ html.fc-focus body:has(#tab-flashcards.active #flashcardDeck:not([style*="none"]
 @media (prefers-reduced-motion:reduce){
   .mt-wait-skel i,.mt-wait-ring,.mt-wait-steps li.is-now .mt-wait-dot,.mt-answer-dock.is-waiting{animation:none}
 }
-@media (min-width:1100px){html.fc-focus body.mt-tutor-open #tab-flashcards.active #flashcardDeck:not([style*="none"]){right:420px}}
 .ai-feedback-banner:has(> .mt-wait),.challenge-answer-feedback:has(> .mt-wait){padding:0;border:0;background:transparent;box-shadow:none}
 .mt-tutor-err.is-soft{color:var(--mt-ink-3)}
 /* ===================== JANELA NOVA (mt-sheet), 2026-12-06 =====================

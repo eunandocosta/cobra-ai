@@ -110,5 +110,13 @@ console.log('🧪 Iniciando testes do chat tutor...');
   assert(/function openQuizExplainPanel[\s\S]{0,200}closeTutorPanel\(\)/.test(appSrc2) && /async function openTutorPanel[\s\S]{0,200}closeQuizExplainPanel\(\)/.test(appSrc2), 'um painel lateral por vez');
   console.log('  [PASS] Tutor responde direto e não abre junto com a explicação completa');
 
+  // No computador o tutor abre por cima, com a tela escurecida (como a Explicação completa).
+  const dsTutor = fs.readFileSync(path.join(__dirname, '..', 'web', 'design-system.css'), 'utf8');
+  assert(!dsTutor.includes('body.mt-tutor-open .main-viewport{padding-right'), 'tutor não empurra mais o conteúdo');
+  // A tecla E abre a Explicação completa quando não há alternativa E a marcar.
+  const appSrc3 = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  assert(appSrc3.includes("if (key !== 'e') return;"), 'E segue para a Explicação completa');
+  console.log('  [PASS] Tutor sobreposto e atalho E');
+
   console.log('\n🎉 Testes do chat tutor concluídos!');
 })().catch(error => { console.error(error); process.exit(1); });
