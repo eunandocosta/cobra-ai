@@ -45,4 +45,17 @@ assert(/showStudyGroupLoading\(tagId\)/.test(toggle) && /requestAnimationFrame/.
 assert(/data-tag-id="\$\{tag\.id\}"/.test(app), 'chip identificável para girar');
 const css = fs.readFileSync(path.join(__dirname, '..', 'web', 'design-system.css'), 'utf8');
 assert(/\.study-group-skeleton/.test(css) && /is-study-group-loading #quizDeck/.test(css), 'esqueleto e deck escondido');
+const bucketToggle = extract('toggleStudyGroupBucket');
+assert(/requestAnimationFrame/.test(bucketToggle) && /study-group-skeleton/.test(bucketToggle) && !/renderSlideSelectors\(\)/.test(bucketToggle), 'troca de matéria com carregamento e sem redesenhar seletores');
+assert(/data-bucket="\$\{escapeHtml\(key\)\}"/.test(app));
+// Apelidos de disciplina com cache: mesmo resultado, uma regex por nome.
+const alias = new Function('normalizeStudyComparisonText', `${extract('getCurriculumSubjectAliases')}\n${extract('isSameCurriculumSubject')}\nreturn { get: getCurriculumSubjectAliases, same: isSameCurriculumSubject };`)(v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim());
+const name = 'M009 Mecanismos de Agressão e Defesa (Imunologia)';
+assert.deepStrictEqual(alias.get(name), alias.get(name));
+assert(alias.get(name).includes('mecanismos de agressao e defesa imunologia') || alias.get(name).length >= 2);
+const first = alias.get(name); first.push('x');
+assert(!alias.get(name).includes('x'), 'cópia protegida');
+assert.strictEqual(alias.same(name, 'Imunologia'), true);
+assert.strictEqual(alias.same(name, 'Imunologia'), true);
+assert.strictEqual(alias.same(name, 'Dermatologia'), false);
 console.log('study_group_buckets (carregamento): ok');
