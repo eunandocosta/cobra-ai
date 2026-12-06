@@ -92,5 +92,15 @@ console.log('🧪 Iniciando testes do chat tutor...');
   assert.strictEqual((before.match(/\{/g) || []).length, (before.match(/\}/g) || []).length, 'chaves do CSS fechadas antes do tutor');
   console.log('  [PASS] Estilo do tutor vale no celular e no computador');
 
+  // Figuras e links com token não entram no índice, no prompt nem na tela.
+  const dirty = 'Viremia ![Figura](https://x.supabase.co/a.png?token=eyJabc) leva o vírus. Veja https://site.com/a?token=1 e [ref](https://pubmed.ncbi.nlm.nih.gov/1/).';
+  const stripped = tutor.stripNonText(dirty);
+  assert(!/token|https?:|!\[/.test(stripped), 'tira figura e link: ' + stripped);
+  assert(stripped.includes('Viremia') && stripped.includes('leva o vírus') && stripped.includes('ref'), 'mantém o texto');
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  assert(appSrc.includes('data-text="${escapeHtml(s.text)}"') && appSrc.includes('button.dataset.text'), 'sugestão envia só o texto, sem o nome do ícone');
+  assert(appSrc.includes('escapeHtml(tutorStripNonText(excerpt.text).trim())'), 'trecho mostrado sem figura nem link');
+  console.log('  [PASS] Tutor tira figuras e links com token e não vaza o nome do ícone');
+
   console.log('\n🎉 Testes do chat tutor concluídos!');
 })().catch(error => { console.error(error); process.exit(1); });

@@ -21,6 +21,18 @@ const MAX_ARTICLES = 2;
 
 const clean = (value, max = 4000) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
 
+// Tira da aula o que não é texto: figuras em markdown/HTML e links (com token de acesso).
+// Não vale nada para a busca, gasta tokens e não pode aparecer para o aluno.
+function stripNonText(value) {
+  return String(value || '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/<img\b[^>]*>/gi, ' ')
+    .replace(/\[([^\]]*)\]\((?:https?:|data:)[^)]*\)/g, '$1')
+    .replace(/data:[a-z]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ');
+}
+
 function badRequest(message) {
   const error = new Error(message);
   error.statusCode = 400;
@@ -116,7 +128,7 @@ async function embedTexts(texts, taskType, { genAI = getGenAI() } = {}) {
 const approxTokens = texts => Math.ceil(texts.reduce((sum, text) => sum + String(text || '').length, 0) / 4);
 
 async function indexMaterial({ text } = {}, deps = {}) {
-  const material = String(text || '').slice(0, MAX_MATERIAL_CHARS);
+  const material = stripNonText(text).slice(0, MAX_MATERIAL_CHARS);
   if (material.trim().length < 200) throw badRequest('A aula não tem texto suficiente para o tutor.');
   const chunks = chunkText(material);
   const vectors = await embedTexts(chunks.map(chunk => chunk.text), 'RETRIEVAL_DOCUMENT', deps);
@@ -173,7 +185,7 @@ const querySchema = {
 
 function normalizeExcerpts(trechos) {
   return (Array.isArray(trechos) ? trechos : []).slice(0, MAX_CHUNKS_PER_ANSWER)
-    .map((item, index) => ({ id: clean(item?.id, 12) || `t${index + 1}`, text: clean(item?.text, 2000) }))
+    .map((item, index) => ({ id: clean(item?.id, 12) || `t${index + 1}`, text: clean(stripNonText(item?.text), 2000) }))
     .filter(item => item.text);
 }
 
@@ -311,6 +323,6 @@ Confira a resposta com base nas fontes. Seja gentil e direto. Escrever com as pr
 }
 
 module.exports = {
-  chunkText, quantize, dequantize, cosine, indexMaterial, embedQuestion, answer, checkQuickTest,
+  chunkText, stripNonText, quantize, dequantize, cosine, indexMaterial, embedQuestion, answer, checkQuickTest,
   EMBED_MODEL, EMBED_DIMS, MAX_MATERIAL_CHARS
 };

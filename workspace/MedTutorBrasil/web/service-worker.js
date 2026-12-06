@@ -1,13 +1,13 @@
-const CACHE_NAME = 'medtutor-static-v274';
+const CACHE_NAME = 'medtutor-static-v277';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/landing.html',
   '/material-icons.css?v=20261005-material-symbols-v3',
-  '/material-icons.js?v=20261201-nova-interface-v1',
+  '/material-icons.js?v=20261206-menu-perfil-v1',
   '/landing.css?v=20261025-ux-v1',
-  '/styles.css?v=20261206-card-xp-v1',
-  '/design-system.css?v=20261206-virar-treino-v26',
+  '/styles.css?v=20261206-fogo-combo-v1',
+  '/design-system.css?v=20261206-virar-treino-v27',
   '/academic-report-renderer.js?v=20261129-erro-422-v1',
   '/topic-report-search.js?v=20261206-painel-fecha-v1',
   '/material-tags.js?v=20261206-painel-fecha-v1',
@@ -15,7 +15,7 @@ const APP_SHELL = [
   '/gamification-rules.js?v=20261206-card-xp-v1',
   '/gamification-frames.js?v=20261025-light-v1',
   '/announcement-prompt.js?v=20261005-consent-prompt-v1',
-  '/app.min.js?v=20261206-virar-treino-v26',
+  '/app.min.js?v=20261206-virar-treino-v27',
   '/manifest.webmanifest',
   '/icons/medtutor-icon-v2.svg?v=20261201-logo-c-v1',
   '/icons/medtutor-icon-180.png?v=20261201-logo-c-v1'
