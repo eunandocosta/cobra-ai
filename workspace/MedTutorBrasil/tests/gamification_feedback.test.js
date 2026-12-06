@@ -110,3 +110,37 @@ assert.strictEqual(rules.levelUpTier(21), 'normal');
 assert.strictEqual(rules.levelUpTier(1), 'normal');
 assert.ok(app.includes("modal.classList.toggle('lvx-laurel', tier === 'laurel')") && cssAll.includes('.lvx-overlay.lvx-laurel .lvx-wreath { display: inline; }'), 'coroa de louros só aparece no nível múltiplo de 10');
 console.log('✅ Níveis especiais validados.');
+
+// Desafio semanal da Turma por tag (2026-12-06).
+{
+  assert.strictEqual(rules.turmaWeekKey(new Date(2026, 11, 6)), '2026-W49', 'domingo fecha a semana');
+  assert.strictEqual(rules.turmaWeekKey(new Date(2026, 11, 7)), '2026-W50', 'segunda abre semana nova');
+  let me = rules.normalizeTurmaState({ joined: ['AV2'] }, '2026-W49');
+  me = rules.addTurmaProgress(me, ['av2', 'Prova 1'], { xp: 60, correct: 1, week: '2026-W49' });
+  assert.deepStrictEqual(me.weekly.xp, { av2: 60 }, 'só conta tag em que a pessoa entrou');
+  const friends = [
+    { name: 'Ana', turma: { joined: ['Av2'], weekly: { week: '2026-W49', xp: { av2: 300 }, correct: { av2: 40 } } } },
+    { name: 'Bia', turma: { joined: ['Outra'] } }
+  ];
+  let s = rules.turmaGroupSummary('AV2', [{ name: 'Você', me: true, turma: me }, ...friends], '2026-W49');
+  assert.strictEqual(s.people.length, 2, 'entra quem tem tag com o mesmo nome');
+  assert.strictEqual(s.goal, 500, '250 XP por pessoa');
+  assert.strictEqual(s.myRank, 2);
+  assert.strictEqual(s.hit, false);
+  assert.strictEqual(rules.turmaBonusFor(s), 'participation', 'participou e não bateu: +50');
+  me = rules.addTurmaProgress(me, ['AV2'], { xp: 200, correct: 10, week: '2026-W49' });
+  s = rules.turmaGroupSummary('AV2', [{ name: 'Você', me: true, turma: me }, ...friends], '2026-W49');
+  assert.strictEqual(s.hit, true);
+  assert.strictEqual(rules.turmaBonusFor(s), 'hit');
+  const low = rules.turmaGroupSummary('AV2', [{ name: 'Você', me: true, turma: rules.addTurmaProgress(rules.normalizeTurmaState({ joined: ['AV2'] }, '2026-W49'), ['AV2'], { xp: 10, week: '2026-W49' }) }, { name: 'Ana', turma: { joined: ['AV2'], weekly: { week: '2026-W49', xp: { av2: 900 } } } }], '2026-W49');
+  assert.strictEqual(rules.turmaBonusFor(low), null, 'menos de 50 XP na semana não ganha bônus');
+  const rolled = rules.normalizeTurmaState(me, '2026-W50');
+  assert.strictEqual(rolled.prev.week, '2026-W49');
+  assert.deepStrictEqual(rolled.weekly.xp, {}, 'semana nova começa zerada');
+  assert.strictEqual(rules.applyEvent(rules.createInitialState(), { eventId: 'turma:w:av2', kind: 'turma-bonus', bonus: 'hit' }).award.earnedXp, 200);
+  assert.strictEqual(rules.applyEvent(rules.createInitialState(), { eventId: 'turma:w:av2', kind: 'turma-bonus', bonus: 'participation' }).award.earnedXp, 50);
+  assert.ok(app.includes('MedTutorTurma.recordAward(normalized, result.award)'), 'XP do acerto alimenta o desafio');
+  assert.ok(index.includes('id="turmaChallengeHost"') && app.includes('function renderTurmaChallengeCard(') && app.includes('function renderTurmaHomeLine('), 'card na Turma e linha no Hoje');
+  assert.ok(app.includes('function showTurmaTrophy(') && app.includes('Caminhão de XP') && app.includes('Órbita: cada avatar anda exatamente em cima do anel'), 'troféu da turma com caminhão de XP');
+  console.log('✅ Desafio semanal da Turma validado.');
+}

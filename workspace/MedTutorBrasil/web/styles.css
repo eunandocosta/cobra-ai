@@ -13631,3 +13631,87 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
 :root[data-theme="light"] .gamification-frame-option { background: #e4ebe8; }
 :root[data-theme="light"] .gamification-frame-option.is-selected { background: #fff; }
 :root[data-theme="light"] .gamification-frame-option .profile-frame-svg { filter: saturate(1.6) contrast(1.25) drop-shadow(0 0 .6px #0a1a4a) drop-shadow(0 0 .6px #0a1a4a) drop-shadow(0 2px 3px rgba(10,26,74,.35)) !important; animation: none !important; }
+
+/* Desafio semanal da Turma por tag (2026-12-06). */
+.turma-challenge-host { display: grid; gap: 12px; margin: 0 0 16px; }
+.turma-hero { position: relative; overflow: hidden; border-radius: 20px; padding: 18px; color: #fff; background: linear-gradient(160deg, #0B2E8F, #07289B 55%, #061E73); }
+.turma-hero h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; font: 800 20px var(--mt-font-display, 'Sora', sans-serif); color: #fff; }
+.turma-hero h2 > .material-symbol-font { color: #FFD54A; }
+.turma-hero-tag { border-radius: 99px; padding: 4px 10px; background: #E8361C; color: #fff; font: 800 13px var(--mt-font-display, 'Sora', sans-serif); }
+.turma-hero-ends { margin-left: auto; text-align: right; color: #C9D6F2; font: 600 12px/1.3 Inter, sans-serif; }
+.turma-hero-lbl { margin: 14px 0 2px; color: #C9D6F2; font-size: 13px; }
+.turma-hero-big { margin: 0; font: 800 34px var(--mt-font-display, 'Sora', sans-serif); color: #fff; }
+.turma-hero-big small { font: 600 16px Inter, sans-serif; color: #C9D6F2; }
+.turma-hero-bar { display: flex; height: 14px; margin: 10px 0 8px; overflow: hidden; border-radius: 9px; background: rgba(255,255,255,.14); }
+.turma-hero-bar i { display: block; height: 100%; transition: width .6s ease; }
+.turma-hero-legend { display: flex; flex-wrap: wrap; gap: 12px; color: #DDE6FA; font-size: 13px; }
+.turma-hero-legend b { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50%; }
+.turma-hero-legend .is-me { color: #FFD54A; font-weight: 700; }
+.turma-hero-pos { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.1); font-size: 14px; color: #fff; }
+.turma-hero-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; color: #C9D6F2; font-size: 13px; }
+.turma-hero-row b { color: #fff; }
+.turma-hero-btn { margin-left: auto; flex: none; border: 0; border-radius: 12px; padding: 11px 18px; background: #fff; color: #07289B; font: 800 15px var(--mt-font-display, 'Sora', sans-serif); cursor: pointer; }
+.turma-hero.is-empty p { color: #DDE6FA; font-size: 14px; line-height: 1.5; }
+.turma-hero.is-empty .turma-hero-btn { margin-left: 0; }
+.turma-tag-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.turma-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--mt-line, #E2E8F0); border-radius: 99px; padding: 8px 14px; background: var(--mt-card, #fff); color: var(--text-primary); font: 600 14px Inter, sans-serif; cursor: pointer; }
+.turma-chip.is-on { border-color: #B8C7FF; background: #E8EEFF; color: #07289B; }
+.turma-chip .material-symbol-font { font-size: 18px; }
+.turma-weeks { border: 1px solid var(--mt-line, #E2E8F0); border-radius: 16px; padding: 14px; background: var(--mt-card, #fff); }
+.turma-weeks h3 { margin: 0 0 8px; font: 700 15px var(--mt-font-display, 'Sora', sans-serif); color: var(--text-primary); }
+.turma-weeks p { margin: 10px 0 0; color: var(--text-secondary); font-size: 13px; }
+.turma-weeks-row { display: flex; gap: 10px; }
+.turma-week { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text-secondary); font-size: 12px; }
+.turma-week > .material-symbol-font { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: rgba(148,163,184,.18); font-size: 20px; }
+.turma-week.is-won > .material-symbol-font { background: #FFD54A; color: #6B4A00; }
+.turma-week.is-current > .material-symbol-font { background: #E8EEFF; color: #07289B; }
+.turma-home-line { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 12px; border: 1px solid var(--mt-line, #E2E8F0); border-radius: 14px; padding: 12px 14px; background: var(--mt-card, #fff); color: var(--text-primary); font: 500 14px Inter, sans-serif; text-align: left; cursor: pointer; }
+.turma-home-line > .material-symbol-font:first-child { color: #E3A81A; }
+.turma-home-bar { flex: 1; height: 8px; overflow: hidden; border-radius: 9px; background: rgba(148,163,184,.25); }
+.turma-home-bar i { display: block; height: 100%; background: linear-gradient(90deg, #3B82F6, #07289B); }
+.turma-sheet-wrap { position: fixed; inset: 0; z-index: 100500; display: grid; align-items: end; justify-items: center; }
+.turma-sheet-scrim { position: absolute; inset: 0; background: rgba(6,34,58,.45); }
+.turma-sheet { position: relative; width: min(520px, 100%); max-height: 86dvh; overflow-y: auto; border-radius: 22px 22px 0 0; padding: 18px; background: var(--mt-card, #fff); color: var(--text-primary); box-shadow: 0 -20px 60px rgba(6,34,58,.25); }
+@media (min-width: 760px) { .turma-sheet-wrap { align-items: center; } .turma-sheet { border-radius: 22px; } }
+.turma-sheet h3 { margin: 0 0 4px; font: 800 18px var(--mt-font-display, 'Sora', sans-serif); }
+.turma-sheet > p { margin: 0 0 6px; color: var(--text-secondary); font-size: 13px; }
+.turma-sheet-item { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid rgba(148,163,184,.25); cursor: pointer; }
+.turma-sheet-item > .material-symbol-font { color: #07289B; }
+.turma-sheet-item strong { display: block; font: 700 15px var(--mt-font-display, 'Sora', sans-serif); }
+.turma-sheet-item small { color: var(--text-secondary); font-size: 13px; }
+.turma-switch { margin-left: auto; width: 22px; height: 22px; accent-color: #07289B; flex: none; }
+.turma-sheet-empty { color: var(--text-secondary); font-size: 14px; }
+.turma-sheet-actions { display: flex; gap: 10px; margin-top: 14px; }
+.turma-sheet-btn { flex: 1; border: 1px solid var(--mt-line, #E2E8F0); border-radius: 12px; padding: 12px; background: var(--mt-card, #fff); color: var(--text-primary); font: 700 14px Inter, sans-serif; cursor: pointer; }
+.turma-sheet-btn.is-primary { border-color: #07289B; background: #07289B; color: #fff; }
+/* Troféu da turma (C) */
+.turma-trophy { position: fixed; inset: 0; z-index: 100650; display: flex; flex-direction: column; align-items: center; overflow: hidden; padding: 32px 20px 24px; color: #fff; text-align: center; background: radial-gradient(ellipse at 50% 35%, #1446D6, #07289B 45%, #04154F 100%); animation: lvxFadeIn .25s ease both; }
+.turma-trophy.is-leaving { opacity: 0; transition: opacity .2s; }
+.turma-trophy-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.turma-trophy-kick { margin: 0; font: 700 13px var(--mt-font-display, 'Sora', sans-serif); letter-spacing: .16em; text-transform: uppercase; color: #BFD3FF; }
+.turma-trophy-orbit { position: relative; flex: none; width: min(300px, 70vw); height: min(300px, 70vw); margin: 18px 0 78px; }
+.turma-trophy-ring { position: absolute; inset: 0; border: 2px dashed rgba(255,231,160,.45); border-radius: 50%; animation: lvxFadeIn .6s ease .6s both; }
+.turma-trophy-cup { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 38%; height: 38%; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #FFF3B0, #F5A300 70%); box-shadow: 0 0 70px rgba(255,200,80,.85), 0 0 0 8px rgba(255,231,160,.25); transform: translate(-50%, -50%) scale(0); animation: turmaCupIn .7s cubic-bezier(.2,.9,.3,1.5) .3s forwards; }
+.turma-trophy-cup .material-symbol-font { font-size: clamp(48px, 13vw, 68px); color: #7A4A00; }
+@keyframes turmaCupIn { to { transform: translate(-50%, -50%) scale(1); } }
+.turma-trophy-p { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
+.turma-trophy-av { position: absolute; left: -26px; top: -26px; display: grid; place-items: center; width: 52px; height: 52px; border: 3px solid #fff; border-radius: 50%; color: #0F1B2D; font: 800 18px var(--mt-font-display, 'Sora', sans-serif); box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.turma-trophy-av.is-me { border-color: #FFD54A; box-shadow: 0 0 0 4px rgba(255,213,74,.45), 0 6px 20px rgba(0,0,0,.35); }
+.turma-trophy-tag { position: absolute; left: 50%; top: 32px; transform: translateX(-50%); white-space: nowrap; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; padding: 4px 8px; background: rgba(4,21,79,.78); font: 700 12px/1.3 var(--mt-font-display, 'Sora', sans-serif); }
+.turma-trophy-tag small { display: block; color: #C9D6F2; font: 600 11px Inter, sans-serif; }
+.turma-trophy-title { margin: 0 0 6px; font: 800 clamp(30px, 5vw, 40px) var(--mt-font-display, 'Sora', sans-serif); color: #fff; text-shadow: 0 4px 24px rgba(255,190,60,.6); animation: lvxTitlePop .6s cubic-bezier(.2,.9,.3,1.4) 1.6s both; }
+.turma-trophy-sub { margin: 0; color: #C9D6F2; animation: lvxFadeUp .5s ease 1.9s both; }
+.turma-trophy-truck { margin-top: 18px; animation: lvxFadeUp .4s ease 2.6s both; }
+.turma-trophy-truck small { display: block; font: 700 12px var(--mt-font-display, 'Sora', sans-serif); letter-spacing: .14em; text-transform: uppercase; color: #FFE3A0; }
+.turma-trophy-num { display: block; white-space: nowrap; font: 800 clamp(44px, 7vw, 64px) var(--mt-font-display, 'Sora', sans-serif); color: #FFD54A; text-shadow: 0 0 30px rgba(255,190,60,.8), 0 4px 0 #9A6400; }
+.turma-trophy-btn { margin-top: auto; width: min(420px, 100%); border: 0; border-radius: 14px; padding: 14px; background: #fff; color: #07289B; font: 800 16px var(--mt-font-display, 'Sora', sans-serif); cursor: pointer; animation: lvxFadeUp .4s ease 3.2s both; }
+@media (max-width: 640px) { .turma-hero-row { flex-direction: column; align-items: stretch; } .turma-hero-btn { margin-left: 0; } .turma-hero-big { font-size: 30px; } }
+@media (prefers-reduced-motion: reduce) { .turma-trophy * { animation-duration: .01s !important; animation-delay: 0s !important; } .turma-trophy-p { opacity: 1; } }
+/* Turma: textos claros sobre fundo azul vencem a regra global do tema claro (h2/p pretos) */
+html:root[data-theme] .turma-hero :is(h2, p) { color: #fff; }
+html:root[data-theme] .turma-hero .turma-hero-lbl,
+html:root[data-theme] .turma-hero .turma-hero-big small { color: #C9D6F2; }
+html:root[data-theme] .turma-hero.is-empty p { color: #DDE6FA; }
+html:root[data-theme] .turma-trophy-title { color: #fff; }
+html:root[data-theme] .turma-trophy-sub { color: #C9D6F2; }
+html:root[data-theme] .turma-trophy-kick { color: #BFD3FF; }
