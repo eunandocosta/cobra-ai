@@ -77,3 +77,9 @@ assert.ok(app.includes('data-medal-for=') && app.includes('renderFlashcardMedalH
 assert.ok(app.includes('MedTutorGamificationRules.conceptTrophyLevel(') && app.includes('qm-trophy-row'), 'conceito ganha troféu');
 for (const selector of ['.qm-medal', '.qm-medal-pop', '.qm-trophy', '.qm-badge']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
 console.log('✅ Medalhas e troféus na interface validados.');
+// Fogo nas bordas no combo: cresce até o 10 e volta a cada 10 (2026-12-06).
+assert.ok(app.includes('function showComboEdgeFire(') && app.includes("showComboEdgeFire(award.combo)"), 'acerto seguido acende fogo nas bordas');
+assert.ok(app.includes('if (n >= 10) return n % 10 === 0 ? 1 : 0;') && app.includes("return n === 5 ? .75 : n === 3 ? .45 : 0;"), 'fogo só em 3, 5, 10 e depois a cada 10');
+assert.ok(app.includes('const MAX_PARTICLES = 650;'), 'fogo do combo limitado');
+assert.ok(cssAll.includes('.combo-edge-fire{') && cssAll.includes('pointer-events:none'), 'fogo do combo não bloqueia cliques');
+console.log('✅ Fogo nas bordas do combo validado.');
