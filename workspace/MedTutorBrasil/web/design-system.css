@@ -1290,9 +1290,8 @@ html:root .mt-dock-mini .mt-dock-explain[aria-expanded="true"]{background:var(--
 .quiz-explain-evidence-title{font:600 12.5px/1.2 var(--mt-font-display);color:var(--mt-ink-2);margin-bottom:6px}
 .quiz-explain-evidence-links{display:flex;flex-wrap:wrap;gap:6px}
 .quiz-explain-scrim{display:none}
-@media (min-width:1000px){
-  body.has-quiz-explain .view-content:has(> #tab-quizzes.active){padding-right:calc(min(460px,40vw) + 16px)}
-}
+body.has-quiz-explain .quiz-explain-scrim{display:block;position:fixed;inset:0;z-index:945;background:color-mix(in srgb,var(--mt-deep) 28%,transparent);animation:fadeIn .2s ease}
+.ai-feedback-banner:has(> .quiz-feedback-lean){padding:0;border:0;background:transparent;box-shadow:none}
 @media (max-width:999px){
   .quiz-explain-panel{top:0;width:min(420px,88vw);z-index:960;box-shadow:var(--mt-shadow-float);padding-top:env(safe-area-inset-top,0px)}
   body.has-quiz-explain .quiz-explain-scrim{display:block;position:fixed;inset:0;z-index:955;background:color-mix(in srgb,var(--mt-deep) 40%,transparent)}
