@@ -12516,7 +12516,8 @@ ${cleanText}
         const list = byConcept.get(concept.id) || [];
         const status = list.some(item => isInMistakeNotebook(item)) ? 'bad'
           : list.some(item => item.quizStats?.lastStatus === 'correct' || (item.quizStats?.correct || 0) > 0) ? 'ok' : 'todo';
-        return { ...concept, status };
+        const trophy = typeof MedTutorGamificationRules !== 'undefined' && typeof getQuestionMedalLevel === 'function' ? MedTutorGamificationRules.conceptTrophyLevel(list.map(getQuestionMedalLevel)) : 0;
+        return { ...concept, status, trophy };
       });
     }
 
@@ -12532,9 +12533,15 @@ ${cleanText}
       const done = coverage.filter(concept => concept.status === 'ok').length;
       const bad = coverage.filter(concept => concept.status === 'bad').length;
       const label = { ok: 'acertou', bad: 'no Caderno de Erros', todo: 'falta' };
+      const trophyNames = ['', 'troféu de bronze', 'troféu de prata', 'troféu de ouro'];
+      const trophies = [3, 2, 1].map(level => ({ level, count: coverage.filter(concept => concept.trophy === level).length })).filter(entry => entry.count);
+      const trophyRow = `<div class="qm-trophy-row">${trophies.length
+        ? trophies.map(entry => `<span class="qm-trophy-count">${renderTrophyIconHtml(entry.level)}<b>${entry.count}</b> ${['', 'bronze', 'prata', 'ouro'][entry.level]}</span>`).join('')
+        : `<span class="qm-trophy-count is-empty">${renderTrophyIconHtml(0)}Acerte todas as questões de um conceito para o troféu de bronze</span>`}</div>`;
       return `<div class="concept-coverage" data-concept-map="${escapeHtml(mapId)}">
         <div class="concept-coverage-head"><strong>Cobertura${record?.map?.theme ? `: ${escapeHtml(record.map.theme)}` : ''}</strong><span>${done} de ${coverage.length} conceitos${bad ? ` · ${bad} para revisar` : ''}</span></div>
-        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}" title="${escapeHtml(concept.name)}: ${label[concept.status]}"></i>`).join('')}</div>
+        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}${concept.trophy ? ` has-trophy-${concept.trophy}` : ''}" title="${escapeHtml(concept.name)}: ${label[concept.status]}${concept.trophy ? ` · ${trophyNames[concept.trophy]}` : ''}"></i>`).join('')}</div>
+        ${trophyRow}
         <div class="concept-coverage-foot">
           <span class="concept-coverage-legend"><span class="is-ok">acertou</span><span class="is-bad">Caderno de Erros</span><span class="is-todo">falta</span></span>
           <span class="concept-coverage-actions">
@@ -21421,6 +21428,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (difficultyBadge) {
         difficultyBadge.style.display = 'inline-block';
         difficultyBadge.textContent = getFlashcardDifficultyLabel(item);
+        document.getElementById('fcMedalBadge')?.remove();
+        difficultyBadge.insertAdjacentHTML('afterend', renderFlashcardMedalHolder(item));
       }
       if (learningAxisBadge) {
         const axisLabels = { base: 'Base', reconhecimento: 'Reconhecimento', tratamento: 'Tratamento' };
@@ -23153,6 +23162,78 @@ Retorne EXCLUSIVAMENTE um JSON:
       const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const history = Array.isArray(item.quizStats.history) ? item.quizStats.history : [];
       item.quizStats.history = history.concat([{ d: day, ok: Boolean(isCorrect) }]).slice(-20);
+      if (typeof recordQuestionMedal === 'function') recordQuestionMedal(item, isCorrect, now);
+    }
+
+    // ---- Medalhas por questão e troféu do conceito (2026-12-06) ----------
+    // Bronze no 1º acerto, prata ao acertar de novo 1 dia depois, ouro 7 dias
+    // depois da prata. Fica em quizStats.medal (sobe junto para a nuvem); o
+    // histórico curto preenche medalhas de questões antigas.
+    function getQuestionMedalLevel(item) {
+      const stored = Number(item?.quizStats?.medal?.lv) || 0;
+      const fromHistory = MedTutorGamificationRules.medalFromHistory(item?.quizStats?.history)?.lv || 0;
+      return Math.max(stored, fromHistory);
+    }
+    function recordQuestionMedal(item, isCorrect, now = new Date()) {
+      if (!item || !isCorrect) return 0;
+      // Acerto com o gabarito fresco (menos de 2 min do erro) é treino: não vale medalha.
+      if (typeof getMistakeRetryRemainingMs === 'function' && getMistakeRetryRemainingMs(item) > 0) return 0;
+      if (!item.quizStats) item.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
+      const before = getQuestionMedalLevel(item);
+      const current = item.quizStats.medal || (before ? { lv: before, at: MedTutorGamificationRules.medalFromHistory(item.quizStats.history)?.at } : null);
+      const next = MedTutorGamificationRules.nextQuestionMedal(current, localDayKey(now), true);
+      item.quizStats.medal = next;
+      const after = Number(next?.lv) || 0;
+      if (after > before) setTimeout(() => showMedalUp(item, after), 450);
+      return after > before ? after : 0;
+    }
+    function renderMedalIconHtml(level, { size = '' } = {}) {
+      if (!level) return '';
+      return `<span class="qm-medal is-lv-${level}${size ? ` is-${size}` : ''}" aria-hidden="true"><i class="qm-medal-ribbon"></i><i class="qm-medal-disc"></i></span>`;
+    }
+    function renderQuestionMedalBadge(item) {
+      const level = getQuestionMedalLevel(item);
+      if (!level) return '';
+      const name = MedTutorGamificationRules.MEDAL_NAMES[level];
+      return `<span class="qm-badge is-lv-${level}" title="Medalha ${name} nesta questão">${renderMedalIconHtml(level, { size: 'sm' })}${name}</span>`;
+    }
+    function renderTrophyIconHtml(level, { size = '' } = {}) {
+      return `<span class="qm-trophy is-lv-${level}${size ? ` is-${size}` : ''}" aria-hidden="true"><i class="qm-trophy-cup"></i><i class="qm-trophy-stem"></i><i class="qm-trophy-base"></i></span>`;
+    }
+    function medalUpHint(level) {
+      if (level === 1) return 'Acerte de novo amanhã para a prata.';
+      if (level === 2) return 'Acerte de novo daqui a 7 dias para o ouro.';
+      return 'Está na memória de longo prazo.';
+    }
+    function showMedalUp(item, level) {
+      if (!MedTutorGamificationPreferences.enabled('alerts')) return;
+      document.getElementById('qmMedalPop')?.remove();
+      const safeId = window.CSS?.escape ? CSS.escape(String(item?.id || '')) : String(item?.id || '');
+      const anchor = document.querySelector(`[id^="opt_${safeId}_"].correct`) || document.querySelector('#flashcardBox:not([hidden])') || document.querySelector('#quizDeck');
+      const pop = document.createElement('div');
+      pop.id = 'qmMedalPop';
+      pop.className = `qm-medal-pop is-lv-${level}`;
+      pop.setAttribute('role', 'status');
+      pop.innerHTML = `${renderMedalIconHtml(level, { size: 'lg' })}<span><strong>${MedTutorGamificationRules.MEDAL_NAMES[level]}!</strong><small>${medalUpHint(level)}</small></span>`;
+      document.body.appendChild(pop);
+      const rect = anchor?.getBoundingClientRect?.();
+      if (rect && rect.width && rect.bottom > 0 && rect.top < window.innerHeight) {
+        const width = pop.offsetWidth;
+        pop.style.left = `${Math.round(Math.max(12, Math.min(window.innerWidth - width - 12, rect.right - width - 8)))}px`;
+        pop.style.top = `${Math.round(Math.max(72, Math.min(window.innerHeight - pop.offsetHeight - 12, rect.bottom + 8)))}px`;
+      } else pop.classList.add('is-floating');
+      setTimeout(() => pop.classList.add('is-leaving'), 3200);
+      setTimeout(() => pop.remove(), 3600);
+      refreshVisibleMedalBadges(item);
+    }
+    function refreshVisibleMedalBadges(item) {
+      const holder = document.getElementById('fcMedalBadge');
+      if (holder && String(holder.dataset.itemId) === String(item?.id)) holder.outerHTML = renderFlashcardMedalHolder(item);
+      const quizHolder = document.querySelector(`[data-medal-for="${window.CSS?.escape ? CSS.escape(String(item?.id || '')) : item?.id}"]`);
+      if (quizHolder) quizHolder.innerHTML = renderQuestionMedalBadge(item);
+    }
+    function renderFlashcardMedalHolder(item) {
+      return `<span id="fcMedalBadge" data-item-id="${escapeHtml(String(item?.id || ''))}">${renderQuestionMedalBadge(item)}</span>`;
     }
 
     function renderActiveQuizSetBanner(setItems) {
@@ -23283,6 +23364,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           <div class="quiz-card-topbar">
             <div class="quiz-card-metadata">
               <span class="area-badge area-${areaClass}">${areaLabel}</span>
+              <span class="qm-badge-slot" data-medal-for="${escapeHtml(String(item.id))}">${renderQuestionMedalBadge(item)}</span>
               ${isCuratedForInstitution ? `
                 <span class="resource-badge-tag partner" title="Questão Curada da Instituição">
                   🏛️ Curadoria ${institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id))?.curatedInstitution ? `• ${escapeHtml(institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id)).curatedInstitution)}` : ''}
@@ -34835,6 +34917,7 @@ ${rawText}`;
         gamificationEvent = makeMistakeWonEvent(item, 'flashcard');
       }
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
+      if (Number(rating) >= 2) recordQuestionMedal(item, true);
       const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');
       saveSharedQuestionsBank();
       if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
