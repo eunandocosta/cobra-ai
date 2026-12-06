@@ -4638,7 +4638,9 @@
         requirement: 'Acumule 1 hora de prática ativa nas áreas de estudo. O tempo é registrado com a página visível e interação recente.'
       };
       const period = Number(String(frameId).match(/^laurel-(\d{1,2})$/)?.[1] || 0);
-      return MedTutorFrameCatalog.laurelRequirement(period, counts);
+      const profilePeriod = String(MedTutorAuthService?.userProfile?.periodo_atual || '');
+      const currentPeriod = Number(profilePeriod.match(/(?:^|\D)(1[0-2]|[1-9])(?:\D|$)/)?.[1] || 0);
+      return MedTutorFrameCatalog.laurelRequirement(period, counts, currentPeriod);
     }
     function buildGamificationFrameSvg(frameId) {
       if (typeof MedTutorFrameCatalog !== 'undefined' && MedTutorFrameCatalog.isCatalogFrame(frameId)) return MedTutorFrameCatalog.buildSvg(frameId);

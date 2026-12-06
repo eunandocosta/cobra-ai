@@ -591,9 +591,14 @@
     const flashcard = Boolean(srs.lastReviewed) || Number(srs.reps) > 0;
     return quiz || flashcard;
   }
-  function laurelRequirement(period, counts) {
+  // currentPeriod: período do perfil. Um louro acima dele não libera, para
+  // ninguém gerar questões de períodos avançados só para colecionar.
+  // 0 = perfil sem período (não limita).
+  function laurelRequirement(period, counts, currentPeriod = 0) {
     const p = Number(period) || 0;
     if (p < 1 || p > 12) return { unlocked: false, requirement: 'Esta moldura ainda não está disponível.' };
+    const current = Number(currentPeriod) || 0;
+    if (current && p > current) return { unlocked: false, requirement: `Libera quando você estiver no ${p}º período (o seu perfil diz ${current}º) e responder ${LAUREL_MIN_ANSWERS} questões dele.` };
     const done = Math.max(0, Number((counts || [])[p - 1]) || 0);
     return done >= LAUREL_MIN_ANSWERS
       ? { unlocked: true, requirement: `Conquistada com ${done} questões do ${p}º período (Quiz ou flashcard).` }

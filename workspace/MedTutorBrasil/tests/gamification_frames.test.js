@@ -161,3 +161,14 @@ console.log('🎉 Testes do catálogo de molduras concluídos!\n');
   assert.strictEqual(catalog.isAnsweredForLaurel({ id: 'c', quizStats: { attempts: 0, lastStatus: 'unanswered' }, srs: { reps: 0, lastReviewed: null } }), false, 'questão nunca vista não conta');
   console.log('  [PASS] Louros: período a período, Quiz ou flashcard');
 }
+
+// Louros acima do período do perfil não liberam (evita questões falsas de períodos avançados).
+{
+  const counts = Array(12).fill(80);
+  assert.strictEqual(catalog.laurelRequirement(2, counts, 2).unlocked, true, 'o louro do próprio período libera');
+  assert.strictEqual(catalog.laurelRequirement(1, counts, 2).unlocked, true, 'louros de períodos anteriores continuam colecionáveis');
+  assert.strictEqual(catalog.laurelRequirement(5, counts, 2).unlocked, false, 'louro acima do período do perfil não libera');
+  assert(catalog.laurelRequirement(5, counts, 2).requirement.includes('5º período'));
+  assert.strictEqual(catalog.laurelRequirement(5, counts, 0).unlocked, true, 'perfil sem período não limita');
+  console.log('  [PASS] Louros limitados ao período do perfil');
+}
