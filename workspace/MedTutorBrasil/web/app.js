@@ -18266,6 +18266,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     // Trocar a matéria dentro do grupo: mesmo carregamento da tag (chip gira,
     // esqueleto) e só redesenha o estudo; os seletores de disciplina não mudam.
+    var studyGroupFilterOpen = false;
+    function toggleStudyGroupFilterList() {
+      studyGroupFilterOpen = !studyGroupFilterOpen;
+      renderStudyGroupBars();
+    }
+    window.toggleStudyGroupFilterList = toggleStudyGroupFilterList;
+
     function toggleStudyGroupBucket(key) {
       if (!studyMaterialGroup || studyGroupLoading) return;
       studyGroupLoading = true;
@@ -18364,6 +18371,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     function clearStudyMaterialGroup({ render = true } = {}) {
       if (!studyMaterialGroup) return;
       studyMaterialGroup = null;
+      studyGroupFilterOpen = false;
       currentCardIndex = 0;
       quizCarouselIndex = 0;
       if (render) {
@@ -18664,8 +18672,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const pill = group.kind === 'tag'
           ? `<span class="mt-tag-pill" style="--tag:${group.hex}">${escapeHtml(group.label)}</span>`
           : `<strong>✨ ${escapeHtml(group.label)}</strong>`;
-        const scope = [group.materialIds.length ? `${group.materialIds.length} aula(s) de ${group.subjects.length} disciplina(s)` : '', group.questionCount ? `${group.questionCount} questão(ões) marcada(s)` : ''].filter(Boolean).join(' + ');
-        html = `<span class="study-group-active">${pill}<span>${scope || 'Grupo'} · ${total} no estudo</span></span>
+        html = `<span class="study-group-active">${pill}<span>${total} ${total === 1 ? 'questão' : 'questões'}</span></span>
           <button type="button" class="btn-outline-action study-group-exit" onclick="clearStudyMaterialGroup()">Sair do grupo</button>`;
         const originalIds = new Set(sharedQuestionsBank.map(item => item?.id).filter(Boolean));
         const inGroup = sharedQuestionsBank.filter(item => !(item?.reinforcementOf && originalIds.has(item.reinforcementOf)) && group.matches(item));
@@ -18674,8 +18681,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           const only = group.only instanceof Set ? group.only : new Set();
           const manySubjects = new Set(buckets.map(bucket => bucket.subject)).size > 1;
           const chip = (key, text, on) => `<button type="button" class="study-group-filter-chip${on ? ' is-on' : ''}" data-bucket="${escapeHtml(key)}" aria-pressed="${on}" onclick="toggleStudyGroupBucket(${escapeHtml(JSON.stringify(key))})">${text}</button>`;
-          html += `<div class="study-group-filter" role="group" aria-label="Filtrar por matéria">
-            <span class="mt-tag-bar-label">Matérias:</span>
+          // A lista de matérias fica recolhida: à vista só o filtro escolhido.
+          const chosen = buckets.filter(bucket => only.has(bucket.key));
+          const summary = !chosen.length ? `Todas as matérias · ${inGroup.length}`
+            : chosen.length === 1 ? `${escapeHtml(chosen[0].label)} · ${chosen[0].count}`
+            : `${chosen.length} matérias · ${chosen.reduce((sum, bucket) => sum + bucket.count, 0)}`;
+          html += `<button type="button" class="study-group-filter-toggle${studyGroupFilterOpen ? ' is-open' : ''}" aria-expanded="${studyGroupFilterOpen}" onclick="toggleStudyGroupFilterList()"><span class="study-group-filter-summary">${summary}</span><span class="material-symbol-font" aria-hidden="true">expand_more</span></button>`;
+          if (studyGroupFilterOpen) html += `<div class="study-group-filter" role="group" aria-label="Filtrar por matéria">
             ${chip('__todas__', `Todas · ${inGroup.length}`, !only.size)}
             ${buckets.map(bucket => chip(bucket.key, `${manySubjects && bucket.subject ? `<small>${escapeHtml(bucket.subject)} ›</small> ` : ''}${escapeHtml(bucket.label)} · ${bucket.count}`, only.has(bucket.key))).join('')}
           </div>`;
