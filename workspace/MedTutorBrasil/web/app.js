@@ -23493,7 +23493,7 @@ Retorne EXCLUSIVAMENTE um JSON:
     }
 
     // Primeira frase de uma explicação, para caber numa linha da alternativa.
-    function quizShortReason(text, max = 150) {
+    function quizShortReason(text, max = 240) {
       const plain = String(text || '').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
       if (!plain) return '';
       const first = (plain.match(/^.+?[.!?](?=\s|$)/) || [plain])[0];
