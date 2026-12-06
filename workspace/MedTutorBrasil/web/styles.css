@@ -13326,3 +13326,33 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
 @keyframes goalFireIn{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
 @keyframes goalFireOut{to{opacity:0;transform:translateY(-20px) scale(.95)}}
 @media (prefers-reduced-motion: reduce){.goal-fire-title,.goal-fire-card,.home-next-goal-track>i{animation:none!important;transition:none!important}}
+
+/* Card de XP opção A (2026-12-06): o XP entra na faixa do combo, com barra de nível. */
+.xp-combo-level{display:flex;align-items:center;gap:10px;min-width:0;flex:0 1 330px;margin-left:8px;padding-left:16px;border-left:1px solid rgba(255,160,60,.45)}
+.xp-combo-gain{flex:none;font-family:var(--mt-font-display,'Sora',sans-serif);font-size:20px;font-weight:800;white-space:nowrap;color:#FF9A3C;animation:xpGainIn .5s cubic-bezier(.2,.9,.3,1.5) both}
+.xp-combo-gain.is-double{color:#E7B84A}
+.xp-combo-strip.is-awaiting-xp .xp-combo-gain{visibility:hidden;animation:none}
+.xp-combo-strip.is-xp-landed .xp-combo-gain{animation:xpGainIn .5s cubic-bezier(.2,.9,.3,1.5) both}
+.xp-combo-strip.is-xp-landed .xp-combo-bar{animation:xpBarGlow .9s ease-out}
+.xp-combo-bar{flex:1 1 90px;min-width:70px;height:9px;border-radius:9px;overflow:hidden;background:rgba(255,160,60,.22)}
+.xp-combo-bar>i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#F59E0B,#EA580C);transition:width .9s cubic-bezier(.3,.8,.3,1) .35s}
+.xp-combo-strip.is-tier-3 .xp-combo-bar>i{background:linear-gradient(90deg,#7FE7FF,#6D4BFF)}
+.xp-combo-strip.is-tier-3 .xp-combo-level{border-left-color:rgba(130,100,255,.5)}
+.xp-combo-level small{flex:none;font-size:12px;font-weight:800;white-space:nowrap;opacity:.9}
+:root[data-theme="light"] .xp-combo-gain{color:#EA580C}
+:root[data-theme="light"] .xp-combo-gain.is-double{color:#B7791F}
+:root[data-theme="light"] .xp-combo-bar{background:#FFE0C2}
+:root[data-theme="light"] .xp-combo-level{border-left-color:#F3B35B}
+.xp-float strong{color:#FF9A3C}
+.xp-float.is-flying{animation:none}
+:root[data-theme="light"] .xp-float strong{color:#EA580C;text-shadow:0 2px 8px rgba(255,255,255,.9),0 0 2px #fff}
+@keyframes xpGainIn{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.25);opacity:1}100%{transform:scale(1)}}
+@keyframes xpBarGlow{0%{box-shadow:0 0 0 0 rgba(255,140,0,.7)}100%{box-shadow:0 0 14px 2px rgba(255,140,0,0)}}
+@media (max-width:700px){.xp-combo-strip{flex-wrap:wrap}.xp-combo-gain{font-size:16px}.xp-combo-level{order:5;flex:1 1 100%;margin:0 0 4px;padding:8px 2px 0 6px;border-left:0;border-top:1px solid rgba(255,160,60,.35)}:root[data-theme="light"] .xp-combo-level{border-top-color:#F3B35B}}
+@media (prefers-reduced-motion: reduce){.xp-combo-gain,.xp-combo-strip.is-xp-landed .xp-combo-bar{animation:none!important}.xp-combo-bar>i{transition:none}}
+/* Aviso de XP fora do quiz (sem faixa de combo): escuro, nas cores do app, no topo. */
+#appNotificationStack .gamification-reward-card,:root[data-theme="light"] .gamification-reward-card{border-color:rgba(255,154,60,.5);background:#06223A;color:#fff;box-shadow:0 14px 36px rgba(6,34,58,.35)}
+.gamification-reward-icon,:root[data-theme="light"] .gamification-reward-icon{color:#FF9A3C;background:rgba(255,154,60,.14)}
+.gamification-reward-copy small,:root[data-theme="light"] .gamification-reward-copy small{color:rgba(255,255,255,.75)}
+.gamification-reward-copy strong,:root[data-theme="light"] .gamification-reward-copy strong{color:#FF9A3C}
+.gamification-reward-timer{background:rgba(255,154,60,.3)}
