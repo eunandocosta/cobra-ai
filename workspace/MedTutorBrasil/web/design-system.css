@@ -1256,3 +1256,7 @@ html:root .mt-tutor-src[aria-expanded="true"]{border-color:var(--mt-brand);color
   .mt-tutor-grab{display:none}
   body.mt-tutor-open .main-viewport{padding-right:420px}
 }
+
+/* Espaço livre embaixo do cartão da questão e do flashcard (respiro ao rolar até o fim). */
+#tab-quizzes #quizDeck,#tab-flashcards #flashcardDeck{padding-bottom:clamp(40px,8vh,80px)}
+html.fc-focus #tab-flashcards.active #flashcardDeck{padding-bottom:0}
