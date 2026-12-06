@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=account_balance,account_circle,add,add_circle,analytics,arrow_back,arrow_forward,arrow_upward,article,assignment,attach_file,auto_awesome,balance,biotech,bolt,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,center_focus_strong,chat,chat_bubble,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_sync,compare_arrows,content_copy,dark_mode,delete,description,difference,edit,edit_note,emergency,emoji_events,error,event,event_repeat,expand_more,explore,favorite,flag,flip,folder,folder_copy,folder_open,format_list_numbered,genetics,gps_fixed,groups,help,hourglass_top,image,info,inventory_2,key,keyboard,library_books,light_mode,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_horiz,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,person_add,photo_camera,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,rocket_launch,save,school,science,search,sell,settings,shield,shuffle,skip_next,slideshow,smart_toy,south_east,sports_martial_arts,square,star,stethoscope,style,support_agent,swap_horiz,sync,thumb_down,thumb_up,timer,today,touch_app,trending_flat,tune,upload_file,visibility,warning,waving_hand&display=block" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=account_balance,account_circle,add,add_circle,analytics,arrow_back,arrow_forward,arrow_upward,article,assignment,attach_file,auto_awesome,balance,biotech,bolt,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,center_focus_strong,chat,chat_bubble,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_sync,compare_arrows,content_copy,dark_mode,delete,description,difference,edit,edit_note,emergency,emoji_events,error,event,event_repeat,expand_more,explore,favorite,flag,flip,folder,folder_copy,folder_open,format_list_numbered,genetics,gps_fixed,groups,help,hourglass_top,image,info,inventory_2,key,keyboard,library_books,light_mode,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_horiz,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,person_add,photo_camera,play_arrow,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,rocket_launch,save,school,science,search,sell,settings,shield,shuffle,skip_next,slideshow,smart_toy,south_east,sports_martial_arts,square,star,stethoscope,style,support_agent,swap_horiz,sync,thumb_down,thumb_up,timer,today,touch_app,trending_flat,tune,upload_file,visibility,warning,waving_hand&display=block" rel="stylesheet">
   <link rel="stylesheet" href="/material-icons.css?v=20261005-material-symbols-v3">
   <!-- PDF.js e Supabase são carregados pelo app.js só quando um PDF é lido ou uma imagem guardada é usada. -->
   <!-- Firebase SDK v10 (Compat) para persistência em nuvem, Firestore, Storage e Auth -->
@@ -268,61 +268,29 @@
         <section id="tab-home" class="tab-section active">
           <div class="home-hub-wrapper">
 
-            <!-- HERO DE BOAS-VINDAS & ACOLHIMENTO -->
-            <div class="home-hero-card">
-              <div class="home-hero-badge-row">
-                <span class="home-greeting-chip">
-                  <span class="home-pulse-dot"></span>
-                  <span><span id="homeGreetingTime">Bom dia</span>, futuro(a) médico(a)</span>
-                </span>
-                <span class="home-period-chip" id="homeUserPeriodChip">Ciclo Básico</span>
-              </div>
-
-              <h1 class="home-hero-title">
-                Olá, <span id="homeGreetingName">Dr(a). Estudante</span> 👋
-              </h1>
-              <p class="home-hero-subtitle">
-                O que você quer praticar hoje no MedTutor? Escolha um objetivo abaixo ou continue suas revisões programadas.
-              </p>
-
-              <!-- MÉTRICAS RÁPIDAS DO DIA -->
-              <div class="home-quick-metrics-grid">
-                <div class="home-metric-card" onclick="navigateTab('flashcards')" title="Ir para revisões de hoje">
-                  <div class="home-metric-icon due">📅</div>
-                  <div class="home-metric-info">
-                    <span class="home-metric-label">Revisões de Hoje</span>
-                    <strong class="home-metric-val" id="homeMetricDueCount">0 cards</strong>
-                  </div>
-                </div>
-
-                <div class="home-metric-card" onclick="openGamificationModal()" title="Ver nível e XP">
-                  <div class="home-metric-icon xp">⚡</div>
-                  <div class="home-metric-info">
-                    <span class="home-metric-label">Nível & Progresso</span>
-                    <strong class="home-metric-val" id="homeMetricLevel">Nível 1 (0 XP)</strong>
-                  </div>
-                </div>
-
-                <div class="home-metric-card" title="Tempo ativo de estudo acumulado hoje">
-                  <div class="home-metric-icon time">⏱️</div>
-                  <div class="home-metric-info">
-                    <span class="home-metric-label">Tempo Hoje</span>
-                    <strong class="home-metric-val" id="homeMetricTime">0 min</strong>
-                  </div>
-                </div>
-
-                <div class="home-metric-card" onclick="navigateTab('curriculum')" title="Ver disciplinas cadastradas">
-                  <div class="home-metric-icon subs">📚</div>
-                  <div class="home-metric-info">
-                    <span class="home-metric-label">Aulas & Grade</span>
-                    <strong class="home-metric-val" id="homeMetricSubjects">Disciplinas</strong>
-                  </div>
-                </div>
-              </div>
+            <!-- HOJE: a próxima coisa a fazer, com um botão só -->
+            <div class="home-next-card">
+              <div class="home-next-date" id="homeNextDate">Hoje</div>
+              <h1 class="home-next-title" id="homeNextTitle">Vamos estudar</h1>
+              <p class="home-next-sub" id="homeNextSub"></p>
+              <button type="button" class="mt-btn mt-btn--primary mt-btn--lg mt-btn--block home-next-btn" id="homeContinueBtn" onclick="continueFromHome()">
+                <span class="material-symbol-font" aria-hidden="true">play_arrow</span><span id="homeContinueLabel">Continuar</span>
+              </button>
             </div>
 
             <!-- META DIÁRIA E LEMBRETE -->
             <div class="home-goal-card" id="homeGoalCard"></div>
+
+            <!-- NÚMEROS DO DIA NUMA LINHA -->
+            <div class="home-mini-metrics" aria-label="Seus números de hoje">
+              <button type="button" class="home-mini-metric" onclick="navigateTab('flashcards')"><span>Revisões</span><strong id="homeMetricDueCount">0</strong></button>
+              <button type="button" class="home-mini-metric" onclick="openGamificationModal()"><span>Nível</span><strong id="homeMetricLevel">1</strong></button>
+              <div class="home-mini-metric"><span>Tempo</span><strong id="homeMetricTime">0 min</strong></div>
+              <button type="button" class="home-mini-metric" onclick="navigateTab('curriculum')"><span>Aulas</span><strong id="homeMetricSubjects">0</strong></button>
+            </div>
+
+            <!-- ONDE VOCÊ PAROU -->
+            <div class="home-resume-card" id="homeResumeCard" hidden></div>
 
             <!-- JORNADA DE PRIMEIRO ACESSO / ONBOARDING AMIGÁVEL -->
             <div class="home-onboarding-panel" id="homeOnboardingPanel">
@@ -367,150 +335,6 @@
                   </div>
                 </div>
               </div>
-            </div>
-
-            <!-- CARDS DE AÇÃO RÁPIDA: O QUE VOCÊ QUER FAZER HOJE? -->
-            <div class="home-actions-section">
-              <div class="home-section-title-row">
-                <h2 class="home-section-title">Escolha seu objetivo de estudo</h2>
-                <span class="home-section-badge">Atalhos principais</span>
-              </div>
-
-              <div class="home-action-cards-grid">
-                
-                <!-- Card 1: Estudo Ativo -->
-                <div class="home-hub-card featured" onclick="navigateTab('study')">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">🎯</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag">Recomendado</span>
-                      <span class="resource-access-tag public">Público Geral</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Estudar</h3>
-                  <p class="home-hub-card-desc">
-                    Revisão focada de Flashcards e Quizzes clínicos com respostas comentadas da sua faculdade.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Começar a estudar ➔</span>
-                  </div>
-                </div>
-
-                <!-- Card 2: Perguntas da Curadoria -->
-                <div class="home-hub-card curated" onclick="openCuratedStudyDeck()">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">🏛️</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag highlight">Exclusivo</span>
-                      <span class="resource-access-tag partner">Curadoria Instituição</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Perguntas da Curadoria</h3>
-                  <p class="home-hub-card-desc">
-                    Questões de alto rendimento selecionadas e validadas por Partners e professores da sua instituição.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Estudar Curadoria ➔</span>
-                  </div>
-                </div>
-
-                <!-- Card 3: Upload de Material -->
-                <div class="home-hub-card" onclick="openGeneralUploadModal()">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">📤</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag">Conteúdo</span>
-                      <span class="resource-access-tag public">Público Geral</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Adicionar Aulas</h3>
-                  <p class="home-hub-card-desc">
-                    Envie slides em PDF, resumos ou fotos de apostilas para gerar questões e cartões sob medida com IA.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Enviar Arquivos ➔</span>
-                  </div>
-                </div>
-
-                <!-- Card 4: Grade Curricular -->
-                <div class="home-hub-card" onclick="navigateTab('curriculum')">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">📚</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag">Grade</span>
-                      <span class="resource-access-tag public">Público Geral</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Grade Curricular</h3>
-                  <p class="home-hub-card-desc">
-                    Navegue pelas disciplinas do seu semestre, veja as matérias e organize suas ementas médicas.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Ver Disciplinas ➔</span>
-                  </div>
-                </div>
-
-                <!-- Card 5: SCE & Waze -->
-                <div class="home-hub-card" onclick="navigateTab('sce')">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">📈</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag">Retenção</span>
-                      <span class="resource-access-tag public">Público Geral</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Revisões</h3>
-                  <p class="home-hub-card-desc">
-                    Seu cronograma inteligente de repetições espaçadas, linha do tempo diária e métricas de retenção.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Abrir Cronograma ➔</span>
-                  </div>
-                </div>
-
-                <!-- Card 6: Desafios Clínicos -->
-                <div class="home-hub-card" onclick="navigateTab('challenges')">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">⚔️</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag">PvP & Ranking</span>
-                      <span class="resource-access-tag public">Público Geral</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Desafios Clínicos</h3>
-                  <p class="home-hub-card-desc">
-                    Duelos cronometrados contra colegas de faculdade ou contra o Residente Virtual IA.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Entrar na Arena ➔</span>
-                  </div>
-                </div>
-
-                <!-- Card 7: Imprimir Provas -->
-                <div class="home-hub-card" onclick="openQuizPrintModal()">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">🖨️</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag">Papel & PDF</span>
-                      <span class="resource-access-tag public">Público Geral</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Imprimir Provas & Cadernos</h3>
-                  <p class="home-hub-card-desc">
-                    Gere provas impressas de múltipla escolha com gabarito ou cadernos discursivos com linhas pautadas.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Gerar Impressão ➔</span>
-                  </div>
-                </div>
-
-              </div>
-            </div>
-
-            <!-- AVISO DISCRETO: COMO VOLTAR A ESTA TELA -->
-            <div class="home-footer-hint">
-              <span class="hint-icon">💡</span>
-              <span>Dica: Para voltar a esta tela inicial a qualquer momento, clique no logotipo do <strong>MedTutor</strong> no canto superior da tela.</span>
             </div>
 
           </div>

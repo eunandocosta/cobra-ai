@@ -5903,20 +5903,18 @@
     function renderDailyGoalCard() {
       const card = document.getElementById('homeGoalCard');
       if (!card) return;
-      const { settings, done, due, goal, reached } = getDailyGoalStatus();
+      const { settings, done, goal, reached } = getDailyGoalStatus();
       const pct = Math.min(100, Math.round(done / goal * 100));
       const hint = [
-        reached ? '✅ Meta batida! O que vier agora é bônus.' : `Faltam ${goal - done}.`,
-        due ? `Você tem ${due} ${due === 1 ? 'revisão' : 'revisões'} para hoje.` : 'Nenhuma revisão vencida.',
-        settings.reminderEnabled ? `🔔 Lembrete às ${settings.reminderTime}.` : ''
+        reached ? 'Meta batida! O que vier agora é bônus.' : `Faltam ${goal - done}.`,
+        settings.reminderEnabled ? `Lembrete às ${settings.reminderTime}.` : ''
       ].filter(Boolean).join(' ');
       card.innerHTML = `<div class="home-goal-main">
-          <div class="home-goal-head"><span class="home-goal-kicker">🎯 Meta de hoje</span><button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()">Ajustar meta e lembrete</button></div>
+          <div class="home-goal-head"><span class="home-goal-kicker">Meta de hoje</span><button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()" title="Ajustar meta e lembrete" aria-label="Ajustar meta e lembrete"><span class="material-symbol-font" aria-hidden="true">more_horiz</span></button></div>
           <strong class="home-goal-count">${done} / ${goal} <small>questões e cards</small></strong>
           <div class="home-goal-track${reached ? ' is-reached' : ''}" role="progressbar" aria-label="Progresso da meta de hoje" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.min(done, goal)}"><i style="width:${pct}%"></i></div>
           <p class="home-goal-hint">${hint}</p>
-        </div>
-        <button type="button" class="btn-outline-action primary home-goal-start" onclick="startDailyGoalSession()">${due ? 'Fazer revisões de hoje' : 'Praticar no Quiz'}</button>`;
+        </div>`;
     }
 
     function startDailyGoalSession() {
@@ -6033,55 +6031,90 @@
     }
     setInterval(() => { try { checkStudyReminder(); } catch (error) {} }, 60_000);
 
-    function renderHomeView() {
-      const hour = new Date().getHours();
-      const greeting = hour < 12 ? 'Bom dia' : (hour < 18 ? 'Boa tarde' : 'Boa noite');
-      const greetingTimeEl = document.getElementById('homeGreetingTime');
-      if (greetingTimeEl) greetingTimeEl.textContent = greeting;
-
-      const name = (MedTutorAuthService?.userProfile?.nome) || (MedTutorAuthService?.currentUser?.displayName) || 'Estudante';
-      const nameEl = document.getElementById('homeGreetingName');
-      if (nameEl) nameEl.textContent = 'Dr(a). ' + name;
-
-      const period = (MedTutorAuthService?.userProfile?.periodo_atual) || 'Ciclo Básico';
-      const periodChip = document.getElementById('homeUserPeriodChip');
-      if (periodChip) periodChip.textContent = period;
-
+    // Hoje: uma frase sobre o que fazer agora e um botão "Continuar".
+    function getHomeNextStep() {
+      const materialsCount = Array.isArray(chatDriveMaterials) ? chatDriveMaterials.length : 0;
       const questions = (typeof getFilteredQuestions === 'function') ? getFilteredQuestions() : (sharedQuestionsBank || []);
       const queueCounts = (typeof getSrsQueueCounts === 'function') ? getSrsQueueCounts(questions) : null;
       const dueCount = queueCounts ? queueCounts.due : 0;
+      const subject = currentStudySubject && currentStudySubject !== 'all' ? currentStudySubject : '';
+      const mode = currentStudySubmode === 'quizzes' ? 'quizzes' : 'flashcards';
+      if (materialsCount === 0) {
+        return { kind: 'upload', dueCount, materialsCount, subject, mode, title: 'Envie sua primeira aula', sub: 'Ela vira questões e flashcards da sua matéria.', label: 'Enviar aula', icon: 'upload_file' };
+      }
+      if (dueCount > 0) {
+        return { kind: 'due', dueCount, materialsCount, subject, mode, title: `${dueCount} ${dueCount === 1 ? 'revisão vence' : 'revisões vencem'} hoje`, sub: subject ? `${subject} · cerca de ${Math.max(1, Math.round(dueCount * 0.5))} min` : '', label: 'Começar revisão', icon: 'play_arrow' };
+      }
+      return { kind: 'resume', dueCount, materialsCount, subject, mode, title: 'Nenhuma revisão vencida', sub: subject ? `Continue de onde parou: ${mode === 'quizzes' ? 'quiz' : 'flashcards'} de ${subject}` : 'Escolha uma matéria e pratique.', label: 'Continuar estudando', icon: 'play_arrow' };
+    }
+
+    function continueFromHome() {
+      const next = getHomeNextStep();
+      if (next.kind === 'upload') {
+        navigateTab('curriculum');
+        openGeneralUploadModal();
+      } else if (next.kind === 'due') {
+        navigateTab('flashcards');
+      } else {
+        navigateTab(next.mode, null, { preserveStudyContext: true });
+      }
+    }
+    window.continueFromHome = continueFromHome;
+
+    function renderHomeView() {
+      const next = getHomeNextStep();
+      const dateEl = document.getElementById('homeNextDate');
+      if (dateEl) {
+        const text = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+        dateEl.textContent = text.charAt(0).toUpperCase() + text.slice(1);
+      }
+      const titleEl = document.getElementById('homeNextTitle');
+      if (titleEl) titleEl.textContent = next.title;
+      const subEl = document.getElementById('homeNextSub');
+      if (subEl) { subEl.textContent = next.sub; subEl.hidden = !next.sub; }
+      const labelEl = document.getElementById('homeContinueLabel');
+      if (labelEl) labelEl.textContent = next.label;
+      const iconEl = document.querySelector('#homeContinueBtn .material-symbol-font');
+      if (iconEl) iconEl.textContent = next.icon;
+
       const dueEl = document.getElementById('homeMetricDueCount');
-      if (dueEl) dueEl.textContent = `${dueCount} ${dueCount === 1 ? 'card' : 'cards'}`;
+      if (dueEl) dueEl.textContent = String(next.dueCount);
       renderDailyGoalCard();
       checkStudyReminder();
 
       const lvlLabel = document.getElementById('gamificationLevelLabel')?.textContent || 'Nível 1';
-      const xpLabel = document.getElementById('gamificationXpLabel')?.textContent || '0 XP';
       const lvlEl = document.getElementById('homeMetricLevel');
-      if (lvlEl) lvlEl.textContent = `${lvlLabel} (${xpLabel})`;
+      if (lvlEl) lvlEl.textContent = lvlLabel.replace(/^Nível\s*/, '') || '1';
 
       const seconds = (typeof MedTutorStudyTimeTracker !== 'undefined' && MedTutorStudyTimeTracker.getTodaySeconds)
         ? MedTutorStudyTimeTracker.getTodaySeconds()
         : 0;
       const mins = Math.round(seconds / 60);
       const timeEl = document.getElementById('homeMetricTime');
-      if (timeEl) timeEl.textContent = mins > 0 ? `${mins} min` : 'Comece agora';
+      if (timeEl) timeEl.textContent = `${mins} min`;
 
-      const materialsCount = Array.isArray(chatDriveMaterials) ? chatDriveMaterials.length : 0;
-      const subEl = document.getElementById('homeMetricSubjects');
-      if (subEl) subEl.textContent = materialsCount > 0 ? `${materialsCount} ${materialsCount === 1 ? 'aula salva' : 'aulas salvas'}` : 'Adicionar aulas';
+      const subjectsEl = document.getElementById('homeMetricSubjects');
+      if (subjectsEl) subjectsEl.textContent = String(next.materialsCount);
 
-      const isDismissed = (() => {
-        try { return localStorage.getItem('medtutor_home_onboarding_dismissed') === 'true'; } catch (e) { return false; }
-      })();
-      const panel = document.getElementById('homeOnboardingPanel');
-      if (panel) {
-        if (materialsCount === 0 || !isDismissed) {
-          panel.style.display = 'block';
-        } else {
-          panel.style.display = 'none';
+      // "Onde você parou": a matéria e o modo da última sessão, quando há uma.
+      const resume = document.getElementById('homeResumeCard');
+      if (resume) {
+        const show = next.kind !== 'resume' && next.subject && next.materialsCount > 0;
+        resume.hidden = !show;
+        if (show) {
+          const isQuiz = next.mode === 'quizzes';
+          resume.innerHTML = `<div class="home-resume-label">Onde você parou</div>
+            <button type="button" class="home-resume-row" onclick="navigateTab('${isQuiz ? 'quizzes' : 'flashcards'}', null, { preserveStudyContext: true })">
+              <span class="home-resume-icon material-symbol-font" aria-hidden="true">${isQuiz ? 'quiz' : 'style'}</span>
+              <span class="home-resume-text"><strong>${isQuiz ? 'Quiz' : 'Flashcards'} · ${escapeHtml(next.subject)}</strong><small>Voltar para a mesma matéria</small></span>
+              <span class="material-symbol-font" aria-hidden="true">chevron_right</span>
+            </button>`;
         }
       }
+
+      // O guia de 3 passos só aparece para quem ainda não enviou nenhuma aula.
+      const panel = document.getElementById('homeOnboardingPanel');
+      if (panel) panel.style.display = next.materialsCount === 0 ? 'block' : 'none';
     }
     window.renderHomeView = renderHomeView;
 
