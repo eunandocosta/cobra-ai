@@ -44021,11 +44021,13 @@ function escapeHtmlText(str) {
       }
 
       const qId = String(quizBox.id || '').replace(/^quizBox_/, '');
+      // A–E marcam a alternativa enquanto a questão está aberta. Sem alternativa E (ou já
+      // respondida), o E segue para a Explicação completa logo abaixo.
       if (/^[a-e]$/.test(key)) {
         const option = document.getElementById(`opt_${qId}_${key.charCodeAt(0) - 97}`);
         const list = option?.parentElement;
-        if (option && list && list.style.pointerEvents !== 'none') { event.preventDefault(); option.click(); }
-        return;
+        if (option && list && list.style.pointerEvents !== 'none') { event.preventDefault(); option.click(); return; }
+        if (key !== 'e') return;
       }
       if (key === 'e') {
         const explain = quizBox.querySelector('.mt-answer-dock [data-dock-action="explain"]');
