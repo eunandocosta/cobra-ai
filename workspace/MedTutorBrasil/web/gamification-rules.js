@@ -203,6 +203,15 @@
   // Medalha por questão (retenção, não volume): bronze no 1º acerto, prata ao
   // acertar de novo 1 dia depois do bronze, ouro 7 dias depois da prata.
   // Errar nunca tira medalha. Nível: 0 nada, 1 bronze, 2 prata, 3 ouro.
+  // Tela de nível especial (pedido do Fernando, 2026-12-06): coroa de louros
+  // a cada 10 níveis e estrela dourada a cada 5. O resto usa a tela padrão.
+  function levelUpTier(level) {
+    const n = Math.floor(Number(level) || 0);
+    if (n >= 10 && n % 10 === 0) return 'laurel';
+    if (n >= 5 && n % 5 === 0) return 'gold';
+    return 'normal';
+  }
+
   const MEDAL_NAMES = ['', 'Bronze', 'Prata', 'Ouro'];
   const MEDAL_WAIT_DAYS = { 1: 1, 2: 7 };
   function dayKeyToUtc(day) {
@@ -417,6 +426,7 @@
     nextQuestionMedal,
     medalFromHistory,
     conceptTrophyLevel,
+    levelUpTier,
     xpRequiredForNextLevel,
     baseXp,
     getDailyQuizXpMultiplier,

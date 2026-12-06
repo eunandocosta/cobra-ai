@@ -4242,8 +4242,8 @@
         if (award.fast) showFastAnswerHint();
         if (award.combo !== undefined) renderComboStrips(this.state, { milestone: award.comboBonus > 0, gain: gained ? award : null, previousTotalXp });
         const soundType = award.levelUp ? 'levelUp' : (gained ? 'correct' : null);
-        const comboStep = award.combo >= 10 ? 3 : (award.combo >= 5 ? 2 : (award.combo >= 3 ? 1 : 0));
-        const playSound = () => { if (soundType) MedTutorGamificationPreferences.play(soundType, { rate: soundType === 'correct' ? [1, 1.06, 1.12, 1.19][comboStep] : 1 }).catch(() => false); };
+        // Cada acerto seguido sobe uma nota (até uma oitava no 10º).
+        const playSound = () => { if (soundType) MedTutorGamificationPreferences.play(soundType, { rate: soundType === 'correct' ? comboSoundRate(award.combo) : 1 }).catch(() => false); };
         if (award.levelUp) {
           document.getElementById('gamificationRewardCard')?.remove();
           if (award.mistakeWon && MedTutorGamificationPreferences.enabled('alerts')) showMistakeWonBanner(award);
@@ -4260,7 +4260,7 @@
           return;
         }
         if (award.mistakeWon) showMistakeWonBanner(award);
-        if (award.kind !== 'writing') showComboEdgeFire(award.combo);
+        if (award.kind !== 'writing') showAnswerBurst(anchor, award.combo);
         const strip = findVisibleComboStrip();
         if (anchor?.isConnected && anchor.getClientRects().length) {
           showFloatingXp(anchor, award, strip);
@@ -4501,6 +4501,17 @@
       const totalXp = document.getElementById('levelUpTotalXp');
       const finalProgress = Math.max(0, Math.min(100, (currentLevel.xpIntoLevel / currentLevel.xpToNextLevel) * 100));
       if (levelLabel) levelLabel.textContent = String(award.level || currentLevel.level);
+      // Nível de ouro (a cada 5) e coroa de louros (a cada 10): fundo e cor próprios.
+      const tier = typeof MedTutorGamificationRules.levelUpTier === 'function' ? MedTutorGamificationRules.levelUpTier(award.level || currentLevel.level) : 'normal';
+      modal.classList.toggle('lvx-gold', tier !== 'normal');
+      modal.classList.toggle('lvx-laurel', tier === 'laurel');
+      const kicker = document.getElementById('levelUpKicker');
+      if (kicker) kicker.textContent = tier === 'laurel' ? 'Coroa de louros' : tier === 'gold' ? 'Nível de ouro' : 'Subiu de nível';
+      modal.querySelector('.level-up-emblem svg')?.setAttribute('viewBox', tier === 'laurel' ? '-28 -28 206 206' : '0 0 150 150');
+      const rain = document.getElementById('levelUpRain');
+      if (rain && tier !== 'normal' && !rain.childElementCount) {
+        rain.innerHTML = Array.from({ length: 46 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${((i * .23) % 3.2).toFixed(2)}s;--t:${2.6 + (i % 5) * .5}s;--w:${4 + (i % 3) * 2}px;--h:${6 + (i % 4) * 3}px;--r:${(i % 2 ? 1 : -1) * (300 + i * 20)}deg"></i>`).join('');
+      }
       if (progressValue) progressValue.textContent = `${currentLevel.xpIntoLevel.toLocaleString('pt-BR')} de ${currentLevel.xpToNextLevel.toLocaleString('pt-BR')} XP para o nível ${currentLevel.level + 1}`;
       if (progressTrack) progressTrack.setAttribute('aria-valuenow', String(Math.round(finalProgress)));
       if (totalXp) totalXp.textContent = `${previousTotalXp.toLocaleString('pt-BR')} XP`;
@@ -6342,104 +6353,125 @@
       requestAnimationFrame(step);
     }
 
-    // Fogo nas bordas no combo: 3 (laranja), 5 (vermelho) e 10 (azul); depois, a
-    // animação do 10 volta em 20, 30... (pedido do Fernando, 2026-12-06).
-    function comboEdgeFireLevel(combo) {
-      const n = Math.floor(Number(combo) || 0);
-      if (n >= 10) return n % 10 === 0 ? 1 : 0;
-      // Só nos degraus 3 e 5 antes do 10 (pedido do Fernando).
-      return n === 5 ? .75 : n === 3 ? .45 : 0;
+    // Explosão na alternativa a cada acerto (opção A, Fernando, 2026-12-06):
+    // estrelas e faíscas saem da resposta certa e crescem com o combo; a cor muda
+    // no 3 e no 5, e no 10 (e a cada 10) vem a explosão azul com "N seguidas!".
+    const COMBO_SOUND_STEPS = [0, 2, 4, 5, 7, 8, 9, 10, 11, 12];
+    function comboSoundRate(combo) {
+      const n = Math.max(1, Math.floor(Number(combo) || 1));
+      return Math.pow(2, COMBO_SOUND_STEPS[Math.min(n, 10) - 1] / 12);
     }
-    function showComboEdgeFire(combo) {
-      const level = comboEdgeFireLevel(combo);
-      if (!level || document.getElementById('goalFireOverlay')) return;
-      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-      document.getElementById('comboEdgeFire')?.remove();
-      const layer = document.createElement('div');
-      layer.id = 'comboEdgeFire';
-      layer.className = `combo-edge-fire${level >= 1 ? ' is-peak' : ''}`;
-      layer.setAttribute('aria-hidden', 'true');
-      const canvas = document.createElement('canvas');
-      canvas.className = 'goal-fire-canvas';
-      layer.appendChild(canvas);
-      if (level >= 1) {
-        const title = document.createElement('div');
-        title.className = 'combo-edge-fire-title';
-        title.innerHTML = `${renderComboFlameHtml(combo, { tier: 3 })}<strong>${Number(combo)} seguidas!</strong>`;
-        layer.appendChild(title);
+    function answerBurstColors(combo) {
+      const n = Number(combo) || 0;
+      if (n >= 10) return ['#3BC8FF', '#6D4BFF', '#00A3FF', '#9B7BFF'];
+      if (n >= 5) return ['#FF7A1A', '#E8361C', '#FF3B6B', '#FFB020'];
+      if (n >= 3) return ['#FFB020', '#FF7A1A', '#F59E0B'];
+      return ['#F5B400', '#16A34A', '#22C55E', '#F59E0B'];
+    }
+    const answerBurstFx = { canvas: null, ctx: null, parts: [], rings: [], running: false, dpr: 1 };
+    function ensureAnswerBurstCanvas() {
+      let canvas = answerBurstFx.canvas;
+      if (!canvas || !canvas.isConnected) {
+        canvas = document.createElement('canvas');
+        canvas.className = 'answer-burst-canvas';
+        canvas.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(canvas);
+        answerBurstFx.canvas = canvas;
+        answerBurstFx.ctx = canvas.getContext('2d');
       }
-      document.body.appendChild(layer);
-      runComboEdgeFireCanvas(canvas, level, () => layer.remove());
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const W = window.innerWidth, H = window.innerHeight;
+      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+      }
+      answerBurstFx.dpr = dpr;
+      return answerBurstFx;
     }
-    function runComboEdgeFireCanvas(canvas, level, onDone) {
-      const ctx = canvas.getContext('2d');
-      const W = canvas.width = window.innerWidth;
-      const H = canvas.height = window.innerHeight;
-      // Em tela grande as chamas crescem junto (no PC o 10 ficava modesto).
-      const SC = Math.min(3, Math.max(1, W / 390));
-      const peak = level >= 1;
-      const boost = peak ? 1 + (SC - 1) * .45 : 1;
-      const duration = peak ? 2.4 : 1 + .8 * level;
-      // Laranja no começo, vermelho a partir do 6, azul no 10.
-      const palette = level >= 1
-        ? [[160, 240, 255], [90, 170, 255], [109, 75, 255], [60, 20, 160]]
-        : level >= .5 ? [[255, 190, 90], [245, 90, 20], [200, 30, 10], [110, 10, 5]]
-          : [[255, 214, 110], [255, 150, 30], [235, 70, 10], [150, 20, 5]];
-      const MAX_PARTICLES = 650;
-      let parts = [];
-      const started = performance.now();
-      const color = k => {
-        const i = Math.min(palette.length - 1.001, k * (palette.length - 1));
-        const a = palette[Math.floor(i)], b = palette[Math.ceil(i)], f = i - Math.floor(i);
-        return a.map((v, j) => Math.round(v + (b[j] - v) * f));
-      };
-      const spawn = (x, y, o) => {
-        if (parts.length >= MAX_PARTICLES) return;
-        parts.push({ x, y, vx: (Math.random() - .5) * .6, vy: -o.speed * (.6 + Math.random() * .8), r: o.size * (.6 + Math.random() * .7), life: 0, max: o.life * (.7 + Math.random() * .6), ember: o.ember });
-      };
-      const step = now => {
-        const e = (now - started) / 1000;
-        const f = Math.min(1, e / .25) * Math.max(0, Math.min(1, (duration - .6 - e) / .5));
-        const k = level * f;
-        if (k > 0) {
-          for (let i = 0; i < (10 + W / 90) * k * (peak ? 1.6 : 1); i++) spawn(Math.random() * W, H + 4, { size: (16 + 16 * level) * boost * (peak ? 1.35 : 1), speed: (2 + 2.4 * level) * boost * (peak ? 1.5 : 1), life: (40 + 30 * level) * (peak ? 1.3 : 1) });
-          for (let i = 0; i < 5 * k * (peak ? SC * 1.5 : 1); i++) {
-            const y = H - Math.random() * H * (peak ? 1 : .35 + .6 * level);
-            spawn(-4 + Math.random() * 8, y, { size: (14 + 8 * level) * boost * (peak ? 1.4 : 1), speed: 1.4, life: 36 });
-            spawn(W - 4 + Math.random() * 8, y, { size: (14 + 8 * level) * boost * (peak ? 1.4 : 1), speed: 1.4, life: 36 });
-          }
-          const embers = peak ? 3 * k * SC : (Math.random() < .25 * k ? 1 : 0);
-          for (let i = 0; i < embers; i++) spawn(Math.random() * W, H - Math.random() * H * (peak ? .5 : 0), { ember: true, speed: 3.5, life: 90, size: 2 });
+    function pushAnswerBurst(fx, x, y, combo, count, speed) {
+      const colors = answerBurstColors(combo);
+      for (let i = 0; i < count && fx.parts.length < 700; i++) {
+        const a = Math.random() * Math.PI * 2, v = speed * (.35 + Math.random());
+        fx.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5, life: 1, dec: .012 + Math.random() * .018, r: 3 + Math.random() * 4, c: colors[i % colors.length], star: i % 3 === 0 });
+      }
+    }
+    function drawAnswerBurstStar(ctx, x, y, r, rot, color) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * .45 : r;
+        ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.restore();
+    }
+    function runAnswerBurst() {
+      const fx = answerBurstFx;
+      if (fx.running) return;
+      fx.running = true;
+      const step = () => {
+        const { ctx, canvas, dpr } = fx;
+        if (!canvas?.isConnected) { fx.running = false; fx.parts = []; fx.rings = []; return; }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        fx.parts = fx.parts.filter(p => (p.life -= p.dec) > 0);
+        for (const p of fx.parts) {
+          p.x += p.vx; p.y += p.vy; p.vy += .12;
+          ctx.globalAlpha = Math.min(1, p.life * 1.4);
+          if (p.star) drawAnswerBurstStar(ctx, p.x, p.y, p.r * 1.6, p.life * 4, p.c);
+          else { ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (.4 + p.life * .6), 0, 7); ctx.fill(); }
         }
-        ctx.clearRect(0, 0, W, H);
-        ctx.globalCompositeOperation = 'lighter';
-        parts = parts.filter(p => p.life < p.max);
-        for (const p of parts) {
-          p.life++;
-          const q = p.life / p.max;
-          p.x += p.vx + Math.sin((p.life + p.y) * .08) * .4;
-          p.y += p.vy;
-          p.vy *= p.ember ? .99 : .985;
-          const r = p.ember ? 2.2 * (1 - q) + .6 : p.r * (1 - q * .75);
-          const [R, G, B] = color(q);
-          const alpha = (1 - q) * (p.ember ? 1 : .26);
-          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-          g.addColorStop(0, `rgba(${R},${G},${B},${alpha})`);
-          g.addColorStop(1, `rgba(${R},${G},${B},0)`);
-          ctx.fillStyle = g;
+        fx.rings = fx.rings.filter(r => (r.t += 1 / 60) < r.dur);
+        for (const r of fx.rings) {
+          if (r.t < 0) continue;
+          const k = r.t / r.dur;
+          ctx.globalAlpha = 1 - k;
+          ctx.strokeStyle = r.c;
+          ctx.lineWidth = r.w * (1 - k) + 1;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, r, 0, 7);
-          ctx.fill();
+          ctx.arc(r.x, r.y, r.r0 + (r.r1 - r.r0) * (1 - Math.pow(1 - k, 3)), 0, 7);
+          ctx.stroke();
         }
-        ctx.globalCompositeOperation = 'source-over';
-        if (e < duration && canvas.isConnected) requestAnimationFrame(step);
+        ctx.globalAlpha = 1;
+        if (fx.parts.length || fx.rings.length) requestAnimationFrame(step);
         else {
-          parts = [];
+          fx.running = false;
           canvas.width = canvas.height = 0; // libera a memória do desenho
-          onDone?.();
         }
       };
       requestAnimationFrame(step);
+    }
+    function showAnswerBurst(anchor, combo) {
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      if (document.getElementById('goalFireOverlay')) return;
+      const n = Math.max(1, Math.floor(Number(combo) || 1));
+      const fx = ensureAnswerBurstCanvas();
+      const W = window.innerWidth, H = window.innerHeight;
+      const rect = anchor?.isConnected && anchor.getClientRects().length ? anchor.getBoundingClientRect() : null;
+      const x = rect ? rect.left + rect.width / 2 : W / 2;
+      const y = rect ? rect.top + rect.height / 2 : H * .45;
+      const step = Math.min(n, 10);
+      const colors = answerBurstColors(n);
+      pushAnswerBurst(fx, x, y, n, 22 + step * 9, 3 + step * .45);
+      fx.rings.push({ x, y, r0: 10, r1: 90 + step * 22, t: 0, dur: .6, c: colors[1], w: 6 });
+      if (n >= 5) fx.rings.push({ x, y, r0: 10, r1: 160 + step * 30, t: -.12, dur: .8, c: colors[2], w: 4 });
+      if (n >= 10 && n % 10 === 0) {
+        pushAnswerBurst(fx, W / 2, H * .4, n, 260, 9);
+        fx.rings.push({ x: W / 2, y: H * .4, r0: 20, r1: Math.max(W, H), t: 0, dur: 1.1, c: '#7FE7FF', w: 10 });
+        document.getElementById('answerBurstTitle')?.remove();
+        const title = document.createElement('div');
+        title.id = 'answerBurstTitle';
+        title.className = 'answer-burst-title';
+        title.setAttribute('aria-hidden', 'true');
+        title.textContent = `${n} seguidas!`;
+        document.body.appendChild(title);
+        setTimeout(() => title.remove(), 1700);
+      }
+      runAnswerBurst();
     }
 
     function celebrateDailyGoal(status) {
