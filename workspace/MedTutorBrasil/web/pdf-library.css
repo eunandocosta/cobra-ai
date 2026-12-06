@@ -76,3 +76,8 @@ html.mtpdf-open, html.mtpdf-open body { overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) { .mtpdf-pages, .mtpdf-progress { transition: none; } }
 .mtpdf-overlay:focus { outline: none; }
+/* Tela Meus PDFs dentro do app (sem cobrir o menu). */
+.mtpdf-page-host { display: flex; flex-direction: column; min-height: calc(100vh - 140px); background: var(--mt-bg); color: var(--mt-ink); font-family: var(--mt-font-text); border-radius: var(--mt-radius-lg); overflow: hidden; }
+.mtpdf-page-host, .mtpdf-page-host * { box-sizing: border-box; }
+.mtpdf-page-host .mtpdf-top { border-radius: var(--mt-radius-lg) var(--mt-radius-lg) 0 0; border: 1px solid var(--mt-line); }
+.mtpdf-page-host .mtpdf-library { padding: 20px 0; }

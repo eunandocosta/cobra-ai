@@ -32,7 +32,7 @@ async function accountState(db, uid) {
   return {
     role,
     isAdmin: role === 'admin',
-    premium: service.canStore({ premium: premiumData }),
+    premium: service.isPremiumActive(premiumData),
     storageEnabled: service.storageEnabled(),
     canStore: service.storageEnabled() && service.canStore({ role, premium: premiumData }),
     usedBytes: Math.max(0, Number(library.exists ? library.get('usedBytes') || 0 : 0))

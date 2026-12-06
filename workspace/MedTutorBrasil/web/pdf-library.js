@@ -20,6 +20,7 @@
 
   const state = {
     overlay: null,
+    mount: null, // tela "Meus PDFs" dentro do app; sem ela, a biblioteca abre por cima
     library: null, // resposta de GET /api/pdfs
     reader: null
   };
@@ -144,23 +145,37 @@
     if (state.overlay) state.overlay.remove();
     state.overlay = null;
     document.documentElement.classList.remove('mtpdf-open');
+    if (state.mount && document.body.contains(state.mount)) renderLibrary();
   }
 
-  async function open() {
-    ensureOverlay();
+  function libraryHost() {
+    if (state.mount && document.body.contains(state.mount)) return state.mount;
     document.documentElement.classList.add('mtpdf-open');
-    renderLibrary({ loading: true });
+    return ensureOverlay();
+  }
+
+  async function refreshLibrary() {
     try {
       state.library = await api('/api/pdfs');
+      if (!Array.isArray(state.library.files)) state.library.files = [];
     } catch (error) {
       state.library = { canStore: false, files: [], usedBytes: 0, quotaBytes: 0, error: error.message };
     }
+    return state.library;
+  }
+
+  // open({ container }): desenha a biblioteca dentro da tela do app.
+  async function open({ container = null } = {}) {
+    state.mount = container || null;
+    renderLibrary({ loading: true });
+    await refreshLibrary();
     renderLibrary();
   }
 
   // ---------- biblioteca ----------
   function renderLibrary({ loading = false } = {}) {
-    const overlay = ensureOverlay();
+    const host = libraryHost();
+    const inPage = host === state.mount;
     const lib = state.library || { files: [] };
     const fileInput = el('input', { type: 'file', accept: 'application/pdf,.pdf', hidden: true });
     fileInput.addEventListener('change', () => {
@@ -168,21 +183,14 @@
       fileInput.value = '';
       if (file) openLocalFile(file);
     });
-    const storeInput = el('input', { type: 'file', accept: 'application/pdf,.pdf', hidden: true });
-    storeInput.addEventListener('change', () => {
-      const file = storeInput.files?.[0];
-      storeInput.value = '';
-      if (file) storeFile(file);
-    });
 
     const tag = lib.isAdmin ? 'ADMIN' : (lib.canStore ? 'PREMIUM' : '');
     const header = el('header', { class: 'mtpdf-top' }, [
-      el('button', { class: 'mtpdf-iconbtn', type: 'button', 'aria-label': 'Fechar Meus PDFs', title: 'Fechar', onclick: close }, icon('close')),
+      inPage ? null : el('button', { class: 'mtpdf-iconbtn', type: 'button', 'aria-label': 'Fechar Meus PDFs', title: 'Fechar', onclick: close }, icon('close')),
       el('div', { class: 'mtpdf-title' }, [el('strong', { text: 'Meus PDFs' }), tag ? el('span', { class: 'mtpdf-tag', text: tag }) : null]),
       el('div', { class: 'mtpdf-spacer' }),
       el('button', { class: 'mtpdf-btn', type: 'button', onclick: () => fileInput.click() }, [icon('folder_open'), el('span', { text: 'Abrir do aparelho' })]),
-      lib.canStore ? el('button', { class: 'mtpdf-btn primary', type: 'button', onclick: () => storeInput.click() }, [icon('add'), el('span', { text: 'Guardar PDF' })]) : null,
-      fileInput, storeInput
+      fileInput
     ]);
 
     const body = el('div', { class: 'mtpdf-library' });
@@ -219,14 +227,17 @@
         body.append(el('div', { class: 'mtpdf-empty' }, [
           icon('picture_as_pdf'),
           el('strong', { text: lib.canStore ? 'Nenhum PDF guardado ainda' : 'Abra um PDF para ler' }),
-          el('p', { text: lib.canStore ? 'Guarde apostilas, artigos e capítulos para ler em qualquer aparelho.' : 'O PDF abre aqui no leitor e não é enviado para a nuvem.' }),
-          el('button', { class: 'mtpdf-btn primary', type: 'button', onclick: () => (lib.canStore ? storeInput : fileInput).click() }, [icon(lib.canStore ? 'add' : 'folder_open'), el('span', { text: lib.canStore ? 'Guardar PDF' : 'Abrir PDF do aparelho' })])
+          el('p', { text: lib.canStore ? 'Os PDFs entram aqui pelos relatórios: abra um relatório gerado e toque em "Salvar em Meus PDFs".' : 'O PDF abre aqui no leitor e não é enviado para a nuvem.' }),
+          lib.canStore ? null : el('button', { class: 'mtpdf-btn primary', type: 'button', onclick: () => fileInput.click() }, [icon('folder_open'), el('span', { text: 'Abrir PDF do aparelho' })])
         ]));
       }
     }
-    overlay.replaceChildren(header, body);
-    overlay.tabIndex = -1;
-    overlay.focus({ preventScroll: true });
+    host.classList.toggle('mtpdf-page-host', inPage);
+    host.replaceChildren(header, body);
+    if (!inPage) {
+      host.tabIndex = -1;
+      host.focus({ preventScroll: true });
+    }
   }
 
   function libraryRow(file) {
@@ -276,7 +287,7 @@
   }
 
   // Envia um PDF para a nuvem. Devolve o registro salvo ou null.
-  async function storeFile(file, { buffer = null, pages = 0 } = {}) {
+  async function storeFile(file, { buffer = null, pages = 0, subject = '' } = {}) {
     const lib = state.library || {};
     if (!lib.canStore) { toast('Guardar PDFs no app é do Premium.'); return null; }
     if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { toast('Escolha um arquivo PDF.'); return null; }
@@ -288,13 +299,13 @@
       const pageCount = pages || await countPages(data);
       const result = await api('/api/pdfs', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/pdf', 'X-Pdf-Name': encodeURIComponent(file.name), 'X-Pdf-Pages': String(pageCount || 0) },
+        headers: { 'Content-Type': 'application/pdf', 'X-Pdf-Name': encodeURIComponent(file.name), 'X-Pdf-Pages': String(pageCount || 0), 'X-Pdf-Subject': encodeURIComponent(subject || '') },
         body: new Blob([data], { type: 'application/pdf' })
       });
       await cachePut(result.file.id, data);
       lib.files = [result.file, ...(lib.files || [])];
       lib.usedBytes = result.usedBytes;
-      if (!state.reader) renderLibrary();
+      if (!state.reader && (state.overlay || (state.mount && document.body.contains(state.mount)))) renderLibrary();
       toast('PDF guardado em Meus PDFs.');
       return result.file;
     } catch (error) {
@@ -328,6 +339,7 @@
   // ---------- leitor ----------
   async function openReader({ buffer, name, stored = null, localFile = null }) {
     closeReader(true);
+    document.documentElement.classList.add('mtpdf-open');
     const overlay = ensureOverlay();
     const reader = {
       name, stored, localFile, buffer,
@@ -343,7 +355,8 @@
       ? `Meus PDFs${stored.subject ? ` · ${stored.subject}` : ''} · salvo na nuvem`
       : 'Aberto do aparelho · não salvo';
     const canStore = !!state.library?.canStore;
-    const saveButton = !stored && canStore
+    // PDFs entram em Meus PDFs pelos relatórios; PDF do aparelho só é lido.
+    const saveButton = false
       ? el('button', { class: 'mtpdf-btn primary', type: 'button', onclick: async event => {
           const button = event.currentTarget;
           button.disabled = true;
@@ -378,7 +391,7 @@
       banner = el('div', { class: 'mtpdf-banner reader' }, [
         icon(canStore ? 'info' : 'lock'),
         el('div', {}, canStore
-          ? [el('b', { text: 'Este PDF ainda não está guardado. ' }), 'Toque em Guardar para ler em qualquer aparelho.']
+          ? [el('b', { text: 'Este PDF não fica guardado. ' }), 'Ele foi aberto do aparelho. Em Meus PDFs entram os relatórios salvos pelo botão "Salvar em Meus PDFs".']
           : [el('b', { text: 'Este PDF não fica guardado. ' }), state.library?.storageEnabled === false ? 'Você pode ler agora, mas ao fechar ele sai do app.' : 'Você pode ler agora, mas ao fechar ele sai do app. Guardar PDFs é do Premium.'])
       ]);
     }
@@ -575,8 +588,137 @@
     try { reader.doc?.destroy(); } catch (error) { /* já fechado */ }
     reader.buffer = null;
     state.reader = null;
-    if (!silent) renderLibrary();
+    if (silent) return;
+    if (state.mount && document.body.contains(state.mount)) {
+      // Na tela do app, o leitor fecha e volta para a lista da tela.
+      state.overlay?.remove();
+      state.overlay = null;
+      document.documentElement.classList.remove('mtpdf-open');
+    }
+    renderLibrary();
   }
 
-  window.MedTutorPdfLibrary = { open, close, openLocalFile, _formatBytes: formatBytes };
+
+  // ---------- relatório → PDF ----------
+  // O relatório gerado no app vira um PDF de verdade (texto selecionável, para
+  // o Modo leitura e as marcações depois) com pdfmake. As bibliotecas só
+  // baixam quando o admin toca em "Salvar em Meus PDFs".
+  const PDFMAKE_SRC = 'https://cdn.jsdelivr.net/npm/pdfmake@0.2.23/build/pdfmake.min.js';
+  const PDFMAKE_FONTS = 'https://cdn.jsdelivr.net/npm/pdfmake@0.2.23/build/vfs_fonts.js';
+  const HTML_TO_PDFMAKE = 'https://cdn.jsdelivr.net/npm/html-to-pdfmake@2.6.0/browser.js';
+
+  const loadedScripts = new Set();
+  // ready: confere o global; sem ele, basta o arquivo ter carregado.
+  function loadScript(src, ready = () => loadedScripts.has(src)) {
+    if (ready()) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const script = el('script', { src, async: true });
+      script.addEventListener('load', () => {
+        loadedScripts.add(src);
+        return ready() ? resolve() : reject(new Error('Biblioteca de PDF não carregou.'));
+      });
+      script.addEventListener('error', () => { script.remove(); reject(new Error('Sem internet para montar o PDF.')); });
+      document.head.appendChild(script);
+    });
+  }
+
+  async function loadPdfMaker() {
+    await loadScript(PDFMAKE_SRC, () => !!window.pdfMake);
+    // vfs_fonts registra a Roboto no pdfMake por addVirtualFileSystem.
+    await loadScript(PDFMAKE_FONTS);
+    await loadScript(HTML_TO_PDFMAKE, () => typeof window.htmlToPdfmake === 'function');
+  }
+
+  async function imageToDataUrl(src) {
+    if (/^data:image\/(png|jpe?g)/i.test(src)) return src;
+    const response = await fetch(src, { mode: 'cors' });
+    if (!response.ok) throw new Error('imagem');
+    const blob = await response.blob();
+    const bitmap = await createImageBitmap(blob);
+    const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    return canvas.toDataURL('image/jpeg', 0.85);
+  }
+
+  // Limpa o HTML do relatório para o conversor: sem scripts, estilos,
+  // botões e rodapé de impressão; figuras viram imagens embutidas.
+  async function prepareReportHtml(html) {
+    const holder = document.createElement('div');
+    holder.innerHTML = String(html || '');
+    holder.querySelectorAll('script, style, link, button, input, select, textarea, noscript, iframe, svg, .no-print, footer.academic-report-print-footer').forEach(node => node.remove());
+    holder.querySelectorAll('[style]').forEach(node => node.removeAttribute('style'));
+    holder.querySelectorAll('[class]').forEach(node => node.removeAttribute('class'));
+    for (const img of [...holder.querySelectorAll('img')]) {
+      try {
+        img.setAttribute('src', await imageToDataUrl(img.getAttribute('src') || ''));
+        img.setAttribute('width', '440');
+        img.removeAttribute('height');
+      } catch (error) {
+        const note = document.createElement('p');
+        note.textContent = `[Figura não incluída: ${img.getAttribute('alt') || 'imagem externa'}]`;
+        img.replaceWith(note);
+      }
+    }
+    return holder.innerHTML;
+  }
+
+  async function buildReportPdf({ title, subject, html }) {
+    await loadPdfMaker();
+    const clean = await prepareReportHtml(html);
+    const content = window.htmlToPdfmake(clean, {
+      defaultStyles: {
+        h1: { fontSize: 18, bold: true, marginBottom: 8 },
+        h2: { fontSize: 15, bold: true, marginTop: 12, marginBottom: 6 },
+        h3: { fontSize: 13, bold: true, marginTop: 10, marginBottom: 4 },
+        p: { margin: [0, 3, 0, 6] },
+        th: { bold: true, fillColor: '#EEF2F7' },
+        td: { margin: [2, 2, 2, 2] }
+      },
+      tableAutoSize: true
+    });
+    const docDefinition = {
+      info: { title: String(title || 'Relatório MedTutor'), author: 'MedTutor Brasil', subject: String(subject || '') },
+      pageSize: 'A4',
+      pageMargins: [56, 56, 56, 56],
+      defaultStyle: { font: 'Roboto', fontSize: 11, lineHeight: 1.3 },
+      content: [
+        { text: String(title || 'Relatório MedTutor'), fontSize: 20, bold: true, marginBottom: 4 },
+        subject ? { text: String(subject), color: '#566370', marginBottom: 14 } : { text: '', marginBottom: 10 },
+        ...(Array.isArray(content) ? content : [content])
+      ],
+      footer: (page, pages) => ({ text: `MedTutor Brasil · ${page} de ${pages}`, alignment: 'center', fontSize: 8, color: '#7D8A98', margin: [0, 20, 0, 0] })
+    };
+    const blob = await new Promise((resolve, reject) => {
+      try { window.pdfMake.createPdf(docDefinition).getBlob(resolve); } catch (error) { reject(error); }
+    });
+    const safe = String(title || 'Relatorio_MedTutor').replace(/[\\/:*?"<>|#]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Relatorio_MedTutor';
+    return new File([blob], `${safe}.pdf`, { type: 'application/pdf' });
+  }
+
+  // Chamado pelo botão do relatório. Devolve o PDF salvo ou null.
+  async function saveReportAsPdf(report) {
+    if (!state.library) await refreshLibrary();
+    if (!state.library?.canStore) {
+      toast(state.library?.error || 'Salvar em Meus PDFs está liberado só para o admin por enquanto.');
+      return null;
+    }
+    toast('Montando o PDF do relatório…');
+    let file;
+    try {
+      file = await buildReportPdf(report || {});
+    } catch (error) {
+      console.warn('[Meus PDFs] relatório → PDF', error);
+      toast(`Não foi possível montar o PDF. ${error.message || ''}`.trim());
+      return null;
+    }
+    const saved = await storeFile(file, { subject: report?.subject || '' });
+    if (saved && state.mount && document.body.contains(state.mount) && !state.reader && !state.overlay) renderLibrary();
+    return saved;
+  }
+
+  window.MedTutorPdfLibrary = { open, close, openLocalFile, saveReportAsPdf, _formatBytes: formatBytes, _prepareReportHtml: prepareReportHtml };
 })();

@@ -1085,6 +1085,14 @@
         }
         const quickSelect = document.getElementById('userRoleQuickSelect');
         if (quickSelect) quickSelect.value = role;
+        // Meus PDFs e "Salvar em Meus PDFs" do relatório: só admin por enquanto.
+        ['navLinkPdfs', 'btnOpenMyPdfs', 'btnSaveReportPdf'].forEach(id => {
+          const element = document.getElementById(id);
+          if (!element) return;
+          element.hidden = role !== 'admin';
+          // Alguns estilos do menu mostram o botão mesmo com hidden.
+          element.style.display = role === 'admin' ? '' : 'none';
+        });
 
         // Oculta o botão 'Ementa' no topo para estudantes da Universo (já possuem ementa canônica)
         const facLower = (school || '').toLowerCase();
@@ -5837,7 +5845,8 @@
       quizzes: 'Estudar • Quiz e casos clínicos',
       curriculum: 'Matérias',
       sce: 'Revisões e plano até a prova',
-      challenges: 'Turma'
+      challenges: 'Turma',
+      pdfs: 'Meus PDFs'
     };
 
     // Versões curtas exibidas na barra superior em telas estreitas (celular),
@@ -5850,7 +5859,8 @@
       quizzes: 'Estudar',
       curriculum: 'Matérias',
       sce: 'Revisões',
-      challenges: 'Turma'
+      challenges: 'Turma',
+      pdfs: 'Meus PDFs'
     };
 
     function setTopbarTitle(tabId) {
@@ -7379,6 +7389,8 @@
         tabId = currentStudySubmode || 'flashcards';
       }
       if (tabId === 'chat' && !CHAT_MODULE_ENABLED) tabId = 'home';
+      // Meus PDFs está liberado só para o admin na fase de testes.
+      if (tabId === 'pdfs' && !isMyPdfsAllowed()) tabId = 'home';
       const targetTab = document.getElementById('tab-' + tabId);
       if (!targetTab) return;
       const tabChanged = currentTab !== tabId;
@@ -7411,6 +7423,8 @@
         } else if (tabId === 'sce') {
           renderSceTimeline();
           renderSceBars();
+        } else if (tabId === 'pdfs') {
+          openMyPdfs({ container: document.getElementById('myPdfsMount') });
         } else if (tabId === 'challenges' && typeof MedTutorChallengesService !== 'undefined') {
           MedTutorChallengesService.initChallengesTab();
           if (typeof renderTurmaChallengeCard === 'function') renderTurmaChallengeCard();
@@ -7732,6 +7746,7 @@
 
     function openUploadMaterialModal() { openGeneralUploadModal(); }
     function closeModals() { 
+      if (guardUnsavedReportClose()) return;
       subjectMaterialSelection = null;
       document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('active')); 
       pendingUploadAction = null;
@@ -25763,8 +25778,11 @@ Retorne EXCLUSIVAMENTE um JSON:
 
     // Meus PDFs: leitor e biblioteca carregados só quando o aluno abre.
     const MEDTUTOR_PDF_LIBRARY_VERSION = '20261206-meus-pdfs-v1';
-    function openMyPdfs() {
-      document.getElementById('userProfileDropdown')?.classList.remove('active');
+    function isMyPdfsAllowed() {
+      return (MedTutorAuthService?.userProfile?.role || 'user') === 'admin';
+    }
+
+    function loadMyPdfsModule() {
       if (!document.querySelector('link[data-mtpdf-css]')) {
         const css = document.createElement('link');
         css.rel = 'stylesheet';
@@ -25775,9 +25793,92 @@ Retorne EXCLUSIVAMENTE um JSON:
       return loadExternalScriptOnce(`/pdf-library.js?v=${MEDTUTOR_PDF_LIBRARY_VERSION}`, () => !!window.MedTutorPdfLibrary)
         .then(ready => {
           if (!ready) throw new Error('offline');
-          return window.MedTutorPdfLibrary.open();
-        })
+          return window.MedTutorPdfLibrary;
+        });
+    }
+
+    // Sem container, vai para a tela Meus PDFs; com container, desenha nela.
+    function openMyPdfs({ container = null } = {}) {
+      if (!isMyPdfsAllowed()) return Promise.resolve();
+      if (!container) {
+        navigateTab('pdfs');
+        return Promise.resolve();
+      }
+      return loadMyPdfsModule()
+        .then(lib => lib.open({ container }))
         .catch(() => showToast('Não foi possível abrir Meus PDFs. Confira a internet e tente de novo.'));
+    }
+
+    // Relatório gerado → PDF em Meus PDFs. Gerar não basta: só fica guardado
+    // depois de tocar em "Salvar em Meus PDFs" (e avisamos ao fechar antes).
+    const savedReportPdfs = new WeakSet();
+    const reportsClosedWithoutSaving = new WeakSet();
+    let reportPdfSaving = false;
+
+    function reportNeedsPdfSave() {
+      return isMyPdfsAllowed() && !!activeAcademicReportData?.html &&
+        document.getElementById('readerModal')?.classList.contains('active') &&
+        !savedReportPdfs.has(activeAcademicReportData) && !reportsClosedWithoutSaving.has(activeAcademicReportData);
+    }
+
+    function updateSaveReportPdfButton() {
+      const button = document.getElementById('btnSaveReportPdf');
+      if (!button) return;
+      const saved = activeAcademicReportData && savedReportPdfs.has(activeAcademicReportData);
+      button.disabled = reportPdfSaving || !!saved;
+      const label = button.querySelector('.btn-save-report-pdf-label');
+      if (label) label.textContent = reportPdfSaving ? 'Salvando…' : (saved ? 'Salvo em Meus PDFs' : 'Salvar em Meus PDFs');
+    }
+
+    async function saveActiveReportToMyPdfs() {
+      const report = activeAcademicReportData;
+      if (!report?.html || !isMyPdfsAllowed() || reportPdfSaving) return;
+      reportPdfSaving = true;
+      updateSaveReportPdfButton();
+      try {
+        const lib = await loadMyPdfsModule();
+        const titleEl = document.getElementById('readerModalTitle');
+        const saved = await lib.saveReportAsPdf({
+          title: report.title || titleEl?.textContent?.trim() || 'Relatório MedTutor',
+          subject: report.subject || '',
+          html: report.html || document.getElementById('readerModalContent')?.innerHTML || ''
+        });
+        if (saved) savedReportPdfs.add(report);
+      } catch (error) {
+        showToast('Não foi possível salvar o PDF. Confira a internet e tente de novo.');
+      } finally {
+        reportPdfSaving = false;
+        updateSaveReportPdfButton();
+      }
+    }
+    window.saveActiveReportToMyPdfs = saveActiveReportToMyPdfs;
+    // O botão acompanha o relatório aberto (salvo ou não) cada vez que o leitor abre.
+    (function watchReaderModalForPdfButton() {
+      const modal = typeof document !== 'undefined' ? document.getElementById('readerModal') : null;
+      if (modal && typeof MutationObserver !== 'undefined') {
+        new MutationObserver(() => updateSaveReportPdfButton()).observe(modal, { attributes: true, attributeFilter: ['class'] });
+      }
+    })();
+
+    // Relatório aberto e ainda não salvo: pergunta antes de fechar.
+    function guardUnsavedReportClose() {
+      if (!reportNeedsPdfSave()) return false;
+      const report = activeAcademicReportData;
+      confirmCloseUnsavedReport().then(ok => {
+        if (!ok) return;
+        reportsClosedWithoutSaving.add(report);
+        closeModals();
+      });
+      return true;
+    }
+
+    function confirmCloseUnsavedReport() {
+      return appConfirm('Este relatório ainda não está em Meus PDFs. Se fechar agora, ele não fica guardado como PDF e, para salvar depois, será preciso abrir o relatório de novo.', {
+        title: 'Fechar sem salvar o PDF?',
+        confirmLabel: 'Fechar sem salvar',
+        cancelLabel: 'Voltar ao relatório',
+        tone: 'danger'
+      });
     }
 
     function openPdfConverterModal() {

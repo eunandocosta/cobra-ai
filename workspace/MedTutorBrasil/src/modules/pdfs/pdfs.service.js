@@ -22,10 +22,15 @@ function maxFileBytes() {
   return Number.isSafeInteger(value) && value > 0 ? value : 100 * MIB;
 }
 
-// Guardar na nuvem só funciona com o Storage do Firebase ativo (plano Blaze).
-// Até o Fernando decidir o plano, fica desligado e todos só abrem do aparelho.
+// Fase de testes (Fernando, 2026-12-06): Meus PDFs é só do admin. O Premium
+// já existe no painel, mas só passa a guardar com PDF_PREMIUM_ENABLED=true
+// (quando houver lançamento/pagamento). PDF_STORAGE_ENABLED=false desliga tudo.
 function storageEnabled() {
-  return String(process.env.PDF_STORAGE_ENABLED || '').trim().toLowerCase() === 'true';
+  return String(process.env.PDF_STORAGE_ENABLED || 'true').trim().toLowerCase() !== 'false';
+}
+
+function premiumEnabled() {
+  return String(process.env.PDF_PREMIUM_ENABLED || '').trim().toLowerCase() === 'true';
 }
 
 function storageBucketName() {
@@ -35,6 +40,10 @@ function storageBucketName() {
 // Admin sempre pode; Premium precisa estar ativo e sem validade vencida.
 function canStore({ role, premium } = {}, now = Date.now()) {
   if (role === 'admin') return true;
+  return premiumEnabled() && isPremiumActive(premium, now);
+}
+
+function isPremiumActive(premium, now = Date.now()) {
   if (!premium || premium.active !== true) return false;
   const expires = premium.expiresAtMs == null ? null : Number(premium.expiresAtMs);
   return expires == null || !Number.isFinite(expires) || expires > now;
@@ -67,7 +76,7 @@ function cleanSubject(raw) {
 
 // Decide se um envio cabe antes de gastar banda.
 function checkUpload({ allowed, declaredBytes, usedBytes }) {
-  if (!allowed) return { ok: false, status: 403, code: 'premium_required', error: 'Guardar PDFs no app é do Premium. Você ainda pode abrir e ler o PDF do aparelho.' };
+  if (!allowed) return { ok: false, status: 403, code: 'premium_required', error: 'Guardar PDFs no app está liberado só para o admin por enquanto.' };
   const size = Number(declaredBytes);
   if (!Number.isSafeInteger(size) || size <= 0) return { ok: false, status: 411, code: 'length_required', error: 'Não foi possível saber o tamanho do arquivo.' };
   if (size > maxFileBytes()) return { ok: false, status: 413, code: 'file_too_large', error: `O PDF passa de ${Math.round(maxFileBytes() / MIB)} MB.` };
@@ -92,4 +101,4 @@ function serializePdf(id, data = {}) {
   };
 }
 
-module.exports = { GIB, MIB, storageEnabled, quotaBytes, maxFileBytes, storageBucketName, canStore, newPdfId, isValidPdfId, storagePath, cleanPdfName, cleanSubject, checkUpload, serializePdf };
+module.exports = { GIB, MIB, storageEnabled, premiumEnabled, isPremiumActive, quotaBytes, maxFileBytes, storageBucketName, canStore, newPdfId, isValidPdfId, storagePath, cleanPdfName, cleanSubject, checkUpload, serializePdf };

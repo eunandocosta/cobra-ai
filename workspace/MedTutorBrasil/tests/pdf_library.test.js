@@ -8,6 +8,11 @@ const { PassThrough, Readable, Writable } = require('node:stream');
 const service = require('../src/modules/pdfs/pdfs.service');
 
 // ---------- regras puras ----------
+// Fase de testes: só o admin guarda; o Premium só vale com PDF_PREMIUM_ENABLED.
+delete process.env.PDF_PREMIUM_ENABLED;
+assert.equal(service.canStore({ role: 'user', premium: { active: true } }), false, 'Premium ainda não guarda na fase de testes');
+assert.equal(service.storageEnabled(), true, 'guardar ligado por padrão (para o admin)');
+process.env.PDF_PREMIUM_ENABLED = 'true';
 assert.equal(service.canStore({ role: 'admin' }), true, 'admin sempre guarda');
 assert.equal(service.canStore({ role: 'user' }), false, 'freemium não guarda');
 assert.equal(service.canStore({ role: 'partner' }), false, 'parceiro sem Premium não guarda');
@@ -92,8 +97,8 @@ function uploadReq(token, buffer, name = 'Aula%201.pdf') {
 const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
 
 (async () => {
-  // Guardar desligado (padrão até decidir o plano do Firebase): nem admin guarda.
-  delete process.env.PDF_STORAGE_ENABLED;
+  // Chave de emergência: PDF_STORAGE_ENABLED=false desliga até para o admin.
+  process.env.PDF_STORAGE_ENABLED = 'false';
   store.set('users/admin', { role: 'admin' });
   let off = fakeRes();
   await controller.list({ headers: { authorization: 'Bearer tok-admin' } }, off);
@@ -103,7 +108,7 @@ const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
   await controller.upload(uploadReq('tok-admin', pdfBytes), off);
   assert.equal(off.body.code, 'storage_disabled');
   assert.equal(objects.size, 0, 'com o Storage desligado nada vai para o bucket');
-  process.env.PDF_STORAGE_ENABLED = 'true';
+  delete process.env.PDF_STORAGE_ENABLED;
 
   store.set('users/free', { role: 'user' });
   store.set('users/premium', { role: 'user' });
@@ -186,12 +191,20 @@ const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
   const announcements = fs.readFileSync(path.join(web, 'announcements.js'), 'utf8');
   const routes = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
   assert.match(index, /onclick="openMyPdfs\(\)"/, 'menu do perfil abre Meus PDFs');
-  assert.match(app, /function openMyPdfs\(\)/);
-  assert.match(app, /\/pdf-library\.js\?v=\$\{MEDTUTOR_PDF_LIBRARY_VERSION\}/, 'leitor carregado só sob demanda');
+  assert(/function openMyPdfs\(/.test(app));
+  assert(/\/pdf-library\.js\?v=\$\{MEDTUTOR_PDF_LIBRARY_VERSION\}/.test(app), 'leitor carregado só sob demanda');
   assert.doesNotMatch(index, /<script[^>]+pdf-library\.js/, 'leitor fora do carregamento inicial');
   for (const icon of lib.match(/icon\('([a-z_]+)'\)/g).map(m => m.slice(6, -2))) {
     assert(new RegExp(`icon_names=[^"]*\\b${icon}\\b`).test(index), `ícone ${icon} no subconjunto da fonte`);
   }
+  assert.match(index, /id="tab-pdfs"/, 'tela própria do repositório de PDFs');
+  assert.match(index, /id="navLinkPdfs" hidden/, 'item do menu começa escondido (só admin)');
+  assert.match(index, /id="btnSaveReportPdf"[^>]*onclick="saveActiveReportToMyPdfs\(\)"/, 'botão no relatório');
+  assert(/if \(tabId === 'pdfs' && !isMyPdfsAllowed\(\)\) tabId = 'home'/.test(app), 'quem não é admin não entra na tela');
+  assert(/function closeModals\(\) \{\s*\n\s*if \(guardUnsavedReportClose\(\)\) return;/.test(app), 'aviso ao fechar o relatório sem salvar');
+  assert(/Fechar sem salvar/.test(app));
+  assert.match(lib, /saveReportAsPdf/);
+  assert.doesNotMatch(lib, /text: 'Guardar PDF'/, 'PDF entra pelo relatório, não por envio do aparelho');
   assert.match(lib, /MAX_RENDERED_PAGES = 6/, 'limite de páginas desenhadas para o Safari');
   assert.match(lib, /Este PDF não fica guardado/, 'aviso para quem não é Premium');
   assert.match(announcements, /\/premium`/, 'admin liga o Premium no painel');
