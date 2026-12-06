@@ -48,6 +48,9 @@ assert(/\.study-group-skeleton/.test(css) && /is-study-group-loading #quizDeck/.
 const bucketToggle = extract('toggleStudyGroupBucket');
 assert(/requestAnimationFrame/.test(bucketToggle) && /study-group-skeleton/.test(bucketToggle) && !/renderSlideSelectors\(\)/.test(bucketToggle), 'troca de matéria com carregamento e sem redesenhar seletores');
 assert(/data-bucket="\$\{escapeHtml\(key\)\}"/.test(app));
+// Faixa do grupo enxuta: chips numa linha + menu com todas as matérias.
+assert(/study-group-chip-strip/.test(app) && /study-group-menu/.test(app) && /toggleStudyGroupFilterList\(event\)/.test(app), 'mescla chips + menu');
+assert(!/questão\(ões\) marcada\(s\)` : ''\]\.filter\(Boolean\)\.join\(' \+ '\);\n        html = `<span class="study-group-active">/.test(app), 'contagem só uma vez');
 // Apelidos de disciplina com cache: mesmo resultado, uma regex por nome.
 const alias = new Function('normalizeStudyComparisonText', `${extract('getCurriculumSubjectAliases')}\n${extract('isSameCurriculumSubject')}\nreturn { get: getCurriculumSubjectAliases, same: isSameCurriculumSubject };`)(v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim());
 const name = 'M009 Mecanismos de Agressão e Defesa (Imunologia)';
