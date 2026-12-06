@@ -19822,14 +19822,15 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             chip.insertAdjacentHTML('afterbegin', '<span class="study-group-spinner" aria-hidden="true"></span>');
           }
         });
-        if (!row.parentElement.querySelector('.study-group-loading')) {
-          row.insertAdjacentHTML('afterend', `<div class="study-group-loading" role="status" aria-live="polite">
-            <div class="study-group-progress"><b></b></div>
-            <span class="mt-tag-bar-label">Separando as questões…</span>
-            <div class="study-group-skeleton" aria-hidden="true"><i style="width:35%"></i><i style="width:95%"></i><i style="width:78%"></i><i class="is-option"></i><i class="is-option"></i><i class="is-option"></i></div>
-          </div>`);
-        }
       });
+      // A barra do grupo fica igual; só a questão vira esqueleto no lugar dela.
+      document.querySelectorAll('.study-group-active').forEach(active => {
+        if (active.querySelector('.study-group-loading')) return;
+        // A contagem dá lugar ao aviso, para os chips não andarem.
+        active.querySelectorAll(':scope > span:not(.mt-tag-pill)').forEach(count => { count.hidden = true; });
+        active.insertAdjacentHTML('beforeend', '<span class="study-group-loading" role="status" aria-live="polite"><span class="study-group-spinner" aria-hidden="true"></span>Separando…</span>');
+      });
+      showStudyDeckSkeleton();
       const run = () => {
         try {
           if (!studyMaterialGroup) return;
@@ -19899,7 +19900,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!silent) {
         const total = getFilteredQuestions().length;
         showToast(total
-          ? `🏷 Estudando "${label}": ${materials.length} aula(s), ${total} questão(ões) e cartão(ões).`
+          ? `🏷 Estudando "${label}": ${[materials.length ? studyGroupPlural(materials.length, 'aula', 'aulas') : '', studyGroupPlural(total, 'questão ou cartão', 'questões e cartões')].filter(Boolean).join(', ')}.`
           : `🏷 "${label}" ainda não tem questões. Gere estudo nas aulas do grupo.`);
       }
       return true;
@@ -19918,36 +19919,67 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     // Abrir uma tag junta questões de várias disciplinas e redesenha quiz e
-    // flashcard. Mostra o carregamento (botão girando, barra e questão em
-    // esqueleto) antes de começar, para a tela não parecer travada.
+    // flashcard. Enquanto junta, a tela já fica com o desenho da tela pronta:
+    // a barra do grupo (tag, contagem, faixa das matérias) e um esqueleto no
+    // lugar da questão, para nada pular de lugar quando os dados chegam.
     var studyGroupLoading = false;
+    function studyGroupPlural(count, one, many) {
+      return `${count} ${count === 1 ? one : many}`;
+    }
+
+    // Esqueleto com o formato da questão (navegação + cartão com enunciado à
+    // esquerda e alternativas à direita) ou do flashcard.
+    function showStudyDeckSkeleton() {
+      const line = width => `<i style="width:${width}%"></i>`;
+      const quiz = `<div class="study-deck-skeleton" aria-hidden="true">
+          <div class="study-deck-skeleton-nav"><i></i><span><i></i><i></i></span><i></i></div>
+          <div class="study-deck-skeleton-card">
+            <div class="study-deck-skeleton-meta"><i></i><i></i><i></i></div>
+            <div class="study-deck-skeleton-body">
+              <div class="study-deck-skeleton-stem">${line(96)}${line(92)}${line(88)}${line(60)}</div>
+              <div class="study-deck-skeleton-options"><i></i><i></i><i></i><i></i></div>
+            </div>
+          </div>
+        </div>`;
+      const flash = `<div class="study-deck-skeleton is-flashcard" aria-hidden="true">
+          <div class="study-deck-skeleton-card">
+            <div class="study-deck-skeleton-meta"><i></i><i></i></div>
+            <div class="study-deck-skeleton-stem">${line(90)}${line(82)}${line(55)}</div>
+          </div>
+        </div>`;
+      const quizDeck = document.getElementById('quizDeck');
+      if (quizDeck && !quizDeck.previousElementSibling?.classList.contains('study-deck-skeleton')) quizDeck.insertAdjacentHTML('beforebegin', quiz);
+      const flashBox = document.getElementById('flashcardBox');
+      if (flashBox && !flashBox.previousElementSibling?.classList.contains('study-deck-skeleton')) flashBox.insertAdjacentHTML('beforebegin', flash);
+    }
+
     function showStudyGroupLoading(tagId) {
       const tag = MaterialTagStore.state.catalog[tagId];
       if (!tag) return;
       const materials = Object.values(MaterialTagStore.state.assign || {}).filter(list => list.includes(tagId)).length;
       const questions = Object.values(MaterialTagStore.state.qassign || {}).filter(list => list.includes(tagId)).length;
-      const scope = [materials ? `${materials} matéria(s)` : '', questions ? `${questions} questão(ões) marcada(s)` : ''].filter(Boolean).join(' e ');
+      const scope = [materials ? studyGroupPlural(materials, 'aula', 'aulas') : '', questions ? studyGroupPlural(questions, 'questão marcada', 'questões marcadas') : ''].filter(Boolean).join(' e ');
+      const hex = window.MaterialTags?.colorHex ? window.MaterialTags.colorHex(tag.color) : '';
       document.body.classList.add('is-study-group-loading');
-      document.querySelectorAll('.study-group-bar').forEach(bar => {
-        bar.querySelectorAll('.mt-tag-chip').forEach(chip => { chip.disabled = true; });
-        const chip = bar.querySelector(`.mt-tag-chip[data-tag-id="${tagId}"]`);
-        if (chip) {
-          chip.classList.add('is-loading');
-          chip.innerHTML = `<span class="study-group-spinner" aria-hidden="true"></span>${escapeHtml(tag.name)} · carregando`;
-        }
-        if (!bar.querySelector('.study-group-loading')) {
-          bar.insertAdjacentHTML('beforeend', `<div class="study-group-loading" role="status" aria-live="polite">
-            <div class="study-group-progress"><b></b></div>
-            <span class="mt-tag-bar-label">Juntando as questões${scope ? ` de ${scope}` : ''}…</span>
-            <div class="study-group-skeleton" aria-hidden="true"><i style="width:35%"></i><i style="width:95%"></i><i style="width:78%"></i><i class="is-option"></i><i class="is-option"></i><i class="is-option"></i></div>
-          </div>`);
-        }
+      // Mesmo desenho da barra do grupo pronta; as matérias aparecem como
+      // chips vazios até a lista ficar pronta.
+      const html = `<span class="study-group-active"><span class="mt-tag-pill" style="--tag:${escapeHtml(hex)}">${escapeHtml(tag.name)}</span><span class="study-group-loading" role="status" aria-live="polite"><span class="study-group-spinner" aria-hidden="true"></span>Juntando ${scope || 'as questões'}…</span></span>
+        <div class="study-group-filter study-group-skeleton" aria-hidden="true"><i style="width:56px"></i><i></i><i></i><i></i><i style="width:150px"></i></div>
+        <span class="study-group-skeleton" aria-hidden="true"><i style="width:104px"></i></span>`;
+      document.querySelectorAll('.unified-study-control-card').forEach(card => {
+        const bar = card.querySelector('.study-group-bar');
+        if (!bar) return;
+        card.classList.add('has-study-group');
+        bar.classList.add('is-active');
+        bar.hidden = false;
+        bar.innerHTML = html;
       });
+      showStudyDeckSkeleton();
     }
 
     function hideStudyGroupLoading() {
       document.body.classList.remove('is-study-group-loading');
-      document.querySelectorAll('.study-group-loading').forEach(el => el.remove());
+      document.querySelectorAll('.study-group-loading, .study-deck-skeleton').forEach(el => el.remove());
     }
 
     function toggleStudyTagGroup(tagId) {
