@@ -12353,6 +12353,32 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       return null;
     }
 
+    // Geração em segundo plano (ENARE avançado no modo flex pode levar minutos):
+    // consulta o servidor a cada 8 s e devolve algo com a forma de uma resposta HTTP.
+    async function waitForQuizGenerationJob(startResponse, { intervalMs = 8000, maxWaitMs = 15 * 60 * 1000 } = {}) {
+      const { jobId } = await startResponse.json().catch(() => ({}));
+      const asResponse = (status, body, headers = {}) => ({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: { get: name => headers[name] ?? headers[String(name).toLowerCase()] ?? null },
+        json: async () => body
+      });
+      if (!jobId) return asResponse(502, { code: 'QUIZ-JOB-MISSING', details: 'O servidor não devolveu a tarefa de geração.' });
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < maxWaitMs) {
+        await new Promise(resolve => setTimeout(resolve, intervalMs));
+        try {
+          const poll = await fetch(`/api/quizzes/gerar/tarefa/${encodeURIComponent(jobId)}`, { cache: 'no-store' });
+          const payload = await poll.json().catch(() => ({}));
+          if (poll.status === 404) return asResponse(404, payload);
+          if (poll.ok && payload.state === 'done') return asResponse(Number(payload.status) || 500, payload.body, payload.headers || {});
+        } catch (error) {
+          console.warn('[Questões] Falha ao consultar a geração em segundo plano; tentando de novo.', error);
+        }
+      }
+      return asResponse(504, { code: 'QUIZ-JOB-TIMEOUT', details: 'A geração das questões avançadas demorou demais.' });
+    }
+
     async function generateQuestionsViaBackend(materialText, metadata, config = {}, count = 1) {
       window.__MEDTUTOR_QUIZ_LAST_ERROR__ = null;
       const acceptedStudyItems = config.acceptedStudyItems || [];
@@ -12412,14 +12438,17 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
             sectionOffset: Number.isSafeInteger(Number(config.sectionOffset)) && Number(config.sectionOffset) >= 0 ? Number(config.sectionOffset) : 0,
             targetConcept: config.targetConcept || '',
             focusExcerpt: config.focusExcerpt || '',
-            customInstructions: config.customInstructions || ''
+            customInstructions: config.customInstructions || '',
+            skipAdvanced: config.skipAdvanced === true,
+            asyncJob: config.asyncJob === true
           })
         });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || !Array.isArray(data)) {
+        const finalResponse = response.status === 202 ? await waitForQuizGenerationJob(response) : response;
+        const data = await finalResponse.json().catch(() => ({}));
+        if (!finalResponse.ok || !Array.isArray(data)) {
           const failure = {
-            code: data?.code || (response.status === 422 ? 'QUIZ-BACKEND-VALIDATION-FAILED' : 'QUIZ-BACKEND-REQUEST-FAILED'),
-            status: response.status,
+            code: data?.code || (finalResponse.status === 422 ? 'QUIZ-BACKEND-VALIDATION-FAILED' : 'QUIZ-BACKEND-REQUEST-FAILED'),
+            status: finalResponse.status,
             details: data?.details || data?.error || 'Resposta inválida',
             retryable: data?.retryable !== false,
             diagnostics: data?.diagnostics || null
@@ -12430,10 +12459,10 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
           logQuizCandidateAudit(failure.diagnostics?.candidates);
           return null;
         }
-        const premiumRemaining = response.headers.get('X-Premium-Quota-Remaining');
+        const premiumRemaining = finalResponse.headers.get('X-Premium-Quota-Remaining');
         if (premiumRemaining === '0' && !window.__MEDTUTOR_PREMIUM_QUOTA_NOTICE__ && typeof showToast === 'function') {
           window.__MEDTUTOR_PREMIUM_QUOTA_NOTICE__ = true;
-          showToast(`Cota semanal de ${response.headers.get('X-Premium-Quota-Limit') || ''} questões avançadas ENARE/ENAMED no modelo avançado atingida. As próximas usam o modelo padrão.`);
+          showToast(`Cota semanal de ${finalResponse.headers.get('X-Premium-Quota-Limit') || ''} questões avançadas ENARE/ENAMED no modelo avançado atingida. As próximas usam o modelo padrão.`);
         }
         const generationDiagnostics = data[0]?.__quizGenerationDiagnostics || null;
         lastQuizCandidateAudit = Array.isArray(generationDiagnostics?.candidates) ? generationDiagnostics.candidates : [];
@@ -12542,7 +12571,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         if (!items.length) {
           window.__MEDTUTOR_QUIZ_LAST_ERROR__ = {
             code: 'QUIZ-CLIENT-ALL-ITEMS-REJECTED',
-            status: response.status,
+            status: finalResponse.status,
             received: data.length,
             rejectionCounts
           };
@@ -13355,9 +13384,39 @@ ${cleanText}
           : 'Lendo o material e preparando questões por seções…'
       });
 
+      // ENARE/ENAMED equilibrado: as questões avançadas (Gemini 4 Hydrogen) do deck
+      // inteiro saem num pedido à parte, até 5 por chamada, em segundo plano.
+      // Uma chamada para 5 custa quase o mesmo que para 1 e varia mais os casos;
+      // antes o servidor chamava o Hydrogen para 1 questão a cada lote de 10.
+      const groupedAdvanced = ['enare', 'enamed'].includes(config.examStyle)
+        && (config.difficulty || 'balanced') === 'balanced'
+        && total >= 5;
+      const advancedTotal = groupedAdvanced ? Math.max(1, Math.round(total * 0.1)) : 0;
+      const baseTotal = total - advancedTotal;
+      const advancedPromise = groupedAdvanced ? (async () => {
+        const advancedItems = [];
+        for (let offset = 0; offset < advancedTotal; offset += 5) {
+          const amount = Math.min(5, advancedTotal - offset);
+          const generated = await generateQuestionsWithGemini(materialText, metadata, {
+            ...config,
+            difficulty: 'avancado',
+            asyncJob: true,
+            sectionOffset: normalizeStudyQuestionCount(config.sectionOffset, 0) + baseTotal + offset,
+            sourceQuestions: authoredSourceQuestions.slice(0, 12),
+            disciplineQuestionBank,
+            acceptedStudyItems: [...existingItems, ...advancedItems]
+          }, amount).catch(error => {
+            console.warn('[Questões] Falha nas questões avançadas do deck:', error);
+            return null;
+          });
+          if (Array.isArray(generated)) advancedItems.push(...generated);
+        }
+        return advancedItems;
+      })() : null;
+
       try {
-        while (accepted.length < total) {
-          const needed = Math.min(batchSize, total - accepted.length);
+        while (accepted.length < baseTotal) {
+          const needed = Math.min(batchSize, baseTotal - accepted.length);
           setStudyGenerationProgress({
             current: accepted.length + 1,
             total,
@@ -13365,6 +13424,7 @@ ${cleanText}
           });
           const generated = await generateQuestionsWithGemini(materialText, metadata, {
             ...config,
+            skipAdvanced: groupedAdvanced,
             sectionOffset: normalizeStudyQuestionCount(config.sectionOffset, 0) + accepted.length,
             sourceQuestions: ['curated', 'science_based'].includes(config.generationMode)
               ? authoredSourceQuestions.filter(sourceQuestion => ![...existingItems, ...accepted].some(existing =>
@@ -13397,7 +13457,7 @@ ${cleanText}
           }
           consecutiveEmptyBatches = 0;
           for (const item of unique) {
-            if (accepted.length >= total) break;
+            if (accepted.length >= baseTotal) break;
             const acceptedItem = applyMaterialBasedStudyItem(item, item.difficultyLevel || config.difficulty);
             accepted.push(acceptedItem);
             setStudyGenerationProgress({
@@ -13405,6 +13465,20 @@ ${cleanText}
               total,
               detail: `Questão ${accepted.length} de ${total} validada (${acceptedItem.difficultyLevel}).`
             });
+          }
+        }
+
+        if (advancedPromise) {
+          setStudyGenerationProgress({
+            current: accepted.length,
+            total,
+            detail: 'Terminando os casos clínicos avançados (podem levar alguns minutos)…'
+          });
+          const advancedItems = await advancedPromise;
+          const uniqueAdvanced = filterUniqueStudyItems(advancedItems, [...existingItems, ...accepted]);
+          for (const item of uniqueAdvanced) {
+            if (accepted.length >= total) break;
+            accepted.push(applyMaterialBasedStudyItem(item, item.difficultyLevel || 'avancado'));
           }
         }
 
