@@ -20545,21 +20545,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
     }
 
+    // Tema da leitura do Tratado: o modo leitura (reader-mode.js) cuida das cores.
     function toggleReaderTheme() {
-      const content = document.getElementById('readerModalContent');
-      const btn = document.getElementById('btnToggleReaderTheme');
-      if (!content) return;
-      if (content.classList.contains('academic-theme-dark')) {
-        content.classList.remove('academic-theme-dark');
-        content.style.background = '#ffffff';
-        content.style.color = '#111827';
-        if (btn) btn.textContent = '📄 Papel A4';
-      } else {
-        content.classList.add('academic-theme-dark');
-        content.style.background = 'var(--bg-surface)';
-        content.style.color = 'var(--text-primary)';
-        if (btn) btn.textContent = '🌙 Escuro';
-      }
+      if (window.MedTutorReader) window.MedTutorReader.toggleTheme();
     }
 
     function selectTdahQuizOption(el, isCorrect, explanation) {
@@ -41826,11 +41814,8 @@ ${textSample}
     }
 
     function changeReaderFontSize(delta) {
-      currentReaderFontSize = Math.min(24, Math.max(11, currentReaderFontSize + delta));
-      const content = document.getElementById('readerModalContent');
-      if (content) {
-        content.style.fontSize = currentReaderFontSize + 'px';
-      }
+      // O tamanho do texto do Tratado fica no modo leitura (reader-mode.js).
+      if (window.MedTutorReader) window.MedTutorReader.changeFont(delta);
     }
 
     function copyReaderModalText() {
