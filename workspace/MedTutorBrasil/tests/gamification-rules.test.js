@@ -165,6 +165,8 @@ function run() {
   assert.strictEqual(streakInfo.week.map(day => day.status[0]).join(''), 'mdddddt');
   streakInfo = streakOf(['2026-12-01', '2026-12-02', '2026-12-04', '2026-12-05', '2026-12-06'], '2026-12-06');
   assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays], [5, ['2026-12-03']], 'um dia perdido na semana é protegido');
+  assert.deepStrictEqual([streakInfo.protectorsLeft, streakInfo.protectorAvailable], [0, false], 'congelamento da semana já usado');
+  assert.strictEqual(streakOf(['2026-12-01', '2026-12-02'], '2026-12-03').protectorsLeft, 1, 'semana sem falta mantém 1 congelamento');
   streakInfo = streakOf(['2026-12-01', '2026-12-04', '2026-12-05'], '2026-12-06');
   assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays, streakInfo.total], [2, [], 3], 'dois dias perdidos na mesma semana quebram; o total continua');
   streakInfo = streakOf(['2026-11-27', '2026-11-28', '2026-11-30', '2026-12-01'], '2026-12-01');
@@ -194,3 +196,22 @@ function run() {
 }
 
 run();
+
+// Medalha por questão: bronze no 1º acerto, prata +1 dia, ouro +7 dias; erro não tira.
+{
+  const R = require('../web/gamification-rules.js');
+  let m = R.nextQuestionMedal(null, '2026-12-01', false);
+  assert.strictEqual(m, null);
+  m = R.nextQuestionMedal(m, '2026-12-01', true); assert.deepStrictEqual(m, { lv: 1, at: '2026-12-01' });
+  m = R.nextQuestionMedal(m, '2026-12-01', true); assert.strictEqual(m.lv, 1, 'mesmo dia não vira prata');
+  m = R.nextQuestionMedal(m, '2026-12-02', false); assert.strictEqual(m.lv, 1, 'erro não tira medalha');
+  m = R.nextQuestionMedal(m, '2026-12-02', true); assert.deepStrictEqual(m, { lv: 2, at: '2026-12-02' });
+  m = R.nextQuestionMedal(m, '2026-12-08', true); assert.strictEqual(m.lv, 2, '6 dias ainda não é ouro');
+  m = R.nextQuestionMedal(m, '2026-12-09', true); assert.deepStrictEqual(m, { lv: 3, at: '2026-12-09' });
+  assert.strictEqual(R.nextQuestionMedal(m, '2027-01-01', true).lv, 3);
+  assert.strictEqual(R.medalFromHistory([{ d: '2026-11-01', ok: true }, { d: '2026-11-02', ok: true }]).lv, 2);
+  assert.strictEqual(R.conceptTrophyLevel([3, 2, 1]), 1);
+  assert.strictEqual(R.conceptTrophyLevel([3, 0]), 0);
+  assert.strictEqual(R.conceptTrophyLevel([]), 0);
+  console.log('✅ Medalhas por questão e troféu do conceito validados.');
+}

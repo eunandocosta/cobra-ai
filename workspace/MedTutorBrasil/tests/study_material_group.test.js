@@ -60,7 +60,8 @@ const progressSrc = extract('setStudyGenerationProgress');
 const calls = [];
 const doc = { getElementById: () => null, createElement: () => ({ style: {}, set innerHTML(v) {} }), body: { appendChild() {} } };
 const run = new Function('document', 'window', 'showToast', 'calls', `var studyProcessingTimer = null, studyProcessingStartedAt = 0; var studyGenerationBatch = null;
-  ${progressSrc.replace("let overlay = document.getElementById('studyGenerationOverlay');", "calls.push(state); let overlay = document.getElementById('studyGenerationOverlay');")}
+  var mtProgressHidden = false; function mtProgressEnsure() {} function mtProgressSetHidden() {} function mtProgressRemove() {} function mtWaitFormatSeconds() { return '0 s'; }
+  ${progressSrc.replace("if (state.done) {\n        mtProgressRemove();", "calls.push(state); if (state.done) {\n        mtProgressRemove();")}
   studyGenerationBatch = { current: 2, total: 15, name: 'Aula HIV', next: 'Aula 3', stopRequested: false };
   setStudyGenerationProgress({ done: true });
   setStudyGenerationProgress({ title: 'Gerando questão 1 de 5', current: 1, total: 5 });

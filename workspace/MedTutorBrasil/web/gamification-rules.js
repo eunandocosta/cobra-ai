@@ -132,8 +132,9 @@
             : day > today ? 'future' : 'missed';
       return { day, status };
     });
-    const protectorUsedThisWeek = protectedDays.some(day => weekStart(day) === start);
-    return { streak, todayDone, total: sorted.length, protectedDays, week, protectorAvailable: !protectorUsedThisWeek };
+    const protectorsUsedThisWeek = protectedDays.filter(day => weekStart(day) === start).length;
+    const protectorsLeft = Math.max(0, protectorsPerWeek - protectorsUsedThisWeek);
+    return { streak, todayDone, total: sorted.length, protectedDays, week, protectorAvailable: protectorsLeft > 0, protectorsLeft };
   }
 
 
@@ -198,6 +199,91 @@
     state.studySessionProgress[id] = { seconds: targetSeconds, updatedAt: Number(now) || Date.now() };
     state.studySessionProgress = normalizeStudySessionProgress(state.studySessionProgress);
     return { state, duplicate: false, deltaSeconds };
+  }
+
+  // Medalha por questão (retenção, não volume): bronze no 1º acerto, prata ao
+  // acertar de novo 1 dia depois do bronze, ouro 7 dias depois da prata.
+  // Errar nunca tira medalha. Nível: 0 nada, 1 bronze, 2 prata, 3 ouro.
+  // Tela de nível especial (pedido do Fernando, 2026-12-06): coroa de louros
+  // a cada 10 níveis e estrela dourada a cada 5. O resto usa a tela padrão.
+  function levelUpTier(level) {
+    const n = Math.floor(Number(level) || 0);
+    if (n >= 10 && n % 10 === 0) return 'laurel';
+    if (n >= 5 && n % 5 === 0) return 'gold';
+    return 'normal';
+  }
+
+  const MEDAL_NAMES = ['', 'Bronze', 'Prata', 'Ouro'];
+  const MEDAL_WAIT_DAYS = { 1: 1, 2: 7 };
+  function dayKeyToUtc(day) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ''));
+    return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : NaN;
+  }
+  function daysBetweenKeys(from, to) {
+    const a = dayKeyToUtc(from), b = dayKeyToUtc(to);
+    return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 86400000) : 0;
+  }
+  function normalizeMedal(medal) {
+    const lv = Math.max(0, Math.min(3, Math.floor(Number(medal?.lv) || 0)));
+    return lv && medal?.at ? { lv, at: String(medal.at) } : null;
+  }
+  function nextQuestionMedal(previous, dayKey, correct) {
+    const prev = normalizeMedal(previous);
+    if (!correct) return prev;
+    if (!prev) return { lv: 1, at: String(dayKey) };
+    const wait = MEDAL_WAIT_DAYS[prev.lv];
+    if (wait && daysBetweenKeys(prev.at, dayKey) >= wait) return { lv: prev.lv + 1, at: String(dayKey) };
+    return prev;
+  }
+  function medalFromHistory(history) {
+    return (Array.isArray(history) ? history : []).reduce((medal, entry) => (entry?.d ? nextQuestionMedal(medal, entry.d, Boolean(entry.ok)) : medal), null);
+  }
+  // Troféu do conceito: o nível que todas as questões dele já alcançaram.
+  function conceptTrophyLevel(levels) {
+    const list = (Array.isArray(levels) ? levels : []).map(value => Math.max(0, Math.floor(Number(value) || 0)));
+    return list.length ? Math.min(...list) : 0;
+  }
+
+  // Junta dois retratos do mesmo progresso (2026-12-06). O XP na nuvem só
+  // cresce, então um aparelho com mais XP do que ela guarda ganhos que nunca
+  // chegaram lá: fica sempre o maior valor, nunca o do aparelho atrasado.
+  // Usa máximo (e não soma) para ser idempotente: rodar de novo não duplica.
+  function mergeStates(base, other) {
+    const a = normalizeState(base);
+    const b = normalizeState(other);
+    const newer = (Number(b.lastActivityAt) || 0) > (Number(a.lastActivityAt) || 0) ? b : a;
+    const sessions = { ...a.studySessionProgress };
+    Object.entries(b.studySessionProgress).forEach(([id, entry]) => {
+      const current = sessions[id];
+      if (!current || entry.seconds > current.seconds) sessions[id] = entry;
+    });
+    const eventIds = [...new Set([...a.recentEventIds, ...b.recentEventIds])].slice(-MAX_RECENT_EVENTS);
+    return normalizeState({
+      ...a,
+      combo: newer.combo,
+      lastActivityAt: newer.lastActivityAt,
+      lastActivityDay: newer.lastActivityDay,
+      comboBonusDay: newer.comboBonusDay,
+      comboBonusAwardedToday: newer.comboBonusAwardedToday,
+      quizQuestionsDay: newer.quizQuestionsDay,
+      quizQuestionsAnsweredToday: newer.quizQuestionsAnsweredToday,
+      dailyDecks: { ...a.dailyDecks, ...b.dailyDecks },
+      totalXp: Math.max(a.totalXp, b.totalXp),
+      totalStudySeconds: Math.max(a.totalStudySeconds, b.totalStudySeconds),
+      studySessionProgress: sessions,
+      recentEventIds: eventIds,
+      goalDays: [...a.goalDays, ...b.goalDays]
+    });
+  }
+
+  // O aparelho tem algo que a nuvem não tem? (XP, tempo ou dia de meta)
+  function hasProgressBeyond(local, remote) {
+    const l = normalizeState(local);
+    const r = normalizeState(remote);
+    const remoteDays = new Set(r.goalDays);
+    return l.totalXp > r.totalXp
+      || l.totalStudySeconds > r.totalStudySeconds
+      || l.goalDays.some(day => !remoteDays.has(day));
   }
 
   function xpRequiredForNextLevel(level) {
@@ -337,11 +423,18 @@
     countWords,
     computeGoalStreak,
     normalizeGoalDays,
+    MEDAL_NAMES,
+    nextQuestionMedal,
+    medalFromHistory,
+    conceptTrophyLevel,
+    levelUpTier,
     xpRequiredForNextLevel,
     baseXp,
     getDailyQuizXpMultiplier,
     createInitialState,
     normalizeState,
+    mergeStates,
+    hasProgressBeyond,
     applyStudyTimeProgress,
     getLevel,
     applyEvent
