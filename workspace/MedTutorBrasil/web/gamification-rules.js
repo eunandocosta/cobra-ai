@@ -132,8 +132,9 @@
             : day > today ? 'future' : 'missed';
       return { day, status };
     });
-    const protectorUsedThisWeek = protectedDays.some(day => weekStart(day) === start);
-    return { streak, todayDone, total: sorted.length, protectedDays, week, protectorAvailable: !protectorUsedThisWeek };
+    const protectorsUsedThisWeek = protectedDays.filter(day => weekStart(day) === start).length;
+    const protectorsLeft = Math.max(0, protectorsPerWeek - protectorsUsedThisWeek);
+    return { streak, todayDone, total: sorted.length, protectedDays, week, protectorAvailable: protectorsLeft > 0, protectorsLeft };
   }
 
 

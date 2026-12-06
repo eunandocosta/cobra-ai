@@ -6261,8 +6261,35 @@
 
     function renderGoalWeekDots(week) {
       const letters = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
-      const names = { done: 'meta batida', protected: 'protegido', today: 'hoje', missed: 'sem meta', future: '' };
-      return week.map((entry, index) => `<span class="home-streak-day is-${entry.status}" title="${entry.day.split('-').reverse().slice(0, 2).join('/')}${names[entry.status] ? ` · ${names[entry.status]}` : ''}">${entry.status === 'protected' ? '<span class="material-symbol-font" aria-hidden="true">shield</span>' : letters[index]}</span>`).join('');
+      const names = { done: 'meta batida', protected: 'congelado', today: 'hoje', missed: 'sem meta', future: '' };
+      return week.map((entry, index) => `<span class="home-streak-day is-${entry.status}" title="${entry.day.split('-').reverse().slice(0, 2).join('/')}${names[entry.status] ? ` · ${names[entry.status]}` : ''}">${entry.status === 'protected' ? '<span class="material-symbol-font" aria-hidden="true">ac_unit</span>' : letters[index]}</span>`).join('');
+    }
+
+    // ---- Carimbo do dia (2026-12-06) ----
+    // A semana em 7 blocos: o de hoje enche conforme as respostas e ganha o
+    // carimbo de fogo ao bater a meta; dia coberto por congelamento vira gelo.
+    const GOAL_WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+    const GOAL_STAMP_SEEN_KEY = 'medtutor_goal_stamp_seen';
+    function goalWeekdayName(dayKey) {
+      return GOAL_WEEKDAYS[new Date(`${dayKey}T12:00:00`).getDay()] || 'dia';
+    }
+
+    function renderGoalStampTiles(week, { done, goal, animateStamp = false } = {}) {
+      const letters = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
+      const icon = name => `<span class="material-symbol-font" aria-hidden="true">${name}</span>`;
+      return week.map((entry, index) => {
+        const date = entry.day.split('-').reverse().slice(0, 2).join('/');
+        if (entry.status === 'today') {
+          const pct = Math.min(100, Math.round(done / Math.max(1, goal) * 100));
+          return `<div class="goal-stamp-tile is-today" title="${date} · hoje: ${done} de ${goal}"><span class="goal-stamp-fill" style="height:${pct}%"></span><span class="goal-stamp-num">${done}/${goal}</span><span class="goal-stamp-label">Hoje</span></div>`;
+        }
+        if (entry.status === 'done' && entry.today) {
+          return `<div class="goal-stamp-tile is-stamp${animateStamp ? ' is-stamping' : ''}" title="${date} · meta batida hoje"><span class="goal-stamp-ok">${icon('check')}</span>${icon('local_fire_department')}<span class="goal-stamp-label">Hoje</span></div>`;
+        }
+        const names = { done: 'meta batida', protected: 'congelado', missed: 'sem meta', future: '' };
+        const glyph = entry.status === 'done' ? icon('local_fire_department') : entry.status === 'protected' ? icon('ac_unit') : '';
+        return `<div class="goal-stamp-tile is-${entry.status}" title="${date}${names[entry.status] ? ` · ${names[entry.status]}` : ''}">${glyph}<span class="goal-stamp-label">${letters[index]}</span></div>`;
+      }).join('');
     }
 
     function renderDailyGoalCard() {
@@ -6270,26 +6297,37 @@
       if (!card) return;
       const { settings, done, goal, reached } = getDailyGoalStatus();
       const info = getGoalStreakInfo();
-      let title;
-      let hint;
-      if (info.streak > 0) {
-        title = `${info.streak} ${info.streak === 1 ? 'dia seguido' : 'dias seguidos'}`;
-        hint = info.todayDone ? 'Meta de hoje feita.' : `Bata a meta hoje para ir a ${info.streak + 1}.`;
-        if (!info.todayDone && info.protectorAvailable) hint += ' 1 protetor nesta semana.';
-      } else if (info.total > 0) {
-        // Quebrou: mostra o que já foi feito, nunca "você perdeu".
-        title = `${info.total} ${info.total === 1 ? 'dia' : 'dias'} de meta no total`;
-        hint = 'Bata a meta hoje para acender uma nova sequência.';
-      } else {
-        title = 'Sua sequência começa hoje';
-        hint = `Bata a meta de ${goal} para acender o fogo.`;
+      const todayKey = localDayKey(new Date());
+      const weekday = goalWeekdayName(todayKey);
+      const tomorrow = goalWeekdayName(localDayKey(new Date(Date.now() + 86400000)));
+      const stamped = info.todayDone || reached;
+      const week = info.week.map(entry => entry.day === todayKey ? { ...entry, status: stamped ? 'done' : 'today', today: true } : entry);
+      let animateStamp = false;
+      if (stamped) {
+        try {
+          animateStamp = localStorage.getItem(GOAL_STAMP_SEEN_KEY) !== todayKey;
+          if (animateStamp) localStorage.setItem(GOAL_STAMP_SEEN_KEY, todayKey);
+        } catch (error) { animateStamp = false; }
       }
-      if (settings.reminderEnabled) hint += ` Lembrete às ${settings.reminderTime}.`;
-      card.classList.toggle('is-reached', reached);
-      card.innerHTML = `${renderComboFlameHtml(info.streak, { tier: streakFlameTier(info.streak) }).replace('class="xp-flame', `class="xp-flame${info.streak ? '' : ' is-off'}`)}
-        <div class="home-streak-copy"><strong>${title}</strong><small>${escapeHtml(hint)}</small></div>
-        <div class="home-streak-days" aria-label="Semana: dias com a meta batida">${renderGoalWeekDots(info.week)}</div>
-        <button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()" title="Ajustar meta e lembrete" aria-label="Ajustar meta e lembrete"><span class="material-symbol-font" aria-hidden="true">more_horiz</span></button>`;
+      const missing = Math.max(0, goal - done);
+      const title = stamped ? `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} carimbado!` : `Meta do dia: ${goal} questões`;
+      let hint = stamped
+        ? `${done} ${done === 1 ? 'resposta' : 'respostas'} hoje. Volte amanhã para carimbar ${tomorrow === 'sábado' || tomorrow === 'domingo' ? 'o' : 'a'} ${tomorrow}.`
+        : `Faltam ${missing} para carimbar ${weekday === 'sábado' || weekday === 'domingo' ? 'o' : 'a'} ${weekday}. Quiz e flashcard contam.`;
+      if (settings.reminderEnabled && !stamped) hint += ` Lembrete às ${settings.reminderTime}.`;
+      const streakDays = info.streak + (stamped && !info.todayDone ? 1 : 0);
+      const fireChip = streakDays > 0
+        ? `<span class="goal-stamp-chip is-fire" title="Dias seguidos com a meta batida"><span class="material-symbol-font" aria-hidden="true">local_fire_department</span>${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'}</span>`
+        : info.total > 0 ? `<span class="goal-stamp-chip is-fire" title="Dias com a meta batida">${info.total} ${info.total === 1 ? 'dia' : 'dias'} de meta</span>` : '';
+      const left = info.protectorsLeft ?? (info.protectorAvailable ? 1 : 0);
+      const iceChip = `<span class="goal-stamp-chip is-ice${left ? '' : ' is-empty'}" title="Cada congelamento cobre 1 dia sem estudo sem quebrar a sequência. Você ganha 1 por semana (segunda a domingo).">
+          <span class="material-symbol-font" aria-hidden="true">ac_unit</span>${left} ${left === 1 ? 'congelamento' : 'congelamentos'}</span>`;
+      card.classList.toggle('is-reached', stamped);
+      card.innerHTML = `<div class="goal-stamp-head">
+          <div class="home-streak-copy"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(hint)}</small></div>
+          <div class="goal-stamp-chips">${fireChip}${iceChip}<button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()" title="Ajustar meta e lembrete" aria-label="Ajustar meta e lembrete"><span class="material-symbol-font" aria-hidden="true">more_horiz</span></button></div>
+        </div>
+        <div class="goal-stamp-week" aria-label="Semana: dias com a meta batida">${renderGoalStampTiles(week, { done, goal, animateStamp })}</div>`;
       renderHomeGoalButton({ done, goal, reached });
     }
 

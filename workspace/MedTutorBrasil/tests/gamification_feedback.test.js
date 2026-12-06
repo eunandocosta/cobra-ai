@@ -54,7 +54,7 @@ console.log('✅ Estímulos de XP: acerto, combo com fogo, Erro vencido e escrit
 // Hoje: meta dentro do Continuar, sequência com fogo e fogo enchendo a tela (2026-12-06).
 assert.ok(index.includes('id="homeContinueGoal"') && index.includes('class="home-streak" id="homeGoalCard"'), 'meta no botão e sequência no cartão Hoje');
 assert.ok(app.includes('MedTutorGamificationRules.computeGoalStreak(') && app.includes("kind: 'goal-day'"), 'sequência usa os dias de meta salvos no progresso');
-assert.ok(app.includes("'dias'} de meta no total"), 'quando a sequência quebra, mostra o total e nunca "você perdeu"');
+assert.ok(app.includes("'dias'} de meta</span>"), 'quando a sequência quebra, mostra o total e nunca "você perdeu"');
 assert.ok(!/perdeu (a|sua) sequ/i.test(app));
 assert.ok(app.includes("new Audio('/assets/audio/gamification/goal-fire.mp3')") && fs.existsSync(path.join(web, 'assets/audio/gamification/goal-fire.mp3')), 'som de brasa existe e só carrega perto da meta');
 assert.ok(fs.statSync(path.join(web, 'assets/audio/gamification/goal-fire.mp3')).size < 80_000, 'som de brasa leve');
@@ -62,6 +62,15 @@ assert.ok(app.includes('const MAX_PARTICLES = 650;') && app.includes('canvas.wid
 assert.ok(app.includes('Encerrar por hoje') && app.includes("prefers-reduced-motion: reduce)').matches"), 'fim claro de sessão e respeito a reduzir movimento');
 for (const selector of ['.goal-fire-overlay', '.home-streak-day.is-protected', '#homeContinueBtn.is-goal-reached']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
 console.log('✅ Hoje: meta no Continuar, sequência com fogo e fogo na tela validados.');
+
+// Carimbo do dia (2026-12-06): a meta é de questões, não de dias; semana em 7 blocos e congelamentos à vista.
+assert.ok(app.includes('`Meta do dia: ${goal} questões`') && !app.includes('Bata a meta de ${goal} para acender o fogo'), 'o cartão diz que a meta é de questões');
+assert.ok(app.includes('function renderGoalStampTiles(') && app.includes('goal-stamp-tile is-stamp') && app.includes('goal-stamp-fill'), 'bloco de hoje enche e vira carimbo');
+assert.ok(app.includes('info.protectorsLeft') && app.includes("'congelamento' : 'congelamentos'"), 'mostra quantos congelamentos restam');
+assert.ok(app.includes('GOAL_STAMP_SEEN_KEY'), 'o carimbo anima só uma vez por dia');
+for (const selector of ['.goal-stamp-tile.is-stamping', '@keyframes goalStampIn', '.goal-stamp-chip.is-ice', '.goal-stamp-tile.is-protected']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
+assert.ok(/icon_names=[^"]*\bac_unit\b/.test(index) && /icon_names=[^"]*\bcheck\b/.test(index), 'ícones do carimbo e do congelamento na fonte');
+console.log('✅ Carimbo do dia e congelamentos validados.');
 
 // Card de XP opção A (2026-12-06): XP entra na faixa do combo, sem cobrir a questão.
 assert.ok(app.includes('class="xp-combo-level"') && app.includes('class="xp-combo-bar"'), 'faixa do combo mostra XP e barra de nível');
