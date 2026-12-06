@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medtutor-static-v293';
+const CACHE_NAME = 'medtutor-static-v294';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -13,7 +13,7 @@ const APP_SHELL = [
   '/material-tags.js?v=20261206-painel-fecha-v1',
   '/exam-study-planner.js?v=20260927-sce-review-deck-v2',
   '/gamification-rules.js?v=20261206-carimbo-v1',
-  '/gamification-frames.js?v=20261206-brasao-v2',
+  '/gamification-frames.js?v=20261206-louros-v2',
   '/announcement-prompt.js?v=20261005-consent-prompt-v1',
   '/app.min.js?v=20261206-carimbo-v1',
   '/manifest.webmanifest',
