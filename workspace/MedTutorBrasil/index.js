@@ -53,6 +53,7 @@ app.use('/api/tutor', require('./src/modules/tutor/tutor.routes'));
 app.use('/api/drive', require('./src/modules/drive/drive.routes'));
 app.use('/api/imagens', require('./src/modules/imagens/imagens.routes'));
 app.use('/api/evidencias', require('./src/modules/evidencias/evidencias.routes'));
+app.use('/api/leitura', require('./src/modules/leitura/leitura.routes'));
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', architecture: 'modular-monolith', version: '2.0.0' });
