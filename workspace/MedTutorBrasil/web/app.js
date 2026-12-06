@@ -44243,7 +44243,18 @@ function escapeHtmlText(str) {
       const index = tutorState.messages.indexOf(message);
       const practice = message.practice || {};
       if (practice.status === 'loading') {
-        return `<div class="mt-tutor-train"><div class="mt-tutor-loading"><span class="loader-spinner"></span>Montando um caso clínico e um flashcard sobre esse ponto…</div></div>`;
+        // Mesma espera das outras ações com IA (cartão com etapas e tempo).
+        return `<div class="mt-tutor-loading">${mtWaitHtml({
+          title: 'Montando o treino',
+          steps: [
+            { label: 'Lendo o ponto que você errou', state: 'done' },
+            { label: 'Escrevendo o caso clínico e o flashcard', state: 'now' },
+            { label: 'Conferindo alternativas e resposta', state: 'todo' }
+          ],
+          lines: 0,
+          since: practice.since || Date.now(),
+          hint: 'Costuma levar de 10 a 30 segundos.'
+        })}</div>`;
       }
       if (practice.status === 'done') {
         return `<div class="mt-tutor-train is-done"><h4><span class="material-symbol-font" aria-hidden="true">check_circle</span>Treino pronto</h4>
@@ -44251,7 +44262,7 @@ function escapeHtmlText(str) {
           <button type="button" class="mt-tutor-train-btn" onclick="trainTutorPractice('${escapeHtml(practice.id)}')"><span class="material-symbol-font" aria-hidden="true">fitness_center</span>Treinar agora</button></div>`;
       }
       return `<div class="mt-tutor-train"><h4><span class="material-symbol-font" aria-hidden="true">fitness_center</span>Virar treino</h4>
-        <p>Transforme esse erro em um caso clínico novo e um flashcard${practice.status === 'error' ? `. <span class="mt-tutor-err-inline">${escapeHtml(practice.error || 'Não deu certo agora.')}</span>` : ''}</p>
+        <p>Transforme esse erro em um caso clínico novo e um flashcard.${practice.status === 'error' ? ` <span class="mt-tutor-err-inline">${escapeHtml(practice.error || 'Não deu certo agora.')}</span>` : ''}</p>
         <button type="button" class="mt-tutor-train-btn" onclick="turnTutorMistakeIntoPractice(${index})"><span class="material-symbol-font" aria-hidden="true">bolt</span>${practice.status === 'error' ? 'Tentar de novo' : 'Virar treino'}</button></div>`;
     }
 
@@ -44272,7 +44283,7 @@ function escapeHtmlText(str) {
       const state = tutorState;
       const message = state.messages[index];
       if (!message || message.role !== 'check' || message.practice?.status === 'loading' || message.practice?.status === 'done') return;
-      message.practice = { status: 'loading' };
+      message.practice = { status: 'loading', since: Date.now() };
       tutorRender();
       const request = tutorPracticeRequest(state.item, message);
       try {
