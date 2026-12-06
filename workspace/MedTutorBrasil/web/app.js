@@ -4177,6 +4177,7 @@
           return;
         }
         if (award.mistakeWon) showMistakeWonBanner(award);
+        if (award.kind !== 'writing') showComboEdgeFire(award.combo);
         const strip = findVisibleComboStrip();
         if (anchor?.isConnected && anchor.getClientRects().length) {
           showFloatingXp(anchor, award, strip);
@@ -6254,6 +6255,106 @@
           parts = [];
           canvas.width = canvas.height = 0; // libera a memória do desenho
           canvas.remove();
+          onDone?.();
+        }
+      };
+      requestAnimationFrame(step);
+    }
+
+    // Fogo nas bordas no combo: 3 (laranja), 5 (vermelho) e 10 (azul); depois, a
+    // animação do 10 volta em 20, 30... (pedido do Fernando, 2026-12-06).
+    function comboEdgeFireLevel(combo) {
+      const n = Math.floor(Number(combo) || 0);
+      if (n >= 10) return n % 10 === 0 ? 1 : 0;
+      // Só nos degraus 3 e 5 antes do 10 (pedido do Fernando).
+      return n === 5 ? .75 : n === 3 ? .45 : 0;
+    }
+    function showComboEdgeFire(combo) {
+      const level = comboEdgeFireLevel(combo);
+      if (!level || document.getElementById('goalFireOverlay')) return;
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      document.getElementById('comboEdgeFire')?.remove();
+      const layer = document.createElement('div');
+      layer.id = 'comboEdgeFire';
+      layer.className = `combo-edge-fire${level >= 1 ? ' is-peak' : ''}`;
+      layer.setAttribute('aria-hidden', 'true');
+      const canvas = document.createElement('canvas');
+      canvas.className = 'goal-fire-canvas';
+      layer.appendChild(canvas);
+      if (level >= 1) {
+        const title = document.createElement('div');
+        title.className = 'combo-edge-fire-title';
+        title.innerHTML = `${renderComboFlameHtml(combo, { tier: 3 })}<strong>${Number(combo)} seguidas!</strong>`;
+        layer.appendChild(title);
+      }
+      document.body.appendChild(layer);
+      runComboEdgeFireCanvas(canvas, level, () => layer.remove());
+    }
+    function runComboEdgeFireCanvas(canvas, level, onDone) {
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width = window.innerWidth;
+      const H = canvas.height = window.innerHeight;
+      // Em tela grande as chamas crescem junto (no PC o 10 ficava modesto).
+      const SC = Math.min(3, Math.max(1, W / 390));
+      const peak = level >= 1;
+      const boost = peak ? 1 + (SC - 1) * .45 : 1;
+      const duration = peak ? 2.4 : 1 + .8 * level;
+      // Laranja no começo, vermelho a partir do 6, azul no 10.
+      const palette = level >= 1
+        ? [[160, 240, 255], [90, 170, 255], [109, 75, 255], [60, 20, 160]]
+        : level >= .5 ? [[255, 190, 90], [245, 90, 20], [200, 30, 10], [110, 10, 5]]
+          : [[255, 214, 110], [255, 150, 30], [235, 70, 10], [150, 20, 5]];
+      const MAX_PARTICLES = 650;
+      let parts = [];
+      const started = performance.now();
+      const color = k => {
+        const i = Math.min(palette.length - 1.001, k * (palette.length - 1));
+        const a = palette[Math.floor(i)], b = palette[Math.ceil(i)], f = i - Math.floor(i);
+        return a.map((v, j) => Math.round(v + (b[j] - v) * f));
+      };
+      const spawn = (x, y, o) => {
+        if (parts.length >= MAX_PARTICLES) return;
+        parts.push({ x, y, vx: (Math.random() - .5) * .6, vy: -o.speed * (.6 + Math.random() * .8), r: o.size * (.6 + Math.random() * .7), life: 0, max: o.life * (.7 + Math.random() * .6), ember: o.ember });
+      };
+      const step = now => {
+        const e = (now - started) / 1000;
+        const f = Math.min(1, e / .25) * Math.max(0, Math.min(1, (duration - .6 - e) / .5));
+        const k = level * f;
+        if (k > 0) {
+          for (let i = 0; i < (10 + W / 90) * k * (peak ? 1.6 : 1); i++) spawn(Math.random() * W, H + 4, { size: (16 + 16 * level) * boost * (peak ? 1.35 : 1), speed: (2 + 2.4 * level) * boost * (peak ? 1.5 : 1), life: (40 + 30 * level) * (peak ? 1.3 : 1) });
+          for (let i = 0; i < 5 * k * (peak ? SC * 1.5 : 1); i++) {
+            const y = H - Math.random() * H * (peak ? 1 : .35 + .6 * level);
+            spawn(-4 + Math.random() * 8, y, { size: (14 + 8 * level) * boost * (peak ? 1.4 : 1), speed: 1.4, life: 36 });
+            spawn(W - 4 + Math.random() * 8, y, { size: (14 + 8 * level) * boost * (peak ? 1.4 : 1), speed: 1.4, life: 36 });
+          }
+          const embers = peak ? 3 * k * SC : (Math.random() < .25 * k ? 1 : 0);
+          for (let i = 0; i < embers; i++) spawn(Math.random() * W, H - Math.random() * H * (peak ? .5 : 0), { ember: true, speed: 3.5, life: 90, size: 2 });
+        }
+        ctx.clearRect(0, 0, W, H);
+        ctx.globalCompositeOperation = 'lighter';
+        parts = parts.filter(p => p.life < p.max);
+        for (const p of parts) {
+          p.life++;
+          const q = p.life / p.max;
+          p.x += p.vx + Math.sin((p.life + p.y) * .08) * .4;
+          p.y += p.vy;
+          p.vy *= p.ember ? .99 : .985;
+          const r = p.ember ? 2.2 * (1 - q) + .6 : p.r * (1 - q * .75);
+          const [R, G, B] = color(q);
+          const alpha = (1 - q) * (p.ember ? 1 : .26);
+          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+          g.addColorStop(0, `rgba(${R},${G},${B},${alpha})`);
+          g.addColorStop(1, `rgba(${R},${G},${B},0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, 7);
+          ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        if (e < duration && canvas.isConnected) requestAnimationFrame(step);
+        else {
+          parts = [];
+          canvas.width = canvas.height = 0; // libera a memória do desenho
           onDone?.();
         }
       };
@@ -12656,7 +12757,8 @@ ${cleanText}
         const list = byConcept.get(concept.id) || [];
         const status = list.some(item => isInMistakeNotebook(item)) ? 'bad'
           : list.some(item => item.quizStats?.lastStatus === 'correct' || (item.quizStats?.correct || 0) > 0) ? 'ok' : 'todo';
-        return { ...concept, status };
+        const trophy = typeof MedTutorGamificationRules !== 'undefined' && typeof getQuestionMedalLevel === 'function' ? MedTutorGamificationRules.conceptTrophyLevel(list.map(getQuestionMedalLevel)) : 0;
+        return { ...concept, status, trophy };
       });
     }
 
@@ -12672,9 +12774,15 @@ ${cleanText}
       const done = coverage.filter(concept => concept.status === 'ok').length;
       const bad = coverage.filter(concept => concept.status === 'bad').length;
       const label = { ok: 'acertou', bad: 'no Caderno de Erros', todo: 'falta' };
+      const trophyNames = ['', 'troféu de bronze', 'troféu de prata', 'troféu de ouro'];
+      const trophies = [3, 2, 1].map(level => ({ level, count: coverage.filter(concept => concept.trophy === level).length })).filter(entry => entry.count);
+      const trophyRow = `<div class="qm-trophy-row">${trophies.length
+        ? trophies.map(entry => `<span class="qm-trophy-count">${renderTrophyIconHtml(entry.level)}<b>${entry.count}</b> ${['', 'bronze', 'prata', 'ouro'][entry.level]}</span>`).join('')
+        : `<span class="qm-trophy-count is-empty">${renderTrophyIconHtml(0)}Acerte todas as questões de um conceito para o troféu de bronze</span>`}</div>`;
       return `<div class="concept-coverage" data-concept-map="${escapeHtml(mapId)}">
         <div class="concept-coverage-head"><strong>Cobertura${record?.map?.theme ? `: ${escapeHtml(record.map.theme)}` : ''}</strong><span>${done} de ${coverage.length} conceitos${bad ? ` · ${bad} para revisar` : ''}</span></div>
-        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}" title="${escapeHtml(concept.name)}: ${label[concept.status]}"></i>`).join('')}</div>
+        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}${concept.trophy ? ` has-trophy-${concept.trophy}` : ''}" title="${escapeHtml(concept.name)}: ${label[concept.status]}${concept.trophy ? ` · ${trophyNames[concept.trophy]}` : ''}"></i>`).join('')}</div>
+        ${trophyRow}
         <div class="concept-coverage-foot">
           <span class="concept-coverage-legend"><span class="is-ok">acertou</span><span class="is-bad">Caderno de Erros</span><span class="is-todo">falta</span></span>
           <span class="concept-coverage-actions">
@@ -21565,6 +21673,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (difficultyBadge) {
         difficultyBadge.style.display = 'inline-block';
         difficultyBadge.textContent = getFlashcardDifficultyLabel(item);
+        document.getElementById('fcMedalBadge')?.remove();
+        difficultyBadge.insertAdjacentHTML('afterend', renderFlashcardMedalHolder(item));
       }
       if (learningAxisBadge) {
         const axisLabels = { base: 'Base', reconhecimento: 'Reconhecimento', tratamento: 'Tratamento' };
@@ -23316,6 +23426,78 @@ Retorne EXCLUSIVAMENTE um JSON:
       const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const history = Array.isArray(item.quizStats.history) ? item.quizStats.history : [];
       item.quizStats.history = history.concat([{ d: day, ok: Boolean(isCorrect) }]).slice(-20);
+      if (typeof recordQuestionMedal === 'function') recordQuestionMedal(item, isCorrect, now);
+    }
+
+    // ---- Medalhas por questão e troféu do conceito (2026-12-06) ----------
+    // Bronze no 1º acerto, prata ao acertar de novo 1 dia depois, ouro 7 dias
+    // depois da prata. Fica em quizStats.medal (sobe junto para a nuvem); o
+    // histórico curto preenche medalhas de questões antigas.
+    function getQuestionMedalLevel(item) {
+      const stored = Number(item?.quizStats?.medal?.lv) || 0;
+      const fromHistory = MedTutorGamificationRules.medalFromHistory(item?.quizStats?.history)?.lv || 0;
+      return Math.max(stored, fromHistory);
+    }
+    function recordQuestionMedal(item, isCorrect, now = new Date()) {
+      if (!item || !isCorrect) return 0;
+      // Acerto com o gabarito fresco (menos de 2 min do erro) é treino: não vale medalha.
+      if (typeof getMistakeRetryRemainingMs === 'function' && getMistakeRetryRemainingMs(item) > 0) return 0;
+      if (!item.quizStats) item.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
+      const before = getQuestionMedalLevel(item);
+      const current = item.quizStats.medal || (before ? { lv: before, at: MedTutorGamificationRules.medalFromHistory(item.quizStats.history)?.at } : null);
+      const next = MedTutorGamificationRules.nextQuestionMedal(current, localDayKey(now), true);
+      item.quizStats.medal = next;
+      const after = Number(next?.lv) || 0;
+      if (after > before) setTimeout(() => showMedalUp(item, after), 450);
+      return after > before ? after : 0;
+    }
+    function renderMedalIconHtml(level, { size = '' } = {}) {
+      if (!level) return '';
+      return `<span class="qm-medal is-lv-${level}${size ? ` is-${size}` : ''}" aria-hidden="true"><i class="qm-medal-ribbon"></i><i class="qm-medal-disc"></i></span>`;
+    }
+    function renderQuestionMedalBadge(item) {
+      const level = getQuestionMedalLevel(item);
+      if (!level) return '';
+      const name = MedTutorGamificationRules.MEDAL_NAMES[level];
+      return `<span class="qm-badge is-lv-${level}" title="Medalha ${name} nesta questão">${renderMedalIconHtml(level, { size: 'sm' })}${name}</span>`;
+    }
+    function renderTrophyIconHtml(level, { size = '' } = {}) {
+      return `<span class="qm-trophy is-lv-${level}${size ? ` is-${size}` : ''}" aria-hidden="true"><i class="qm-trophy-cup"></i><i class="qm-trophy-stem"></i><i class="qm-trophy-base"></i></span>`;
+    }
+    function medalUpHint(level) {
+      if (level === 1) return 'Acerte de novo amanhã para a prata.';
+      if (level === 2) return 'Acerte de novo daqui a 7 dias para o ouro.';
+      return 'Está na memória de longo prazo.';
+    }
+    function showMedalUp(item, level) {
+      if (!MedTutorGamificationPreferences.enabled('alerts')) return;
+      document.getElementById('qmMedalPop')?.remove();
+      const safeId = window.CSS?.escape ? CSS.escape(String(item?.id || '')) : String(item?.id || '');
+      const anchor = document.querySelector(`[id^="opt_${safeId}_"].correct`) || document.querySelector('#flashcardBox:not([hidden])') || document.querySelector('#quizDeck');
+      const pop = document.createElement('div');
+      pop.id = 'qmMedalPop';
+      pop.className = `qm-medal-pop is-lv-${level}`;
+      pop.setAttribute('role', 'status');
+      pop.innerHTML = `${renderMedalIconHtml(level, { size: 'lg' })}<span><strong>${MedTutorGamificationRules.MEDAL_NAMES[level]}!</strong><small>${medalUpHint(level)}</small></span>`;
+      document.body.appendChild(pop);
+      const rect = anchor?.getBoundingClientRect?.();
+      if (rect && rect.width && rect.bottom > 0 && rect.top < window.innerHeight) {
+        const width = pop.offsetWidth;
+        pop.style.left = `${Math.round(Math.max(12, Math.min(window.innerWidth - width - 12, rect.right - width - 8)))}px`;
+        pop.style.top = `${Math.round(Math.max(72, Math.min(window.innerHeight - pop.offsetHeight - 12, rect.bottom + 8)))}px`;
+      } else pop.classList.add('is-floating');
+      setTimeout(() => pop.classList.add('is-leaving'), 3200);
+      setTimeout(() => pop.remove(), 3600);
+      refreshVisibleMedalBadges(item);
+    }
+    function refreshVisibleMedalBadges(item) {
+      const holder = document.getElementById('fcMedalBadge');
+      if (holder && String(holder.dataset.itemId) === String(item?.id)) holder.outerHTML = renderFlashcardMedalHolder(item);
+      const quizHolder = document.querySelector(`[data-medal-for="${window.CSS?.escape ? CSS.escape(String(item?.id || '')) : item?.id}"]`);
+      if (quizHolder) quizHolder.innerHTML = renderQuestionMedalBadge(item);
+    }
+    function renderFlashcardMedalHolder(item) {
+      return `<span id="fcMedalBadge" data-item-id="${escapeHtml(String(item?.id || ''))}">${renderQuestionMedalBadge(item)}</span>`;
     }
 
     function renderActiveQuizSetBanner(setItems) {
@@ -23446,6 +23628,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           <div class="quiz-card-topbar">
             <div class="quiz-card-metadata">
               <span class="area-badge area-${areaClass}">${areaLabel}</span>
+              <span class="qm-badge-slot" data-medal-for="${escapeHtml(String(item.id))}">${renderQuestionMedalBadge(item)}</span>
               ${isCuratedForInstitution ? `
                 <span class="resource-badge-tag partner" title="Questão Curada da Instituição">
                   🏛️ Curadoria ${institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id))?.curatedInstitution ? `• ${escapeHtml(institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id)).curatedInstitution)}` : ''}
@@ -26123,7 +26306,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const btn = document.getElementById('materialSelectionDeleteBtn');
       if (btn) {
         btn.disabled = count === 0;
-        btn.textContent = `🗑️ Excluir ${count}`;
+        btn.textContent = `Excluir ${count}`;
       }
       const all = document.getElementById('materialSelectionAll');
       const boxes = document.querySelectorAll('#modalSubjectMaterialsList .material-select-box');
@@ -32368,12 +32551,12 @@ ${rawText}`;
         ? `Data de criação do arquivo original${fileOrigin ? ` (${fileOrigin})` : ''}`
         : 'O arquivo não trazia data de criação';
       const fileLabel = fileDate
-        ? `📅 Aula de <b style="color: var(--text-secondary);">${fileDate}</b>`
-        : '📅 Aula sem data';
+        ? `Aula de <b style="color: var(--text-secondary);">${fileDate}</b>`
+        : 'Aula sem data';
       const uploadLabel = uploadDate
-        ? `<span title="Quando você enviou o arquivo ao MedTutor">⬆️ Enviado em <b style="color: var(--text-secondary);">${uploadDate}</b></span>`
+        ? `<span title="Quando você enviou o arquivo ao MedTutor">Enviado em <b style="color: var(--text-secondary);">${uploadDate}</b></span>`
         : '';
-      return `<div class="material-card-dates" style="display: flex; gap: 4px 12px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-muted); margin-top: 3px;">
+      return `<div class="material-card-dates" style="display: flex; gap: 4px 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-muted); margin-top: 3px;">
         <span title="${escapeHtml(fileTitle)}">${fileLabel}</span>
         ${uploadLabel}
       </div>`;
@@ -33482,61 +33665,61 @@ ${rawText}`;
       }
 
       const titleEl = document.getElementById('modalSubjectDetailTitle');
-      const periodEl = document.getElementById('modalSubjectPeriodBadge');
-      const cycleEl = document.getElementById('modalSubjectCycleBadge');
-      const matBadge = document.getElementById('modalSubjectMaterialsBadge');
+      const eyebrowEl = document.getElementById('modalSubjectEyebrow');
+      const summaryEl = document.getElementById('modalSubjectSummary');
+      const kpisEl = document.getElementById('modalSubjectKpis');
       const descText = document.getElementById('modalSubjectDescText');
       const topicsList = document.getElementById('modalSubjectTopicsList');
-      const fcBtn = document.getElementById('modalSubjectFlashcardsBtn');
-      const qzBtn = document.getElementById('modalSubjectQuizzesBtn');
 
+      const periodLabel = foundPeriod || (foundObj && foundObj.period) || '';
       if (titleEl) titleEl.textContent = subjectName;
-      if (periodEl) periodEl.textContent = foundPeriod || (foundObj && foundObj.period) || 'Matéria Curricular';
-      if (cycleEl) cycleEl.textContent = foundCycleName || (foundObj && foundObj.cycleName) || 'Ciclo da Graduação';
+      if (eyebrowEl) eyebrowEl.textContent = periodLabel ? `Disciplina · ${periodLabel}` : 'Disciplina';
 
-      const matCount = getDisciplineMaterialsCount(subjectName);
-      if (matBadge) {
-        matBadge.textContent = matCount > 0 ? `🟢 ${matCount} ${matCount === 1 ? 'Aula Ativa' : 'Aulas Ativas'}` : 'Nenhuma aula anexada';
-        matBadge.style.color = matCount > 0 ? 'var(--neon, #00ff66)' : 'var(--text-secondary)';
+      const materials = getMaterialsForSubject(subjectName);
+      const matCount = materials.length || getDisciplineMaterialsCount(subjectName);
+      const questionCounts = countSubjectQuestionsByMaterial(subjectName, materials);
+      const withoutQuestions = materials.filter(m => !questionCounts.byMaterial.get(String(m.id || m.name))).length;
+      const plural = (n, one, many) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
+
+      if (summaryEl) {
+        summaryEl.textContent = [periodLabel, plural(matCount, 'aula', 'aulas'), plural(questionCounts.total, 'questão', 'questões')]
+          .filter(Boolean).join(' · ');
       }
+      if (kpisEl) {
+        kpisEl.innerHTML = [
+          [matCount, matCount === 1 ? 'aula' : 'aulas'],
+          [questionCounts.total, questionCounts.total === 1 ? 'questão' : 'questões'],
+          [withoutQuestions, withoutQuestions === 1 ? 'aula sem questões' : 'aulas sem questões']
+        ].map(([n, label]) => `<div class="subj-kpi"><b>${Number(n).toLocaleString('pt-BR')}</b><small>${label}</small></div>`).join('');
+      }
+      const tabCount = document.getElementById('modalSubjectTabCount');
+      if (tabCount) tabCount.textContent = matCount ? String(matCount) : '';
+      const listCount = document.getElementById('modalSubjectMaterialsCount');
+      if (listCount) listCount.textContent = matCount ? `· ${matCount}` : '';
 
-      const desc = (foundObj && foundObj.description) ? foundObj.description : 'Ementa e conteúdo programático da disciplina a serem desenvolvidos nas aulas.';
-      if (descText) descText.textContent = desc;
+      const desc = (foundObj && foundObj.description) ? foundObj.description : '';
+      if (descText) {
+        descText.textContent = desc || 'A ementa desta disciplina ainda não foi importada. Em Matérias, toque no ⋯ e escolha Importar ementa.';
+        descText.classList.toggle('is-empty', !desc);
+      }
 
       const topics = (foundObj && Array.isArray(foundObj.topics) && foundObj.topics.length > 0)
         ? foundObj.topics
         : [];
       if (topicsList) {
-        topicsList.innerHTML = '';
-        if (topics.length > 0) {
-          topics.forEach(t => {
-            const chip = document.createElement('span');
-            chip.style.cssText = 'font-size: 10px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); color: var(--neon); padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.2);';
-            chip.textContent = t;
-            topicsList.appendChild(chip);
-          });
-        } else {
-          topicsList.innerHTML = '<span style="font-size: 11px; color: var(--text-muted);">Nenhum tópico individual cadastrado.</span>';
-        }
+        topicsList.innerHTML = topics.length
+          ? topics.map(t => `<span class="mt-chip mt-chip--quiet">${escapeHtml(t)}</span>`).join('')
+          : '<p class="subj-muted">Nenhum tópico mapeado ainda.</p>';
       }
 
-      // Renderiza as Matérias Específicas / Slides vinculados com o Botão Único de Geração
-      const materialsContainer = document.getElementById('modalSubjectMaterialsContainer');
+      // Aulas da disciplina: uma linha por aula, ações extras no menu ⋯
       const materialsList = document.getElementById('modalSubjectMaterialsList');
-      const materials = getMaterialsForSubject(subjectName);
+      const materialsEmpty = document.getElementById('modalSubjectMaterialsEmpty');
+      subjectDetailMaterialsCache = { subject: subjectName, materials, counts: questionCounts.byMaterial };
 
-      if (materialsContainer && materialsList) {
+      if (materialsList) {
         if (materials.length > 0) {
-          materialsContainer.style.display = 'block';
-
-          const isAiSequenced = materials.some(m => m.aiSequenced === true);
-          const headerStatusBadge = document.getElementById('modalSubjectLearningOrderBadge');
-          if (headerStatusBadge) {
-            headerStatusBadge.innerHTML = isAiSequenced
-              ? '✨ Motor IA Free Tier Ativo (Gemini 2.5 Flash)'
-              : '⚡ Motor Local Free Tier (Custo Zero)';
-          }
-
+          if (materialsEmpty) materialsEmpty.hidden = true;
           const selection = subjectMaterialSelection && isSameCurriculumSubject(subjectMaterialSelection.subject, subjectName)
             ? subjectMaterialSelection : null;
           if (!selection) subjectMaterialSelection = null;
@@ -33545,130 +33728,174 @@ ${rawText}`;
             [...selection.ids].forEach(id => { if (!visibleIds.has(id)) selection.ids.delete(id); });
           }
           const selectionBar = selection ? `
-            <div class="material-selection-bar" style="position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid rgba(255, 82, 82, 0.45); border-radius: 10px; background: var(--bg-surface);">
-              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; cursor: pointer;">
-                <input type="checkbox" id="materialSelectionAll" onchange="selectAllSubjectMaterials(this.checked)" style="width: 18px; height: 18px;"> Todas
-              </label>
-              <span id="materialSelectionCount" style="font-size: 12px; color: var(--text-secondary); flex: 1 1 auto;">${selection.ids.size} aula(s) selecionada(s)</span>
-              <button type="button" class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="cancelSubjectMaterialSelection()">Cancelar</button>
-              <button type="button" id="materialSelectionDeleteBtn" class="btn-outline-action danger" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="deleteSelectedSubjectMaterials()" ${selection.ids.size ? '' : 'disabled'}>🗑️ Excluir ${selection.ids.size}</button>
+            <div class="material-selection-bar subj-selection">
+              <label><input type="checkbox" id="materialSelectionAll" onchange="selectAllSubjectMaterials(this.checked)"> Todas</label>
+              <span id="materialSelectionCount">${selection.ids.size} aula(s) selecionada(s)</span>
+              <button type="button" class="mt-btn mt-btn--outline" onclick="cancelSubjectMaterialSelection()">Cancelar</button>
+              <button type="button" id="materialSelectionDeleteBtn" class="mt-btn subj-btn-danger" onclick="deleteSelectedSubjectMaterials()" ${selection.ids.size ? '' : 'disabled'}>Excluir ${selection.ids.size}</button>
             </div>` : '';
           materialsList.innerHTML = selectionBar + materials.map((m, idx) => {
             const step = m.learningOrder || (idx + 1);
             const total = materials.length;
-            const icon = m.pedagogicalIcon || '📄';
-            const phase = m.pedagogicalPhaseName || 'Conteúdo Programático';
+            const phase = m.pedagogicalPhaseName || '';
             const rationale = m.pedagogicalRationale || 'Etapa sequencial do roteiro de estudo';
             const contentDescription = getMaterialContentDescription(m);
             const isQO = m.materialType === 'questions_only';
             const safeMatId = (m.id || m.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            const safeSubj = subjectName.replace(/'/g, "\\'");
-            const safeName = m.name.replace(/'/g, "\\'");
-            const borderStyle = isQO
-              ? 'border: 1px solid rgba(255, 230, 0, 0.35);'
-              : 'border: 1px solid var(--border);';
+            const safeSubj = subjectName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const safeName = m.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const selectionKey = String(m.id || m.name);
+            const qCount = questionCounts.byMaterial.get(selectionKey) || 0;
             const selectionBox = selection
-              ? `<input type="checkbox" class="material-select-box" data-material-id="${escapeHtml(selectionKey)}" ${selection.ids.has(selectionKey) ? 'checked' : ''} onchange="toggleSubjectMaterialSelection(this.dataset.materialId, this.checked)" aria-label="Selecionar ${escapeHtml(m.name)}" style="width: 20px; height: 20px; flex-shrink: 0; cursor: pointer;">`
+              ? `<input type="checkbox" class="material-select-box" data-material-id="${escapeHtml(selectionKey)}" ${selection.ids.has(selectionKey) ? 'checked' : ''} onchange="toggleSubjectMaterialSelection(this.dataset.materialId, this.checked)" aria-label="Selecionar ${escapeHtml(m.name)}">`
               : '';
+            const pcMeta = [isQO ? 'Banco de questões' : phase, m.sizeStr].filter(Boolean).map(v => escapeHtml(v)).join(' · ') || 'Aula';
+            const phoneMeta = [qCount ? plural(qCount, 'questão', 'questões') : 'Sem questões ainda', m.sizeStr].filter(Boolean).map(v => escapeHtml(v)).join(' · ');
+            const status = qCount
+              ? `<span class="mt-chip mt-chip--ok mt-only-pc">${plural(qCount, 'questão', 'questões')}</span>`
+              : `<span class="mt-chip mt-chip--quiet mt-only-pc">Sem questões</span><button type="button" class="mt-chip mt-chip--quiet subj-create mt-only-phone" onclick="closeModals(); openGenerateStudyModal('${safeName}', '${safeSubj}')">Criar</button>`;
+            const mainAction = qCount
+              ? `<button type="button" class="mt-btn mt-btn--soft" onclick="closeModals(); openSubjectInTab('${safeSubj}', 'quizzes'); handleSlideSelectChange('${safeName}')"><span class="material-symbol-font" aria-hidden="true">play_arrow</span> Estudar aula</button>`
+              : `<button type="button" class="mt-btn mt-btn--soft" onclick="closeModals(); openGenerateStudyModal('${safeName}', '${safeSubj}')"><span class="material-symbol-font" aria-hidden="true">auto_awesome</span> Criar questões</button>`;
             return `
-            <div class="learning-step-card ${isQO ? 'questions-only-item' : ''}" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: var(--bg-surface); ${borderStyle} border-radius: 10px; gap: 10px; flex-wrap: wrap; transition: all 0.2s ease;">
-              <div style="display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 150px;">
+            <div class="learning-step-card subj-aula${isQO ? ' questions-only-item' : ''}">
+              <div class="subj-aula__top">
                 ${selectionBox}
-                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 8px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); color: var(--neon); font-weight: 800; font-size: 13px; flex-shrink: 0;" title="Etapa ${step} de ${total} na sequência pedagógica">
-                  ${step}
-                </div>
-                <div style="flex: 1; min-width: 0;">
-                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 2px;">
-                    <span style="font-size: 10px; background: rgba(255, 255, 255, 0.06); color: var(--neon); padding: 1px 6px; border-radius: 4px; font-weight: 700;">${icon} ${phase}</span>
-                    <span style="font-size: 10px; color: var(--text-muted);">Passo ${step} de ${total}</span>
-                    ${isQO ? `<span class="questions-only-tag">📋 Banco de Questões</span>` : ''}
-                  </div>
-                  <div style="font-size: 12.5px; font-weight: 700; color: var(--text-primary); word-break: break-word;">
-                    <span
-                      class="material-name-editable"
-                      title="Clique para renomear"
-                      onclick="event.stopPropagation(); startMaterialRename('${safeMatId}', this)"
-                    >${escapeHtml(m.name)}</span>
-                  </div>
-                  <div style="font-size: 10.5px; color: var(--text-secondary); margin-top: 1px;" title="${escapeHtml(rationale)}">
-                    ${escapeHtml(contentDescription)} ${m.sizeStr ? '• ' + m.sizeStr : ''}
-                  </div>
+                <span class="subj-aula__num" title="Etapa ${step} de ${total} na ordem de estudo">${step}</span>
+                <div class="subj-aula__text">
+                  <strong class="material-name-editable" data-material-name-for="${escapeHtml(selectionKey)}" title="Clique para renomear" onclick="event.stopPropagation(); startMaterialRename('${safeMatId}', this)">${escapeHtml(m.name)}</strong>
+                  <small class="mt-only-pc" title="${escapeHtml(rationale)}">${pcMeta}</small>
+                  ${contentDescription ? `<small class="subj-aula__desc mt-only-pc" title="${escapeHtml(contentDescription)}">${escapeHtml(contentDescription)}</small>` : ''}
+                  <small class="mt-only-phone">${phoneMeta}</small>
                   ${renderMaterialCardDates(m)}
-                  <span class="mt-tag-pills" data-material-tags="${escapeHtml(String(m.id || m.name))}">${typeof renderMaterialTagPillsHtml === 'function' ? renderMaterialTagPillsHtml(m.id || m.name) : ''}</span>
+                  <span class="mt-tag-pills" data-material-tags="${escapeHtml(selectionKey)}">${typeof renderMaterialTagPillsHtml === 'function' ? renderMaterialTagPillsHtml(m.id || m.name) : ''}</span>
                 </div>
+                ${status}
+                <button type="button" class="subj-aula__more" aria-label="Mais ações de ${escapeHtml(m.name)}" aria-haspopup="menu" aria-expanded="false" onclick="event.stopPropagation(); openSubjectMaterialMenu(this, ${idx})"><span class="material-symbol-font" aria-hidden="true">more_vert</span></button>
               </div>
-              <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                <!-- BOTÃO DE RELATÓRIO ACADÊMICO FORMAL (ARTIGO & PROVA) -->
-                <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="closeModals(); openAcademicReportForMaterial('${safeMatId}', '${safeSubj}', '${safeName}')" title="Gerar e Ler Relatório exclusivo deste arquivo">
-                  📄 Relatório Acadêmico
-                </button>
-                ${MedTutorAuthService?.adminMenuIsAdmin === true && typeof window.adminImageRepairPendingCount === 'function' && window.adminImageRepairPendingCount(m) > 0 ? `
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px; border-color: var(--neon); color: var(--neon);" onclick="window.runAdminImageRepairForMaterial && window.runAdminImageRepairForMaterial('${safeMatId}')" title="Somente admin: gera a descrição das figuras deste material que ainda não têm">
-                  🛠️ Descrever figuras <span style="font-size: 9px; opacity: .8;">ADM</span>
-                </button>` : ''}
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openGenerateStudyModal('${safeName}', '${safeSubj}')" title="Gerar Quiz e Flashcard direcionados deste slide">
-                  ⚡ Quizzes &amp; Cards
-                </button>
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openSubjectInTab('${safeSubj}', 'quizzes'); handleSlideSelectChange('${safeName}')" title="Ver Quizzes deste slide">
-                  📝 Quiz
-                </button>
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openSubjectInTab('${safeSubj}', 'flashcards'); handleSlideSelectChange('${safeName}')" title="Ver Flashcards deste slide">
-                  🗂️ Card
-                </button>
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="openMaterialTagModal(['${safeMatId}'])" title="Marcar esta aula com uma tag (nome e cor que você escolhe)">
-                  + Tag
-                </button>
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openChangeMaterialDisciplineModal('${safeName}', '${safeSubj}')" title="Mover este slide para outra disciplina da grade">
-                  🔄 Mover
-                </button>
-                <button class="btn-outline-action danger" style="padding: 4px 8px; font-size: 11px;" onclick="startSubjectMaterialSelection('${safeMatId}', '${safeSubj}')" title="Selecionar aulas para excluir">
-                  🗑️ Excluir
-                </button>
+              <div class="subj-aula__acts mt-only-pc">
+                ${mainAction}
+                <button type="button" class="mt-btn mt-btn--outline" onclick="closeModals(); openAcademicReportForMaterial('${safeMatId}', '${safeSubj}', '${safeName}')"><span class="material-symbol-font" aria-hidden="true">description</span> Relatório</button>
               </div>
             </div>
             `;
           }).join('');
           if (selection) updateSubjectMaterialSelectionBar();
         } else {
-          materialsContainer.style.display = 'none';
+          materialsList.innerHTML = '';
+          if (materialsEmpty) materialsEmpty.hidden = false;
         }
       }
 
-      if (fcBtn) {
-        if (matCount > 0) {
-          fcBtn.style.display = 'inline-flex';
-          fcBtn.onclick = () => { closeModals(); openSubjectInTab(subjectName, 'flashcards'); };
-        } else {
-          fcBtn.style.display = 'none';
-        }
-      }
-
-      if (qzBtn) {
-        if (matCount > 0) {
-          qzBtn.style.display = 'inline-flex';
-          qzBtn.onclick = () => { closeModals(); openSubjectInTab(subjectName, 'quizzes'); };
-        } else {
-          qzBtn.style.display = 'none';
-        }
-      }
+      document.querySelectorAll('#subjectDetailModal [data-subj-study]').forEach(btn => {
+        btn.style.display = matCount > 0 ? '' : 'none';
+        btn.onclick = () => { closeModals(); openSubjectInTab(subjectName, btn.dataset.subjStudy); };
+      });
 
       const delAllBtn = document.getElementById('modalSubjectDeleteAllBtn');
       if (delAllBtn) {
-        delAllBtn.style.display = (matCount > 0) ? 'inline-flex' : 'none';
+        delAllBtn.style.display = (matCount > 0) ? '' : 'none';
         delAllBtn.onclick = () => deleteSubjectAllMaterials(subjectName);
       }
       const reviewNamesBtn = document.getElementById('modalSubjectReviewNamesBtn');
       if (reviewNamesBtn) reviewNamesBtn.style.display = (matCount > 0 && isBetaDeveloperUser()) ? 'inline-flex' : 'none';
       const delAllHeaderBtn = document.getElementById('modalSubjectDeleteAllHeaderBtn');
       if (delAllHeaderBtn) {
-        delAllHeaderBtn.style.display = (matCount > 0) ? 'inline-flex' : 'none';
+        delAllHeaderBtn.style.display = (matCount > 0) ? '' : 'none';
         delAllHeaderBtn.onclick = () => deleteSubjectAllMaterials(subjectName);
       }
 
       const modal = document.getElementById('subjectDetailModal');
-      if (modal) modal.classList.add('active');
+      if (modal) {
+        if (!modal.classList.contains('active')) setSubjectDetailTab('aulas');
+        modal.classList.add('active');
+      }
     }
+
+    // Janela da Disciplina: dados das aulas abertas (para o menu ⋯ de cada uma)
+    let subjectDetailMaterialsCache = { subject: '', materials: [], counts: new Map() };
+
+    // Conta as questões de cada aula da disciplina numa passada só pelo banco.
+    function countSubjectQuestionsByMaterial(subjectName, materials) {
+      const byMaterial = new Map();
+      const byId = new Map();
+      const byName = new Map();
+      (materials || []).forEach(m => {
+        const key = String(m.id || m.name);
+        byMaterial.set(key, 0);
+        if (m.id) byId.set(String(m.id), key);
+        [m.name, m.originalFileName, m.id].forEach(v => { if (v) byName.set(normalizeStudyComparisonText(v), key); });
+      });
+      let total = 0;
+      (sharedQuestionsBank || []).forEach(q => {
+        if (!isSameCurriculumSubject(q.subject || q.disciplina, subjectName)) return;
+        total++;
+        const ids = [q.materialId, q.material_id, q.sourceMaterialId].filter(Boolean).map(String);
+        let key = ids.map(id => byId.get(id)).find(Boolean);
+        if (!key) {
+          const slide = normalizeStudyComparisonText(q.slideName || q.materialName || '');
+          if (slide) key = byName.get(slide);
+        }
+        if (key) byMaterial.set(key, byMaterial.get(key) + 1);
+      });
+      return { total, byMaterial };
+    }
+
+    function setSubjectDetailTab(tab) {
+      const modal = document.getElementById('subjectDetailModal');
+      if (!modal) return;
+      modal.querySelectorAll('[data-subj-tab]').forEach(btn => {
+        const on = btn.dataset.subjTab === tab;
+        btn.classList.toggle('is-on', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      modal.querySelectorAll('[data-subj-panel]').forEach(panel => panel.classList.toggle('is-on', panel.dataset.subjPanel === tab));
+      const body = modal.querySelector('.mt-sheet__body');
+      if (body) body.scrollTop = 0;
+    }
+
+    function openSubjectMaterialMenu(trigger, idx) {
+      const { subject, materials, counts } = subjectDetailMaterialsCache;
+      const m = materials[idx];
+      if (!m) return;
+      const id = String(m.id || m.name);
+      const qCount = counts.get(id) || 0;
+      const isAdminRepair = MedTutorAuthService?.adminMenuIsAdmin === true && typeof window.adminImageRepairPendingCount === 'function' && window.adminImageRepairPendingCount(m) > 0;
+      openMtPopMenu(trigger, [
+        qCount && { icon: 'play_arrow', label: 'Estudar esta aula', run: () => { closeModals(); openSubjectInTab(subject, 'quizzes'); handleSlideSelectChange(m.name); } },
+        qCount && { icon: 'style', label: 'Flashcards desta aula', run: () => { closeModals(); openSubjectInTab(subject, 'flashcards'); handleSlideSelectChange(m.name); } },
+        { icon: 'auto_awesome', label: qCount ? 'Gerar mais questões' : 'Criar questões', run: () => { closeModals(); openGenerateStudyModal(m.name, subject); } },
+        { icon: 'description', label: 'Relatório da aula', run: () => { closeModals(); openAcademicReportForMaterial(m.id || m.name, subject, m.name); } },
+        { icon: 'edit', label: 'Renomear', run: () => {
+          const nameEl = [...document.querySelectorAll('#modalSubjectMaterialsList [data-material-name-for]')].find(el => el.dataset.materialNameFor === id);
+          if (nameEl) startMaterialRename(m.id || m.name, nameEl);
+        } },
+        { icon: 'sell', label: 'Tag', run: () => openMaterialTagModal([m.id || m.name]) },
+        { icon: 'swap_horiz', label: 'Mover para outra disciplina', run: () => { closeModals(); openChangeMaterialDisciplineModal(m.name, subject); } },
+        isAdminRepair && { icon: 'image', label: 'Descrever figuras (admin)', run: () => window.runAdminImageRepairForMaterial && window.runAdminImageRepairForMaterial(m.id || m.name) },
+        { sep: true },
+        { icon: 'delete', label: 'Excluir aulas…', danger: true, run: () => startSubjectMaterialSelection(m.id || m.name, subject) }
+      ]);
+    }
+
+    function openSubjectOrderMenu(trigger) {
+      const canReviewNames = getDisciplineMaterialsCount(currentDetailedSubjectName) > 0 && isBetaDeveloperUser();
+      openMtPopMenu(trigger, [
+        { icon: 'auto_awesome', label: 'Reordenar com IA', run: () => reoptimizeCurrentSubjectWithAiFreeTier('cronologica') },
+        { icon: 'format_list_numbered', label: 'Só a ordem pedagógica', run: () => reoptimizeCurrentSubjectWithAiFreeTier('pedagogica') },
+        canReviewNames && { icon: 'edit', label: 'Revisar nomes (admin)', run: () => reviewSubjectMaterialNamesWithAi() }
+      ]);
+    }
+    window.setSubjectDetailTab = setSubjectDetailTab;
+    window.openSubjectMaterialMenu = openSubjectMaterialMenu;
+    window.openSubjectOrderMenu = openSubjectOrderMenu;
+    // Janelas novas (mt-sheet) fecham com Esc, como as demais janelas do visual novo.
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (!document.querySelector('.modal-overlay.mt-sheet.active')) return;
+      if (document.activeElement?.classList?.contains('material-name-input')) return;
+      closeModals();
+    });
 
     function renderCurriculumGrid() {
       const empty = document.getElementById('curriculumEmptyState');
@@ -35016,6 +35243,7 @@ ${rawText}`;
         gamificationEvent = makeMistakeWonEvent(item, 'flashcard');
       }
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
+      if (Number(rating) >= 2) recordQuestionMedal(item, true);
       const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');
       saveSharedQuestionsBank();
       if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();

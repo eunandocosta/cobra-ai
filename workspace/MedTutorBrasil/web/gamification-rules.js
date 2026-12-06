@@ -200,6 +200,40 @@
     return { state, duplicate: false, deltaSeconds };
   }
 
+  // Medalha por questão (retenção, não volume): bronze no 1º acerto, prata ao
+  // acertar de novo 1 dia depois do bronze, ouro 7 dias depois da prata.
+  // Errar nunca tira medalha. Nível: 0 nada, 1 bronze, 2 prata, 3 ouro.
+  const MEDAL_NAMES = ['', 'Bronze', 'Prata', 'Ouro'];
+  const MEDAL_WAIT_DAYS = { 1: 1, 2: 7 };
+  function dayKeyToUtc(day) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ''));
+    return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : NaN;
+  }
+  function daysBetweenKeys(from, to) {
+    const a = dayKeyToUtc(from), b = dayKeyToUtc(to);
+    return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 86400000) : 0;
+  }
+  function normalizeMedal(medal) {
+    const lv = Math.max(0, Math.min(3, Math.floor(Number(medal?.lv) || 0)));
+    return lv && medal?.at ? { lv, at: String(medal.at) } : null;
+  }
+  function nextQuestionMedal(previous, dayKey, correct) {
+    const prev = normalizeMedal(previous);
+    if (!correct) return prev;
+    if (!prev) return { lv: 1, at: String(dayKey) };
+    const wait = MEDAL_WAIT_DAYS[prev.lv];
+    if (wait && daysBetweenKeys(prev.at, dayKey) >= wait) return { lv: prev.lv + 1, at: String(dayKey) };
+    return prev;
+  }
+  function medalFromHistory(history) {
+    return (Array.isArray(history) ? history : []).reduce((medal, entry) => (entry?.d ? nextQuestionMedal(medal, entry.d, Boolean(entry.ok)) : medal), null);
+  }
+  // Troféu do conceito: o nível que todas as questões dele já alcançaram.
+  function conceptTrophyLevel(levels) {
+    const list = (Array.isArray(levels) ? levels : []).map(value => Math.max(0, Math.floor(Number(value) || 0)));
+    return list.length ? Math.min(...list) : 0;
+  }
+
   function xpRequiredForNextLevel(level) {
     const currentLevel = Math.max(1, Math.floor(Number(level) || 1));
     return 80 + (currentLevel - 1) * 5;
@@ -337,6 +371,10 @@
     countWords,
     computeGoalStreak,
     normalizeGoalDays,
+    MEDAL_NAMES,
+    nextQuestionMedal,
+    medalFromHistory,
+    conceptTrophyLevel,
     xpRequiredForNextLevel,
     baseXp,
     getDailyQuizXpMultiplier,

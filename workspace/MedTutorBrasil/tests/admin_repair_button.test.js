@@ -7,9 +7,9 @@ const root = path.join(__dirname, '..');
 const appSource = fs.readFileSync(path.join(root, 'web', 'app.js'), 'utf8');
 const repairSource = fs.readFileSync(path.join(root, 'web', 'admin-image-repair.js'), 'utf8');
 
-// Botão de descrever figuras: só admin e só em material com figura sem descrição.
+// Item "Descrever figuras" no menu ⋯ da aula: só admin e só em material com figura sem descrição.
 assert.match(appSource, /MedTutorAuthService\?\.adminMenuIsAdmin === true && typeof window\.adminImageRepairPendingCount === 'function' && window\.adminImageRepairPendingCount\(m\) > 0/, 'botão só aparece para admin com figuras pendentes');
-assert.match(appSource, /runAdminImageRepairForMaterial && window\.runAdminImageRepairForMaterial\('\$\{safeMatId\}'\)/, 'botão chama o reparo do material');
+assert.match(appSource, /runAdminImageRepairForMaterial && window\.runAdminImageRepairForMaterial\(m\.id \|\| m\.name\)/, 'item do menu ⋯ da aula chama o reparo do material');
 assert.match(appSource, /this\.adminMenuIsAdmin = isAdmin;/, 'status de admin é guardado ao confirmar');
 assert.equal((appSource.match(/this\.adminMenuIsAdmin = false;/g) || []).length, 2, 'status volta a falso ao sair ou trocar de conta');
 
