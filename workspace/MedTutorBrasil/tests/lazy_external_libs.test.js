@@ -19,7 +19,9 @@ const pdfPages = app.slice(app.indexOf('async function extractPdfVisualPages('),
 assert.match(pdfPages, /await ensurePdfJsLoaded\(\);\s*if \(!window\.pdfjsLib\) return \[\];/, 'as páginas do PDF carregam o PDF.js antes');
 const supabaseInit = app.slice(app.indexOf('supabaseStorageInitPromise = (async () => {'), app.indexOf('supabaseStorageInitPromise = (async () => {') + 300);
 assert.match(supabaseInit, /await ensureSupabaseLoaded\(\);\s*if \(!window\.supabase\?\.createClient\)/, 'o Supabase é carregado antes de criar o cliente');
-assert.equal((app.match(/window\.pdfjsLib/g) || []).length, 10, 'nenhum outro uso do PDF.js sem carregamento');
+const professorExamPages = app.slice(app.indexOf('async function pdfPagesToInlineImages('), app.indexOf('async function pdfPagesToInlineImages(') + 300);
+assert.match(professorExamPages, /await ensurePdfJsLoaded\(\);\s*if \(!window\.pdfjsLib\) return \[\];/, 'as páginas da prova do professor carregam o PDF.js antes');
+assert.equal((app.match(/window\.pdfjsLib/g) || []).length, 14, 'nenhum outro uso do PDF.js sem carregamento');
 
 // Comportamento do carregador: uma só tag por biblioteca, nova tentativa após falha.
 const start = app.indexOf('    const MEDTUTOR_PDFJS_SRC');

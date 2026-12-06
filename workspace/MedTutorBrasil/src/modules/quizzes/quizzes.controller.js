@@ -330,6 +330,17 @@ class QuizzesController {
     }
   }
 
+  // Estilo "Como meu professor": uma prova enviada vira um perfil de estilo,
+  // guardado por disciplina no app, e não um banco de questões copiadas.
+  async buildProfessorStyleProfile(req, res) {
+    try {
+      return res.json(await quizzesService.buildProfessorStyleProfile(req.body || {}));
+    } catch (err) {
+      console.error('❌ Erro ao ler o estilo da prova:', err);
+      return res.status(err.statusCode || 500).json({ error: clientErrorMessage(err) || 'Não foi possível ler o estilo desta prova.', code: err.code || 'PROFESSOR-STYLE-FAILED' });
+    }
+  }
+
   async explainQuestion(req, res) {
     try {
       return res.json(await quizzesService.explainQuestion(req.body || {}));

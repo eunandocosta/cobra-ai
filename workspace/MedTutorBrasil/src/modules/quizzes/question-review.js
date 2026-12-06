@@ -42,7 +42,7 @@ Exemplos que devem ser MANTIDOS: "Um paciente descreve a dor torácica como 'em 
 
 QUESTÕES:
 ${items.map(item => `[${item.indice}]${clinicalCaseStyle && item.nivel ? ` (nível: ${item.nivel})` : ''} ${item.pergunta}
-    alternativas: ${item.alternativas.map((option, index) => `${'ABCD'[index]}) ${option}`).join(' | ')}
+    alternativas: ${item.alternativas.map((option, index) => `${'ABCDE'[index]}) ${option}`).join(' | ')}
     correta: ${item.gabarito}${item.objetivo ? `\n    objetivo declarado: ${item.objetivo}` : ''}`).join('\n')}
 
 Retorne JSON: {"revisoes":[{"indice":0,"veredito":"manter","motivo":""}]}`;
