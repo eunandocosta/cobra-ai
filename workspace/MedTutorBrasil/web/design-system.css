@@ -1061,9 +1061,41 @@ html.fc-focus #flashcardDeck .fc-focus-menu:not([hidden]){display:block;position
   .fc-eval-chip{grid-template-columns:auto 1fr;border-radius:var(--mt-radius-md);padding:8px 12px}
   .fc-eval-chip-action{grid-column:2;justify-self:start;margin-left:0}
 }
+/* Filas do flashcard (fora do modo foco): um cartão com o resumo do baralho e as filas
+   como blocos com ícone, nome e número; o botão de entrar no foco vem logo depois. */
+html:not(.fc-focus) #tab-flashcards #flashcardDeck:not([style*="none"]){display:flex !important;flex-direction:column}
+html:not(.fc-focus) #flashcardDeck > .fc-queues{order:1}
+html:not(.fc-focus) #flashcardDeck > #learningGapPanel{order:2}
+html:not(.fc-focus) #flashcardDeck > .fc-focus-enter{order:3}
+.fc-queues{display:flex;flex-direction:column;gap:14px;margin:0 0 12px;padding:18px 20px;background:var(--mt-surface);border:1px solid var(--mt-line);border-radius:var(--mt-radius-lg);color:var(--mt-ink)}
+.fc-queues-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 16px}
+.fc-queues-title{display:flex;align-items:center;gap:8px;font-family:var(--mt-font-display);font-size:var(--mt-title-sm);font-weight:600}
+.fc-queues-title .material-symbol-font{font-size:22px;color:var(--mt-brand)}
+.fc-queues-stats{display:flex;flex-wrap:wrap;color:var(--mt-ink-2);font:500 var(--mt-text-sm) var(--mt-font-text)}
+.fc-queues-stats span + span::before{content:"·";margin:0 8px;color:var(--mt-ink-3)}
+.fc-queues-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.fc-queue{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:8px;padding:12px 14px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface);color:var(--mt-ink);font:600 var(--mt-text-sm)/1.3 var(--mt-font-display);text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.fc-queue .material-symbol-font{font-size:20px;color:var(--mt-ink-2)}
+.fc-queue-count{grid-column:1 / -1;margin-top:6px;font:700 26px/1.1 var(--mt-font-display);color:var(--mt-ink)}
+.fc-queue:hover{border-color:var(--mt-brand)}
+.fc-queue:focus-visible{outline:2px solid var(--mt-focus);outline-offset:2px}
+.fc-queue.is-active{background:var(--mt-brand-soft);border-color:var(--mt-brand);color:var(--mt-brand)}
+.fc-queue.is-active .material-symbol-font,.fc-queue.is-active .fc-queue-count{color:var(--mt-brand)}
+.fc-queue.is-empty:not(.is-active) .fc-queue-count{color:var(--mt-ink-3)}
+#srsQueue-mistakes.fc-queue:not(.is-empty) .material-symbol-font,#srsQueue-mistakes.fc-queue:not(.is-empty) .fc-queue-count{color:var(--mt-bad)}
+@media (max-width:700px){
+  .fc-queues{padding:14px;gap:12px}
+  .fc-queues-stats{gap:2px 12px}
+  .fc-queues-stats span + span::before{content:none}
+  .fc-queues-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .fc-queue{padding:10px 12px}
+  .fc-queue-count{font-size:22px;margin-top:4px}
+}
 /* Fora do modo foco não há card: só filas, filtros e o botão de entrar no modo foco. */
 html:not(.fc-focus) #flashcardDeck > :is(#flashcardBox,.study-review-actions,#fcAnswerDock,.xp-combo-strip){display:none !important}
-html:not(.fc-focus) #flashcardDeck .fc-focus-enter{display:flex;width:100%;justify-content:center;min-height:56px;margin:4px 0 12px;font:600 var(--mt-text-lg) var(--mt-font-display)}
+html:not(.fc-focus) #flashcardDeck .fc-focus-enter{display:flex;width:100%;justify-content:center;align-items:center;gap:10px;min-height:56px;margin:0 0 12px;border:0;border-radius:var(--mt-radius-md);background:var(--mt-brand);color:var(--mt-on-brand);font:600 var(--mt-text-lg) var(--mt-font-display)}
+html:not(.fc-focus) #flashcardDeck .fc-focus-enter:hover{background:var(--mt-brand-hover)}
+html:root:not(.fc-focus) #flashcardDeck .fc-focus-enter .material-symbol-font{color:inherit;font-size:24px}
 html.fc-focus #flashcardDeck #aiEvaluationFeedback{margin:0;padding:0;border:0;background:none;box-shadow:none}
 
 @media (max-width:700px){
