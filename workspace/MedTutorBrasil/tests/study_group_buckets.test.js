@@ -46,7 +46,7 @@ assert(/data-tag-id="\$\{tag\.id\}"/.test(app), 'chip identificável para girar'
 const css = fs.readFileSync(path.join(__dirname, '..', 'web', 'design-system.css'), 'utf8');
 assert(/\.study-group-skeleton/.test(css) && /is-study-group-loading #quizDeck/.test(css), 'esqueleto e deck escondido');
 const bucketToggle = extract('toggleStudyGroupBucket');
-assert(/requestAnimationFrame/.test(bucketToggle) && /study-group-skeleton/.test(bucketToggle) && !/renderSlideSelectors\(\)/.test(bucketToggle), 'troca de matéria com carregamento e sem redesenhar seletores');
+assert(/requestAnimationFrame/.test(bucketToggle) && /showStudyDeckSkeleton\(\)/.test(bucketToggle) && !/renderSlideSelectors\(\)/.test(bucketToggle), 'troca de matéria com carregamento e sem redesenhar seletores');
 assert(/data-bucket="\$\{escapeHtml\(key\)\}"/.test(app));
 // Faixa do grupo enxuta: chips numa linha + menu com todas as matérias.
 assert(/study-group-chip-strip/.test(app) && /study-group-menu/.test(app) && /toggleStudyGroupFilterList\(event\)/.test(app), 'mescla chips + menu');
