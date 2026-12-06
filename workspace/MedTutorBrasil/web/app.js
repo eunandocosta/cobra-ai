@@ -6261,13 +6261,13 @@
       requestAnimationFrame(step);
     }
 
-    // Fogo nas bordas a cada acerto seguido: cresce até o 10; depois, a animação
-    // do 10 volta em 20, 30... (pedido do Fernando, 2026-12-06).
+    // Fogo nas bordas no combo: 3 (laranja), 5 (vermelho) e 10 (azul); depois, a
+    // animação do 10 volta em 20, 30... (pedido do Fernando, 2026-12-06).
     function comboEdgeFireLevel(combo) {
       const n = Math.floor(Number(combo) || 0);
       if (n >= 10) return n % 10 === 0 ? 1 : 0;
-      if (n < 2) return 0;
-      return Math.round(((n - 1) / 9) * 100) / 100;
+      // Só nos degraus 3 e 5 antes do 10 (pedido do Fernando).
+      return n === 5 ? .75 : n === 3 ? .45 : 0;
     }
     function showComboEdgeFire(combo) {
       const level = comboEdgeFireLevel(combo);
@@ -6294,13 +6294,17 @@
       const ctx = canvas.getContext('2d');
       const W = canvas.width = window.innerWidth;
       const H = canvas.height = window.innerHeight;
-      const duration = 1 + .8 * level;
+      // Em tela grande as chamas crescem junto (no PC o 10 ficava modesto).
+      const SC = Math.min(3, Math.max(1, W / 390));
+      const peak = level >= 1;
+      const boost = peak ? 1 + (SC - 1) * .45 : 1;
+      const duration = peak ? 2.4 : 1 + .8 * level;
       // Laranja no começo, vermelho a partir do 6, azul no 10.
       const palette = level >= 1
         ? [[160, 240, 255], [90, 170, 255], [109, 75, 255], [60, 20, 160]]
         : level >= .5 ? [[255, 190, 90], [245, 90, 20], [200, 30, 10], [110, 10, 5]]
           : [[255, 214, 110], [255, 150, 30], [235, 70, 10], [150, 20, 5]];
-      const MAX_PARTICLES = 450;
+      const MAX_PARTICLES = 650;
       let parts = [];
       const started = performance.now();
       const color = k => {
@@ -6317,13 +6321,14 @@
         const f = Math.min(1, e / .25) * Math.max(0, Math.min(1, (duration - .6 - e) / .5));
         const k = level * f;
         if (k > 0) {
-          for (let i = 0; i < (10 + W / 90) * k; i++) spawn(Math.random() * W, H + 4, { size: 16 + 16 * level, speed: 2 + 2.4 * level, life: 40 + 30 * level });
-          for (let i = 0; i < 5 * k; i++) {
-            const y = H - Math.random() * H * (.35 + .6 * level);
-            spawn(-4 + Math.random() * 8, y, { size: 14 + 8 * level, speed: 1.4, life: 36 });
-            spawn(W - 4 + Math.random() * 8, y, { size: 14 + 8 * level, speed: 1.4, life: 36 });
+          for (let i = 0; i < (10 + W / 90) * k * (peak ? 1.6 : 1); i++) spawn(Math.random() * W, H + 4, { size: (16 + 16 * level) * boost * (peak ? 1.35 : 1), speed: (2 + 2.4 * level) * boost * (peak ? 1.5 : 1), life: (40 + 30 * level) * (peak ? 1.3 : 1) });
+          for (let i = 0; i < 5 * k * (peak ? SC * 1.5 : 1); i++) {
+            const y = H - Math.random() * H * (peak ? 1 : .35 + .6 * level);
+            spawn(-4 + Math.random() * 8, y, { size: (14 + 8 * level) * boost * (peak ? 1.4 : 1), speed: 1.4, life: 36 });
+            spawn(W - 4 + Math.random() * 8, y, { size: (14 + 8 * level) * boost * (peak ? 1.4 : 1), speed: 1.4, life: 36 });
           }
-          if (Math.random() < .25 * k) spawn(Math.random() * W, H, { ember: true, speed: 3.5, life: 80, size: 2 });
+          const embers = peak ? 3 * k * SC : (Math.random() < .25 * k ? 1 : 0);
+          for (let i = 0; i < embers; i++) spawn(Math.random() * W, H - Math.random() * H * (peak ? .5 : 0), { ember: true, speed: 3.5, life: 90, size: 2 });
         }
         ctx.clearRect(0, 0, W, H);
         ctx.globalCompositeOperation = 'lighter';
