@@ -4169,10 +4169,8 @@
         const modalHours = document.getElementById('gamificationModalStudyTime');
         if (modalHours) modalHours.textContent = formatGamificationStudyTime(this.state.totalStudySeconds);
         const timeTotal = document.getElementById('levelUpTotalXp');
-        const timeRemaining = document.getElementById('levelUpXpRemaining');
         const timeStudy = document.getElementById('levelUpStudyTime');
         if (timeTotal) timeTotal.textContent = `${this.state.totalXp.toLocaleString('pt-BR')} XP`;
-        if (timeRemaining) timeRemaining.textContent = `${(level.xpToNextLevel - level.xpIntoLevel).toLocaleString('pt-BR')} XP`;
         if (timeStudy) timeStudy.textContent = formatGamificationStudyTime(this.state.totalStudySeconds);
         renderGamificationProfile();
         renderComboStrips(this.state);
@@ -4438,21 +4436,19 @@
       const previousLevel = MedTutorGamificationRules.getLevel(previousTotalXp);
       const currentLevel = MedTutorGamificationRules.getLevel(MedTutorGamification.state.totalXp);
       const levelLabel = document.getElementById('levelUpNewLevel');
-      const transition = document.getElementById('levelUpTransition');
-      const progressLabel = document.getElementById('levelUpProgressLabel');
       const progressValue = document.getElementById('levelUpProgressValue');
       const progressTrack = document.getElementById('levelUpProgressTrack');
       const progressFill = document.getElementById('levelUpProgressFill');
       const totalXp = document.getElementById('levelUpTotalXp');
-      const remainingXp = document.getElementById('levelUpXpRemaining');
       const finalProgress = Math.max(0, Math.min(100, (currentLevel.xpIntoLevel / currentLevel.xpToNextLevel) * 100));
       if (levelLabel) levelLabel.textContent = String(award.level || currentLevel.level);
-      if (transition) transition.innerHTML = `Nível ${previousLevel.level} <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span> Nível ${currentLevel.level}`;
-      if (progressLabel) progressLabel.textContent = `Progresso para o nível ${currentLevel.level + 1}`;
-      if (progressValue) progressValue.textContent = `${currentLevel.xpIntoLevel.toLocaleString('pt-BR')} / ${currentLevel.xpToNextLevel.toLocaleString('pt-BR')} XP`;
+      if (progressValue) progressValue.textContent = `${currentLevel.xpIntoLevel.toLocaleString('pt-BR')} de ${currentLevel.xpToNextLevel.toLocaleString('pt-BR')} XP para o nível ${currentLevel.level + 1}`;
       if (progressTrack) progressTrack.setAttribute('aria-valuenow', String(Math.round(finalProgress)));
-      if (remainingXp) remainingXp.textContent = `${(currentLevel.xpToNextLevel - currentLevel.xpIntoLevel).toLocaleString('pt-BR')} XP`;
       if (totalXp) totalXp.textContent = `${previousTotalXp.toLocaleString('pt-BR')} XP`;
+      const streakEl = document.getElementById('levelUpStreak');
+      if (streakEl) { try { streakEl.textContent = String(getGoalStreakInfo().streak || 0); } catch (error) { streakEl.textContent = '0'; } }
+      const goldEl = document.getElementById('levelUpGoldMedals');
+      if (goldEl) goldEl.textContent = String((sharedQuestionsBank || []).filter(item => getQuestionMedalLevel(item) >= 3).length);
       if (progressFill) {
         progressFill.style.transition = 'none';
         progressFill.style.width = '0%';
@@ -4473,7 +4469,7 @@
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           if (progressFill) {
-            progressFill.style.transition = 'width 1.65s cubic-bezier(.16,.72,.2,1)';
+            progressFill.style.transition = 'width 1s cubic-bezier(.16,.72,.2,1) 1.3s';
             progressFill.style.width = `${finalProgress}%`;
           }
         });
