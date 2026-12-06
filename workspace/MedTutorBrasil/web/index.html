@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=account_balance,account_circle,add,add_circle,analytics,arrow_back,arrow_forward,arrow_upward,article,assignment,attach_file,auto_awesome,balance,biotech,bolt,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,center_focus_strong,chat,chat_bubble,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_sync,compare_arrows,content_copy,dark_mode,delete,description,difference,edit,edit_note,emergency,emoji_events,error,event,event_repeat,expand_more,explore,favorite,flag,flip,folder,folder_copy,folder_open,format_list_numbered,genetics,gps_fixed,groups,help,history,hourglass_top,image,info,inventory_2,key,keyboard,library_books,light_mode,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_horiz,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,person_add,photo_camera,play_arrow,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,rocket_launch,save,school,science,search,sell,settings,shield,shuffle,skip_next,slideshow,smart_toy,south_east,sports_martial_arts,square,star,stethoscope,style,support_agent,swap_horiz,sync,thumb_down,thumb_up,timer,today,touch_app,trending_flat,tune,upload_file,visibility,warning,waving_hand&display=block" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=account_balance,account_circle,add,add_circle,analytics,arrow_back,arrow_forward,arrow_upward,article,assignment,attach_file,auto_awesome,balance,biotech,bolt,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,center_focus_strong,chat,chat_bubble,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_sync,compare_arrows,content_copy,dark_mode,delete,description,difference,edit,edit_note,emergency,emoji_events,error,event,event_repeat,expand_more,explore,fact_check,favorite,flag,flip,folder,folder_copy,folder_open,format_list_numbered,genetics,gps_fixed,groups,help,history,hourglass_top,image,info,inventory_2,key,keyboard,library_books,light_mode,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_horiz,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,person_add,photo_camera,play_arrow,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,replay,right_panel_open,rocket_launch,save,school,science,search,sell,settings,shield,shuffle,skip_next,slideshow,smart_toy,south_east,sports_martial_arts,square,star,stethoscope,style,support_agent,swap_horiz,sync,task_alt,thumb_down,thumb_up,timer,today,touch_app,trending_flat,tune,undo,upload_file,visibility,warning,waving_hand&display=block" rel="stylesheet">
   <link rel="stylesheet" href="/material-icons.css?v=20261005-material-symbols-v3">
   <!-- PDF.js e Supabase são carregados pelo app.js só quando um PDF é lido ou uma imagem guardada é usada. -->
   <!-- Firebase SDK v10 (Compat) para persistência em nuvem, Firestore, Storage e Auth -->
@@ -29,8 +29,8 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261206-grupo-mescla-v1">
+  <link rel="stylesheet" href="/styles.css?v=20261206-card-xp-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261206-filas-flashcard-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -275,11 +275,11 @@
               <p class="home-next-sub" id="homeNextSub"></p>
               <button type="button" class="mt-btn mt-btn--primary mt-btn--lg mt-btn--block home-next-btn" id="homeContinueBtn" onclick="continueFromHome()">
                 <span class="material-symbol-font" aria-hidden="true">play_arrow</span><span id="homeContinueLabel">Continuar</span>
+                <span class="home-next-goal" id="homeContinueGoal" hidden><span class="home-next-goal-track"><i></i></span><span class="home-next-goal-meta"><span id="homeContinueGoalDone"></span><span id="homeContinueGoalTarget"></span></span></span>
               </button>
+              <!-- META DIÁRIA: sequência de dias com o fogo (número dentro) -->
+              <div class="home-streak" id="homeGoalCard"></div>
             </div>
-
-            <!-- META DIÁRIA E LEMBRETE -->
-            <div class="home-goal-card" id="homeGoalCard"></div>
 
             <!-- NÚMEROS DO DIA NUMA LINHA -->
             <div class="home-mini-metrics" aria-label="Seus números de hoje">
@@ -608,32 +608,28 @@
            <!-- Container do Card -->
            <div id="flashcardDeck" style="display: none;">
  
-             <!-- BARRA DE STATUS DA FILA SRS (SUPERMEMO SM-2 / ANKI) -->
-             <div class="srs-deck-status-bar" style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 8px 14px; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
-               <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                 <span id="srsBadgeNew" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">
-                   🔵 Não feitos: 0
-                 </span>
-                 <span id="srsBadgeDue" style="background: rgba(255, 153, 0, 0.12); color: var(--warn-ink, #ff9900); border: 1px solid rgba(255, 153, 0, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">
-                   🟠 Revisão de Hoje: 0
-                 </span>
-                 <span id="srsBadgeGraduated" style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.12); color: var(--neon, #00FF66); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">
-                   🟢 Dominados: 0
-                 </span>
-                 <span id="srsBadgeScore" style="background: rgba(140, 158, 255, 0.12); color: var(--model-ink, #8c9eff); border: 1px solid rgba(140, 158, 255, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">
-                   ⭐ Pontos: 0,0 / 0 pts (0%)
-                 </span>
+             <!-- FILAS DO FLASHCARD: escolher a fila e entrar no modo foco -->
+             <div class="srs-deck-status-bar fc-queues">
+               <div class="fc-queues-head">
+                 <div class="fc-queues-title"><span class="material-symbol-font" aria-hidden="true">style</span>Escolha a fila</div>
+                 <div class="fc-queues-stats" aria-label="Resumo do baralho">
+                   <span id="srsBadgeNew">0 novos</span>
+                   <span id="srsBadgeDue">0 para hoje</span>
+                   <span id="srsBadgeGraduated">0 dominados</span>
+                   <span id="srsBadgeScore">0,0 de 0 pontos</span>
+                 </div>
                </div>
-               <div role="group" aria-label="Filas de flashcards" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end;">
-                 <button id="srsQueue-new" class="btn-outline-action primary" style="font-size: 10.5px; padding: 4px 8px;" onclick="setSrsQueueFilter('new')" aria-pressed="true">Não feitos: 0</button>
-                 <button id="srsQueue-due" class="btn-outline-action" style="font-size: 10.5px; padding: 4px 8px;" onclick="setSrsQueueFilter('due')" aria-pressed="false">Revisão de Hoje: 0</button>
-                 <button id="srsQueue-tomorrow" class="btn-outline-action" style="font-size: 10.5px; padding: 4px 8px;" onclick="setSrsQueueFilter('tomorrow')" aria-pressed="false">Revisão de amanhã: 0</button>
-                 <button id="srsQueue-upcoming" class="btn-outline-action" style="font-size: 10.5px; padding: 4px 8px;" onclick="setSrsQueueFilter('upcoming')" aria-pressed="false">Revisão dos próximos dias: 0</button>
-                 <button id="srsQueue-mistakes" class="btn-outline-action" style="font-size: 10.5px; padding: 4px 8px;" onclick="setSrsQueueFilter('mistakes')" aria-pressed="false" title="Cards e questões que você errou no Quiz ou nos Flashcards">❌ Caderno de Erros: 0</button>
+               <div class="fc-queues-list" role="group" aria-label="Filas de flashcards">
+                 <button type="button" id="srsQueue-new" class="fc-queue is-active" onclick="setSrsQueueFilter('new')" aria-pressed="true">Não feitos</button>
+                 <button type="button" id="srsQueue-due" class="fc-queue" onclick="setSrsQueueFilter('due')" aria-pressed="false">Revisão de hoje</button>
+                 <button type="button" id="srsQueue-tomorrow" class="fc-queue" onclick="setSrsQueueFilter('tomorrow')" aria-pressed="false">Revisão de amanhã</button>
+                 <button type="button" id="srsQueue-upcoming" class="fc-queue" onclick="setSrsQueueFilter('upcoming')" aria-pressed="false">Próximos dias</button>
+                 <button type="button" id="srsQueue-mistakes" class="fc-queue" onclick="setSrsQueueFilter('mistakes')" aria-pressed="false" title="Cards e questões que você errou no Quiz ou nos Flashcards">Caderno de Erros</button>
                </div>
              </div>
              <div id="learningGapPanel" class="learning-gap-panel" aria-live="polite"></div>
  
+             <div class="xp-combo-strip" data-combo-strip hidden></div>
              <div class="flashcard-wrapper" id="flashcardBox">
                <div class="flashcard-flip-target">
                  <!-- Frente -->
@@ -911,6 +907,7 @@
           <div id="quizExamResultBanner" style="display: none; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 22px; margin-bottom: 20px;"></div>
 
           <!-- Lista de Quizzes -->
+          <div class="xp-combo-strip" data-combo-strip hidden></div>
           <div id="quizDeck" class="quiz-container" style="display: none;"></div>
         </section>
 
@@ -4082,9 +4079,11 @@
         </div>
         <div class="gamification-rules-grid">
           <article><h3>Flashcards</h3><p>No dia: fácil <b>8 XP</b> · intermediário <b>10 XP</b> · difícil <b>12 XP</b>.</p><p>Atrasados: <b>6 / 7 / 8 XP</b>, respectivamente. Cartões estudados antes da data recebem o valor-base, sem bônus de deck.</p></article>
-          <article><h3>Quiz</h3><p>Fácil <b>2 XP</b> · Intermediário <b>3 XP</b> · Difícil <b>4 XP</b></p><p>Errar não remove XP. Cada questão pontua no máximo uma vez por dia.</p></article>
+          <article><h3>Quiz</h3><p>Fácil <b>2 XP</b> · Intermediário <b>3 XP</b> · Difícil <b>4 XP</b></p><p>Errar não remove XP. Cada questão pontua no máximo uma vez por dia. Resposta em menos de 3 segundos não pontua.</p></article>
           <article><h3>Deck completo</h3><p>Concluir os flashcards previstos da disciplina: <b>+8 XP</b> no dia ou <b>+4 XP</b> se atrasados.</p><p>Bônus único por disciplina, fila e dia.</p></article>
-          <article><h3>Combo de estudo</h3><p>Ações de estudo em até 30 minutos: <b>+1 XP</b> a partir da 3ª e <b>+2 XP</b> a partir da 5ª.</p><p>Bônus de combo limitado a 20 XP por dia.</p></article>
+          <article><h3>Combo de acertos</h3><p>Acertos seguidos (até 30 minutos entre eles): <b>+2 XP</b> no 3º, <b>+4 XP</b> no 5º e <b>+8 XP</b> no 10º e a cada 10 depois.</p><p>Um erro só zera o combo. Bônus de combo limitado a 40 XP por dia.</p></article>
+          <article><h3>Erro vencido</h3><p>Acertar uma questão do Caderno de Erros depois dos 2 minutos vale <b>XP dobrado</b>.</p><p>Um por erro: errar de propósito não compensa.</p></article>
+          <article><h3>Fixe com suas palavras</h3><p>Escrever a explicação com <b>8 palavras ou mais</b> vale <b>+3 XP</b>, sem nota.</p><p>Uma vez por questão por dia.</p></article>
         </div>
         <p class="gamification-level-note">O primeiro nível exige 80 XP; a meta de cada nível seguinte aumenta 5 XP em relação ao anterior. XP mede prática, não substitui maestria nem retenção. O tempo considera atividade nas áreas de estudo com a página visível e interação recente; pode ser menor que o tempo real de leitura passiva.</p>
       </section>
@@ -4143,13 +4142,13 @@
   <script defer src="/academic-report-renderer.js?v=20261129-erro-422-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
   <script defer src="/admin-image-repair.js?v=20261129-erro-422-v1"></script>
-  <script defer src="/topic-report-search.js?v=20261206-grupo-mescla-v1"></script>
-  <script defer src="/material-tags.js?v=20261206-grupo-mescla-v1"></script>
+  <script defer src="/topic-report-search.js?v=20261206-painel-fecha-v1"></script>
+  <script defer src="/material-tags.js?v=20261206-painel-fecha-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
-  <script defer src="/gamification-rules.js?v=20261203-poda-dias-v1"></script>
+  <script defer src="/gamification-rules.js?v=20261206-card-xp-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261206-estilo-professor-v1"></script>
+  <script defer src="/app.min.js?v=20261206-estilo-professor-v2"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {

@@ -3798,8 +3798,8 @@
         });
       },
       sources: {
+          // Errar não toca som (2026-12-06): só o acerto e a subida de nível.
           correct: '/assets/audio/gamification/correct.wav',
-          incorrect: '/assets/audio/gamification/incorrect.wav',
           levelUp: '/assets/audio/gamification/level-up.wav'
       },
       getAudio(type) {
@@ -3808,7 +3808,7 @@
         if (!audio) {
           audio = new Audio(this.sources[type]);
           audio.preload = 'auto';
-          audio.volume = type === 'incorrect' ? 0.32 : 0.42;
+          audio.volume = 0.42;
           this.audio[type] = audio;
         }
         return audio;
@@ -3820,11 +3820,16 @@
           if (audio && audio.readyState < 2) audio.load();
         });
       },
-      play(type) {
+      play(type, { rate = 1 } = {}) {
         if (!this.enabled('sounds')) return Promise.resolve(false);
         const audio = this.getAudio(type);
         if (!audio) return Promise.resolve(false);
         try {
+          // O som do acerto sobe de tom a cada degrau do combo (3, 5, 10).
+          audio.preservesPitch = false;
+          audio.mozPreservesPitch = false;
+          audio.webkitPreservesPitch = false;
+          audio.playbackRate = rate;
           // Nunca iniciar um carregamento sob demanda no momento do feedback:
           // isso fazia o som começar vários instantes depois da animação.
           if (audio.readyState < 2) {
@@ -4123,13 +4128,13 @@
         return remaining.length === 0;
       },
 
-      award(event, { quiet = false } = {}) {
-        const task = this.queue.then(() => this.processAward(event, quiet));
+      award(event, { quiet = false, anchor = null } = {}) {
+        const task = this.queue.then(() => this.processAward(event, quiet, anchor));
         this.queue = task.catch(() => null);
         return task;
       },
 
-      async processAward(event, quiet) {
+      async processAward(event, quiet, anchor = null) {
         const normalized = { ...event, dayKey: event.dayKey || getLocalDateKey(), createdAt: Number(event.createdAt) || Date.now() };
         if (!normalized.eventId || this.state.recentEventIds.includes(normalized.eventId)) return null;
         const previousState = MedTutorGamificationRules.normalizeState(this.state);
@@ -4151,7 +4156,7 @@
         this.saveLocalState();
         recordFrameCatalogActiveDay(normalized.dayKey);
         this.render({ transitionFromState: previousState });
-        if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp);
+        if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp, { anchor });
         return result;
       },
 
@@ -4186,50 +4191,69 @@
         if (timeRemaining) timeRemaining.textContent = `${(level.xpToNextLevel - level.xpIntoLevel).toLocaleString('pt-BR')} XP`;
         if (timeStudy) timeStudy.textContent = formatGamificationStudyTime(this.state.totalStudySeconds);
         renderGamificationProfile();
+        renderComboStrips(this.state);
       },
 
-      showReward(award, event, previousTotalXp = this.state.totalXp - (Number(award?.earnedXp) || 0)) {
-        const soundType = award?.levelUp ? 'levelUp' : (event?.outcome === 'correct' ? 'correct' : (event?.outcome === 'incorrect' ? 'incorrect' : null));
-        const penalty = Number(award?.earnedXp) < 0;
+      showReward(award, event, previousTotalXp = this.state.totalXp - (Number(award?.earnedXp) || 0), { anchor = null } = {}) {
         if (!award) return;
+        // Errar não tira XP nem toca som: a tela fica neutra e o combo zera.
+        const gained = Number(award.earnedXp) > 0;
+        if (award.fast) showFastAnswerHint();
+        if (award.combo !== undefined) renderComboStrips(this.state, { milestone: award.comboBonus > 0, gain: gained ? award : null, previousTotalXp });
+        const soundType = award.levelUp ? 'levelUp' : (gained ? 'correct' : null);
+        const comboStep = award.combo >= 10 ? 3 : (award.combo >= 5 ? 2 : (award.combo >= 3 ? 1 : 0));
+        const playSound = () => { if (soundType) MedTutorGamificationPreferences.play(soundType, { rate: soundType === 'correct' ? [1, 1.06, 1.12, 1.19][comboStep] : 1 }).catch(() => false); };
         if (award.levelUp) {
           document.getElementById('gamificationRewardCard')?.remove();
+          if (award.mistakeWon && MedTutorGamificationPreferences.enabled('alerts')) showMistakeWonBanner(award);
           showLevelUpModal(award, previousTotalXp);
           // Dispara no mesmo ciclo visual, depois de ativar o modal.
-          if (soundType) MedTutorGamificationPreferences.play(soundType).catch(() => false);
+          playSound();
           return;
         }
-        if (!MedTutorGamificationPreferences.enabled('alerts') || !award.earnedXp) {
+        if (!gained) return;
+        announceXpForScreenReader(award);
+        if (!MedTutorGamificationPreferences.enabled('alerts')) {
           // Sons e alertas visuais são preferências independentes.
-          if (soundType) MedTutorGamificationPreferences.play(soundType).catch(() => false);
+          playSound();
+          return;
+        }
+        if (award.mistakeWon) showMistakeWonBanner(award);
+        const strip = findVisibleComboStrip();
+        if (anchor?.isConnected && anchor.getClientRects().length) {
+          showFloatingXp(anchor, award, strip);
+          playSound();
+          return;
+        }
+        if (strip) {
+          // O XP já entrou na faixa do combo: nada por cima da questão.
+          playSound();
           return;
         }
         document.getElementById('gamificationRewardCard')?.remove();
         const card = document.createElement('div');
         card.id = 'gamificationRewardCard';
-        card.className = `gamification-reward-card${penalty ? ' is-penalty' : ''}`;
+        card.className = 'gamification-reward-card';
         card.setAttribute('role', 'status');
         card.setAttribute('aria-live', 'polite');
-        card.setAttribute('aria-label', penalty ? `Você perdeu ${Math.abs(award.earnedXp)} XP` : `Você ganhou ${award.earnedXp} XP`);
+        card.setAttribute('aria-label', `Você ganhou ${award.earnedXp} XP`);
         const icon = document.createElement('span');
         icon.className = 'gamification-reward-icon';
         icon.setAttribute('aria-hidden', 'true');
         // SVG de contingência evita que a ligadura "auto_awesome" apareça como
         // texto caso a fonte remota do Google demore ou não carregue.
-        icon.innerHTML = penalty
-          ? '<svg viewBox="0 0 24 24" focusable="false"><path d="M12 4v11.17l4.59-4.58L18 12l-6 6-6-6 1.41-1.41L11 15.17V4h1Zm-7 15h14v2H5v-2Z"/></svg>'
-          : '<svg viewBox="0 0 24 24" focusable="false"><path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2Zm7 12 .9 3.1L23 18l-3.1.9L19 22l-.9-3.1L15 18l3.1-.9L19 14Z"/></svg>';
+        icon.innerHTML = '<svg viewBox="0 0 24 24" focusable="false"><path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2Zm7 12 .9 3.1L23 18l-3.1.9L19 22l-.9-3.1L15 18l3.1-.9L19 14Z"/></svg>';
         const copy = document.createElement('span');
         copy.className = 'gamification-reward-copy';
-        copy.innerHTML = `<small>${penalty ? 'XP perdido' : 'XP conquistado'}</small><strong><span class="gamification-reward-value" aria-hidden="true">${penalty ? '-0' : '+0'}</span><span class="gamification-reward-unit" aria-hidden="true">XP</span></strong>`;
+        copy.innerHTML = `<small>XP conquistado</small><strong><span class="gamification-reward-value" aria-hidden="true">+0</span><span class="gamification-reward-unit" aria-hidden="true">XP</span></strong>`;
         const timer = document.createElement('span');
         timer.className = 'gamification-reward-timer';
         timer.setAttribute('aria-hidden', 'true');
         card.append(icon, copy, timer);
         ensureAppNotificationStack().appendChild(card);
-        animateCasinoCounter(card.querySelector('.gamification-reward-value'), 0, Math.abs(award.earnedXp), 850, value => `${penalty ? '-' : '+'}${Math.floor(Math.abs(value)).toLocaleString('pt-BR')}`);
+        animateCasinoCounter(card.querySelector('.gamification-reward-value'), 0, Math.abs(award.earnedXp), 850, value => `+${Math.floor(Math.abs(value)).toLocaleString('pt-BR')}`);
         // O som começa junto da notificação já inserida, sem aguardar rede.
-        if (soundType) MedTutorGamificationPreferences.play(soundType).catch(() => false);
+        playSound();
         clearTimeout(this.rewardTimer);
         this.rewardTimer = setTimeout(() => {
           card.classList.add('is-leaving');
@@ -4245,6 +4269,167 @@
       if (hours && minutes) return `${hours} h ${minutes} min`;
       if (hours) return `${hours} h`;
       return `${totalMinutes} min`;
+    }
+
+    // ---- Estímulos do acerto (2026-12-06) -------------------------------
+    // Hora em que cada questão/cartão apareceu: resposta em menos de 3 s não rende XP.
+    const studyItemShownAt = new Map();
+    function markStudyItemShown(id) {
+      const key = String(id || '');
+      if (key && !studyItemShownAt.has(key)) studyItemShownAt.set(key, Date.now());
+    }
+    function takeStudyAnswerWasFast(id, now = Date.now()) {
+      const key = String(id || '');
+      const shownAt = studyItemShownAt.get(key);
+      studyItemShownAt.delete(key);
+      return Number.isFinite(shownAt) && now - shownAt < MedTutorGamificationRules.MIN_ANSWER_MS;
+    }
+    let fastAnswerHintShown = false;
+    function showFastAnswerHint() {
+      if (fastAnswerHintShown) return;
+      fastAnswerHintShown = true;
+      showToast('Resposta em menos de 3 segundos não vale XP. Leia com calma: o acerto vale mais.');
+    }
+
+    // Fogo com o número dentro (só CSS: um SVG aqui seria trocado por ícone pelo
+    // material-icons.js). Cresce e muda de cor nos degraus 3, 5 e 10.
+    function comboFlameTier(combo) {
+      if (combo >= 10) return 3;
+      if (combo >= 5) return 2;
+      if (combo >= 3) return 1;
+      return 0;
+    }
+    function renderComboFlameHtml(value, { tier = comboFlameTier(value) } = {}) {
+      const digits = String(value).length;
+      return `<span class="xp-flame is-tier-${tier}${digits > 2 ? ' is-long' : ''}" aria-hidden="true">
+        <span class="xp-flame-body"><span class="xp-flame-outer"></span><span class="xp-flame-inner"></span></span>
+        <b class="xp-flame-num">${escapeHtml(String(value))}</b>
+      </span>`;
+    }
+    // Último XP ganho fica na faixa por alguns segundos, mesmo se ela for redesenhada.
+    let lastComboGain = null;
+    const COMBO_GAIN_VISIBLE_MS = 8000;
+    function renderComboStrips(state, { milestone = false, gain = null, previousTotalXp = null } = {}) {
+      if (gain) lastComboGain = { earnedXp: gain.earnedXp, mistakeWon: Boolean(gain.mistakeWon), at: Date.now() };
+      else if (lastComboGain && Date.now() - lastComboGain.at < COMBO_GAIN_VISIBLE_MS) {
+        gain = lastComboGain;
+        previousTotalXp = null;
+      } else lastComboGain = null;
+      const strips = document.querySelectorAll('[data-combo-strip]');
+      if (!strips.length) return;
+      const combo = Math.max(0, Math.floor(Number(state?.combo) || 0));
+      const lastAt = Number(state?.lastActivityAt) || 0;
+      const fresh = lastAt && Date.now() - lastAt <= 30 * 60 * 1000 && state?.lastActivityDay === getLocalDateKey();
+      // Com XP ganho agora a faixa aparece mesmo antes do combo 2: é ali que o XP entra.
+      const visible = fresh && (combo >= 2 || Boolean(gain));
+      const tier = comboFlameTier(combo);
+      const nextStep = [3, 5, 10].find(step => combo < step) || (Math.floor(combo / 10) + 1) * 10;
+      strips.forEach(strip => {
+        if (!visible) {
+          strip.hidden = true;
+          strip.innerHTML = '';
+          strip.dataset.combo = '0';
+          return;
+        }
+        const previous = Number(strip.dataset.combo) || 0;
+        strip.hidden = false;
+        strip.dataset.combo = String(combo);
+        strip.className = `xp-combo-strip is-tier-${tier}`;
+        const level = MedTutorGamificationRules.getLevel(state?.totalXp);
+        const pct = level.xpToNextLevel ? Math.min(100, Math.round((level.xpIntoLevel / level.xpToNextLevel) * 100)) : 0;
+        const before = gain && Number.isFinite(previousTotalXp) ? MedTutorGamificationRules.getLevel(previousTotalXp) : null;
+        // Barra começa onde estava e enche até o novo valor (ou do zero, se subiu de nível).
+        const fromPct = before ? (before.level === level.level ? Math.round((before.xpIntoLevel / before.xpToNextLevel) * 100) : 0) : pct;
+        const gainHtml = gain ? `<b class="xp-combo-gain${gain.mistakeWon ? ' is-double' : ''}">+${Number(gain.earnedXp).toLocaleString('pt-BR')} XP${gain.mistakeWon ? ' ×2' : ''}</b>` : '';
+        strip.innerHTML = `${renderComboFlameHtml(combo, { tier })}
+          <span class="xp-combo-copy"><strong>${combo} ${combo === 1 ? 'seguida' : 'seguidas'}</strong><small>${combo >= 10 ? 'Em chamas! Bônus a cada 10.' : `Próximo bônus em ${nextStep}`}</small></span>
+          <span class="xp-combo-steps" aria-hidden="true">${[3, 5, 10].map(step => `<span class="xp-combo-step${combo >= step ? ' is-on' : ''}">${step}</span>`).join('')}</span>
+          <span class="xp-combo-level" aria-hidden="true">${gainHtml}<span class="xp-combo-bar"><i style="width:${fromPct}%"></i></span><small>Nível ${level.level} · ${level.xpIntoLevel}/${level.xpToNextLevel}</small></span>
+          <span class="visually-hidden">${combo} acertos seguidos</span>`;
+        if (fromPct !== pct) {
+          const fill = strip.querySelector('.xp-combo-bar > i');
+          requestAnimationFrame(() => requestAnimationFrame(() => { if (fill) fill.style.width = `${pct}%`; }));
+        }
+        if (combo > previous) {
+          strip.classList.remove('is-bump', 'is-milestone');
+          void strip.offsetWidth;
+          strip.classList.add(milestone ? 'is-milestone' : 'is-bump');
+        }
+      });
+    }
+
+    function announceXpForScreenReader(award) {
+      let live = document.getElementById('mtXpLive');
+      if (!live) {
+        live = document.createElement('div');
+        live.id = 'mtXpLive';
+        live.className = 'visually-hidden';
+        live.setAttribute('role', 'status');
+        live.setAttribute('aria-live', 'polite');
+        document.body.appendChild(live);
+      }
+      live.textContent = award.mistakeWon ? `Erro vencido! Você ganhou ${award.earnedXp} XP, o dobro.` : `Você ganhou ${award.earnedXp} XP.`;
+    }
+
+    // "+7 XP" sobe da própria alternativa certa (ou do botão usado).
+    function findVisibleComboStrip() {
+      return Array.from(document.querySelectorAll('[data-combo-strip]')).find(strip => {
+        if (strip.hidden || !strip.getClientRects().length) return false;
+        const rect = strip.getBoundingClientRect();
+        return rect.bottom > 0 && rect.top < window.innerHeight;
+      }) || null;
+    }
+
+    function showFloatingXp(anchor, award, strip = null) {
+      const rect = anchor.getBoundingClientRect();
+      const float = document.createElement('div');
+      float.className = `xp-float${award.mistakeWon ? ' is-double' : ''}${award.comboBonus > 0 ? ' is-combo' : ''}`;
+      float.setAttribute('aria-hidden', 'true');
+      float.innerHTML = `<strong>+${Number(award.earnedXp).toLocaleString('pt-BR')} XP</strong>${award.comboBonus > 0 ? `<small>combo ${award.combo}</small>` : ''}`;
+      float.style.left = `${Math.round(Math.min(window.innerWidth - 16, Math.max(16, rect.right - 18)))}px`;
+      float.style.top = `${Math.round(Math.max(70, rect.top + 4))}px`;
+      document.body.appendChild(float);
+      const target = strip?.querySelector('.xp-combo-gain') || strip?.querySelector('.xp-combo-level');
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (target && !reduced && typeof float.animate === 'function') {
+        // Sobe da resposta e voa até a faixa do combo, onde o XP fica.
+        const end = target.getBoundingClientRect();
+        const dx = Math.round(end.left + end.width - parseFloat(float.style.left));
+        const dy = Math.round(end.top + end.height / 2 - parseFloat(float.style.top));
+        float.classList.add('is-flying');
+        strip.classList.add('is-awaiting-xp');
+        const flight = float.animate([
+          { transform: 'translate(-100%,-50%) scale(.7)', opacity: 0 },
+          { transform: 'translate(-100%,-110%) scale(1.1)', opacity: 1, offset: 0.28 },
+          { transform: `translate(calc(-100% + ${dx}px), calc(-50% + ${dy}px)) scale(.6)`, opacity: 0.2 }
+        ], { duration: 900, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
+        flight.onfinish = () => {
+          float.remove();
+          strip.classList.remove('is-awaiting-xp');
+          strip.classList.remove('is-xp-landed');
+          void strip.offsetWidth;
+          strip.classList.add('is-xp-landed');
+        };
+        setTimeout(() => { float.remove(); strip.classList.remove('is-awaiting-xp'); }, 1400);
+        return;
+      }
+      setTimeout(() => float.remove(), 1500);
+    }
+
+    function showMistakeWonBanner(award) {
+      document.getElementById('xpMistakeWon')?.remove();
+      const banner = document.createElement('div');
+      banner.id = 'xpMistakeWon';
+      banner.className = 'xp-mistake-won';
+      banner.setAttribute('aria-hidden', 'true');
+      banner.innerHTML = `<span class="xp-mistake-won-spark s1">✦</span><span class="xp-mistake-won-spark s2">✦</span><span class="xp-mistake-won-spark s3">✦</span><span class="xp-mistake-won-spark s4">✦</span>
+        <span class="material-symbol-font xp-mistake-won-icon">military_tech</span>
+        <strong>Erro vencido!</strong>
+        <small>Saiu do Caderno de Erros</small>
+        <em>+${Number(award.earnedXp).toLocaleString('pt-BR')} XP · ×2</em>`;
+      document.body.appendChild(banner);
+      setTimeout(() => banner.classList.add('is-leaving'), 2100);
+      setTimeout(() => banner.remove(), 2500);
     }
 
     function ensureAppNotificationStack() {
@@ -4955,14 +5140,29 @@
       return `${dayKey}:${kind}:${encodeURIComponent(String(itemId || 'item')).slice(0, 150)}`;
     }
 
-    function awardQuizGamification(item, { quiet = false, outcome = null } = {}) {
+    // Acertar depois dos 2 min tira a questão do caderno: vira "Erro vencido",
+    // com id próprio (um por erro), porque o evento do dia pode já ter sido usado pelo erro.
+    function makeMistakeWonEvent(item, sourceKind) {
+      const wrongAt = String(item?.errorNotebook?.wrongAt || item?.errorNotebook?.since || 'erro');
+      return {
+        eventId: makeGamificationEventId('mistake-won', `${item.id}@${wrongAt}`),
+        kind: 'mistake-won',
+        sourceKind: sourceKind === 'flashcard' ? 'flashcard' : 'quiz',
+        outcome: 'correct',
+        difficulty: item.difficultyLevel || item.nivel_dificuldade || item.cognitiveLevel || getFlashcardDifficultyLabel(item)
+      };
+    }
+
+    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, anchor = null } = {}) {
       if (!item?.id) return Promise.resolve(null);
-      return MedTutorGamification.award({
+      const event = mistakeWon ? makeMistakeWonEvent(item, 'quiz') : {
         eventId: makeGamificationEventId('quiz', item.id),
         kind: 'quiz',
         ...(outcome ? { outcome } : {}),
         difficulty: item.difficultyLevel || item.nivel_dificuldade || item.cognitiveLevel || getFlashcardDifficultyLabel(item)
-      }, { quiet });
+      };
+      if (fast && outcome !== 'incorrect') event.fast = true;
+      return MedTutorGamification.award(event, { quiet, anchor });
     }
 
     function buildFlashcardGamificationEvent(item, now = new Date()) {
@@ -5942,22 +6142,224 @@
       return { settings, done, due, goal: settings.goal, reached: done >= settings.goal };
     }
 
+    // Respostas por dia (mesma regra de countTodayStudyAnswers), para recuperar
+    // dias de meta batida de antes da sequência existir.
+    function countStudyAnswersByDay(questions = sharedQuestionsBank) {
+      const counts = {};
+      (questions || []).forEach(question => {
+        (question?.quizStats?.history || []).forEach(entry => { if (entry?.d) counts[entry.d] = (counts[entry.d] || 0) + 1; });
+        (question?.srs?.history || []).forEach(entry => {
+          if (!entry?.date || entry.source === 'quiz') return;
+          const date = new Date(entry.date);
+          if (!Number.isNaN(date.getTime())) { const key = localDayKey(date); counts[key] = (counts[key] || 0) + 1; }
+        });
+      });
+      return counts;
+    }
+
+    // Sequência = dias com a meta batida (salvos no progresso, que sincroniza
+    // entre aparelhos) + dias do histórico que já passaram da meta atual.
+    function getGoalStreakInfo(now = new Date()) {
+      const goal = readDailyGoalSettings().goal;
+      const counts = countStudyAnswersByDay();
+      const fromHistory = Object.keys(counts).filter(day => counts[day] >= goal);
+      const saved = MedTutorGamification.state.goalDays || [];
+      return MedTutorGamificationRules.computeGoalStreak([...saved, ...fromHistory], localDayKey(now));
+    }
+
+    function streakFlameTier(days) {
+      if (days >= 30) return 3;
+      if (days >= 7) return 2;
+      if (days >= 3) return 1;
+      return 0;
+    }
+
+    function renderGoalWeekDots(week) {
+      const letters = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
+      const names = { done: 'meta batida', protected: 'protegido', today: 'hoje', missed: 'sem meta', future: '' };
+      return week.map((entry, index) => `<span class="home-streak-day is-${entry.status}" title="${entry.day.split('-').reverse().slice(0, 2).join('/')}${names[entry.status] ? ` · ${names[entry.status]}` : ''}">${entry.status === 'protected' ? '<span class="material-symbol-font" aria-hidden="true">shield</span>' : letters[index]}</span>`).join('');
+    }
+
     function renderDailyGoalCard() {
       const card = document.getElementById('homeGoalCard');
       if (!card) return;
       const { settings, done, goal, reached } = getDailyGoalStatus();
-      const pct = Math.min(100, Math.round(done / goal * 100));
-      const hint = [
-        reached ? 'Meta batida! O que vier agora é bônus.' : `Faltam ${goal - done}.`,
-        settings.reminderEnabled ? `Lembrete às ${settings.reminderTime}.` : ''
-      ].filter(Boolean).join(' ');
-      card.innerHTML = `<div class="home-goal-main">
-          <div class="home-goal-head"><span class="home-goal-kicker">Meta de hoje</span><button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()" title="Ajustar meta e lembrete" aria-label="Ajustar meta e lembrete"><span class="material-symbol-font" aria-hidden="true">more_horiz</span></button></div>
-          <strong class="home-goal-count">${done} / ${goal} <small>questões e cards</small></strong>
-          <div class="home-goal-track${reached ? ' is-reached' : ''}" role="progressbar" aria-label="Progresso da meta de hoje" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.min(done, goal)}"><i style="width:${pct}%"></i></div>
-          <p class="home-goal-hint">${hint}</p>
-        </div>`;
+      const info = getGoalStreakInfo();
+      let title;
+      let hint;
+      if (info.streak > 0) {
+        title = `${info.streak} ${info.streak === 1 ? 'dia seguido' : 'dias seguidos'}`;
+        hint = info.todayDone ? 'Meta de hoje feita.' : `Bata a meta hoje para ir a ${info.streak + 1}.`;
+        if (!info.todayDone && info.protectorAvailable) hint += ' 1 protetor nesta semana.';
+      } else if (info.total > 0) {
+        // Quebrou: mostra o que já foi feito, nunca "você perdeu".
+        title = `${info.total} ${info.total === 1 ? 'dia' : 'dias'} de meta no total`;
+        hint = 'Bata a meta hoje para acender uma nova sequência.';
+      } else {
+        title = 'Sua sequência começa hoje';
+        hint = `Bata a meta de ${goal} para acender o fogo.`;
+      }
+      if (settings.reminderEnabled) hint += ` Lembrete às ${settings.reminderTime}.`;
+      card.classList.toggle('is-reached', reached);
+      card.innerHTML = `${renderComboFlameHtml(info.streak, { tier: streakFlameTier(info.streak) }).replace('class="xp-flame', `class="xp-flame${info.streak ? '' : ' is-off'}`)}
+        <div class="home-streak-copy"><strong>${title}</strong><small>${escapeHtml(hint)}</small></div>
+        <div class="home-streak-days" aria-label="Semana: dias com a meta batida">${renderGoalWeekDots(info.week)}</div>
+        <button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()" title="Ajustar meta e lembrete" aria-label="Ajustar meta e lembrete"><span class="material-symbol-font" aria-hidden="true">more_horiz</span></button>`;
+      renderHomeGoalButton({ done, goal, reached });
     }
+
+    // A meta do dia mora dentro do botão Continuar.
+    function renderHomeGoalButton({ done, goal, reached }) {
+      const box = document.getElementById('homeContinueGoal');
+      const button = document.getElementById('homeContinueBtn');
+      if (!box || !button) return;
+      const hasMaterials = Array.isArray(chatDriveMaterials) && chatDriveMaterials.length > 0;
+      box.hidden = !hasMaterials;
+      button.classList.toggle('has-goal', hasMaterials);
+      button.classList.toggle('is-goal-reached', hasMaterials && reached);
+      if (!hasMaterials) return;
+      const pct = Math.min(100, Math.round(done / Math.max(1, goal) * 100));
+      const fill = box.querySelector('.home-next-goal-track > i');
+      if (fill) fill.style.width = `${pct}%`;
+      const doneEl = document.getElementById('homeContinueGoalDone');
+      const targetEl = document.getElementById('homeContinueGoalTarget');
+      if (doneEl) doneEl.textContent = reached ? `Meta batida: ${done} hoje` : `${done} de ${goal} hoje`;
+      if (targetEl) targetEl.textContent = reached ? 'tudo agora é bônus' : `meta: ${goal}`;
+      button.setAttribute('aria-label', `${document.getElementById('homeContinueLabel')?.textContent || 'Continuar'}. ${doneEl?.textContent || ''}`);
+    }
+
+    // ---- Meta do dia batida: fogo enche a tela + som de brasa (2026-12-06) ----
+    // Uma vez por dia. O canvas existe só durante a animação (~4 s) e usa
+    // resolução 1x (o fogo é desfocado de propósito): no PC são ~5 MB, liberados no fim.
+    let goalFireAudio = null;
+    function preloadGoalFireSound() {
+      if (goalFireAudio || !MedTutorGamificationPreferences.enabled('sounds')) return goalFireAudio;
+      try {
+        goalFireAudio = new Audio('/assets/audio/gamification/goal-fire.mp3');
+        goalFireAudio.preload = 'auto';
+        goalFireAudio.volume = 0.55;
+        goalFireAudio.load();
+      } catch (error) { goalFireAudio = null; }
+      return goalFireAudio;
+    }
+
+    function runGoalFireCanvas(canvas, { duration = 4.2, onDone } = {}) {
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width = window.innerWidth;
+      const H = canvas.height = window.innerHeight;
+      const SC = Math.min(3.2, W / 390);
+      const big = SC > 2;
+      const palette = [[255, 214, 110], [255, 150, 30], [235, 70, 10], [150, 20, 5]];
+      const MAX_PARTICLES = 650;
+      let parts = [];
+      const started = performance.now();
+      const color = k => {
+        const i = Math.min(palette.length - 1.001, k * (palette.length - 1));
+        const a = palette[Math.floor(i)], b = palette[Math.ceil(i)], f = i - Math.floor(i);
+        return a.map((v, j) => Math.round(v + (b[j] - v) * f));
+      };
+      const spawn = (x, y, o) => {
+        if (parts.length >= MAX_PARTICLES) return;
+        parts.push({ x, y, vx: (Math.random() - .5) * (o.spread || .6), vy: -(o.speed || 2) * (.6 + Math.random() * .8), r: (o.size || 14) * (.6 + Math.random() * .7), life: 0, max: (o.life || 60) * (.7 + Math.random() * .6), ember: o.ember });
+      };
+      const step = now => {
+        const t = (now - started) / 1000;
+        const level = t < 1.7 ? Math.min(1, t / 1.2) : Math.max(0, (duration - .5 - t) / 2);
+        if (level > 0) {
+          const n = Math.round(12 * level * SC);
+          for (let i = 0; i < n; i++) spawn(Math.random() * W, H + 10, { size: (26 + 40 * level) * (big ? 1.25 : 1), speed: (3 + 7 * level) * (big ? 1.3 : 1), life: 60 + 30 * level, spread: 1.2 });
+          for (let i = 0; i < 4 * level * SC; i++) spawn(Math.random() * W, H - Math.random() * H * level * .8, { ember: true, speed: 3, life: 100, spread: 2 });
+        }
+        ctx.clearRect(0, 0, W, H);
+        ctx.globalCompositeOperation = 'lighter';
+        parts = parts.filter(p => p.life < p.max);
+        for (const p of parts) {
+          p.life++;
+          const k = p.life / p.max;
+          p.x += p.vx + Math.sin((p.life + p.y) * .08) * .4;
+          p.y += p.vy;
+          p.vy *= p.ember ? .99 : .985;
+          const r = p.ember ? 2.2 * (1 - k) + .6 : p.r * (1 - k * .75);
+          const [R, G, B] = color(k);
+          const alpha = (1 - k) * (p.ember ? 1 : .26);
+          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+          g.addColorStop(0, `rgba(${R},${G},${B},${alpha})`);
+          g.addColorStop(1, `rgba(${R},${G},${B},0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, 7);
+          ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        if (t < duration && canvas.isConnected) requestAnimationFrame(step);
+        else {
+          parts = [];
+          canvas.width = canvas.height = 0; // libera a memória do desenho
+          canvas.remove();
+          onDone?.();
+        }
+      };
+      requestAnimationFrame(step);
+    }
+
+    function celebrateDailyGoal(status) {
+      if (!MedTutorGamificationPreferences.enabled('alerts')) {
+        showToast(`🎯 Meta do dia batida: ${status.done} de ${status.goal}! Pode parar aqui ou seguir no bônus.`);
+        if (MedTutorGamificationPreferences.enabled('sounds')) preloadGoalFireSound()?.play?.().catch(() => {});
+        return;
+      }
+      document.getElementById('goalFireOverlay')?.remove();
+      const info = getGoalStreakInfo();
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const overlay = document.createElement('div');
+      overlay.id = 'goalFireOverlay';
+      overlay.className = 'goal-fire-overlay';
+      overlay.innerHTML = `<div class="goal-fire-dim"></div>
+        ${reduceMotion ? '' : '<canvas class="goal-fire-canvas" aria-hidden="true"></canvas>'}
+        <div class="goal-fire-title" aria-hidden="true">${renderComboFlameHtml(status.done, { tier: 2 })}<strong>Meta do dia batida!</strong><span>${status.done} de ${status.goal} questões e cards</span></div>
+        <div class="goal-fire-card" role="dialog" aria-modal="true" aria-labelledby="goalFireCardTitle" hidden>
+          <div class="goal-fire-days">${renderGoalWeekDots(info.week)}</div>
+          <h3 id="goalFireCardTitle">Meta feita${info.streak > 1 ? `. ${info.streak} dias seguidos!` : '!'}</h3>
+          <p>Pode parar aqui com a consciência tranquila. Se quiser seguir, tudo agora é bônus.</p>
+          <div class="goal-fire-actions"><button type="button" class="btn-outline-action" data-goal-fire="bonus">Seguir no bônus</button><button type="button" class="btn-outline-action primary" data-goal-fire="end">Encerrar por hoje</button></div>
+        </div>`;
+      document.body.appendChild(overlay);
+      const previousFocus = document.activeElement;
+      const close = goHome => {
+        document.removeEventListener('keydown', onKey, true);
+        overlay.classList.add('is-leaving');
+        setTimeout(() => overlay.remove(), 260);
+        if (goHome) navigateTab('home');
+        else previousFocus?.focus?.();
+      };
+      const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); close(false); } };
+      document.addEventListener('keydown', onKey, true);
+      overlay.addEventListener('click', event => {
+        const action = event.target.closest('[data-goal-fire]')?.dataset.goalFire;
+        if (action) close(action === 'end');
+        else if (!event.target.closest('.goal-fire-card') && !overlay.querySelector('.goal-fire-card').hidden) close(false);
+      });
+      const showCard = () => {
+        if (!overlay.isConnected) return;
+        overlay.querySelector('.goal-fire-title')?.classList.add('is-leaving');
+        const card = overlay.querySelector('.goal-fire-card');
+        card.hidden = false;
+        card.querySelector('[data-goal-fire="end"]')?.focus();
+      };
+      requestAnimationFrame(() => overlay.classList.add('is-on'));
+      if (MedTutorGamificationPreferences.enabled('sounds')) {
+        const audio = preloadGoalFireSound();
+        try { if (audio) { audio.currentTime = 0; audio.play().catch(() => {}); } } catch (error) {}
+      }
+      const canvas = overlay.querySelector('.goal-fire-canvas');
+      if (canvas) {
+        runGoalFireCanvas(canvas);
+        setTimeout(showCard, 3100);
+      } else {
+        setTimeout(showCard, 900);
+      }
+    }
+    window.celebrateDailyGoal = celebrateDailyGoal;
 
     function startDailyGoalSession() {
       const { due } = getDailyGoalStatus();
@@ -5978,9 +6380,12 @@
         const status = getDailyGoalStatus();
         renderDailyGoalCard();
         const today = localDayKey();
+        if (!status.reached && status.done >= status.goal - 3) preloadGoalFireSound();
         if (status.reached && status.done > 0 && status.settings.celebratedDay !== today) {
           writeDailyGoalSettings({ ...status.settings, celebratedDay: today });
-          showToast(`🎯 Meta do dia batida: ${status.done} de ${status.goal}! Bom trabalho.`);
+          MedTutorGamification.award({ eventId: `${today}:goal-day`, kind: 'goal-day', dayKey: today }, { quiet: true })
+            .catch(() => null)
+            .then(() => { renderDailyGoalCard(); celebrateDailyGoal(status); });
         }
       }, 400);
     }
@@ -6087,7 +6492,9 @@
       if (dueCount > 0) {
         return { kind: 'due', dueCount, materialsCount, subject, mode, title: `${dueCount} ${dueCount === 1 ? 'revisão vence' : 'revisões vencem'} hoje`, sub: subject ? `${subject} · cerca de ${Math.max(1, Math.round(dueCount * 0.5))} min` : '', label: 'Começar revisão', icon: 'play_arrow' };
       }
-      return { kind: 'resume', dueCount, materialsCount, subject, mode, title: 'Nenhuma revisão vencida', sub: subject ? `Continue de onde parou: ${mode === 'quizzes' ? 'quiz' : 'flashcards'} de ${subject}` : 'Escolha uma matéria e pratique.', label: 'Continuar estudando', icon: 'play_arrow' };
+      const goalStatus = typeof getDailyGoalStatus === 'function' ? getDailyGoalStatus() : null;
+      const goalTitle = goalStatus ? (goalStatus.reached ? 'Meta do dia batida' : `Faltam ${goalStatus.goal - goalStatus.done} para a meta`) : 'Nenhuma revisão vencida';
+      return { kind: 'resume', dueCount, materialsCount, subject, mode, title: goalTitle, sub: subject ? `Continue de onde parou: ${mode === 'quizzes' ? 'quiz' : 'flashcards'} de ${subject}` : 'Escolha uma matéria e pratique.', label: 'Continuar estudando', icon: 'play_arrow' };
     }
 
     function continueFromHome() {
@@ -21031,18 +21438,22 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     function renderSrsQueueNavigation(baseList) {
       const counts = getSrsQueueCounts(baseList);
-      const labels = {
-        new: `Não feitos: ${counts.new}`,
-        due: `Revisão de Hoje: ${counts.due}`,
-        tomorrow: `Revisão de amanhã: ${counts.tomorrow}`,
-        upcoming: `Revisão dos próximos dias: ${counts.upcoming}`,
-        curated: `🏛️ Curadoria: ${counts.curated || 0}`,
-        mistakes: `❌ Caderno de Erros: ${counts.mistakes || 0}`
+      // Cada fila: ícone, nome e o número em destaque (estética nova, sem emoji).
+      const queues = {
+        new: ['auto_awesome', 'Não feitos', counts.new],
+        due: ['today', 'Revisão de hoje', counts.due],
+        tomorrow: ['event', 'Revisão de amanhã', counts.tomorrow],
+        upcoming: ['calendar_month', 'Próximos dias', counts.upcoming],
+        curated: ['rocket_launch', 'Curadoria', counts.curated || 0],
+        mistakes: ['menu_book', 'Caderno de Erros', counts.mistakes || 0]
       };
-      Object.entries(labels).forEach(([key, label]) => {
+      Object.entries(queues).forEach(([key, [icon, label, count]]) => {
         const button = document.getElementById(`srsQueue-${key}`);
         if (!button) return;
-        button.textContent = label;
+        button.classList.add('fc-queue');
+        button.classList.toggle('is-empty', !count);
+        button.innerHTML = `<span class="material-symbol-font" aria-hidden="true">${icon}</span><span class="fc-queue-label">${label}</span><b class="fc-queue-count">${count}</b>`;
+        button.classList.toggle('is-active', srsQueueFilter === key);
         button.classList.toggle('primary', srsQueueFilter === key);
         button.setAttribute('aria-pressed', srsQueueFilter === key ? 'true' : 'false');
       });
@@ -21105,9 +21516,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const badgeNew = document.getElementById('srsBadgeNew');
       const badgeDue = document.getElementById('srsBadgeDue');
       const badgeGrad = document.getElementById('srsBadgeGraduated');
-      if (badgeNew) badgeNew.textContent = `🔵 Novos: ${newCount}`;
-      if (badgeDue) badgeDue.textContent = `🟠 Para Hoje: ${dueCount}`;
-      if (badgeGrad) badgeGrad.textContent = `🟢 Dominados: ${gradCount}`;
+      if (badgeNew) badgeNew.textContent = `${newCount} ${newCount === 1 ? 'novo' : 'novos'}`;
+      if (badgeDue) badgeDue.textContent = `${dueCount} para hoje`;
+      if (badgeGrad) badgeGrad.textContent = `${gradCount} ${gradCount === 1 ? 'dominado' : 'dominados'}`;
       renderSrsQueueNavigation(baseList);
       renderLearningGapPanel(baseList);
 
@@ -21117,9 +21528,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           const score = window.flashcardSessionStats.totalScore;
           const max = window.flashcardSessionStats.maxScore;
           const pct = Math.round((score / max) * 100);
-          badgeScore.textContent = `⭐ Pontos: ${score.toFixed(1).replace('.', ',')} / ${max.toFixed(1).replace('.', ',')} pts (${pct}%)`;
+          badgeScore.textContent = `${score.toFixed(1).replace('.', ',')} de ${max.toFixed(1).replace('.', ',')} pontos (${pct}%)`;
         } else {
-          badgeScore.textContent = `⭐ Pontos: 0,0 / 0 pts (0%)`;
+          badgeScore.textContent = '0,0 de 0 pontos';
         }
       }
 
@@ -21156,6 +21567,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
       if (currentCardIndex >= list.length) currentCardIndex = 0;
       const item = list[currentCardIndex];
+      if (item?.id) markStudyItemShown(item.id);
       const rawQuestion = item?.flashcard?.front || item?.question || item?.pergunta || '';
       const sanitizedQuestion = sanitizeSharedQuestionStem(rawQuestion);
       // Cards legados podem conter enunciados que não passam pela higienização
@@ -22054,6 +22466,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       const comment = String(evalData.feedback || evalData.commentary || '').trim();
       const explainHtml = studyItem ? `<div class="study-explain-slot" data-explain-item="${escapeHtml(studyItem.id)}">${renderStudyExplanationHtml(studyItem, flashcardExplanationOptions(studyItem))}</div>` : '';
       const practiceHtml = studyItem ? renderWrittenPracticeHtml(studyItem, 'studyWritten_aiEvaluationFeedback') : '';
+      const tabButton = (key, icon, label, shortLabel, active = false, dot = false) => `<button type="button" role="tab" class="fc-eval-tab${active ? ' is-active' : ''}" data-fc-eval-tab="${key}" aria-selected="${active}" onclick="selectFlashcardEvalTab(this)"><span class="material-symbol-font" aria-hidden="true">${icon}</span><span class="fc-eval-tab-long">${label}</span><span class="fc-eval-tab-short">${shortLabel}</span>${dot ? '<i class="fc-eval-tab-dot" title="Reescreva para fixar"></i>' : ''}</button>`;
       target.style.display = 'block';
       target.innerHTML = `<div class="fc-eval ${tone}">
           <div class="fc-eval-head">
@@ -22063,13 +22476,21 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
               ${answer ? `<div class="fc-eval-mine">“${escapeHtml(answer)}”</div>` : ''}
             </div>
           </div>
-          ${strengths ? `<div class="fc-eval-line is-ok"><span class="material-symbol-font" aria-hidden="true">check_circle</span><div><b>Acertou:</b> ${strengths}</div></div>` : ''}
-          ${gaps ? `<div class="fc-eval-line is-gap"><span class="material-symbol-font" aria-hidden="true">add_circle</span><div><b>Faltou:</b> ${gaps}</div></div>` : ''}
-          ${comment ? `<div class="fc-eval-comment">${comment}</div>` : ''}
-          ${reference ? `<div class="fc-eval-ref"><div class="fc-eval-label">Resposta de referência</div><div class="study-rich-text">${formatStudyRichText(reference)}</div></div>` : ''}
-          ${notebookItem ? `<div class="mistake-notebook-slot" data-notebook-slot="aiEvaluationFeedback">${renderFlashcardNotebookBlock(notebookItem, notebookOutcome, 'aiEvaluationFeedback')}</div>` : ''}
-          ${full ? '' : practiceHtml}
-          ${explainHtml || full ? `<details class="fc-eval-more"><summary><span class="material-symbol-font" aria-hidden="true">expand_more</span>Ver explicação completa</summary>${explainHtml}${full ? practiceHtml : ''}</details>` : ''}
+          ${notebookItem ? `<div class="mistake-notebook-slot fc-eval-notebook" data-notebook-slot="aiEvaluationFeedback" data-notebook-compact="1">${renderFlashcardNotebookChip(notebookItem, notebookOutcome, 'aiEvaluationFeedback')}</div>` : ''}
+          <div class="fc-eval-tabs" role="tablist" aria-label="Correção">
+            ${tabButton('gaps', 'fact_check', full ? 'Correção' : 'O que faltou', full ? 'Correção' : 'Faltou', true)}
+            ${reference ? tabButton('ref', 'task_alt', 'Referência', 'Referência') : ''}
+            ${explainHtml ? tabButton('explain', 'school', 'Explicação', 'Explicação') : ''}
+            ${practiceHtml ? tabButton('rewrite', 'edit_note', 'Reescrever', 'Reescrever', false, !full) : ''}
+          </div>
+          <div class="fc-eval-panel" role="tabpanel" data-fc-eval-panel="gaps">
+            ${strengths ? `<div class="fc-eval-line is-ok"><span class="material-symbol-font" aria-hidden="true">check_circle</span><div><b>Acertou:</b> ${strengths}</div></div>` : ''}
+            ${gaps ? `<div class="fc-eval-line is-gap"><span class="material-symbol-font" aria-hidden="true">add_circle</span><div><b>Faltou:</b> ${gaps}</div></div>` : ''}
+            ${comment ? `<div class="fc-eval-comment"><div class="fc-eval-comment-title"><span class="material-symbol-font" aria-hidden="true">chat</span>Comentário</div>${comment}</div>` : ''}
+          </div>
+          ${reference ? `<div class="fc-eval-panel" role="tabpanel" data-fc-eval-panel="ref" hidden><div class="fc-eval-ref"><div class="fc-eval-label">Resposta de referência</div><div class="study-rich-text">${formatStudyRichText(reference)}</div></div></div>` : ''}
+          ${explainHtml ? `<div class="fc-eval-panel" role="tabpanel" data-fc-eval-panel="explain" hidden>${explainHtml}</div>` : ''}
+          ${practiceHtml ? `<div class="fc-eval-panel" role="tabpanel" data-fc-eval-panel="rewrite" hidden>${practiceHtml}</div>` : ''}
         </div>`;
     }
 
@@ -22118,9 +22539,43 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       return '';
     }
 
+    // Versão curta do aviso do Caderno de Erros, numa linha, para a correção em abas.
+    function renderFlashcardNotebookChip(item, outcome, feedbackId) {
+      if (!item || !outcome) return '';
+      const clock = formatMistakeRetryClock(item);
+      const chip = (tone, icon, text, title, action = '') => `<div class="fc-eval-chip ${tone}" title="${escapeHtml(title)}"><span class="material-symbol-font" aria-hidden="true">${icon}</span><span>${text}</span>${action}</div>`;
+      if (outcome === 'recorded') {
+        return chip('is-bad', 'menu_book', `No Caderno de Erros · volta amanhã${clock ? ` · vale de novo às <b>${clock}</b>` : ''}`,
+          `O card volta na revisão de amanhã. Pode responder de novo quantas vezes quiser para treinar${clock ? `; a partir das ${clock} a resposta passa a valer` : ''}.`,
+          `<button type="button" class="fc-eval-chip-action" onclick="disputeFlashcardMistake(${jsAttrArg(item.id)}, ${jsAttrArg(feedbackId)})">Não concordo</button>`);
+      }
+      if (outcome === 'training') {
+        return chip('is-warn', 'replay', `Treino: não conta${clock ? ` · vale a partir das <b>${clock}</b>` : ''}`,
+          'Você errou este card há menos de 2 minutos. A nota não é salva, o card continua no Caderno de Erros e a revisão de amanhã fica mantida.');
+      }
+      if (outcome === 'disputed') return chip('is-neutral', 'undo', 'Erro desfeito: saiu do Caderno de Erros', 'O erro foi desfeito e o card saiu do Caderno de Erros.');
+      if (outcome === 'removed') return chip('is-ok', 'check_circle', 'Acertou depois de 2 min: saiu do Caderno de Erros', 'O card saiu do Caderno de Erros (no Quiz e nos Flashcards).');
+      return '';
+    }
+
+    function selectFlashcardEvalTab(button) {
+      const card = button?.closest('.fc-eval');
+      if (!card) return;
+      const key = button.dataset.fcEvalTab;
+      card.querySelectorAll('[data-fc-eval-tab]').forEach(tab => {
+        const on = tab.dataset.fcEvalTab === key;
+        tab.classList.toggle('is-active', on);
+        tab.setAttribute('aria-selected', String(on));
+      });
+      card.querySelectorAll('[data-fc-eval-panel]').forEach(panel => { panel.hidden = panel.dataset.fcEvalPanel !== key; });
+      if (key === 'rewrite') card.querySelector('[data-fc-eval-panel="rewrite"] textarea')?.focus({ preventScroll: true });
+    }
+
     function refreshFlashcardNotebookSlot(item, outcome, feedbackId) {
       document.querySelectorAll('.mistake-notebook-slot').forEach(slot => {
-        if (slot.dataset.notebookSlot === feedbackId) slot.innerHTML = renderFlashcardNotebookBlock(item, outcome, feedbackId);
+        if (slot.dataset.notebookSlot === feedbackId && slot.dataset.notebookCompact) slot.innerHTML = renderFlashcardNotebookChip(item, outcome, feedbackId);
+        else if (slot.dataset.notebookSlot === feedbackId) slot.innerHTML = renderFlashcardNotebookBlock(item, outcome, feedbackId);
+
       });
     }
 
@@ -22142,8 +22597,11 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
         srs: item.srs ? JSON.parse(JSON.stringify(item.srs)) : null,
         errorNotebook: item.errorNotebook ? JSON.parse(JSON.stringify(item.errorNotebook)) : null
       });
+      const comboBreak = buildFlashcardGamificationEvent(item, now);
       scheduleQuizMistakeReview(item, now, 'flashcard-error');
       addToMistakeNotebook(item, 'flashcard', now);
+      // Errar não tira XP, só zera o combo.
+      if (comboBreak) MedTutorGamification.award({ ...comboBreak, outcome: 'incorrect' });
     }
 
     function disputeFlashcardMistake(itemId, feedbackId) {
@@ -22166,6 +22624,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
 
     if (typeof window !== 'undefined') {
       window.disputeFlashcardMistake = disputeFlashcardMistake;
+      window.selectFlashcardEvalTab = selectFlashcardEvalTab;
     }
 
     // Avaliação Semântica de Resposta Escrita (Backend Gemini 3.5 Flash-Lite + Fallback Inteligente)
@@ -22390,7 +22849,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         const score = window.flashcardSessionStats.totalScore;
         const max = window.flashcardSessionStats.maxScore;
         const pct = Math.round((score / max) * 100);
-        badgeScore.textContent = `⭐ Pontos: ${score.toFixed(1).replace('.', ',')} / ${max.toFixed(1).replace('.', ',')} pts (${pct}%)`;
+        badgeScore.textContent = `${score.toFixed(1).replace('.', ',')} de ${max.toFixed(1).replace('.', ',')} pontos (${pct}%)`;
       }
 
       if (evalBtn?.isConnected) {
@@ -22638,7 +23097,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       list.forEach(item => {
         const userChoice = quizExamState.userChoices[item.id];
         const isCorrect = userChoice === resolveQuizCorrectIndex(item);
-        if (typeof userChoice === 'number') answeredItems.push({ item, outcome: isCorrect ? 'correct' : 'incorrect' });
+        const answeredEntry = typeof userChoice === 'number' ? { item, outcome: isCorrect ? 'correct' : 'incorrect', mistakeWon: false } : null;
+        if (answeredEntry) answeredItems.push(answeredEntry);
         if (isCorrect) correctCount++;
 
         // Atualiza estatísticas da questão
@@ -22652,7 +23112,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           scheduleQuizMistakeReview(item);
           addToMistakeNotebook(item, 'quiz');
         } else if (isCorrect) {
-          registerMistakeNotebookCorrect(item);
+          if (registerMistakeNotebookCorrect(item) === 'removed' && answeredEntry) answeredEntry.mistakeWon = true;
         }
 
         // Estatística por área
@@ -22668,9 +23128,9 @@ Retorne EXCLUSIVAMENTE um JSON:
 
       if (answeredItems.length) {
         refreshGamificationFramesAfterQuiz();
-        Promise.all(answeredItems.map(({ item, outcome }) => awardQuizGamification(item, { quiet: true, outcome }))).then(results => {
+        Promise.all(answeredItems.map(({ item, outcome, mistakeWon }) => awardQuizGamification(item, { quiet: true, outcome, mistakeWon }))).then(results => {
           const earned = results.reduce((total, result) => total + (result?.award?.earnedXp || 0), 0);
-          if (earned !== 0) {
+          if (earned > 0) {
             const level = MedTutorGamificationRules.getLevel(MedTutorGamification.state.totalXp);
             MedTutorGamification.showReward({
               earnedXp: earned,
@@ -23099,6 +23559,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
       if (!boxes.length) return;
       quizCarouselIndex = Math.max(0, Math.min(index, boxes.length - 1));
+      if (quizExplainPanelState?.id && boxes[quizCarouselIndex]?.id !== `quizBox_${quizExplainPanelState.id}`) closeQuizExplainPanel();
       boxes.forEach((box, boxIndex) => {
         const active = boxIndex === quizCarouselIndex;
         box.classList.toggle('is-carousel-active', active);
@@ -23106,6 +23567,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       });
       const current = boxes[quizCarouselIndex];
       const answered = current.querySelector('.quiz-opt.correct, .quiz-opt.incorrect, .quiz-opt.selected-exam-choice');
+      if (!answered && current.id.startsWith('quizBox_')) markStudyItemShown(current.id.slice('quizBox_'.length));
       deck.querySelectorAll('.quiz-carousel-counter').forEach(el => {
         el.textContent = `Questão ${quizCarouselIndex + 1} de ${boxes.length}${answered ? ' · respondida' : ''}`;
       });
@@ -23172,6 +23634,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       // "Refazer agora" também é treino: a resposta aparece corrigida e não é salva.
       const isRedoAnswer = quizRedoTraining.has(String(qId));
       const isTrainingAnswer = retryRemainingMs > 0 || isRedoAnswer;
+      const answeredTooFast = takeStudyAnswerWasFast(qId);
 
       if (quizStudyMode === 'tutor') {
         quizTutorChoices[qId] = optIdx;
@@ -23208,12 +23671,14 @@ Retorne EXCLUSIVAMENTE um JSON:
       item.quizStats.lastChoice = optIdx;
       item.quizStats.lastStatus = isCorrect ? 'correct' : 'incorrect';
       recordQuizAnswerHistory(item, isCorrect);
+      let mistakeWon = false;
       if (!isCorrect) {
         const scheduled = scheduleQuizMistakeReview(item);
         addToMistakeNotebook(item, 'quiz');
-        showToast(scheduled ? '🔁 Questão agendada para revisão amanhã e guardada no Caderno de Erros.' : '❌ Questão guardada no Caderno de Erros. Volte em 2 minutos para refazer.');
+        showToast(scheduled ? '🔁 Guardada no Caderno de Erros, sem perder XP. Acerte depois de 2 min e ela vale XP dobrado.' : '🔁 Guardada no Caderno de Erros, sem perder XP. Volte em 2 min: o acerto vale XP dobrado.');
       } else if (registerMistakeNotebookCorrect(item) === 'removed') {
-        showToast('✅ Acertou! A questão saiu do Caderno de Erros.');
+        mistakeWon = true;
+        if (!MedTutorGamificationPreferences.enabled('alerts')) showToast('✅ Erro vencido! A questão saiu do Caderno de Erros e valeu XP dobrado.');
       }
       saveSharedQuestionsBank();
       updateMistakeNotebookCount();
@@ -23221,7 +23686,12 @@ Retorne EXCLUSIVAMENTE um JSON:
       refreshGamificationFramesAfterQuiz();
       showQuizCarouselItem(quizCarouselIndex, { scroll: false });
       renderSceBars();
-      awardQuizGamification(item, { outcome: isCorrect ? 'correct' : 'incorrect' });
+      awardQuizGamification(item, {
+        outcome: isCorrect ? 'correct' : 'incorrect',
+        fast: answeredTooFast,
+        mistakeWon,
+        anchor: document.getElementById(`opt_${qId}_${correctIndex}`)
+      });
 
       renderQuizFeedbackHtml(item, isCorrect, optIdx);
 
@@ -23444,7 +23914,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       return `<div class="study-written${dock ? ' is-docked' : ''}" id="${escapeHtml(slotId)}">
           ${last ? `<div class="study-written-last"><div class="study-explain-title">📝 Você escreveu${lastLabel ? ` em ${lastLabel}` : ''}</div>“${escapeHtml(last.text)}”${last.feedback ? `<div class="study-written-last-fb">${last.absorbed ? '✅' : '🔁'} ${escapeHtml(last.feedback)}</div>` : ''}</div>` : ''}
           <div class="study-written-result" aria-live="polite"></div>
-          ${dock ? renderQuizAnswerDockHtml(item, slotId, dock) : `<div class="study-written-head"><strong>✍️ Fixe com suas palavras</strong><span class="study-written-tag">não vale nota</span></div>
+          ${dock ? renderQuizAnswerDockHtml(item, slotId, dock) : `<div class="study-written-head"><strong>✍️ Fixe com suas palavras</strong><span class="study-written-tag">não vale nota, vale XP</span></div>
           <div class="study-written-hint">Explique sem olhar a resposta: o que esta questão cobra e por quê.</div>
           <textarea class="written-textarea study-written-input" rows="3" placeholder="Escreva aqui com as suas palavras…"></textarea>
           <div class="study-written-actions">
@@ -23464,16 +23934,16 @@ Retorne EXCLUSIVAMENTE um JSON:
       const idArg = jsAttrArg(item.id);
       const slotArg = jsAttrArg(slotId);
       return `<div class="mt-answer-dock is-quiz" role="group" aria-label="Barra de resposta">
-          <div class="mt-dock-role"><span class="material-symbol-font" aria-hidden="true">edit_note</span><span>Fixe com suas palavras</span><em>não vale nota</em></div>
+          <div class="mt-dock-role"><span class="material-symbol-font" aria-hidden="true">edit_note</span><span>Fixe com suas palavras</span><em>não vale nota, vale XP</em></div>
           <div class="mt-dock-field">
             <textarea class="study-written-input" rows="1" aria-label="Fixe com suas palavras" placeholder="Explique com suas palavras…" onkeydown="if((event.ctrlKey||event.metaKey) && event.key==='Enter'){event.preventDefault(); saveWrittenPractice(${idArg}, ${slotArg}, true);}" oninput="autoSizeAnswerDockInput(this)"></textarea>
             ${answerDockKey('Ctrl')}${answerDockKey('↵')}
             <button type="button" class="mt-dock-send" onclick="saveWrittenPractice(${idArg}, ${slotArg}, true)" aria-label="Conferir" title="Conferir (Ctrl+Enter)"><span class="material-symbol-font" aria-hidden="true">arrow_upward</span></button>
           </div>
           <div class="mt-dock-mini">
+            <button type="button" class="btn-outline-action mt-dock-explain" data-dock-action="explain" aria-haspopup="dialog" aria-expanded="false" onclick="toggleQuizExplainPanel(${idArg})"><span class="material-symbol-font" aria-hidden="true">right_panel_open</span><span class="mt-dock-explain-long">Explicação completa</span><span class="mt-dock-explain-short">Completa</span>${answerDockKey('E')}</button>
             <button type="button" class="btn-outline-action" onclick="saveWrittenPractice(${idArg}, ${slotArg}, false)">Só salvar</button>
             ${retry ? `<button type="button" class="btn-outline-action" data-dock-action="retry" onclick="retryQuizNow(${idArg})"><span class="material-symbol-font" aria-hidden="true">refresh</span>Refazer${answerDockKey('R')}</button>` : ''}
-            <button type="button" class="btn-outline-action" data-dock-action="tutor" onclick="openQuestionDiscussionById(${idArg})"><span class="material-symbol-font" aria-hidden="true">school</span>Tutor${answerDockKey('T')}</button>
             <button type="button" class="btn-outline-action primary mt-dock-next" data-dock-action="next" onclick="navigateQuizCarousel(1)">Próxima<span class="material-symbol-font" aria-hidden="true">arrow_forward</span>${answerDockKey('→')}</button>
           </div>
         </div>`;
@@ -23506,6 +23976,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         recordWrittenAnswer(item, { text });
         saveSharedQuestionsBank();
         if (result) result.innerHTML = '<div class="study-written-ok">✅ Salvo. Quando esta questão voltar, você vai ver o que escreveu.</div>';
+        awardWritingXp(item, text, input, result);
         return;
       }
       const buttons = slot.querySelectorAll('.study-written-actions button, .mt-dock-send');
@@ -23539,6 +24010,40 @@ Retorne EXCLUSIVAMENTE um JSON:
       } finally {
         buttons.forEach(button => { button.disabled = false; });
       }
+      awardWritingXp(item, text, input, result);
+    }
+
+    // Escrever com suas palavras vale XP fixo (sem nota), uma vez por questão por dia.
+    function countWritingsToday() {
+      const today = getLocalDateKey();
+      return (MedTutorGamification.state.recentEventIds || []).filter(id => String(id).startsWith(`${today}:writing:`)).length;
+    }
+    function awardWritingXp(item, text, input, result) {
+      if (!item?.id) return Promise.resolve(null);
+      const appendNote = html => {
+        if (!result) return;
+        const note = document.createElement('div');
+        note.className = 'study-written-xp';
+        note.innerHTML = html;
+        result.appendChild(note);
+      };
+      const words = MedTutorGamificationRules.countWords(text);
+      const minimum = MedTutorGamificationRules.WRITING_MIN_WORDS;
+      if (words < minimum) {
+        appendNote(`<span class="study-written-xp-hint">Escreva ${minimum} palavras ou mais para ganhar +${MedTutorGamificationRules.WRITING_XP} XP (faltam ${minimum - words}).</span>`);
+        return Promise.resolve(null);
+      }
+      const eventId = makeGamificationEventId('writing', item.id);
+      if ((MedTutorGamification.state.recentEventIds || []).includes(eventId)) {
+        appendNote(`<span class="study-written-xp-hint">O XP da escrita desta questão já foi contado hoje · ${countWritingsToday()} escritas hoje</span>`);
+        return Promise.resolve(null);
+      }
+      return MedTutorGamification.award({ eventId, kind: 'writing' }, { anchor: input }).then(outcome => {
+        if (outcome?.award?.earnedXp > 0) {
+          appendNote(`<span class="study-written-xp-badge"><span class="material-symbol-font" aria-hidden="true">edit_note</span>+${outcome.award.earnedXp} XP pela escrita</span><span class="study-written-xp-count">${countWritingsToday()} escritas hoje</span>`);
+        }
+        return outcome;
+      });
     }
 
     // "Explicar melhor": refaz a explicação de uma questão antiga (uma chamada barata).
@@ -23641,9 +24146,110 @@ Retorne EXCLUSIVAMENTE um JSON:
         banner.style.display = 'none';
         banner.innerHTML = '';
       }
+      clearQuizInlineFeedback(qId);
+      if (quizExplainPanelState?.id === String(qId)) closeQuizExplainPanel();
       container?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       showToast('🔁 Refazendo como treino: a resposta aparece corrigida, sem mexer no seu desempenho.');
     }
+
+    // Primeira frase de uma explicação, para caber numa linha da alternativa.
+    function quizShortReason(text, max = 240) {
+      const plain = String(text || '').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
+      if (!plain) return '';
+      const first = (plain.match(/^.+?[.!?](?=\s|$)/) || [plain])[0];
+      return first.length > max ? `${first.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : first;
+    }
+
+    function clearQuizInlineFeedback(qId) {
+      document.getElementById(`quizIdea_${qId}`)?.remove();
+      document.querySelectorAll(`#quizOptions_${CSS.escape(String(qId))} .quiz-opt-why`).forEach(node => node.remove());
+      document.getElementById(`quizOptions_${qId}`)?.classList.remove('has-inline-why');
+    }
+
+    function renderQuizInlineFeedback(item, { correctIndex, chosenIndex, isCorrect, idea, correctShort, chosenShort }) {
+      const qId = item.id;
+      clearQuizInlineFeedback(qId);
+      const list = document.getElementById(`quizOptions_${qId}`);
+      if (!list) return;
+      list.classList.add('has-inline-why');
+      if (idea) {
+        list.insertAdjacentHTML('beforebegin', `<div class="quiz-inline-idea ${isCorrect ? 'is-ok' : 'is-bad'}" id="quizIdea_${escapeHtml(String(qId))}">
+            <span class="material-symbol-font" aria-hidden="true">lightbulb</span>
+            <span><strong>${isCorrect ? 'Acertou.' : 'A ideia:'}</strong> ${studyRichInline(idea)}</span>
+          </div>`);
+      }
+      const addWhy = (index, kind, label, text) => {
+        const option = document.getElementById(`opt_${qId}_${index}`);
+        if (!option) return;
+        option.insertAdjacentHTML('beforeend', `<div class="quiz-opt-why is-${kind}"><span class="material-symbol-font" aria-hidden="true">${kind === 'ok' ? 'check_circle' : 'cancel'}</span><span><strong>${label}</strong>${text ? ` ${studyRichInline(text)}` : ''}</span></div>`);
+      };
+      if (correctIndex >= 0) addWhy(correctIndex, 'ok', isCorrect ? 'Sua resposta, certa.' : 'Certa.', correctShort);
+      if (Number.isInteger(chosenIndex) && chosenIndex !== correctIndex) addWhy(chosenIndex, 'bad', 'Sua resposta.', chosenShort || 'Veja o porquê na explicação completa.');
+    }
+
+    // Caixa lateral "Explicação completa": no computador fica ao lado da
+    // questão; no celular entra pela direita por cima da tela.
+    var quizExplainFullHtml = new Map();
+    var quizExplainPanelState = { id: '' };
+    function ensureQuizExplainPanel() {
+      let panel = document.getElementById('quizExplainPanel');
+      if (panel) return panel;
+      const scrim = document.createElement('div');
+      scrim.className = 'quiz-explain-scrim';
+      scrim.id = 'quizExplainScrim';
+      scrim.addEventListener('click', () => closeQuizExplainPanel());
+      panel = document.createElement('aside');
+      panel.className = 'quiz-explain-panel';
+      panel.id = 'quizExplainPanel';
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-labelledby', 'quizExplainTitle');
+      panel.hidden = true;
+      panel.innerHTML = `<div class="quiz-explain-head"><h3 id="quizExplainTitle">Explicação completa</h3><button type="button" class="quiz-explain-close" onclick="closeQuizExplainPanel()" aria-label="Fechar explicação"><span class="material-symbol-font" aria-hidden="true">close</span></button></div><div class="quiz-explain-body" id="quizExplainBody"></div>`;
+      document.body.append(scrim, panel);
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && quizExplainPanelState.id) { event.preventDefault(); closeQuizExplainPanel(); }
+      });
+      return panel;
+    }
+    function renderQuizExplainPanel() {
+      const body = document.getElementById('quizExplainBody');
+      if (body) body.innerHTML = quizExplainFullHtml.get(quizExplainPanelState.id) || '';
+    }
+    function placeQuizExplainPanel() {
+      const panel = document.getElementById('quizExplainPanel');
+      if (!panel) return;
+      const content = document.querySelector('.view-content');
+      const top = content ? Math.max(0, Math.round(content.getBoundingClientRect().top)) : 0;
+      panel.style.setProperty('--quiz-explain-top', `${top}px`);
+    }
+    function openQuizExplainPanel(qId) {
+      const id = String(qId);
+      if (!quizExplainFullHtml.has(id)) return;
+      const panel = ensureQuizExplainPanel();
+      quizExplainPanelState.id = id;
+      renderQuizExplainPanel();
+      placeQuizExplainPanel();
+      panel.hidden = false;
+      document.body.classList.add('has-quiz-explain');
+      document.querySelectorAll('[data-dock-action="explain"]').forEach(button => button.setAttribute('aria-expanded', String(button.closest('.quiz-box')?.id === `quizBox_${id}`)));
+      panel.querySelector('.quiz-explain-body').scrollTop = 0;
+      if (window.matchMedia('(max-width: 999px)').matches) panel.querySelector('.quiz-explain-close')?.focus({ preventScroll: true });
+    }
+    function closeQuizExplainPanel() {
+      const panel = document.getElementById('quizExplainPanel');
+      if (panel) panel.hidden = true;
+      document.body.classList.remove('has-quiz-explain');
+      document.querySelectorAll('[data-dock-action="explain"]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+      quizExplainPanelState.id = '';
+    }
+    function toggleQuizExplainPanel(qId) {
+      if (quizExplainPanelState.id === String(qId)) closeQuizExplainPanel();
+      else openQuizExplainPanel(qId);
+    }
+    window.addEventListener('resize', () => { if (quizExplainPanelState.id) placeQuizExplainPanel(); });
+    window.openQuizExplainPanel = openQuizExplainPanel;
+    window.closeQuizExplainPanel = closeQuizExplainPanel;
+    window.toggleQuizExplainPanel = toggleQuizExplainPanel;
 
     function renderQuizFeedbackHtml(item, isCorrect, optIdx) {
       const feedbackBanner = document.getElementById(`quizFeedback_${item.id}`);
@@ -23692,53 +24298,51 @@ Retorne EXCLUSIVAMENTE um JSON:
         `;
       }
 
-      feedbackBanner.innerHTML = `
-        <div class="tripartite-commentary">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
-            <span style="font-weight: 700; font-size: 13px; color: ${isCorrect ? 'var(--neon, #00ff66)' : 'var(--danger)'}; display: flex; align-items: center; gap: 6px;">
-              ${isCorrect ? '✅ Resposta Correta!' : '❌ Resposta Incorreta'}
-            </span>
-            <span style="font-size: 11px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border);">
-              ${correctLetter ? `Gabarito Oficial: Letra ${correctLetter}` : 'Gabarito oficial indisponível'}
-            </span>
-          </div>
+      // Formato A+C: o porquê curto fica dentro da alternativa, a ideia em 1
+      // frase acima delas, e o texto completo abre na caixa lateral.
+      const chosenWrong = !isCorrect && Number.isInteger(optIdx) && optIdx >= 0;
+      const chosenReason = chosenWrong ? (visibleDistractorEntries.find(([index]) => index === optIdx)?.[1] || '') : '';
+      const ideaText = String(item.keyIdea || '').trim() || quizShortReason(correctReason, 220);
+      renderQuizInlineFeedback(item, {
+        correctIndex,
+        chosenIndex: chosenWrong ? optIdx : null,
+        isCorrect,
+        idea: ideaText,
+        correctShort: quizShortReason(correctReason),
+        chosenShort: quizShortReason(chosenReason)
+      });
 
+      quizExplainFullHtml.set(String(item.id), `
+          <div class="quiz-explain-verdict ${isCorrect ? 'is-ok' : 'is-bad'}"><span class="material-symbol-font" aria-hidden="true">${isCorrect ? 'check_circle' : 'cancel'}</span>${isCorrect ? 'Acertou' : 'Errou'}${correctLetter ? `<span>Gabarito ${correctLetter}</span>` : ''}</div>
           ${renderStudyExplanationHtml(item, {
             chosenIndex: isCorrect ? null : optIdx,
             correctIndex,
             correctReason,
             distractorEntries: visibleDistractorEntries
           })}
-
-          ${renderWrittenPracticeHtml(item, `studyWritten_quiz_${item.id}`, { dock: { retry: quizStudyMode !== 'exam' } })}
-
-          <!-- 4. Evidências Científicas & Bases Indexadas -->
-          <div class="commentary-evidence" style="margin-top: 10px; padding: 10px 12px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.04); border: 1px dashed rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 8px;">
-            <div style="font-size: 11px; font-weight: 700; color: var(--text-secondary); margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px;">
-              <span style="display: flex; align-items: center; gap: 5px;">
-                <span>📚</span> <strong>Evidências Científicas Indexadas & Leituras Complementares:</strong>
-              </span>
-              <span style="font-size: 10px; color: var(--text-muted);">(Consultar literatura para aprofundamento e conduta)</span>
-            </div>
-            <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
-              <a href="${pubmedUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-pubmed" title="Buscar no acervo oficial PubMed (NIH/NLM)">🔬 PubMed ↗</a>
-              <a href="${scieloUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-scielo" title="Buscar periódicos e consensos no SciELO Brasil">🇧🇷 SciELO ↗</a>
-              <a href="${bvsUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-bvs" title="Buscar na Biblioteca Virtual em Saúde (BVS / LILACS)">📚 BVS / LILACS ↗</a>
-              <a href="${cochraneUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-cochrane" title="Buscar revisões sistemáticas na Cochrane Library">📑 Cochrane ↗</a>
-              <a href="${elsevierUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-elsevier" title="Buscar artigos e capítulos na ScienceDirect / Elsevier">📄 Elsevier ↗</a>
+          ${getStudyImageAnswerMask(item)?.boxes?.length || getStudyImageAnswerMask(item)?.figureRevealsAnswer ? renderStudySupportImage(item) : ''}
+          <div class="quiz-explain-actions">
+            <button type="button" class="btn-outline-action" onclick="openQuestionDiscussionById(${jsAttrArg(item.id)})"><span class="material-symbol-font" aria-hidden="true">school</span>Perguntar ao tutor</button>
+            <button type="button" class="btn-outline-action" onclick="openDerivedQuestionModal('${item.id}', ${isCorrect ? 'true' : 'false'}, ${typeof optIdx === 'number' ? optIdx : 'null'})"><span class="material-symbol-font" aria-hidden="true">auto_awesome</span>Gerar nova pergunta com outro contexto</button>
+          </div>
+          <div class="commentary-evidence quiz-explain-evidence">
+            <div class="quiz-explain-evidence-title">Para aprofundar</div>
+            <div class="quiz-explain-evidence-links">
+              <a href="${pubmedUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-pubmed" title="Buscar no PubMed (NIH/NLM)">PubMed ↗</a>
+              <a href="${scieloUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-scielo" title="Buscar no SciELO Brasil">SciELO ↗</a>
+              <a href="${bvsUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-bvs" title="Buscar na BVS / LILACS">BVS / LILACS ↗</a>
+              <a href="${cochraneUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-cochrane" title="Buscar na Cochrane Library">Cochrane ↗</a>
+              <a href="${elsevierUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-elsevier" title="Buscar na ScienceDirect / Elsevier">Elsevier ↗</a>
             </div>
             ${evidenceArticlesHtml}
-          </div>
-          ${getStudyImageAnswerMask(item)?.boxes?.length || getStudyImageAnswerMask(item)?.figureRevealsAnswer ? renderStudySupportImage(item) : ''}
+          </div>`);
 
-          <!-- Botão para Gerar Pergunta Derivada com Novo Contexto -->
-          <div style="margin-top: 14px; display: flex; justify-content: flex-end;">
-            <button class="btn-outline-action primary" type="button" onclick="openDerivedQuestionModal('${item.id}', ${isCorrect ? 'true' : 'false'}, ${typeof optIdx === 'number' ? optIdx : 'null'})" style="font-size: 12px; font-weight: 700; padding: 7px 14px; display: flex; align-items: center; gap: 6px;">
-              ✨ Gerar Nova Pergunta com Novo Contexto
-            </button>
-          </div>
+      feedbackBanner.innerHTML = `
+        <div class="tripartite-commentary quiz-feedback-lean">
+          ${renderWrittenPracticeHtml(item, `studyWritten_quiz_${item.id}`, { dock: { retry: quizStudyMode !== 'exam' } })}
         </div>
       `;
+      if (quizExplainPanelState.id === String(item.id)) renderQuizExplainPanel();
       feedbackBanner.style.display = 'block';
     }
 
@@ -34319,15 +34923,22 @@ ${rawText}`;
         showToast(`🔁 Treino: você errou este card há menos de 2 minutos. A revisão de amanhã fica mantida; a partir das ${formatMistakeRetryClock(item)} a resposta passa a valer.`);
         return null;
       }
-      const gamificationEvent = buildFlashcardGamificationEvent(item);
+      const answeredTooFast = takeStudyAnswerWasFast(item.id);
+      let gamificationEvent = buildFlashcardGamificationEvent(item);
       item.srs = calculateSrsNext(item.srs, Number(rating));
       // "Repetir" é o próprio aluno confirmando o erro. "Bom" e "Fácil" só tiram
       // o card do Caderno de Erros se já passaram 2 minutos desde o erro.
-      if (Number(rating) === 1) addToMistakeNotebook(item, 'flashcard');
-      else if (Number(rating) >= 3) registerMistakeNotebookCorrect(item);
+      if (Number(rating) === 1) {
+        addToMistakeNotebook(item, 'flashcard');
+        if (gamificationEvent) gamificationEvent.outcome = 'incorrect';
+      } else if (Number(rating) >= 3 && registerMistakeNotebookCorrect(item) === 'removed') {
+        gamificationEvent = makeMistakeWonEvent(item, 'flashcard');
+      }
+      if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
+      const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');
       saveSharedQuestionsBank();
       if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
-      if (gamificationEvent) MedTutorGamification.award(gamificationEvent);
+      if (gamificationEvent) MedTutorGamification.award(gamificationEvent, { anchor: ratingAnchor });
       const ratingNames = { 1: 'Repetir', 2: 'Difícil', 3: 'Bom', 4: 'Fácil' };
       showToast(`🧠 ${ratingNames[rating]}: Próxima revisão em ${item.srs.interval} dia${item.srs.interval > 1 ? 's' : ''}.`);
       if (typeof AppExpenseTracker !== 'undefined') {
@@ -42679,6 +43290,7 @@ function escapeHtmlText(str) {
         ${item('auto_awesome', 'Pergunta com contexto', 'derived', 'Nova questão sobre o mesmo trecho da aula')}
         ${item('edit_note', 'Anotar', 'note')}
         ${item('info', 'Detalhes do card', 'details', 'Nível, eixo, modelo e curadoria')}
+        <div data-focus-curate-item></div>
         <div data-focus-order-items></div>
         ${item('tune', 'Trocar baralho ou fila', 'filters', 'Sai do modo foco')}
         ${item('keyboard', 'Atalhos de teclado', 'keys', '', 'fc-focus-menu-keys')}
@@ -42695,6 +43307,7 @@ function escapeHtmlText(str) {
         else if (action === 'filters') setFlashcardFocus(false);
         else if (action === 'keys') toggleAnswerDockShortcuts(true);
         else if (action === 'delete') confirmDeleteCurrentCard();
+        else if (action === 'curate') toggleCurrentCardCuration();
         else if (action === 'order-lesson') applyFlashcardOrder('lesson');
         else if (action === 'order-shuffle') applyFlashcardOrder('shuffle');
       });
@@ -42720,6 +43333,7 @@ function escapeHtmlText(str) {
       if (!menu) return;
       if (!menu.hidden) { closeFlashcardFocusMenu(); return; }
       renderFlashcardOrderMenuItems(menu);
+      renderFlashcardCurateMenuItem(menu);
       menu.hidden = false;
       document.querySelector('#flashcardDeck .fc-focus-scrim')?.removeAttribute('hidden');
       document.querySelector('[data-focus-menu-button]')?.setAttribute('aria-expanded', 'true');
@@ -42732,6 +43346,18 @@ function escapeHtmlText(str) {
       const item = (icon, label, action, hint, active) => `<button type="button" role="menuitemradio" aria-checked="${active}" class="fc-focus-menu-item${active ? ' is-active' : ''}" data-focus-action="${action}"><span class="material-symbol-font" aria-hidden="true">${icon}</span><span>${label}<small>${hint}</small></span></button>`;
       slot.innerHTML = item('format_list_numbered', 'Ordem da aula', 'order-lesson', shuffled ? 'Volta à sequência do material' : 'Em uso', !shuffled)
         + item('shuffle', shuffled ? 'Reembaralhar' : 'Embaralhar', 'order-shuffle', shuffled ? 'Em uso · sorteia uma nova ordem fixa' : 'A ordem fica fixa até reembaralhar', shuffled);
+    }
+
+    // Curadoria da instituição no menu ⋯ (só para quem pode curar, como o foguete do card).
+    function renderFlashcardCurateMenuItem(menu) {
+      const slot = menu?.querySelector('[data-focus-curate-item]');
+      if (!slot) return;
+      const canCurate = typeof isCuratorUser === 'function' && isCuratorUser();
+      const button = document.getElementById('fcCurateToggleBtn');
+      const questionId = button?.dataset.questionId || '';
+      if (!canCurate || !questionId) { slot.innerHTML = ''; return; }
+      const curated = isInstitutionCuratedQuestion(questionId);
+      slot.innerHTML = `<button type="button" role="menuitem" class="fc-focus-menu-item${curated ? ' is-active' : ''}" data-focus-action="curate"><span class="material-symbol-font" aria-hidden="true">rocket_launch</span><span>${curated ? 'Remover da curadoria' : 'Enviar para curadoria'}<small>${curated ? 'Este card está na Curadoria da Instituição' : 'Vale no Quiz e nos Flashcards da instituição'}</small></span></button>`;
     }
 
     function closeFlashcardFocusMenu() {
@@ -42955,6 +43581,11 @@ function escapeHtmlText(str) {
         if (option && list && list.style.pointerEvents !== 'none') { event.preventDefault(); option.click(); }
         return;
       }
+      if (key === 'e') {
+        const explain = quizBox.querySelector('.mt-answer-dock [data-dock-action="explain"]');
+        if (explain) { event.preventDefault(); explain.click(); }
+        return;
+      }
       if (key === 'r' || key === 't') {
         const action = quizBox.querySelector(`.mt-answer-dock [data-dock-action="${key === 'r' ? 'retry' : 'tutor'}"]`);
         if (action) { event.preventDefault(); action.click(); }
@@ -42967,6 +43598,7 @@ function escapeHtmlText(str) {
       const navigateTabBase = navigateTab;
       navigateTab = function (...args) {
         const result = navigateTabBase.apply(this, args);
+        if (!document.getElementById('tab-quizzes')?.classList.contains('active') && typeof closeQuizExplainPanel === 'function') closeQuizExplainPanel();
         if (!document.getElementById('tab-flashcards')?.classList.contains('active')) {
           document.documentElement.classList.add('fc-focus');
           closeFlashcardFocusMenu();
