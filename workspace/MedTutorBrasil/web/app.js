@@ -12534,9 +12534,16 @@ ${cleanText}
     // apenas pelo código M###, numeral romano/arábico ou pelo rótulo entre
     // parênteses. Mantém a comparação conservadora: as partes centrais precisam
     // coincidir por inteiro; não usa busca parcial que misture disciplinas.
+    // Nomes de disciplina se repetem milhares de vezes (uma por questão) e cada
+    // apelido passa por várias regex: guarda o resultado por texto. Função pura,
+    // então o cache nunca fica errado; o limite só evita crescer sem fim.
     function getCurriculumSubjectAliases(value) {
       const raw = String(value || '');
       if (!raw.trim()) return [];
+      const aliasCache = getCurriculumSubjectAliases.cache || (getCurriculumSubjectAliases.cache = new Map());
+      const cached = aliasCache.get(raw);
+      if (cached) return cached.slice();
+
       const aliases = new Set();
       const romanNumerals = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10' };
       const normalizeCore = text => normalizeStudyComparisonText(text)
@@ -12556,13 +12563,23 @@ ${cleanText}
         const key = normalizeCore(match[1]);
         if (key) aliases.add(key);
       }
-      return [...aliases];
+      const result = [...aliases];
+      if (aliasCache.size > 5000) aliasCache.clear();
+      aliasCache.set(raw, result);
+      return result.slice();
     }
 
     function isSameCurriculumSubject(first, second) {
+      const key = `${String(first || '')}\u0000${String(second || '')}`;
+      const sameCache = isSameCurriculumSubject.cache || (isSameCurriculumSubject.cache = new Map());
+      const cached = sameCache.get(key);
+      if (cached !== undefined) return cached;
       const firstAliases = getCurriculumSubjectAliases(first);
       const secondAliases = new Set(getCurriculumSubjectAliases(second));
-      return firstAliases.some(alias => secondAliases.has(alias));
+      const same = firstAliases.some(alias => secondAliases.has(alias));
+      if (sameCache.size > 20000) sameCache.clear();
+      sameCache.set(key, same);
+      return same;
     }
 
     function getUniqueCurriculumDisciplines(disciplines = []) {
@@ -17446,6 +17463,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       aiMaterialSearchContext = { subject, origin, materials: [], materialsLoaded: false, result: null, view: 'materia', reportStatus: {}, items: [], expansions: [] };
       // Aberta do quiz/flashcard, a busca gera questões; aberta da disciplina, baixa relatórios.
       modal.classList.toggle('is-study-origin', origin === 'study');
+      const studyTagInput = document.getElementById('aiMaterialStudyTag');
+      if (studyTagInput && origin === 'study') studyTagInput.value = defaultAiStudyTagName();
       if (subjectEl) subjectEl.textContent = `Disciplina: ${subject}`;
       if (resultsEl) resultsEl.innerHTML = '';
       if (searchButton) searchButton.disabled = true;
@@ -18245,16 +18264,46 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         .map(entry => entry.question);
     }
 
+    // Trocar a matéria dentro do grupo: mesmo carregamento da tag (chip gira,
+    // esqueleto) e só redesenha o estudo; os seletores de disciplina não mudam.
     function toggleStudyGroupBucket(key) {
-      if (!studyMaterialGroup) return;
-      if (!(studyMaterialGroup.only instanceof Set)) studyMaterialGroup.only = new Set();
-      if (key === '__todas__') studyMaterialGroup.only.clear();
-      else if (studyMaterialGroup.only.has(key)) studyMaterialGroup.only.delete(key);
-      else studyMaterialGroup.only.add(key);
-      currentCardIndex = 0;
-      quizCarouselIndex = 0;
-      renderSlideSelectors();
-      renderSharedStudyItems();
+      if (!studyMaterialGroup || studyGroupLoading) return;
+      studyGroupLoading = true;
+      document.body.classList.add('is-study-group-loading');
+      document.querySelectorAll('.study-group-filter').forEach(row => {
+        row.querySelectorAll('.study-group-filter-chip').forEach(chip => {
+          chip.disabled = true;
+          if (chip.dataset.bucket === key) {
+            chip.classList.add('is-loading');
+            chip.insertAdjacentHTML('afterbegin', '<span class="study-group-spinner" aria-hidden="true"></span>');
+          }
+        });
+        if (!row.parentElement.querySelector('.study-group-loading')) {
+          row.insertAdjacentHTML('afterend', `<div class="study-group-loading" role="status" aria-live="polite">
+            <div class="study-group-progress"><b></b></div>
+            <span class="mt-tag-bar-label">Separando as questões…</span>
+            <div class="study-group-skeleton" aria-hidden="true"><i style="width:35%"></i><i style="width:95%"></i><i style="width:78%"></i><i class="is-option"></i><i class="is-option"></i><i class="is-option"></i></div>
+          </div>`);
+        }
+      });
+      const run = () => {
+        try {
+          if (!studyMaterialGroup) return;
+          if (!(studyMaterialGroup.only instanceof Set)) studyMaterialGroup.only = new Set();
+          if (key === '__todas__') studyMaterialGroup.only.clear();
+          else if (studyMaterialGroup.only.has(key)) studyMaterialGroup.only.delete(key);
+          else studyMaterialGroup.only.add(key);
+          currentCardIndex = 0;
+          quizCarouselIndex = 0;
+          renderSharedStudyItems();
+        } finally {
+          studyGroupLoading = false;
+          hideStudyGroupLoading();
+          renderStudyGroupBars();
+        }
+      };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(run, 0));
+      else setTimeout(run, 0);
     }
 
     function startStudyMaterialGroup({ kind, tagId = '', ids = [], label = '', silent = false, materialIdsForLabel = [], subjectsForLabel = [] }) {
@@ -18384,6 +18433,34 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     // marcada: manda à IA apenas os trechos desses temas (e os vizinhos), com
     // a lista de temas como instrução. Uma aula por vez; no fim abre o estudo
     // só com as questões novas.
+    // Tag automática das questões geradas pela busca: "Busca dd/mm" (cabe nos
+    // 12 caracteres). O aluno troca o nome ou apaga para gerar sem tag.
+    function defaultAiStudyTagName(now = new Date()) {
+      return `Busca ${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    function clearAiMaterialStudyTag() {
+      const input = document.getElementById('aiMaterialStudyTag');
+      if (input) { input.value = ''; input.focus(); }
+    }
+
+    async function tagGeneratedQuestions(tagName, questionIds) {
+      const T = window.MaterialTags;
+      const name = T ? T.cleanName(tagName || '') : '';
+      if (!name || !questionIds.length) return '';
+      await MaterialTagStore.load();
+      let state = MaterialTagStore.state;
+      const created = T.createTag(state, name, 'roxo');
+      state = created.state;
+      const result = T.setTagOnItems(state, created.tagId, questionIds, true, 'qassign');
+      state = result.state;
+      const patch = { catalog: created.patch.catalog || {}, qassign: {} };
+      Object.keys(result.patch.qassign || {}).forEach(id => { patch.qassign[id] = (state.qassign || {})[id] || []; });
+      await MaterialTagStore.save(state, patch);
+      materialTagsChanged();
+      return state.catalog[created.tagId]?.name || name;
+    }
+
     async function generateAiMaterialStudy() {
       const { subject, result, materials, items, expansions } = aiMaterialSearchContext;
       if (!result || aiMaterialDownloadRunning) return;
@@ -18391,7 +18468,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const picked = ids.map(id => result.materials.find(item => String(item.id) === id)).filter(Boolean);
       if (!picked.length) { showToast('Marque as matérias para gerar o estudo.'); return; }
       const count = Math.max(1, Math.min(20, Number(document.getElementById('aiMaterialStudyCount')?.value) || 5));
-      const confirmed = await appConfirm(`Gerar ${count} questões (quiz e flashcard) em cada uma das ${picked.length} aula(s), só sobre os temas encontrados nelas? Roda uma aula por vez e pode levar cerca de 1 minuto por aula.`, {
+      const studyTagName = window.MaterialTags ? window.MaterialTags.cleanName(document.getElementById('aiMaterialStudyTag')?.value || '') : '';
+      const confirmed = await appConfirm(`Gerar ${count} questões (quiz e flashcard) em cada uma das ${picked.length} aula(s), só sobre os temas encontrados nelas?${studyTagName ? ` Elas saem com a tag "${studyTagName}".` : ' Elas saem sem tag.'} Roda uma aula por vez e pode levar cerca de 1 minuto por aula.`, {
         title: 'Gerar quiz e flashcards',
         confirmLabel: `Gerar ${count * picked.length} questões`
       });
@@ -18447,6 +18525,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         appAlert(`Nenhuma questão nova foi criada.${failures.length ? ` ${failures.join(' · ')}` : ''}`, { title: 'Gerar quiz e flashcards' });
         return;
       }
+      // Marca a origem para achar estas questões depois (Geradas recentemente).
+      const runAt = new Date().toISOString();
+      created.forEach(question => { question.origin = 'busca-ia'; question.originAt = runAt; });
+      saveSharedQuestionsBank();
+      let appliedTag = '';
+      try { appliedTag = await tagGeneratedQuestions(studyTagName, created.map(question => String(question.id))); }
+      catch (error) { console.warn('[Buscar com IA] Não foi possível aplicar a tag automática:', error); }
       startStudyMaterialGroup({
         kind: 'questoes',
         ids: created.map(question => question.id),
@@ -18455,9 +18540,10 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         subjectsForLabel: [subject]
       });
       if (currentTab !== 'quizzes' && currentTab !== 'flashcards') navigateTab('study');
-      appAlert(`${created.length} de ${count * picked.length} questões criadas em ${picked.length} aula(s).${short ? ` Em ${short} aula(s) saíram menos que ${count}: a IA descarta questões sem apoio no texto ou repetidas.` : ''}${failures.length ? ` Não geradas: ${failures.join(' · ')}.` : ''} O estudo abriu só com as questões novas.`, { title: 'Quiz e flashcards gerados' });
+      appAlert(`${created.length} de ${count * picked.length} questões criadas em ${picked.length} aula(s).${short ? ` Em ${short} aula(s) saíram menos que ${count}: a IA descarta questões sem apoio no texto ou repetidas.` : ''}${failures.length ? ` Não geradas: ${failures.join(' · ')}.` : ''}${appliedTag ? ` Todas ficaram com a tag "${appliedTag}": para trocar ou tirar, use 🕘 Geradas recentemente › 🏷 Tag em todas.` : ''} O estudo abriu só com as questões novas.`, { title: 'Quiz e flashcards gerados' });
     }
     window.generateAiMaterialStudy = generateAiMaterialStudy;
+    window.clearAiMaterialStudyTag = clearAiMaterialStudyTag;
     window.setAiMaterialSearchFooter = setAiMaterialSearchFooter;
 
     function studyAiMaterialSelection() {
@@ -18467,6 +18553,95 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!startStudyMaterialGroup({ kind: 'busca', ids, label: `Busca em ${subject}` })) return;
       document.getElementById('aiMaterialSearchModal')?.classList.remove('active');
       if (currentTab !== 'quizzes' && currentTab !== 'flashcards') navigateTab('study');
+    }
+
+    // Questões geradas recentemente, em lotes (uma geração = questões criadas
+    // com menos de 15 min entre uma e outra). A hora vem do id do servidor
+    // (q_<ms>_n) ou de originAt, então acha também as geradas antes desta versão.
+    function studyQuestionCreatedAt(question) {
+      const stamp = Date.parse(question?.originAt || question?.createdAt || '');
+      if (Number.isFinite(stamp)) return stamp;
+      const match = /(?:^|_)(1\d{12})(?:_|$)/.exec(String(question?.id || ''));
+      return match ? Number(match[1]) : 0;
+    }
+
+    function listRecentGenerationBatches(bank, { now = Date.now(), days = 7, gapMs = 15 * 60 * 1000, limit = 8 } = {}) {
+      const since = now - days * 24 * 60 * 60 * 1000;
+      const originalIds = new Set((bank || []).map(item => item?.id).filter(Boolean));
+      const items = (bank || [])
+        .filter(item => item && item.id && !(item.reinforcementOf && originalIds.has(item.reinforcementOf)))
+        .map(item => ({ item, at: studyQuestionCreatedAt(item) }))
+        .filter(entry => entry.at >= since && entry.at <= now + 60000)
+        .sort((a, b) => b.at - a.at);
+      const batches = [];
+      items.forEach(({ item, at }) => {
+        const last = batches[batches.length - 1];
+        if (last && last.start - at <= gapMs) {
+          last.start = at;
+          last.ids.push(String(item.id));
+          last.aulas.add(String(item.slideName || item.materialName || 'Sem aula'));
+          if (item.subject) last.subjects.add(String(item.subject));
+          if (item.origin === 'busca-ia') last.fromSearch = true;
+        } else {
+          batches.push({ start: at, end: at, ids: [String(item.id)], aulas: new Set([String(item.slideName || item.materialName || 'Sem aula')]), subjects: new Set(item.subject ? [String(item.subject)] : []), fromSearch: item.origin === 'busca-ia' });
+        }
+      });
+      return batches.slice(0, limit).map(batch => ({ ...batch, aulas: [...batch.aulas], subjects: [...batch.subjects] }));
+    }
+
+    function formatGenerationBatchWhen(at, now = Date.now()) {
+      const date = new Date(at);
+      const today = new Date(now); today.setHours(0, 0, 0, 0);
+      const day = new Date(at); day.setHours(0, 0, 0, 0);
+      const diff = Math.round((today - day) / 86400000);
+      const hour = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      if (diff === 0) return `Hoje ${hour}`;
+      if (diff === 1) return `Ontem ${hour}`;
+      return `${date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${hour}`;
+    }
+
+    var studyRecentOpen = false;
+    var studyRecentBatches = [];
+    function toggleStudyRecentPanel() {
+      studyRecentOpen = !studyRecentOpen;
+      renderStudyGroupBars();
+    }
+
+    function studyRecentBatch(index) {
+      const batch = studyRecentBatches[index];
+      if (!batch) return;
+      studyRecentOpen = false;
+      startStudyMaterialGroup({
+        kind: 'questoes',
+        ids: batch.ids,
+        label: `Geradas ${formatGenerationBatchWhen(batch.end)}`,
+        subjectsForLabel: batch.subjects
+      });
+    }
+
+    function tagRecentBatch(index) {
+      const batch = studyRecentBatches[index];
+      if (batch) openQuestionTagModal(batch.ids);
+    }
+
+    function renderStudyRecentPanel() {
+      studyRecentBatches = listRecentGenerationBatches(sharedQuestionsBank);
+      if (!studyRecentBatches.length) {
+        return '<div class="study-recent-panel"><span class="mt-tag-bar-label">Nenhuma questão gerada nos últimos 7 dias.</span></div>';
+      }
+      const rows = studyRecentBatches.map((batch, index) => {
+        const aulas = batch.aulas.length > 3 ? `${batch.aulas.slice(0, 3).join(' · ')} e mais ${batch.aulas.length - 3}` : batch.aulas.join(' · ');
+        return `<div class="study-recent-row">
+          <div class="study-recent-info"><strong>${escapeHtml(formatGenerationBatchWhen(batch.end))}${batch.fromSearch ? ' · ✨ Buscar com IA' : ''}</strong>
+            <span>${batch.ids.length} questão(ões) · ${batch.aulas.length} aula(s)${batch.subjects.length ? ` · ${escapeHtml(batch.subjects.join(', '))}` : ''}</span>
+            <small>${escapeHtml(aulas)}</small></div>
+          <div class="study-recent-actions">
+            <button type="button" class="btn-outline-action" onclick="studyRecentBatch(${index})">Estudar</button>
+            <button type="button" class="btn-outline-action" onclick="tagRecentBatch(${index})">🏷 Tag em todas</button>
+          </div>
+        </div>`;
+      }).join('');
+      return `<div class="study-recent-panel" role="region" aria-label="Geradas recentemente">${rows}</div>`;
     }
 
     let studyGroupTagsLoading = false;
@@ -18498,7 +18673,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (buckets.length > 1) {
           const only = group.only instanceof Set ? group.only : new Set();
           const manySubjects = new Set(buckets.map(bucket => bucket.subject)).size > 1;
-          const chip = (key, text, on) => `<button type="button" class="study-group-filter-chip${on ? ' is-on' : ''}" aria-pressed="${on}" onclick="toggleStudyGroupBucket(${escapeHtml(JSON.stringify(key))})">${text}</button>`;
+          const chip = (key, text, on) => `<button type="button" class="study-group-filter-chip${on ? ' is-on' : ''}" data-bucket="${escapeHtml(key)}" aria-pressed="${on}" onclick="toggleStudyGroupBucket(${escapeHtml(JSON.stringify(key))})">${text}</button>`;
           html += `<div class="study-group-filter" role="group" aria-label="Filtrar por matéria">
             <span class="mt-tag-bar-label">Matérias:</span>
             ${chip('__todas__', `Todas · ${inGroup.length}`, !only.size)}
@@ -18511,9 +18686,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           const short = [counts[tag.id] ? `${counts[tag.id]}` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]}q` : ''].filter(Boolean).join(' + ');
           return `<button type="button" class="mt-tag-chip" data-tag-id="${tag.id}" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar ${parts.join(' e ')} com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${short}</button>`;
         }).join('');
-        // Sem grupo ativo, Estudar só mostra as tags que já existem; marcar tags e
-        // "Buscar com IA" ficam em Matérias, onde as aulas estão.
-        html = chips ? `<span class="mt-tag-bar-label">Tags:</span>${chips}` : '';
+        // Sem grupo ativo, Estudar mostra as tags que já existem e "Geradas
+        // recentemente". "Buscar com IA" fica no Opções › Material e em Matérias.
+        html = `${chips ? `<span class="mt-tag-bar-label">Tags:</span>${chips}` : ''}
+          <button type="button" class="btn-outline-action study-group-recent${studyRecentOpen ? ' is-on' : ''}" aria-expanded="${studyRecentOpen}" onclick="toggleStudyRecentPanel()"><span class="material-symbol-font" aria-hidden="true">history</span>Geradas recentemente</button>
+          ${studyRecentOpen ? renderStudyRecentPanel() : ''}`;
       }
       document.querySelectorAll('.unified-study-control-card').forEach(card => {
         let bar = card.querySelector('.study-group-bar');
@@ -18534,6 +18711,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.clearStudyMaterialGroup = clearStudyMaterialGroup;
     window.toggleStudyTagGroup = toggleStudyTagGroup;
     window.toggleStudyGroupBucket = toggleStudyGroupBucket;
+    window.toggleStudyRecentPanel = toggleStudyRecentPanel;
+    window.studyRecentBatch = studyRecentBatch;
+    window.tagRecentBatch = tagRecentBatch;
     window.openStudyAiSearch = openStudyAiSearch;
     window.studyAiMaterialSelection = studyAiMaterialSelection;
     window.renderStudyGroupBars = renderStudyGroupBars;
