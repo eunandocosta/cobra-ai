@@ -165,6 +165,8 @@ function run() {
   assert.strictEqual(streakInfo.week.map(day => day.status[0]).join(''), 'mdddddt');
   streakInfo = streakOf(['2026-12-01', '2026-12-02', '2026-12-04', '2026-12-05', '2026-12-06'], '2026-12-06');
   assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays], [5, ['2026-12-03']], 'um dia perdido na semana é protegido');
+  assert.deepStrictEqual([streakInfo.protectorsLeft, streakInfo.protectorAvailable], [0, false], 'congelamento da semana já usado');
+  assert.strictEqual(streakOf(['2026-12-01', '2026-12-02'], '2026-12-03').protectorsLeft, 1, 'semana sem falta mantém 1 congelamento');
   streakInfo = streakOf(['2026-12-01', '2026-12-04', '2026-12-05'], '2026-12-06');
   assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays, streakInfo.total], [2, [], 3], 'dois dias perdidos na mesma semana quebram; o total continua');
   streakInfo = streakOf(['2026-11-27', '2026-11-28', '2026-11-30', '2026-12-01'], '2026-12-01');
