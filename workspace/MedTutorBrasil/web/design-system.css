@@ -1311,7 +1311,8 @@ html:root .mt-tutor-src[aria-expanded="true"]{border-color:var(--mt-brand);color
 .mt-tutor-src-text{flex:1 0 100%;min-width:0;max-width:100%;box-sizing:border-box;padding:8px 10px;border-radius:var(--mt-radius-md);background:var(--mt-surface);border:1px dashed var(--mt-brand);font-size:var(--mt-text-xs);color:var(--mt-ink-2)}
 .mt-tutor-src-text[hidden]{display:none}
 .mt-tutor-src-text strong{display:block;margin-bottom:3px;color:var(--mt-ink)}
-.mt-tutor-loading,.mt-tutor-err{display:flex;align-items:center;gap:8px;color:var(--mt-ink-2)}
+.mt-tutor-err{display:flex;align-items:center;gap:8px;color:var(--mt-ink-2)}
+.mt-tutor-loading{display:block}
 .mt-tutor-err{color:var(--mt-bad)}
 .mt-tutor-loading .loader-spinner{width:16px;height:16px}
 @media (min-width:1100px){
@@ -1374,3 +1375,71 @@ html:root[data-theme] .user-profile-dropdown .user-dropdown-item { min-width: 0;
 html:root[data-theme] .user-profile-dropdown .user-dropdown-item > span:not(.material-symbol-font):not(.resource-badge-tag) { min-width: 0; flex: 1 1 auto; }
 html:root[data-theme] .user-profile-dropdown .user-dropdown-item .resource-badge-tag { flex: none; white-space: nowrap; }
 html:root[data-theme] .user-profile-dropdown .user-dropdown-item select { min-width: 0; max-width: 60%; }
+
+/* ---------- Esperas visíveis (estudo de 2026-12-06) ----------
+   A: cartão no lugar da resposta, com linhas pulsando e o tempo passando.
+   B: o mesmo cartão com etapas reais (tutor, pergunta com contexto).
+   C: cartão de progresso no canto que não trava a tela (geração e relatórios). */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.mt-wait{display:grid;gap:12px;width:100%;margin:10px 0;padding:14px 16px;background:var(--mt-surface);border:1px solid var(--mt-line);border-radius:var(--mt-radius-lg);color:var(--mt-ink);text-align:left;box-sizing:border-box}
+.mt-wait-head{display:flex;align-items:center;gap:10px;font:600 var(--mt-text-md) var(--mt-font-display)}
+.mt-wait-ecg{width:24px;height:24px;flex:0 0 auto;fill:none;stroke:var(--mt-brand);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.mt-wait-title{min-width:0}
+.mt-wait-time{margin-left:auto;font:600 var(--mt-text-xs) var(--mt-font-text);color:var(--mt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mt-wait-hint{font:400 var(--mt-text-sm)/1.45 var(--mt-font-text);color:var(--mt-ink-3)}
+.mt-wait-skel{display:grid;gap:9px}
+.mt-wait-skel i{display:block;height:10px;border-radius:99px;background:linear-gradient(90deg,var(--mt-surface-2) 0%,var(--mt-brand-soft) 45%,var(--mt-surface-2) 70%);background-size:220% 100%;animation:mt-wait-shimmer 1.4s ease-in-out infinite}
+.mt-wait-skel i:nth-child(2){width:86%}.mt-wait-skel i:nth-child(3){width:62%}.mt-wait-skel i:nth-child(4){width:74%}
+@keyframes mt-wait-shimmer{from{background-position:110% 0}to{background-position:-110% 0}}
+.mt-wait-steps{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.mt-wait-steps li{display:flex;align-items:center;gap:10px;font:500 var(--mt-text-sm) var(--mt-font-text);color:var(--mt-ink-3)}
+.mt-wait-dot{width:18px;height:18px;flex:0 0 auto;border-radius:50%;border:2px solid var(--mt-line);display:grid;place-items:center;font-size:11px;line-height:1;box-sizing:border-box}
+.mt-wait-steps li.is-done{color:var(--mt-ink-2)}
+.mt-wait-steps li.is-done .mt-wait-dot{border-color:var(--mt-ok);background:var(--mt-ok);color:var(--mt-on-brand)}
+.mt-wait-steps li.is-now{color:var(--mt-ink);font-weight:600}
+.mt-wait-steps li.is-now .mt-wait-dot{border-color:var(--mt-brand-soft);border-top-color:var(--mt-brand);animation:mt-wait-spin .8s linear infinite}
+.mt-wait-ring{display:inline-block;width:16px;height:16px;flex:0 0 auto;border-radius:50%;border:2.5px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:currentColor;animation:mt-wait-spin .8s linear infinite;box-sizing:border-box;vertical-align:middle}
+@keyframes mt-wait-spin{to{transform:rotate(360deg)}}
+/* Barra de resposta esperando: texto apagado e uma barrinha correndo na borda. */
+.mt-answer-dock.is-waiting{background-image:linear-gradient(var(--mt-brand),var(--mt-brand));background-repeat:no-repeat;background-size:36% 3px;background-position:-60% 0;animation:mt-wait-slide 1.3s ease-in-out infinite}
+.mt-answer-dock.is-waiting textarea{opacity:.6}
+@keyframes mt-wait-slide{from{background-position:-60% 0}to{background-position:160% 0}}
+/* Tutor: o botão de enviar vira "Parar". */
+html:root .mt-tutor .mt-dock-send.is-stop{background:var(--mt-surface);color:var(--mt-ink);border:1px solid var(--mt-line);padding:0 12px;font:600 var(--mt-text-sm) var(--mt-font-display)}
+.mt-tutor-stop-icon{width:10px;height:10px;border-radius:2px;background:currentColor;display:inline-block}
+.mt-tutor-loading .mt-wait{margin:4px 0}
+/* C: cartão de progresso. */
+.mt-progress-card{position:fixed;right:24px;bottom:24px;z-index:9650;width:min(380px,calc(100vw - 32px));display:grid;gap:12px;padding:16px 18px;background:var(--mt-surface);border:1px solid var(--mt-line);border-radius:var(--mt-radius-lg);box-shadow:var(--mt-shadow-float);color:var(--mt-ink);box-sizing:border-box}
+.mt-progress-card.is-hidden{display:none}
+.mt-progress-head{display:flex;align-items:flex-start;gap:12px}
+.mt-progress-mark{width:42px;height:42px;flex:0 0 auto;border-radius:12px;background:var(--mt-brand-soft);display:grid;place-items:center}
+.mt-progress-mark .mt-wait-ecg{width:28px;height:28px}
+.mt-progress-text{min-width:0;flex:1;display:grid;gap:2px}
+.mt-progress-text strong{font:600 var(--mt-text-md) var(--mt-font-display)}
+.mt-progress-text span{font:400 var(--mt-text-sm)/1.4 var(--mt-font-text);color:var(--mt-ink-3);overflow-wrap:anywhere}
+.mt-progress-hide{flex:0 0 auto;width:32px;height:32px;border:0;border-radius:var(--mt-radius-sm);background:transparent;color:var(--mt-ink-3);cursor:pointer;display:grid;place-items:center}
+.mt-progress-hide:hover{background:var(--mt-surface-2);color:var(--mt-ink)}
+.mt-progress-bar{height:6px;border-radius:99px;background:var(--mt-surface-2);overflow:hidden}
+.mt-progress-bar i{display:block;height:100%;width:4%;background:var(--mt-brand);border-radius:99px;transition:width .3s ease}
+.mt-progress-meta{display:flex;gap:10px;font:500 var(--mt-text-sm) var(--mt-font-text);color:var(--mt-ink-2);font-variant-numeric:tabular-nums}
+.mt-progress-meta span:last-child{margin-left:auto;color:var(--mt-ink-3)}
+.mt-progress-actions{display:flex;gap:8px;flex-wrap:wrap}
+.mt-progress-actions[hidden],.mt-progress-btn[hidden]{display:none}
+.mt-progress-btn{flex:1 1 140px;min-height:40px;padding:0 12px;border-radius:var(--mt-radius-md);border:1px solid var(--mt-line);background:var(--mt-surface);color:var(--mt-ink);font:600 var(--mt-text-sm) var(--mt-font-display);cursor:pointer}
+.mt-progress-btn.is-primary{background:var(--mt-brand);border-color:var(--mt-brand);color:var(--mt-on-brand)}
+.mt-progress-pill{position:fixed;right:24px;bottom:24px;z-index:9650;display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border:1px solid var(--mt-line);border-radius:99px;background:var(--mt-brand-soft);color:var(--mt-brand);font:600 var(--mt-text-sm) var(--mt-font-display);box-shadow:var(--mt-shadow-float);cursor:pointer}
+.mt-progress-pill[hidden]{display:none}
+@media (max-width:899px){
+  .mt-progress-card{left:10px;right:10px;width:auto;bottom:calc(76px + env(safe-area-inset-bottom))}
+  .mt-progress-pill{right:12px;bottom:calc(76px + env(safe-area-inset-bottom))}
+}
+/* Modo foco do flashcard cobre a tela (camada 9500): o tutor e os avisos precisam ficar por cima. */
+html.fc-focus body:has(#tab-flashcards.active #flashcardDeck:not([style*="none"])) .mt-tutor-sheet{z-index:9600}
+html.fc-focus body:has(#tab-flashcards.active #flashcardDeck:not([style*="none"])) .mt-tutor-veil{z-index:9590}
+html.fc-focus body:has(#tab-flashcards.active #flashcardDeck:not([style*="none"])) .request-feedback{z-index:9700}
+@media (prefers-reduced-motion:reduce){
+  .mt-wait-skel i,.mt-wait-ring,.mt-wait-steps li.is-now .mt-wait-dot,.mt-answer-dock.is-waiting{animation:none}
+}
+@media (min-width:1100px){html.fc-focus body.mt-tutor-open #tab-flashcards.active #flashcardDeck:not([style*="none"]){right:420px}}
+.ai-feedback-banner:has(> .mt-wait),.challenge-answer-feedback:has(> .mt-wait){padding:0;border:0;background:transparent;box-shadow:none}
+.mt-tutor-err.is-soft{color:var(--mt-ink-3)}

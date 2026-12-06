@@ -9529,7 +9529,21 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       // (modelos, status de acesso, anúncios). Elas só mostram o cartão se
       // demorarem e não exibem "concluída" ao terminar; falhas continuam visíveis.
       isQuiet(url, method) {
+        if (this.hasOwnWait(url)) return true;
         return method === 'GET' && !Object.prototype.hasOwnProperty.call(this.routeLabels, url.pathname);
+      },
+
+      // Rotas cuja espera já aparece no lugar do clique (cartão, etapas ou
+      // cartão de progresso). Nelas este aviso só aparece se der erro.
+      ownWaitPrefixes: [
+        '/api/tutor/', '/api/chat/', '/api/quizzes/gerar', '/api/quizzes/flashcards/corrigir',
+        '/api/quizzes/conferir-escrita', '/api/quizzes/explicar', '/api/quizzes/mapa-conceitos',
+        '/api/quizzes/recomendacao', '/api/quizzes/curadoria', '/api/relatorios/', '/api/imagens/buscar',
+        '/api/imagens/ilustrar', '/api/imagens/tarja-resposta', '/api/access/'
+      ],
+
+      hasOwnWait(url) {
+        return this.ownWaitPrefixes.some(prefix => url.pathname.startsWith(prefix));
       },
 
       render({ state = 'working', title, message, showSupport = false }) {
@@ -9559,6 +9573,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         this.last = { requestId, route, endpoint: url.pathname, method, status: 'em andamento', at: new Date().toISOString(), error: '' };
         const showWorking = () => this.render({ state: 'working', title: route, message: `Solicitação ${requestId} em andamento.` });
         window.clearTimeout(this.quietTimer);
+        if (this.hasOwnWait(url)) return requestId;
         if (this.isQuiet(url, method)) this.quietTimer = window.setTimeout(() => { if (this.active > 0) showWorking(); }, 800);
         else showWorking();
         return requestId;
@@ -9619,6 +9634,11 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
 
       fail(requestId, url, method, error) {
         this.active = Math.max(0, this.active - 1);
+        // O aluno parou a espera (ex.: "Parar" no tutor): não é falha de conexão.
+        if (error?.name === 'AbortError') {
+          if (this.active === 0) { window.clearTimeout(this.quietTimer); this.dismiss(); }
+          return;
+        }
         this.last = {
           requestId,
           route: this.describePath(url.pathname),
@@ -9685,6 +9705,119 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         fallback.remove();
         showToast('✅ Relatório técnico copiado. Envie-o para o suporte do MedTutor.');
       }
+    }
+
+
+    // =========================================================================
+    // Esperas visíveis (estudo de 2026-12-06): toda ação que chama a IA mostra
+    // a espera no lugar do clique. A = cartão com linhas pulsando onde a
+    // resposta vai aparecer; B = etapas reais (tutor); C = cartão de progresso
+    // que não trava a tela (geração e relatórios). O M do logo desenha o ECG.
+    // =========================================================================
+    const MT_WAIT_ECG = '<svg data-material-converted="1" class="mt-wait-ecg ecg-trace" viewBox="0 0 24 24" aria-hidden="true"><path class="ecg-trace-base" d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/><path class="ecg-trace-line" pathLength="1" d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/></svg>';
+    let mtWaitTicker = null;
+
+    function mtWaitFormatSeconds(ms) {
+      const seconds = Math.max(0, Math.floor(ms / 1000));
+      if (seconds < 60) return `${seconds} s`;
+      const minutes = Math.floor(seconds / 60);
+      return `${minutes} min ${String(seconds % 60).padStart(2, '0')} s`;
+    }
+
+    // Um relógio só para todas as esperas da tela; para sozinho quando não há nenhuma.
+    function mtWaitStartTicker() {
+      if (mtWaitTicker) return;
+      mtWaitTicker = window.setInterval(() => {
+        const clocks = document.querySelectorAll('[data-mt-wait-since]');
+        if (!clocks.length) { window.clearInterval(mtWaitTicker); mtWaitTicker = null; return; }
+        const now = Date.now();
+        clocks.forEach(clock => { clock.textContent = mtWaitFormatSeconds(now - Number(clock.dataset.mtWaitSince || now)); });
+      }, 1000);
+    }
+
+    // A: cartão no lugar da resposta. steps (opcional) vira a lista da opção B.
+    function mtWaitHtml({ title = 'Carregando', hint = '', steps = null, lines = 3, since = Date.now() } = {}) {
+      mtWaitStartTicker();
+      const stepList = Array.isArray(steps) && steps.length
+        ? `<ol class="mt-wait-steps">${steps.map(step => `<li class="is-${escapeHtml(step.state || 'todo')}"><span class="mt-wait-dot" aria-hidden="true">${step.state === 'done' ? '✓' : ''}</span>${escapeHtml(step.label || '')}</li>`).join('')}</ol>`
+        : '';
+      const skeleton = lines > 0 ? `<div class="mt-wait-skel" aria-hidden="true">${'<i></i>'.repeat(Math.min(4, lines))}</div>` : '';
+      return `<div class="mt-wait" role="status" aria-live="polite">
+        <div class="mt-wait-head">${MT_WAIT_ECG}<span class="mt-wait-title">${escapeHtml(title)}</span><span class="mt-wait-time" data-mt-wait-since="${Number(since) || Date.now()}">${mtWaitFormatSeconds(Date.now() - since)}</span></div>
+        ${stepList}${skeleton}${hint ? `<div class="mt-wait-hint">${escapeHtml(hint)}</div>` : ''}
+      </div>`;
+    }
+
+    // Botão que disparou a espera: vira um círculo girando (com texto, se couber).
+    function mtWaitButton(button, label = '') {
+      if (!button) return;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      const iconOnly = button.classList.contains('mt-dock-send');
+      button.innerHTML = `<span class="mt-wait-ring" aria-hidden="true"></span>${iconOnly ? `<span class="sr-only">${escapeHtml(label)}</span>` : `<span>${escapeHtml(label)}</span>`}`;
+      button.closest('.mt-answer-dock')?.classList.add('is-waiting');
+    }
+
+    function mtWaitButtonDone(button) {
+      if (!button) return;
+      button.removeAttribute('aria-busy');
+      button.closest('.mt-answer-dock')?.classList.remove('is-waiting');
+    }
+
+    // C: cartão de progresso no canto. Não escurece nem trava a tela; "Esconder"
+    // recolhe numa pílula no topo e um toque nela devolve o cartão.
+    let mtProgressHidden = false;
+
+    function mtProgressEnsure() {
+      let card = document.getElementById('studyGenerationOverlay');
+      if (card) return card;
+      card = document.createElement('div');
+      card.id = 'studyGenerationOverlay';
+      card.className = 'mt-progress-card';
+      card.setAttribute('role', 'status');
+      card.setAttribute('aria-live', 'polite');
+      card.innerHTML = `
+        <div class="mt-progress-head"><span class="mt-progress-mark">${MT_WAIT_ECG}</span><div class="mt-progress-text"><strong id="studyGenerationTitle">Preparando…</strong><span id="studyGenerationDetail"></span></div><button type="button" class="mt-progress-hide" data-progress-hide aria-label="Esconder o progresso" title="Esconder"><span class="material-symbol-font" aria-hidden="true">expand_more</span></button></div>
+        <div class="mt-progress-bar"><i id="studyGenerationProgressBar"></i></div>
+        <div class="mt-progress-meta"><span id="studyGenerationCount"></span><span id="studyGenerationElapsed">0 s</span></div>
+        <div class="mt-progress-actions" id="studyGenerationActions" hidden><button id="studyGenerationActionPrimary" type="button" class="mt-progress-btn is-primary"></button><button id="studyGenerationActionSecondary" type="button" class="mt-progress-btn"></button></div>`;
+      card.querySelector('[data-progress-hide]').addEventListener('click', () => mtProgressSetHidden(true));
+      document.body.appendChild(card);
+      let pill = document.getElementById('mtProgressPill');
+      if (!pill) {
+        pill = document.createElement('button');
+        pill.type = 'button';
+        pill.id = 'mtProgressPill';
+        pill.className = 'mt-progress-pill';
+        pill.hidden = true;
+        pill.innerHTML = '<span class="mt-wait-ring" aria-hidden="true"></span><span id="mtProgressPillText">Gerando…</span>';
+        pill.addEventListener('click', () => mtProgressSetHidden(false));
+        document.body.appendChild(pill);
+      }
+      return card;
+    }
+
+    function mtProgressSetHidden(hidden) {
+      mtProgressHidden = Boolean(hidden);
+      const card = document.getElementById('studyGenerationOverlay');
+      const pill = document.getElementById('mtProgressPill');
+      if (card) card.classList.toggle('is-hidden', mtProgressHidden);
+      if (pill) pill.hidden = !mtProgressHidden || !card;
+    }
+
+    function mtProgressRemove() {
+      document.getElementById('studyGenerationOverlay')?.remove();
+      const pill = document.getElementById('mtProgressPill');
+      if (pill) pill.hidden = true;
+      mtProgressHidden = false;
+    }
+
+    // Agora a tela não trava durante a geração: impede começar outra por cima.
+    function mtLongTaskBusy() {
+      if (!document.getElementById('studyGenerationOverlay')) return false;
+      mtProgressSetHidden(false);
+      showToast('Espere a geração em andamento terminar. O progresso está no canto da tela.');
+      return true;
     }
 
     function installRequestFeedbackMonitor() {
@@ -11652,24 +11785,22 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         }
       }
       if (state.batchDone) state = { ...state, done: true };
-      let overlay = document.getElementById('studyGenerationOverlay');
       if (state.done) {
-        if (overlay) overlay.remove();
+        mtProgressRemove();
         if (studyProcessingTimer) window.clearInterval(studyProcessingTimer);
         studyProcessingTimer = null;
         studyProcessingStartedAt = 0;
         return;
       }
-      if (!overlay) {
+      // Cartão de progresso no canto (opção C): o aluno segue estudando enquanto gera.
+      if (!document.getElementById('studyGenerationOverlay')) {
         studyProcessingStartedAt = Date.now();
-        overlay = document.createElement('div');
-        overlay.id = 'studyGenerationOverlay';
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:var(--notice-overlay, rgba(4,12,24,.72));backdrop-filter:blur(4px);';
-        overlay.innerHTML = `<div role="status" aria-live="polite" style="width:min(420px,calc(100vw - 40px));padding:26px;border:1px solid var(--notice-border, rgba(var(--accent-rgb,0,229,255),.38));border-radius:16px;background:var(--notice-bg, #101b2d);color:var(--notice-ink, #f4f8ff);box-shadow:var(--notice-shadow, 0 20px 70px rgba(0,0,0,.4));text-align:center;"><div class="loader-spinner" style="width:36px;height:36px;margin:0 auto 16px;border:3px solid var(--notice-spinner-track, rgba(255,255,255,.22));border-top-color:var(--cyan-ink, #00e5ff);border-radius:50%;animation:spin .8s linear infinite;"></div><strong id="studyGenerationTitle">Preparando…</strong><p id="studyGenerationDetail" style="margin:9px 0 8px;color:var(--notice-muted, #b8c6dc);font-size:13px;"></p><small id="studyGenerationElapsed" style="display:block;margin-bottom:14px;color:var(--notice-faint, #8292aa);font-size:11px;">Tempo decorrido: 0 s</small><div style="height:7px;background:var(--notice-track, #26354d);border-radius:8px;overflow:hidden;"><div id="studyGenerationProgressBar" style="height:100%;width:0;background:var(--notice-bar, linear-gradient(90deg,#00e5ff,#00ff9d));transition:width .25s ease;"></div></div><div id="studyGenerationActions" style="display:none;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:16px;"><button id="studyGenerationActionPrimary" type="button" style="padding:9px 14px;border:1px solid var(--cyan-ink, #00e5ff);border-radius:8px;background:var(--notice-btn-bg, #10283a);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button><button id="studyGenerationActionSecondary" type="button" style="padding:9px 14px;border:1px solid var(--notice-btn2-border, #52657a);border-radius:8px;background:var(--notice-btn2-bg, #172131);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button></div></div>`;
-        document.body.appendChild(overlay);
+        mtProgressEnsure();
+        mtProgressSetHidden(mtProgressHidden);
+        if (studyProcessingTimer) window.clearInterval(studyProcessingTimer);
         studyProcessingTimer = window.setInterval(() => {
           const elapsed = document.getElementById('studyGenerationElapsed');
-          if (elapsed && studyProcessingStartedAt) elapsed.textContent = `Tempo decorrido: ${Math.max(1, Math.floor((Date.now() - studyProcessingStartedAt) / 1000))} s`;
+          if (elapsed && studyProcessingStartedAt) elapsed.textContent = mtWaitFormatSeconds(Date.now() - studyProcessingStartedAt);
         }, 1000);
       }
       const total = Math.max(1, state.total || 1);
@@ -11677,10 +11808,17 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       const title = document.getElementById('studyGenerationTitle');
       const detail = document.getElementById('studyGenerationDetail');
       const bar = document.getElementById('studyGenerationProgressBar');
+      const count = document.getElementById('studyGenerationCount');
       const actions = document.getElementById('studyGenerationActions');
-      if (title) title.textContent = state.title || `Gerando questão ${current} de ${total}`;
+      const titleText = state.title || `Gerando questão ${current} de ${total}`;
+      if (title) title.textContent = titleText;
       if (detail) detail.textContent = state.detail || 'Planejando, redigindo e comparando com as questões anteriores.';
-      if (bar) bar.style.width = `${Math.round((current / total) * 100)}%`;
+      if (bar) bar.style.width = `${Math.max(4, Math.round((current / total) * 100))}%`;
+      if (count) count.textContent = total > 1 ? `${current} de ${total}` : '';
+      const pillText = document.getElementById('mtProgressPillText');
+      if (pillText) pillText.textContent = total > 1 ? `${current}/${total}` : 'Em andamento';
+      const pill = document.getElementById('mtProgressPill');
+      if (pill) pill.setAttribute('aria-label', `${titleText}. Toque para ver o progresso.`);
       const buttons = [
         document.getElementById('studyGenerationActionPrimary'),
         document.getElementById('studyGenerationActionSecondary')
@@ -11689,11 +11827,13 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       buttons.forEach((button, index) => {
         const action = visibleActions[index];
         if (!button) return;
-        button.style.display = action ? 'inline-flex' : 'none';
+        button.hidden = !action;
         button.textContent = action?.label || '';
         button.onclick = action?.onClick || null;
       });
-      if (actions) actions.style.display = visibleActions.length ? 'flex' : 'none';
+      if (actions) actions.hidden = !visibleActions.length;
+      // Uma pergunta (ex.: continuar sem limite) não pode ficar escondida na pílula.
+      if (visibleActions.length && !batch) mtProgressSetHidden(false);
     }
 
     function buildQuestionContext(materialText, evidence) {
@@ -17142,6 +17282,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     async function openAcademicReportForSubject(subjectName) {
+      if (mtLongTaskBusy()) return;
       const targetSubject = subjectName || currentStudySubject;
       const mats = (typeof getMaterialsForSubject === 'function') ? getMaterialsForSubject(targetSubject) : [];
       if (!mats.length) {
@@ -17566,7 +17707,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }));
 
       if (button) { button.disabled = true; button.textContent = '⏳ Gerando revisão…'; }
-      if (statusEl) statusEl.textContent = `⏳ Analisando ${materials.length} documento(s) da disciplina e preparando uma revisão ancorada no texto escolhido…`;
+      if (statusEl) statusEl.innerHTML = mtWaitHtml({ title: 'Gerando a revisão da disciplina', hint: `Lendo ${materials.length} documento(s) e preparando uma revisão ancorada no texto escolhido. Costuma levar de 30 s a 2 min.`, lines: 2 });
       console.info('[Revisão MedTutor] Solicitação de geração', {
         disciplina: subject,
         arquivoBase: sourceName,
@@ -17810,7 +17951,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         .filter(material => material && material.passages.length);
       if (!selected.length) { updateTopicReportSelectionSummary(); return; }
       if (button) { button.disabled = true; button.textContent = '⏳ Gerando relatório…'; }
-      if (statusEl) statusEl.textContent = `⏳ Lendo os trechos de ${selected.length} matéria(s) e montando o relatório. Pode levar alguns minutos.`;
+      if (statusEl) statusEl.innerHTML = mtWaitHtml({ title: 'Montando o relatório', hint: `Lendo os trechos de ${selected.length} matéria(s). Pode levar alguns minutos.`, lines: 2 });
       try {
         const response = await fetch('/api/relatorios/consulta', {
           method: 'POST',
@@ -18150,6 +18291,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     async function downloadAiMaterialReports(mode) {
+      if (mtLongTaskBusy()) return;
       const { subject, result, reportStatus } = aiMaterialSearchContext;
       if (!result || aiMaterialDownloadRunning) return;
       const ids = mode === 'all' ? result.materials.map(item => String(item.id)) : [...getAiMaterialSelection()];
@@ -18886,6 +19028,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     async function generateAiMaterialStudy() {
+      if (mtLongTaskBusy()) return;
       const { subject, result, materials, items, expansions } = aiMaterialSearchContext;
       if (!result || aiMaterialDownloadRunning) return;
       const ids = [...getAiMaterialSelection()];
@@ -20697,6 +20840,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     async function executeValidatedGeneration() {
       if (!pendingValidatedStudyContext) return;
+      if (mtLongTaskBusy()) return;
       const textareaEl = document.getElementById('validateModalTextarea');
       const validatedText = (textareaEl ? textareaEl.value : '').trim();
 
@@ -21963,7 +22107,10 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (typeof showToast === 'function') showToast('⚠️ Pergunta de referência não encontrada.');
         return;
       }
-      if (button) { button.disabled = true; button.innerHTML = '⏳ Desenvolvendo...'; }
+      if (button) mtWaitButton(button, 'Desenvolvendo…');
+      textarea.readOnly = true;
+      textarea.insertAdjacentHTML('afterend', mtWaitHtml({ title: 'Desenvolvendo o contexto', hint: 'Transformando sua ideia num caso clínico. Costuma levar de 8 a 20 segundos.', lines: 2 }));
+      const waitCard = textarea.nextElementSibling;
       try {
         const response = await fetch('/api/quizzes/gerar-derivada', {
           method: 'POST',
@@ -21994,7 +22141,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         console.warn('[Pergunta com contexto] Não foi possível desenvolver o contexto:', error);
         if (typeof showToast === 'function') showToast(`⚠️ Não foi possível desenvolver: ${error.message || 'erro desconhecido'}`);
       } finally {
-        if (button) { button.disabled = false; button.innerHTML = '✨ Desenvolver'; }
+        if (waitCard?.classList.contains('mt-wait')) waitCard.remove();
+        textarea.readOnly = false;
+        if (button) { mtWaitButtonDone(button); button.disabled = false; button.innerHTML = '✨ Desenvolver'; }
       }
     }
 
@@ -22035,8 +22184,20 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const derivedModal = document.getElementById('derivedQuestionModal');
       if (derivedModal) derivedModal.dataset.busy = 'true';
       if (btnSubmit) {
-        btnSubmit.disabled = true;
-        btnSubmit.innerHTML = '⏳ Gerando Pergunta com Novo Contexto...';
+        mtWaitButton(btnSubmit, 'Gerando a pergunta…');
+        const footer = btnSubmit.parentElement;
+        if (footer && !footer.previousElementSibling?.classList.contains('mt-wait')) {
+          footer.insertAdjacentHTML('beforebegin', mtWaitHtml({
+            title: 'Gerando a pergunta com o novo contexto',
+            steps: [
+              { label: 'Lendo a pergunta original e a explicação', state: 'done' },
+              { label: `Escrevendo ${contexts.length > 1 ? `${contexts.length} variantes` : 'a nova pergunta'}`, state: 'now' },
+              { label: 'Conferindo alternativas e resposta', state: 'todo' }
+            ],
+            lines: 0,
+            hint: 'Costuma levar de 10 a 30 segundos. Deixe esta janela aberta.'
+          }));
+        }
       }
 
       const originalQuestion = item.vignette || item.question || item.pergunta || item.flashcard?.front || '';
@@ -22136,6 +22297,9 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       }
 
       if (btnSubmit) {
+        mtWaitButtonDone(btnSubmit);
+        const waitCard = btnSubmit.parentElement?.previousElementSibling;
+        if (waitCard?.classList.contains('mt-wait')) waitCard.remove();
         btnSubmit.disabled = false;
         btnSubmit.innerHTML = '⚡ Gerar Pergunta com Novo Contexto';
       }
@@ -22547,13 +22711,10 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
 
       const evalBtn = document.getElementById(options.buttonId || 'btnEvaluateAnswer');
       const feedbackBanner = document.getElementById(options.feedbackId || 'aiEvaluationFeedback');
-      if (evalBtn) {
-        evalBtn.disabled = true;
-        evalBtn.innerHTML = '⏳ Corrigindo...';
-      }
+      if (evalBtn) mtWaitButton(evalBtn, 'Corrigindo…');
       if (feedbackBanner) {
         feedbackBanner.style.display = 'block';
-        feedbackBanner.innerHTML = '<div style="display: flex; align-items: center; gap: 8px;"><span class="spinner" style="width: 14px; height: 14px; border: 2px solid var(--neon); border-top-color: transparent; border-radius: 50%; display: inline-block; animation: spin 0.8s linear infinite;"></span><em>🩺 MedCopilot AI: Corrigindo resposta...</em></div>';
+        feedbackBanner.innerHTML = mtWaitHtml({ title: 'Corrigindo sua resposta', hint: 'Comparando com a resposta da aula. Costuma levar de 5 a 10 segundos.' });
       }
 
       const questionText = item.flashcard?.front || item.question || '';
@@ -22663,6 +22824,7 @@ Retorne EXCLUSIVAMENTE um JSON:
             feedbackBanner.innerHTML = '<div role="status"><strong>Não foi possível avaliar com segurança.</strong> A correção por IA está indisponível e a verificação local não reconhece sinônimos ou respostas alternativas. Sua resposta não foi marcada como errada nem pontuada; tente novamente quando a IA estiver disponível.</div>';
           }
           if (evalBtn?.isConnected) {
+            mtWaitButtonDone(evalBtn);
             evalBtn.disabled = false;
             evalBtn.innerHTML = '<span>✨ Corrigir com IA</span>';
           }
@@ -22732,7 +22894,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const isActiveSceCard = options.inSceDeck
         ? sameCard(sceReviewState?.cards[sceReviewState.index]?.question)
         : sameCard(getSrsFilteredList(getFilteredQuestions())[currentCardIndex]);
-      if (!isActiveSceCard && feedbackBanner?.querySelector('.spinner')) {
+      if (!isActiveSceCard && feedbackBanner?.querySelector('.spinner, .mt-wait')) {
         // O card mudou: o aviso de "Corrigindo..." não pode ficar girando sobre outro card.
         feedbackBanner.style.display = 'none';
         feedbackBanner.innerHTML = '';
@@ -22753,6 +22915,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
 
       if (evalBtn?.isConnected) {
+        mtWaitButtonDone(evalBtn);
         evalBtn.disabled = false;
         evalBtn.innerHTML = '<span>✨ Corrigir com IA</span>';
         // Se o aluno já está em outro card do Caderno de Erros, mantém a trava dele.
@@ -23881,7 +24044,10 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
       const buttons = slot.querySelectorAll('.study-written-actions button, .mt-dock-send');
       buttons.forEach(button => { button.disabled = true; });
-      if (result) result.innerHTML = '<em>Conferindo…</em>';
+      const dockSend = slot.querySelector('.mt-dock-send');
+      const dockSendHtml = dockSend?.innerHTML || '';
+      if (dockSend) mtWaitButton(dockSend, 'Conferindo…');
+      if (result) result.innerHTML = mtWaitHtml({ title: 'Conferindo sua explicação', hint: 'Vendo se a ideia central está na sua escrita. Costuma levar de 5 a 10 segundos.', lines: 2 });
       try {
         const correctIndex = resolveQuizCorrectIndex(item);
         const response = await fetch('/api/quizzes/conferir-escrita', {
@@ -23908,6 +24074,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         saveSharedQuestionsBank();
         if (result) result.innerHTML = '<div class="study-written-ok">Não deu para conferir agora, mas sua escrita foi salva.</div>';
       } finally {
+        if (dockSend) { mtWaitButtonDone(dockSend); dockSend.innerHTML = dockSendHtml; }
         buttons.forEach(button => { button.disabled = false; });
       }
       awardWritingXp(item, text, input, result);
@@ -23952,7 +24119,18 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (!item || studyExplainInFlight.has(String(itemId))) return;
       studyExplainInFlight.add(String(itemId));
       const buttons = [...document.querySelectorAll('[data-explain-for]')].filter(button => button.dataset.explainFor === String(itemId));
-      buttons.forEach(button => { button.disabled = true; button.textContent = '⏳ Explicando…'; });
+      buttons.forEach(button => {
+        mtWaitButton(button, 'Explicando…');
+        const box = button.closest('.study-explain-upgrade');
+        if (box && !box.nextElementSibling?.classList.contains('mt-wait')) {
+          box.insertAdjacentHTML('afterend', mtWaitHtml({ title: 'Escrevendo a explicação completa', hint: 'Lendo o trecho da aula e cada alternativa. Costuma levar de 10 a 20 segundos.' }));
+        }
+      });
+      const clearWaitCards = () => buttons.forEach(button => {
+        mtWaitButtonDone(button);
+        const next = button.closest('.study-explain-upgrade')?.nextElementSibling;
+        if (next?.classList.contains('mt-wait')) next.remove();
+      });
       try {
         const correctIndex = resolveQuizCorrectIndex(item);
         const response = await fetch('/api/quizzes/explicar', {
@@ -23970,11 +24148,13 @@ Retorne EXCLUSIVAMENTE um JSON:
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
         applyExplanationToItem(item, data);
         saveSharedQuestionsBank();
+        clearWaitCards();
         rerenderStudyExplanation(item);
         showToast('✨ Explicação atualizada.');
       } catch (error) {
         console.warn('[Explicação] Falha ao explicar:', error);
         showToast('Não foi possível explicar agora. Tente de novo em instantes.');
+        clearWaitCards();
         buttons.forEach(button => { button.disabled = false; button.textContent = '✨ Explicar melhor'; });
       } finally {
         studyExplainInFlight.delete(String(itemId));
@@ -28611,6 +28791,7 @@ DIRETRIZES CIRÚRGICAS:
     }
 
     async function generateImportedMaterialReports(materialIds) {
+      if (mtLongTaskBusy()) return;
       const uniqueIds = [...new Set((materialIds || []).filter(Boolean))];
       if (!uniqueIds.length) return;
       showToast(`📄 Gerando ${uniqueIds.length} relatório${uniqueIds.length > 1 ? 's' : ''}, um por material...`, 3000);
@@ -41530,13 +41711,10 @@ function escapeHtmlText(str) {
           return;
         }
 
-        if (button) {
-          button.disabled = true;
-          button.innerHTML = '⏳ Corrigindo com IA...';
-        }
+        if (button) mtWaitButton(button, 'Corrigindo…');
         if (feedback) {
           feedback.classList.add('visible');
-          feedback.innerHTML = '🩺 Corrigindo sua resposta com o mesmo motor dos flashcards...';
+          feedback.innerHTML = mtWaitHtml({ title: 'Corrigindo sua resposta', hint: 'Comparando com o gabarito do desafio. Costuma levar de 5 a 10 segundos.' });
         }
 
         let evaluation = null;
@@ -41572,8 +41750,9 @@ function escapeHtmlText(str) {
           result.innerHTML = `🩺 ${summary}`;
           result.classList.add('visible');
         }
+        if (feedback) { feedback.innerHTML = ''; feedback.classList.remove('visible'); }
         if (input) input.disabled = true;
-        if (button) button.style.display = 'none';
+        if (button) { mtWaitButtonDone(button); button.style.display = 'none'; }
         this.revealAnswer();
       },
 
@@ -43699,7 +43878,7 @@ function escapeHtmlText(str) {
             <div class="mt-tutor-mode" data-tutor-mode hidden></div>
             <div class="mt-dock-field">
               <textarea rows="1" data-tutor-input aria-label="Sua dúvida" placeholder="Escreva sua dúvida…" oninput="autoSizeAnswerDockInput(this)" onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing){event.preventDefault(); submitTutorMessage();}"></textarea>
-              <button type="button" class="mt-dock-send" data-tutor-send onclick="submitTutorMessage()" aria-label="Enviar"><span class="material-symbol-font" aria-hidden="true">arrow_upward</span></button>
+              <button type="button" class="mt-dock-send" data-tutor-send onclick="tutorSendOrStop()" aria-label="Enviar"><span class="material-symbol-font" aria-hidden="true">arrow_upward</span></button>
             </div>
           </footer>
         </div>`;
@@ -43733,7 +43912,17 @@ function escapeHtmlText(str) {
         mode.hidden = true;
         input.placeholder = 'Escreva sua dúvida…';
       }
-      panel.querySelector('[data-tutor-send]').disabled = tutorState.busy;
+      const send = panel.querySelector('[data-tutor-send]');
+      const showStop = Boolean(tutorState.busy);
+      if (send.classList.contains('is-stop') !== showStop) {
+        send.classList.toggle('is-stop', showStop);
+        send.setAttribute('aria-label', showStop ? 'Parar a resposta' : 'Enviar');
+        send.title = showStop ? 'Parar' : '';
+        send.innerHTML = showStop
+          ? '<span class="mt-tutor-stop-icon" aria-hidden="true"></span><span>Parar</span>'
+          : '<span class="material-symbol-font" aria-hidden="true">arrow_upward</span>';
+      }
+      send.disabled = false;
       body.scrollTop = body.scrollHeight;
     }
 
@@ -43748,7 +43937,8 @@ function escapeHtmlText(str) {
 
     function tutorRenderMessage(message) {
       if (message.role === 'me') return `<div class="mt-tutor-me">${escapeHtml(message.text)}</div>`;
-      if (message.role === 'loading') return `<div class="mt-tutor-loading"><span class="loader-spinner"></span>${escapeHtml(message.text || 'Pensando…')}</div>`;
+      if (message.role === 'loading') return `<div class="mt-tutor-loading">${mtWaitHtml({ title: message.title || 'Tutor pensando', steps: message.steps, lines: 2, since: message.since || Date.now() })}</div>`;
+      if (message.role === 'stopped') return `<div class="mt-tutor-err is-soft"><span class="material-symbol-font" aria-hidden="true">info</span>${escapeHtml(message.text)}</div>`;
       if (message.role === 'error') return `<div class="mt-tutor-err"><span class="material-symbol-font" aria-hidden="true">error</span>${escapeHtml(message.text)}</div>`;
       if (message.role === 'check') {
         const c = message.data;
@@ -43818,11 +44008,42 @@ function escapeHtmlText(str) {
       document.querySelector('#tutorPanel [data-tutor-input]')?.focus();
     }
 
-    async function tutorPostJson(url, body) {
-      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    async function tutorPostJson(url, body, signal) {
+      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       return data;
+    }
+
+    // Etapas reais da resposta do tutor (opção B do estudo de carregamento):
+    // índice da aula → busca do trecho → resposta. Cada etapa marca ✓ ao terminar.
+    function tutorLoadingSteps(state, phase) {
+      if (state.pendingTest || phase === 'check') {
+        return { title: 'Conferindo sua resposta', steps: [
+          { label: 'Li sua resposta', state: 'done' },
+          { label: 'Comparando com os trechos da aula', state: 'now' }
+        ] };
+      }
+      const lesson = state.material ? (state.material.name || state.material.nome || 'sua aula') : '';
+      const searchLabel = !lesson
+        ? 'Sem aula ligada: buscando em artigos'
+        : phase === 'articles' ? 'A aula não fala disso: buscando em artigos' : `Procurando em ${lesson}`;
+      return { title: 'Tutor pensando', steps: [
+        { label: 'Entendi sua pergunta', state: 'done' },
+        { label: searchLabel, state: phase === 'search' ? 'now' : 'done' },
+        { label: 'Escrevendo a resposta', state: phase === 'search' ? 'todo' : 'now' }
+      ] };
+    }
+
+    // O botão de enviar vira "Parar" enquanto o tutor responde.
+    function tutorSendOrStop() {
+      if (tutorState.busy) stopTutorMessage();
+      else submitTutorMessage();
+    }
+
+    function stopTutorMessage() {
+      const controller = tutorState.abort;
+      if (controller) controller.abort();
     }
 
     async function submitTutorMessage() {
@@ -43835,18 +44056,26 @@ function escapeHtmlText(str) {
       autoSizeAnswerDockInput(input);
       state.messages.push({ role: 'me', text });
       state.busy = true;
-      const loading = { role: 'loading', text: state.pendingTest ? 'Conferindo…' : 'Buscando na sua aula…' };
+      state.abort = typeof AbortController === 'function' ? new AbortController() : null;
+      const signal = state.abort?.signal;
+      const loading = { role: 'loading', since: Date.now(), ...tutorLoadingSteps(state, state.pendingTest ? 'check' : 'search') };
       state.messages.push(loading);
       tutorRender();
+      const setPhase = phase => {
+        Object.assign(loading, tutorLoadingSteps(state, phase));
+        if (tutorState === state) tutorRender();
+      };
+      const stopped = () => Boolean(signal?.aborted);
       const done = () => {
         state.messages = state.messages.filter(message => message !== loading);
         state.busy = false;
+        state.abort = null;
         if (tutorState === state) tutorRender();
       };
       try {
         if (state.pendingTest) {
           const test = state.pendingTest;
-          const data = await tutorPostJson('/api/tutor/conferir', { teste: test.question, resposta: text, trechos: test.trechos, referencia: test.reference });
+          const data = await tutorPostJson('/api/tutor/conferir', { teste: test.question, resposta: text, trechos: test.trechos, referencia: test.reference }, signal);
           tutorRecordCost('Tutor: conferir teste rápido', data.usage);
           state.pendingTest = null;
           state.messages.push({ role: 'check', data });
@@ -43861,22 +44090,22 @@ function escapeHtmlText(str) {
         let foraDaAula = true;
         if (state.material) {
           if (!state.index) state.index = await tutorEnsureIndex(state.material);
+          if (stopped()) throw new DOMException('Parado', 'AbortError');
           if (state.index) {
-            const query = await tutorPostJson('/api/tutor/consulta', { text: `${text} ${state.item?.topic || ''}`.trim() });
+            const query = await tutorPostJson('/api/tutor/consulta', { text: `${text} ${state.item?.topic || ''}`.trim() }, signal);
             tutorRecordCost('Tutor: buscar na aula', query.usage);
             const ranked = tutorRankChunks(state.index, tutorDecodeVector(query.vec));
             foraDaAula = !ranked.length || ranked[0].score < TUTOR_MIN_SCORE;
-            trechos = foraDaAula ? [] : ranked.map(({ id, text: chunk }) => ({ id, text: tutorStripNonText(chunk).trim() }));
+            trechos = foraDaAula ? [] : ranked.map(({ id, text: chunk }) => ({ id, text: chunk }));
           }
         }
-        if (foraDaAula) loading.text = 'A aula não fala disso. Buscando em artigos…';
-        tutorRender();
+        setPhase(foraDaAula && state.material ? 'articles' : 'write');
         const data = await tutorPostJson('/api/tutor/responder', {
           question: text,
           trechos,
           foraDaAula,
           context: { ...tutorItemContext(state.item), summary: state.summary }
-        });
+        }, signal);
         tutorRecordCost('Tutor: responder', data.usage);
         state.messages.push({ role: 'tutor', data, trechos });
         state.summary = `${state.summary} Aluno perguntou: "${text.slice(0, 140)}".`.slice(-600);
@@ -43885,6 +44114,11 @@ function escapeHtmlText(str) {
         }
         done();
       } catch (error) {
+        if (stopped() || error?.name === 'AbortError') {
+          state.messages.push({ role: 'stopped', text: 'Você parou a resposta. Pode perguntar de novo quando quiser.' });
+          done();
+          return;
+        }
         console.warn('[Tutor] Falha:', error);
         state.messages.push({ role: 'error', text: `O tutor não conseguiu responder agora. ${error.message || ''}`.trim() });
         done();
@@ -43898,5 +44132,5 @@ function escapeHtmlText(str) {
     });
 
     if (typeof window !== 'undefined') {
-      Object.assign(window, { openTutorPanel, closeTutorPanel, submitTutorMessage, askTutorSuggestion, skipTutorQuickTest, toggleTutorSource, openQuestionDiscussion });
+      Object.assign(window, { openTutorPanel, closeTutorPanel, submitTutorMessage, tutorSendOrStop, stopTutorMessage, askTutorSuggestion, skipTutorQuickTest, toggleTutorSource, openQuestionDiscussion });
     }
