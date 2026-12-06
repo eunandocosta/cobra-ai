@@ -31,6 +31,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261206-card-xp-v1">
   <link rel="stylesheet" href="/design-system.css?v=20261206-xp-combo-v1">
+  <link rel="stylesheet" href="/avatar/avatar.css?v=20261206-avatar-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -207,6 +208,10 @@
               <button class="user-dropdown-item" type="button" onclick="openMedicalOnboardingModal(true)">
                 <span class="material-symbol-font icon" aria-hidden="true">person</span>
                 <span>Editar perfil médico</span>
+              </button>
+              <button class="user-dropdown-item" type="button" onclick="window.MedTutorAvatar && MedTutorAvatar.openEditor()">
+                <span class="material-symbol-font icon" aria-hidden="true">face</span>
+                <span>Meu personagem</span>
               </button>
               <button class="user-dropdown-item" type="button" onclick="openPdfConverterModal()">
                 <span class="material-symbol-font icon" aria-hidden="true">print</span>
@@ -4142,6 +4147,7 @@
   <script defer src="/material-tags.js?v=20261206-painel-fecha-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261206-card-xp-v1"></script>
+  <script defer src="/avatar/avatar.js?v=20261206-avatar-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
   <script defer src="/app.min.js?v=20261206-card-xp-v1"></script>
