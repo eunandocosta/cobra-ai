@@ -227,16 +227,20 @@
   }
 
   // ---------- progresso do aluno ----------
+  // app.js declara "const MedTutorGamification" no topo: fica no escopo global pelo nome solto, não em window.
+  function gamification() {
+    try { if (typeof MedTutorGamification !== 'undefined' && MedTutorGamification) return MedTutorGamification; } catch (e) { /* sem app */ }
+    return root.MedTutorGamification || null;
+  }
   function progress() {
     let level = 1;
+    const g = gamification(), st = g && g.state;
     try {
-      const st = root.MedTutorGamification && root.MedTutorGamification.state;
       if (st && root.MedTutorGamificationRules) level = root.MedTutorGamificationRules.getLevel(st.totalXp || 0).level;
       else { const t = document.getElementById('gamificationLevelLabel'); const m = t && t.textContent.match(/(\d+)/); if (m) level = parseInt(m[1], 10); }
     } catch (e) { /* mantém nível 1 */ }
-    const coinsEnabled = !!(root.MedTutorGamification && root.MedTutorGamification.state && typeof root.MedTutorGamification.state.coins === 'number');
-    const coins = coinsEnabled ? root.MedTutorGamification.state.coins : 0;
-    return { level, coins, coinsEnabled };
+    const coinsEnabled = !!(st && typeof st.coins === 'number');
+    return { level, coins: coinsEnabled ? st.coins : 0, coinsEnabled };
   }
 
   // ---------- salvar ----------
