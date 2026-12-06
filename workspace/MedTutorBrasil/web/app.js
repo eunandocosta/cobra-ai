@@ -22062,7 +22062,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const container = document.getElementById('derivedContextsListContainer');
       if (!modal || !refText || !container) return;
 
-      const stem = item.vignette || item.question || item.pergunta || item.flashcard?.front || '';
+      const stem = studyFullStemText(item);
       const exp = item.tripartite?.correctReason || item.explanation || item.answer || item.flashcard?.back || 'Conceito norteado pelas diretrizes clínicas oficiais.';
 
       let mistakeText = customMistakeInfo || '';
@@ -22254,7 +22254,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            originalQuestion: item.vignette || item.question || item.pergunta || item.flashcard?.front || '',
+            originalQuestion: studyFullStemText(item),
             originalExplanation: item.tripartite?.correctReason || item.explanation || item.answer || item.flashcard?.back || '',
             contexts: [note],
             subject: item.subject || 'Clínica Médica',
@@ -22431,7 +22431,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         }
       }
 
-      const originalQuestion = item.vignette || item.question || item.pergunta || item.flashcard?.front || '';
+      const originalQuestion = studyFullStemText(item);
       const originalExplanation = item.tripartite?.correctReason || item.explanation || item.answer || item.flashcard?.back || '';
       const subject = item.subject || 'Clínica Médica';
       const topic = item.topic || item.disease || item.flashcardTitle || '';
@@ -22504,7 +22504,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
                 topic: parsed.flashcardTitle || topic || 'Pergunta Derivada com Contexto',
                 flashcardTitle: parsed.flashcardTitle || topic || 'Pergunta Derivada',
                 question: parsed.question,
-                vignette: parsed.vignette || '',
+                vignette: isVignetteRepeatedInQuestion(parsed.vignette || '', parsed.question) ? '' : (parsed.vignette || ''),
                 quizOptions: options,
                 correctIndex: cIdx,
                 answer: options[cIdx] || '',
@@ -23722,12 +23722,10 @@ Retorne EXCLUSIVAMENTE um JSON:
             </div>
           </div>
 
-          ${item.vignette ? `
-            <div class="quiz-vignette-box" style="margin-bottom: 8px;">
-              <strong style="color: var(--neon); font-size: 11px; text-transform: uppercase; display: block; margin-bottom: 4px;">
-                📋 Caso Clínico & Determinantes de Saúde:
-              </strong>
-              ${formatStudyRichText(item.vignette)}
+          ${studyVignetteText(item) ? `
+            <div class="quiz-vignette-box">
+              <span class="quiz-vignette-label"><span class="material-symbol-font" aria-hidden="true">stethoscope</span>Caso clínico</span>
+              ${formatStudyRichText(studyVignetteText(item))}
             </div>
           ` : ''}
 
@@ -25092,10 +25090,11 @@ Retorne EXCLUSIVAMENTE um JSON:
             </div>
         `;
 
-        if (item.vignette) {
+        const printVignette = studyVignetteText(item);
+        if (printVignette) {
           html += `
             <div class="quiz-print-vignette">
-              <strong>Caso Clínico:</strong> ${(typeof formatStudyRichText === 'function') ? formatStudyRichText(item.vignette) : escapeHtml(item.vignette)}
+              <strong>Caso Clínico:</strong> ${(typeof formatStudyRichText === 'function') ? formatStudyRichText(printVignette) : escapeHtml(printVignette)}
             </div>
           `;
         }
@@ -29629,7 +29628,7 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
           <div style="font-size: 11px; font-weight: 700; color: var(--neon); text-transform: uppercase; margin-bottom: 6px;">
             Questão ${roundIdx + 1} • ${escapeHtml(q.disease || q.topic || pvpBattleState.subject)}
           </div>
-          ${q.vignette ? `<div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; font-style: italic;">${escapeHtml(q.vignette)}</div>` : ''}
+          ${studyVignetteText(q) ? `<div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; font-style: italic;">${escapeHtml(studyVignetteText(q))}</div>` : ''}
           ${escapeHtml(q.question)}
         `;
       }
@@ -37033,6 +37032,41 @@ ${rawText}`;
       s = s.replace(/(<\/a>)\s*(?:(?:\)+|\]+|\)\s*\]+))(?=[,\.;:!\s]|$)/gi, '$1');
 
       return s;
+    }
+
+    // O caso clínico (vignette) aparece num bloco logo acima do enunciado. Algumas
+    // questões geradas contam o caso de novo no enunciado; aí o bloco vira uma cópia
+    // quase igual e é escondido. Repetido = metade ou mais das palavras do caso
+    // reaparecem no enunciado (mesma regra do servidor, isVignetteRepeatedInQuestion).
+    function vignetteCompareWords(text) {
+      return String(text || '')
+        .toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .split(' ')
+        .filter(word => word.length >= 4);
+    }
+
+    function isVignetteRepeatedInQuestion(vignette, question) {
+      const caseWords = [...new Set(vignetteCompareWords(vignette))];
+      if (caseWords.length === 0) return false;
+      const questionWords = new Set(vignetteCompareWords(question));
+      const repeated = caseWords.filter(word => questionWords.has(word)).length;
+      return repeated / caseWords.length >= 0.5;
+    }
+
+    // Caso clínico a mostrar acima do enunciado ('' quando não há ou só repete o enunciado).
+    function studyVignetteText(item) {
+      const vignette = String(item?.vignette || '').trim();
+      if (!vignette) return '';
+      const question = item?.question || item?.pergunta || '';
+      return isVignetteRepeatedInQuestion(vignette, question) ? '' : vignette;
+    }
+
+    // Caso + enunciado num texto só, sem repetir o caso (referência da pergunta derivada).
+    function studyFullStemText(item) {
+      const question = String(item?.question || item?.pergunta || item?.flashcard?.front || '').trim();
+      return [studyVignetteText(item), question].filter(Boolean).join('\n\n');
     }
 
     function formatStudyRichText(value) {
