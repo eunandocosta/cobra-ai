@@ -10317,6 +10317,61 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
     function appPrompt(title, value = '', { message = '', confirmLabel = 'Salvar', cancelLabel = 'Cancelar', maxLength = 250, multiline = false } = {}) {
       return appDialog({ title, message, confirmLabel, cancelLabel, input: { value, maxLength, label: title, multiline } });
     }
+    // Aviso padrão do visual novo (.mt-toast). Os textos antigos começam com
+    // um emoji; ele vira o ícone Material e a cor do tipo (erro, atenção,
+    // pronto, informação) e sai do texto. Quem quiser mais controle passa
+    // { tone, icon, text, tagHex, action: { label, onClick } }.
+    const MT_TOAST_ICONS = [
+      ['❌', 'error', 'bad'], ['⚠', 'warning', 'warn'], ['✅', 'check_circle', 'ok'], ['✓', 'check_circle', 'ok'],
+      ['🎉', 'celebration', 'ok'], ['💾', 'save', 'ok'], ['✨', 'auto_awesome', 'ok'], ['⚡', 'bolt', 'info'],
+      ['🗑', 'delete', 'info'], ['📋', 'content_copy', 'info'], ['⏳', 'hourglass_top', 'info'], ['⌛', 'hourglass_top', 'info'],
+      ['📄', 'description', 'info'], ['📝', 'edit_note', 'info'], ['📖', 'menu_book', 'info'], ['📘', 'menu_book', 'info'],
+      ['🖼', 'image', 'info'], ['📥', 'move_to_inbox', 'info'], ['🔁', 'refresh', 'info'], ['🔄', 'refresh', 'info'],
+      ['↩', 'undo', 'info'], ['👋', 'waving_hand', 'info'], ['⏹', 'square', 'info'], ['✏', 'edit', 'info'], ['✍', 'edit', 'info'],
+      ['🖨', 'print', 'info'], ['🩺', 'stethoscope', 'info'], ['🔔', 'notifications', 'info'], ['🎯', 'gps_fixed', 'info'],
+      ['🧠', 'psychology', 'info'], ['🛡', 'shield', 'info'], ['🔎', 'search', 'info'], ['🔍', 'search', 'info'],
+      ['🎲', 'casino', 'info'], ['🔑', 'key', 'info'], ['🔐', 'lock', 'info'], ['🗂', 'folder', 'info'], ['📁', 'folder', 'info'],
+      ['🧭', 'explore', 'info'], ['⚔', 'sports_martial_arts', 'info'], ['🏛', 'account_balance', 'info'], ['☁', 'cloud', 'info'],
+      ['⭐', 'star', 'info'], ['🏷', 'sell', 'info'], ['🧑', 'school', 'info'], ['🎓', 'school', 'info'], ['🏁', 'flag', 'info'],
+      ['📊', 'analytics', 'info'], ['🧹', 'cleaning_services', 'info'], ['👥', 'groups', 'info'], ['ℹ', 'info', 'info']
+    ];
+    const MT_TOAST_TONE_ICON = { bad: 'error', warn: 'warning', ok: 'check_circle', info: 'info', tag: 'sell' };
+    function parseMtToastMessage(message) {
+      let text = String(message ?? '').trim();
+      let icon = '';
+      let tone = '';
+      const hit = MT_TOAST_ICONS.find(([emoji]) => text.startsWith(emoji));
+      if (hit) {
+        [, icon, tone] = hit;
+        // Tira o emoji e os modificadores que vêm com ele (variação, ZWJ, segundo símbolo).
+        text = text.replace(/^(?:[\p{Extended_Pictographic}ℹ✓←-⇿⌀-⏿☀-➿️‍]|\p{Emoji_Modifier})+\s*/u, '').trim();
+      }
+      if (/^(erro|falha|falhou|não foi possível|nao foi possivel)/i.test(text)) { tone = 'bad'; icon = 'error'; }
+      return { text, icon, tone: tone || 'info' };
+    }
+    function renderMtToast(el, message, opts = {}) {
+      const parsed = parseMtToastMessage(message);
+      const tone = opts.tone || parsed.tone;
+      const icon = opts.icon || (opts.tone ? MT_TOAST_TONE_ICON[opts.tone] : parsed.icon) || MT_TOAST_TONE_ICON[tone] || 'info';
+      el.className = `mt-toast mt-toast--${tone}${el.id === 'appUndoToast' ? ' app-undo-toast' : ' toast-popup'}`;
+      el.setAttribute('role', tone === 'bad' ? 'alert' : 'status');
+      if (opts.tagHex) el.style.setProperty('--tag', opts.tagHex); else el.style.removeProperty('--tag');
+      el.innerHTML = `<span class="mt-toast__icon" aria-hidden="true"><span class="material-symbol-font">${icon}</span></span>
+        <div class="mt-toast__body"><div class="mt-toast__title"></div>${opts.text ? '<div class="mt-toast__text"></div>' : ''}</div>
+        ${opts.action ? '<button type="button" class="mt-toast__act"></button>' : ''}
+        <button type="button" class="mt-toast__x" aria-label="Fechar aviso"><span class="material-symbol-font" aria-hidden="true">close</span></button>
+        <span class="mt-toast__bar" aria-hidden="true"></span>`;
+      el.querySelector('.mt-toast__title').textContent = parsed.text;
+      if (opts.text) el.querySelector('.mt-toast__text').textContent = opts.text;
+      const bar = el.querySelector('.mt-toast__bar');
+      bar.style.animationDuration = `${opts.durationMs || 3200}ms`;
+      return el;
+    }
+    function animateMtToastOut(el, done) {
+      el.classList.add('is-leaving');
+      setTimeout(() => { el.classList.remove('visible', 'is-leaving'); done?.(); }, 180);
+    }
+
     // Toast com ação "Desfazer" para exclusões que podem ser revertidas localmente.
     var appUndoToastTimer = null;
     function showUndoToast(message, onUndo, durationMs = 6000, actionLabel = 'Desfazer') {
@@ -10324,30 +10379,38 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       if (!toast) {
         toast = document.createElement('div');
         toast.id = 'appUndoToast';
-        toast.className = 'app-undo-toast';
-        toast.setAttribute('role', 'status');
-        toast.innerHTML = '<span class="app-undo-toast-message"></span><button type="button" class="app-undo-toast-button">Desfazer</button>';
         document.body.appendChild(toast);
       }
       clearTimeout(appUndoToastTimer);
-      toast.querySelector('.app-undo-toast-message').textContent = message;
-      const button = toast.querySelector('.app-undo-toast-button');
+      const parsed = parseMtToastMessage(message);
+      renderMtToast(toast, message, { icon: parsed.icon && parsed.icon !== 'info' ? parsed.icon : 'delete', tone: 'info', action: true, durationMs });
+      const button = toast.querySelector('.mt-toast__act');
       button.textContent = actionLabel;
-      const hide = () => { clearTimeout(appUndoToastTimer); toast.classList.remove('visible'); button.onclick = null; };
+      const hide = () => { clearTimeout(appUndoToastTimer); animateMtToastOut(toast); button.onclick = null; };
       button.onclick = () => { hide(); onUndo(); };
+      toast.querySelector('.mt-toast__x').onclick = hide;
       toast.classList.add('visible');
       appUndoToastTimer = setTimeout(hide, durationMs);
     }
 
-    function showToast(msg) {
+    var appToastTimer = null;
+    function showToast(msg, opts = {}) {
       const t = document.getElementById('toast');
-      document.getElementById('toastMsg').textContent = msg;
-      t.classList.remove('is-leaving');
+      if (!t) return;
+      const durationMs = opts.durationMs || (opts.action ? 6000 : 3200);
+      clearTimeout(appToastTimer);
+      renderMtToast(t, msg, { ...opts, durationMs });
+      const hide = () => { clearTimeout(appToastTimer); animateMtToastOut(t); };
+      if (opts.action) {
+        const button = t.querySelector('.mt-toast__act');
+        button.textContent = opts.action.label;
+        button.onclick = () => { hide(); opts.action.onClick?.(); };
+      }
+      t.querySelector('.mt-toast__x').onclick = hide;
+      t.classList.remove('is-leaving', 'visible');
+      void t.offsetWidth;
       t.classList.add('visible');
-      setTimeout(() => {
-        t.classList.add('is-leaving');
-        setTimeout(() => t.classList.remove('visible', 'is-leaving'), 180);
-      }, 3200);
+      appToastTimer = setTimeout(hide, durationMs);
     }
 
     // Feedback único para chamadas feitas pelo estudante. O diagnóstico guarda
@@ -19850,9 +19913,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       renderSharedStudyItems();
       if (!silent) {
         const total = getFilteredQuestions().length;
-        showToast(total
-          ? `🏷 Estudando "${label}": ${[materials.length ? studyGroupPlural(materials.length, 'aula', 'aulas') : '', studyGroupPlural(total, 'questão ou cartão', 'questões e cartões')].filter(Boolean).join(', ')}.`
-          : `🏷 "${label}" ainda não tem questões. Gere estudo nas aulas do grupo.`);
+        const subjectCount = studyMaterialGroup.subjects.length;
+        const tagTone = kind === 'tag' ? { tone: 'tag', tagHex: studyMaterialGroup.hex } : { icon: 'auto_awesome' };
+        showToast(total ? `Estudando ${label}` : `${label} ainda não tem questões`, total
+          ? { ...tagTone, text: [materials.length ? studyGroupPlural(materials.length, 'aula', 'aulas') : '', studyGroupPlural(total, 'questão ou cartão', 'questões e cartões') + (subjectCount > 1 ? `, de ${subjectCount} matérias` : '')].filter(Boolean).join(' · ') }
+          : { ...tagTone, text: 'Gere estudo nas aulas do grupo.' });
       }
       return true;
     }
@@ -20223,7 +20288,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         html += exit;
       } else {
         const chips = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]).map(tag => {
-          const parts = [counts[tag.id] ? `${counts[tag.id]} aula(s)` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]} questão(ões)` : ''].filter(Boolean);
+          const parts = [counts[tag.id] ? studyGroupPlural(counts[tag.id], 'aula', 'aulas') : '', questionCounts[tag.id] ? studyGroupPlural(questionCounts[tag.id], 'questão', 'questões') : ''].filter(Boolean);
           const short = [counts[tag.id] ? `${counts[tag.id]}` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]}q` : ''].filter(Boolean).join(' + ');
           return `<button type="button" class="mt-tag-chip" data-tag-id="${tag.id}" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar ${parts.join(' e ')} com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${short}</button>`;
         }).join('');
@@ -22186,13 +22251,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (fcPendingBanner) {
           fcPendingBanner.style.display = 'block';
           if (fcPendingDesc) {
-            fcPendingDesc.textContent = `A disciplina "${currentStudySubject}" possui ${matCount} ${matCount === 1 ? 'aula disponível' : 'aulas disponíveis'} salvas no Drive. Clique abaixo para gerar Flashcards e Quizzes sob demanda com o MedCopilot AI.`;
+            fcPendingDesc.textContent = `${currentStudySubject} tem ${matCount} ${matCount === 1 ? 'aula salva' : 'aulas salvas'} no Drive. Gere quiz e flashcards quando quiser.`;
           }
         }
         if (qzPendingBanner) {
           qzPendingBanner.style.display = 'block';
           if (qzPendingDesc) {
-            qzPendingDesc.textContent = `A disciplina "${currentStudySubject}" possui ${matCount} ${matCount === 1 ? 'aula disponível' : 'aulas disponíveis'} salvas no Drive. Clique abaixo para gerar Flashcards e Quizzes sob demanda com o MedCopilot AI.`;
+            qzPendingDesc.textContent = `${currentStudySubject} tem ${matCount} ${matCount === 1 ? 'aula salva' : 'aulas salvas'} no Drive. Gere quiz e flashcards quando quiser.`;
           }
         }
         if (fcDeck) fcDeck.style.display = 'none';

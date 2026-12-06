@@ -1744,3 +1744,62 @@ html.fc-focus body:has(#tab-flashcards.active #flashcardDeck:not([style*="none"]
 }
 #readerModal.mt-sheet #readerModalContent { color: var(--mt-ink) !important; }
 .mt-sheet__win--reader > .modal-head > div:last-child > button { white-space: nowrap; }
+
+/* =====================================================================
+   Aviso padrão (.mt-toast): showToast e Desfazer.
+   Ícone com a cor do tipo, título, linha de apoio, ação e fechar.
+   Fica acima das janelas (100000) e do modo foco, logo abaixo do topo:
+   embaixo ele cobria a barra Voltar/Próximo e a navegação do celular.
+   ===================================================================== */
+html:root[data-theme] .mt-toast {
+  position: fixed; left: 50%; right: auto; bottom: auto !important;
+  top: calc(env(safe-area-inset-top, 0px) + 78px);
+  z-index: 100100;
+  display: flex; align-items: flex-start; gap: 12px;
+  width: min(440px, calc(100vw - 24px)); max-width: none;
+  padding: 12px 8px 12px 12px; overflow: hidden;
+  background: var(--mt-surface); color: var(--mt-ink);
+  border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg);
+  box-shadow: var(--mt-shadow-float);
+  font-family: var(--mt-font-text); font-size: var(--mt-text-sm);
+  opacity: 0; transform: translate(-50%, -12px); pointer-events: none;
+  transition: opacity .2s ease, transform .2s ease; animation: none;
+  --tone: var(--mt-brand); --tone-soft: var(--mt-brand-soft);
+}
+html:root[data-theme] #appUndoToast.mt-toast { top: calc(env(safe-area-inset-top, 0px) + 162px); }
+html:root[data-theme] .mt-toast.visible { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; animation: none; }
+html:root[data-theme] .mt-toast.is-leaving { opacity: 0; transform: translate(-50%, -8px); animation: none; }
+html:root[data-theme] .mt-toast--ok { --tone: var(--mt-ok); --tone-soft: var(--mt-ok-soft); }
+html:root[data-theme] .mt-toast--warn { --tone: var(--mt-warn); --tone-soft: var(--mt-warn-soft); }
+html:root[data-theme] .mt-toast--bad { --tone: var(--mt-bad); --tone-soft: var(--mt-bad-soft); }
+html:root[data-theme] .mt-toast--tag { --tone: var(--mt-on-deep); --tone-soft: var(--tag, var(--mt-brand)); }
+.mt-toast__icon { flex: 0 0 36px; width: 36px; height: 36px; border-radius: var(--mt-radius-md); display: grid; place-items: center; background: var(--tone-soft); color: var(--tone); }
+.mt-toast__icon .material-symbol-font { font-size: 20px; font-variation-settings: 'FILL' 1; }
+.mt-toast__body { flex: 1; min-width: 0; padding-top: 1px; }
+.mt-toast__title { font-weight: 600; font-size: var(--mt-text-md); line-height: 1.35; color: var(--mt-ink); overflow-wrap: anywhere; }
+.mt-toast__text { margin-top: 2px; font-size: var(--mt-text-sm); line-height: 1.4; color: var(--mt-ink-2); }
+html:root[data-theme] .mt-toast__act { align-self: center; flex: 0 0 auto; min-height: 36px; padding: 8px 10px; border: 0; border-radius: var(--mt-radius-md); background: none; color: var(--mt-brand); font: 600 var(--mt-text-sm)/1 var(--mt-font-text); white-space: nowrap; cursor: pointer; }
+html:root[data-theme] .mt-toast__act:hover { background: var(--mt-brand-soft); }
+html:root[data-theme] .mt-toast__x { flex: 0 0 32px; width: 32px; height: 32px; min-height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--mt-radius-sm); background: none; color: var(--mt-ink-3); cursor: pointer; }
+html:root[data-theme] .mt-toast__x:hover { background: var(--mt-surface-2); color: var(--mt-ink); }
+.mt-toast__x .material-symbol-font { font-size: 18px; }
+.mt-toast__bar { position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 2px; background: var(--tone); opacity: .45; transform-origin: left; transform: scaleX(0); }
+.mt-toast--tag .mt-toast__bar { background: var(--tag, var(--mt-brand)); }
+.mt-toast.visible .mt-toast__bar { animation: mt-toast-time linear forwards; }
+@keyframes mt-toast-time { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  html:root[data-theme] .mt-toast, html:root[data-theme] .mt-toast.visible { transition: none; transform: translate(-50%, 0); }
+  .mt-toast.visible .mt-toast__bar { animation: none; }
+}
+
+/* Aviso dentro da tela (.mt-notice): "Aulas prontas para gerar questões". */
+html:root[data-theme] .pending-generation-banner.mt-notice { margin: 0 0 16px; padding: 14px 16px !important; background: var(--mt-surface); border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); text-align: left; }
+.mt-notice__row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mt-notice__icon { flex: 0 0 36px; width: 36px; height: 36px; border-radius: var(--mt-radius-md); display: grid; place-items: center; background: var(--mt-brand-soft); color: var(--mt-brand); }
+.mt-notice__icon .material-symbol-font { font-size: 20px; font-variation-settings: 'FILL' 1; }
+.mt-notice__body { flex: 1 1 260px; min-width: 0; }
+.mt-notice__title { display: block; font-size: var(--mt-text-md); font-weight: 600; color: var(--mt-ink); }
+html:root[data-theme] .mt-notice__text { margin: 2px 0 0; font-size: var(--mt-text-sm); line-height: 1.45; color: var(--mt-ink-2); }
+html:root[data-theme] .mt-notice__btn { flex: 0 0 auto; min-height: var(--mt-control-h); padding: 0 18px; border: 1px solid var(--mt-brand); border-radius: var(--mt-radius-md); background: var(--mt-brand); color: var(--mt-on-brand); font: 600 var(--mt-text-sm)/1 var(--mt-font-text); cursor: pointer; }
+html:root[data-theme] .mt-notice__btn:hover { background: var(--mt-brand-hover); }
+@media (max-width: 760px) { html:root[data-theme] .mt-notice__btn { width: 100%; } }

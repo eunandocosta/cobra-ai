@@ -30,7 +30,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261206-acerto-local-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261206-grupo-esqueleto-v2">
+  <link rel="stylesheet" href="/design-system.css?v=20261206-avisos-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -588,17 +588,16 @@
            </div>
  
            <!-- BANNER DE GERAÇÃO PENDENTE -->
-           <div class="pending-generation-banner" id="fcPendingBanner" style="display: none; background: rgba(255, 170, 0, 0.08); border: 1px solid rgba(255, 170, 0, 0.35); border-radius: 14px; padding: 18px 22px; margin-bottom: 20px; text-align: center;">
-             <div style="font-size: 14.5px; font-weight: 700; color: var(--warn-ink, #ffaa00); margin-bottom: 4px;">
-               ⚡ Aulas Disponíveis • Geração Pendente
-             </div>
-             <p id="fcPendingDesc" style="font-size: 12.5px; color: var(--text-secondary); margin-bottom: 12px; max-width: 520px; margin-left: auto; margin-right: auto;">
-               Os materiais desta disciplina estão prontos. Clique abaixo para gerar seus Flashcards e Quizzes sob demanda.
-             </p>
-             <button class="btn-outline-action primary" onclick="openGenerateStudyModalForActiveSlide()" style="padding: 8px 20px; font-size: 12.5px; font-weight: 700; display: inline-flex; margin: 0 auto;">
-               ⚡ Gerar Questões desta Disciplina
-             </button>
-           </div>
+           <div class="pending-generation-banner mt-notice" id="fcPendingBanner" style="display: none;" role="status">
+            <div class="mt-notice__row">
+              <span class="mt-notice__icon" aria-hidden="true"><span class="material-symbol-font">bolt</span></span>
+              <div class="mt-notice__body">
+                <strong class="mt-notice__title">Aulas prontas para gerar questões</strong>
+                <p id="fcPendingDesc" class="mt-notice__text">As aulas desta disciplina estão prontas. Gere quiz e flashcards quando quiser.</p>
+              </div>
+              <button type="button" class="mt-notice__btn" onclick="openGenerateStudyModalForActiveSlide()">Gerar questões</button>
+            </div>
+          </div>
  
            <!-- Empty State -->
            <div class="empty-state" id="flashcardsEmptyState">
@@ -866,16 +865,15 @@
           </div>
 
           <!-- BANNER DE GERAÇÃO PENDENTE EM QUIZZES -->
-          <div class="pending-generation-banner" id="qzPendingBanner" style="display: none; background: rgba(255, 170, 0, 0.08); border: 1px solid rgba(255, 170, 0, 0.35); border-radius: 14px; padding: 18px 22px; margin-bottom: 20px; text-align: center;">
-            <div style="font-size: 14.5px; font-weight: 700; color: var(--warn-ink, #ffaa00); margin-bottom: 4px;">
-              ⚡ Aulas Disponíveis • Geração Pendente
+          <div class="pending-generation-banner mt-notice" id="qzPendingBanner" style="display: none;" role="status">
+            <div class="mt-notice__row">
+              <span class="mt-notice__icon" aria-hidden="true"><span class="material-symbol-font">bolt</span></span>
+              <div class="mt-notice__body">
+                <strong class="mt-notice__title">Aulas prontas para gerar questões</strong>
+                <p id="qzPendingDesc" class="mt-notice__text">As aulas desta disciplina estão prontas. Gere quiz e flashcards quando quiser.</p>
+              </div>
+              <button type="button" class="mt-notice__btn" onclick="openGenerateStudyModalForActiveSlide()">Gerar questões</button>
             </div>
-            <p id="qzPendingDesc" style="font-size: 12.5px; color: var(--text-secondary); margin-bottom: 12px; max-width: 520px; margin-left: auto; margin-right: auto;">
-              Os materiais desta disciplina estão prontos. Clique abaixo para gerar os Quizzes sob demanda com a IA.
-            </p>
-            <button class="btn-outline-action primary" onclick="openGenerateStudyModalForActiveSlide()" style="padding: 8px 20px; font-size: 12.5px; font-weight: 700; display: inline-flex; margin: 0 auto;">
-              ⚡ Gerar Quizzes desta Disciplina
-            </button>
           </div>
 
           <!-- Empty State -->
@@ -3020,10 +3018,7 @@
     </div>
   </div>
 
-  <div id="toast" class="toast-popup">
-    <svg class="icon" style="color: var(--neon);" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-    <span id="toastMsg">Mensagem</span>
-  </div>
+  <div id="toast" class="mt-toast toast-popup" role="status" aria-live="polite"></div>
 
   <div id="requestFeedback" class="request-feedback" aria-live="polite" aria-atomic="true">
     <div class="request-feedback-icon" id="requestFeedbackIcon">⏳</div>
