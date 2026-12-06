@@ -21342,18 +21342,22 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     function renderSrsQueueNavigation(baseList) {
       const counts = getSrsQueueCounts(baseList);
-      const labels = {
-        new: `Não feitos: ${counts.new}`,
-        due: `Revisão de Hoje: ${counts.due}`,
-        tomorrow: `Revisão de amanhã: ${counts.tomorrow}`,
-        upcoming: `Revisão dos próximos dias: ${counts.upcoming}`,
-        curated: `🏛️ Curadoria: ${counts.curated || 0}`,
-        mistakes: `❌ Caderno de Erros: ${counts.mistakes || 0}`
+      // Cada fila: ícone, nome e o número em destaque (estética nova, sem emoji).
+      const queues = {
+        new: ['auto_awesome', 'Não feitos', counts.new],
+        due: ['today', 'Revisão de hoje', counts.due],
+        tomorrow: ['event', 'Revisão de amanhã', counts.tomorrow],
+        upcoming: ['calendar_month', 'Próximos dias', counts.upcoming],
+        curated: ['rocket_launch', 'Curadoria', counts.curated || 0],
+        mistakes: ['menu_book', 'Caderno de Erros', counts.mistakes || 0]
       };
-      Object.entries(labels).forEach(([key, label]) => {
+      Object.entries(queues).forEach(([key, [icon, label, count]]) => {
         const button = document.getElementById(`srsQueue-${key}`);
         if (!button) return;
-        button.textContent = label;
+        button.classList.add('fc-queue');
+        button.classList.toggle('is-empty', !count);
+        button.innerHTML = `<span class="material-symbol-font" aria-hidden="true">${icon}</span><span class="fc-queue-label">${label}</span><b class="fc-queue-count">${count}</b>`;
+        button.classList.toggle('is-active', srsQueueFilter === key);
         button.classList.toggle('primary', srsQueueFilter === key);
         button.setAttribute('aria-pressed', srsQueueFilter === key ? 'true' : 'false');
       });
@@ -21416,9 +21420,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const badgeNew = document.getElementById('srsBadgeNew');
       const badgeDue = document.getElementById('srsBadgeDue');
       const badgeGrad = document.getElementById('srsBadgeGraduated');
-      if (badgeNew) badgeNew.textContent = `🔵 Novos: ${newCount}`;
-      if (badgeDue) badgeDue.textContent = `🟠 Para Hoje: ${dueCount}`;
-      if (badgeGrad) badgeGrad.textContent = `🟢 Dominados: ${gradCount}`;
+      if (badgeNew) badgeNew.textContent = `${newCount} ${newCount === 1 ? 'novo' : 'novos'}`;
+      if (badgeDue) badgeDue.textContent = `${dueCount} para hoje`;
+      if (badgeGrad) badgeGrad.textContent = `${gradCount} ${gradCount === 1 ? 'dominado' : 'dominados'}`;
       renderSrsQueueNavigation(baseList);
       renderLearningGapPanel(baseList);
 
@@ -21428,9 +21432,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           const score = window.flashcardSessionStats.totalScore;
           const max = window.flashcardSessionStats.maxScore;
           const pct = Math.round((score / max) * 100);
-          badgeScore.textContent = `⭐ Pontos: ${score.toFixed(1).replace('.', ',')} / ${max.toFixed(1).replace('.', ',')} pts (${pct}%)`;
+          badgeScore.textContent = `${score.toFixed(1).replace('.', ',')} de ${max.toFixed(1).replace('.', ',')} pontos (${pct}%)`;
         } else {
-          badgeScore.textContent = `⭐ Pontos: 0,0 / 0 pts (0%)`;
+          badgeScore.textContent = '0,0 de 0 pontos';
         }
       }
 
@@ -22749,7 +22753,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         const score = window.flashcardSessionStats.totalScore;
         const max = window.flashcardSessionStats.maxScore;
         const pct = Math.round((score / max) * 100);
-        badgeScore.textContent = `⭐ Pontos: ${score.toFixed(1).replace('.', ',')} / ${max.toFixed(1).replace('.', ',')} pts (${pct}%)`;
+        badgeScore.textContent = `${score.toFixed(1).replace('.', ',')} de ${max.toFixed(1).replace('.', ',')} pontos (${pct}%)`;
       }
 
       if (evalBtn?.isConnected) {
