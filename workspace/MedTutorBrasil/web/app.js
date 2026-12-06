@@ -13983,7 +13983,7 @@ ${cleanText}
       }
 
       if (!targetMat) {
-        showToast('⚠️ Nenhum material/slide vinculado nesta disciplina para mover.');
+        showToast('Nenhum material/slide vinculado nesta disciplina para mover.');
         return;
       }
 
@@ -20191,26 +20191,26 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
       // Estratégia de geração
       let suggestedMode = 'sections';
-      let suggestedModeLabel = '📄 Cobertura por Seções / Páginas';
+      let suggestedModeLabel = 'Cobertura por Seções / Páginas';
       let modeRationale = '';
 
       if (isGuidelinesOrEvidence || (charCount > 10000 && isClinicalCondition)) {
         suggestedMode = 'science_based';
-        suggestedModeLabel = '🧪 Science Based (Progressão por Evidências)';
+        suggestedModeLabel = 'Science Based (Progressão por Evidências)';
         modeRationale = 'Estrutura o aprendizado em progressão rigorosa (fundamentos → correlações → aplicação prática), ideal para diretrizes e temas aprofundados.';
       } else if (isClinicalCondition) {
         suggestedMode = 'curated';
-        suggestedModeLabel = '🧠 Curadoria Integral (50% Base • 30% Reconhecimento • 20% Conduta)';
+        suggestedModeLabel = 'Curadoria Integral (50% Base • 30% Reconhecimento • 20% Conduta)';
         modeRationale = 'Distribui as perguntas de forma equilibrada entre mecanismos biológicos, reconhecimento semiológico e conduta terapêutica.';
       } else {
         suggestedMode = 'sections';
-        suggestedModeLabel = '📄 Cobertura por Seções / Páginas';
+        suggestedModeLabel = 'Cobertura por Seções / Páginas';
         modeRationale = 'Varre uniformemente cada página ou divisão temática do material garantindo que nenhum tópico seja ignorado.';
       }
 
       // Estilo de prova
       let suggestedExamStyle = isClinicalCondition ? 'enare' : (isBasicScience ? 'bloom' : 'bloom');
-      let suggestedExamStyleLabel = suggestedExamStyle === 'enare' ? '🏥 Padrão ENARE (Casos Clínicos / Residência)' : '🎓 Acadêmico (Taxonomia de Bloom)';
+      let suggestedExamStyleLabel = suggestedExamStyle === 'enare' ? 'Padrão ENARE (Casos Clínicos / Residência)' : 'Acadêmico (Taxonomia de Bloom)';
 
       return {
         charCount,
@@ -20287,13 +20287,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const generationMode = rec.suggestedMode || rec.generationMode;
       const examStyle = rec.suggestedExamStyle || rec.examStyle;
       const modes = {
-        sections: ['📄 Cobertura por seções/páginas', 'Organiza a geração por trechos e distribui a cobertura pelo material.'],
-        curated: ['🧠 Curadoria integral do arquivo', 'Prioriza os conceitos de maior rendimento e os eixos presentes no material.'],
-        science_based: ['🧪 Progressão Science Based', 'Ordena os objetivos do conhecimento prévio à integração e aplicação.']
+        sections: ['Cobertura por seções/páginas', 'Organiza a geração por trechos e distribui a cobertura pelo material.'],
+        curated: ['Curadoria integral do arquivo', 'Prioriza os conceitos de maior rendimento e os eixos presentes no material.'],
+        science_based: ['Progressão Science Based', 'Ordena os objetivos do conhecimento prévio à integração e aplicação.']
       };
       return {
         mode: modes[generationMode] || modes.sections,
-        style: examStyle === 'enare' ? '🏥 Padrão ENARE (casos clínicos)' : '🎓 Acadêmico (Taxonomia de Bloom)'
+        style: examStyle === 'enare' ? 'Padrão ENARE (casos clínicos)' : 'Acadêmico (Taxonomia de Bloom)'
       };
     }
 
@@ -20303,8 +20303,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!badgeEl || !contentEl) return;
 
       const statsText = rec.charCount > 0 
-        ? `📊 ~${rec.wordCount.toLocaleString('pt-BR')} palavras • ${rec.charCount.toLocaleString('pt-BR')} caracteres`
-        : `📚 Material do Drive`;
+        ? `~${rec.wordCount.toLocaleString('pt-BR')} palavras • ${rec.charCount.toLocaleString('pt-BR')} caracteres`
+        : `Material do Drive`;
       badgeEl.textContent = statsText;
       const labels = getStudyRecommendationLabels(rec);
       const rationale = rec.rationale || rec.modeRationale || 'A estratégia foi selecionada conforme o conteúdo e a diversidade observados.';
@@ -20317,7 +20317,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             <!-- Quantidade Recomendada -->
             <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.25)); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.2); border-left: 3px solid var(--neon); border-radius: 8px; padding: 8px 10px;">
               <div style="font-size: 10px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">
-                🎯 Quantidade Recomendada:
+                Quantidade Recomendada:
               </div>
               <div style="font-size: 14px; font-weight: 800; color: var(--neon); margin: 2px 0;">
                 ${rec.suggestedCount} Questões
@@ -20330,7 +20330,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             <!-- Estratégia Recomendada -->
             <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.25)); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.2); border-left: 3px solid var(--neon, #00ff66); border-radius: 8px; padding: 8px 10px;">
               <div style="font-size: 10px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">
-                ⚙️ Estratégia Recomendada:
+                Estratégia Recomendada:
               </div>
               <div style="font-size: 12.5px; font-weight: 800; color: var(--neon, #00FF66); margin: 2px 0;">
                 ${safe(rec.suggestedModeLabel || labels.mode[0])}
@@ -20342,7 +20342,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           </div>
 
           <div style="font-size: 11px; color: var(--text-secondary); background: rgba(255, 255, 255, 0.02); padding: 5px 8px; border-radius: 6px; border: 1px dashed rgba(255, 255, 255, 0.1);">
-            💡 <strong>Estilo de Avaliação Sugerido:</strong> <span style="color: var(--text-primary); font-weight: 600;">${safe(rec.suggestedExamStyleLabel || labels.style)}</span>
+            <strong>Estilo de Avaliação Sugerido:</strong> <span style="color: var(--text-primary); font-weight: 600;">${safe(rec.suggestedExamStyleLabel || labels.style)}</span>
             ${Number.isFinite(Number(rec.confidence)) ? `<span style="color: var(--text-muted);"> • confiança da análise: ${Math.max(0, Math.min(100, Number(rec.confidence)))}%</span>` : ''}
           </div>
         </div>
@@ -20443,7 +20443,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (difficultySelect && rec.suggestedDifficulty) difficultySelect.value = rec.suggestedDifficulty;
 
       if (typeof showToast === 'function') {
-        showToast(`✨ Sugestão aplicada: ${rec.suggestedCount} questões com ${rec.suggestedModeLabel}`);
+        showToast(`Sugestão aplicada: ${rec.suggestedCount} questões com ${rec.suggestedModeLabel}`);
       }
     }
 
@@ -20456,10 +20456,10 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const titleEl = document.getElementById('generateStudyModalTitle');
       const targetEl = document.getElementById('generateStudyModalTargetName');
       if (titleEl) {
-        titleEl.textContent = materialName ? '⚡ Gerar Estudo (Gemini 3.5 Flash-Lite)' : `⚡ Gerar Estudo: ${targetSubj} (Gemini 3.5 Flash-Lite)`;
+        titleEl.textContent = materialName ? 'Gerar estudo' : `Gerar estudo: ${targetSubj}`;
       }
       if (targetEl) {
-        targetEl.textContent = materialName ? `📄 ${materialName} (${targetSubj})` : `📚 Disciplina Integral: ${targetSubj}`;
+        targetEl.textContent = materialName ? `${materialName} (${targetSubj})` : `Disciplina Integral: ${targetSubj}`;
       }
 
       // Calcula e exibe a sugestão de quantidade e estratégia baseada no documento
@@ -22299,6 +22299,99 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }
     }
 
+    // Confere, normaliza e guarda no banco uma questão derivada (quiz + flashcard).
+    // Usada pela janela "Nova pergunta com contexto" e pelo "Virar treino" do tutor.
+    function storeDerivedQuestion(newQuestionData, { subject = '', topic = '', contexts = [], original = null } = {}) {
+      if (newQuestionData && (typeof newQuestionData.question === 'string' || typeof newQuestionData.pergunta === 'string')) {
+        const safeDerivedStem = removeUnsupportedVisualLocator(newQuestionData.question || newQuestionData.pergunta);
+        const safeDerivedFront = removeUnsupportedVisualLocator(newQuestionData.flashcard?.front || safeDerivedStem || '');
+        if (!safeDerivedStem || !safeDerivedFront || !isSharedQuestionStemValid(safeDerivedStem)) {
+          console.warn('[Pergunta derivada] Questão descartada: o enunciado depende de um recurso visual não vinculado ao card.');
+          newQuestionData = null;
+        } else {
+          newQuestionData.question = safeDerivedStem;
+          newQuestionData.pergunta = safeDerivedStem;
+          newQuestionData.flashcard = { ...(newQuestionData.flashcard || {}), front: safeDerivedFront };
+        }
+      }
+
+      if (!newQuestionData || !(typeof newQuestionData.question === 'string' || typeof newQuestionData.pergunta === 'string')) return null;
+      if (!newQuestionData.id) newQuestionData.id = `deriv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const rawOpts = (Array.isArray(newQuestionData.quizOptions) && newQuestionData.quizOptions.length >= 2)
+        ? newQuestionData.quizOptions
+        : ((Array.isArray(newQuestionData.alternativas) && newQuestionData.alternativas.length >= 2)
+          ? newQuestionData.alternativas
+          : ((Array.isArray(newQuestionData.options) && newQuestionData.options.length >= 2)
+            ? newQuestionData.options
+            : [
+              'Conduta diagnóstica de primeira escolha',
+              'Exame complementar de alta sensibilidade',
+              'Manejo terapêutico farmacológico inicial',
+              'Acompanhamento e estratificação de risco'
+            ]));
+
+      const cleanOpts = rawOpts.map((o, idx) =>
+        String(o || '').replace(/^[A-Da-d][\)\.\:\-]\s*/, '').trim() || `Alternativa ${String.fromCharCode(65 + idx)}`
+      );
+      newQuestionData.quizOptions = cleanOpts;
+      newQuestionData.alternativas = cleanOpts;
+      newQuestionData.options = cleanOpts;
+
+      let cIdx = 0;
+      if (typeof newQuestionData.correctIndex === 'number' && newQuestionData.correctIndex >= 0 && newQuestionData.correctIndex < cleanOpts.length) {
+        cIdx = Math.floor(newQuestionData.correctIndex);
+      } else if (typeof newQuestionData.correctIndex === 'string' && /^[0-3]$/.test(newQuestionData.correctIndex.trim())) {
+        cIdx = parseInt(newQuestionData.correctIndex.trim(), 10);
+      } else if (newQuestionData.gabarito && /^[A-D]$/i.test(String(newQuestionData.gabarito).trim())) {
+        cIdx = String(newQuestionData.gabarito).trim().toUpperCase().charCodeAt(0) - 65;
+      }
+
+      const safeLetter = String.fromCharCode(65 + cIdx);
+      const correctText = cleanOpts[cIdx] || '';
+
+      newQuestionData.correctIndex = cIdx;
+      newQuestionData.gabarito = safeLetter;
+      newQuestionData.correctLetter = safeLetter;
+      newQuestionData.correctAnswerText = correctText;
+      newQuestionData.resposta_correta = correctText;
+      newQuestionData.answer = correctText;
+      newQuestionData.reference_answer = correctText;
+      newQuestionData.pergunta = newQuestionData.question || newQuestionData.pergunta;
+
+      if (!newQuestionData.flashcard) {
+        newQuestionData.flashcard = {
+          front: newQuestionData.question,
+          back: correctText,
+          keyConcepts: contexts
+        };
+      } else {
+        newQuestionData.flashcard = {
+          ...newQuestionData.flashcard,
+          front: newQuestionData.flashcard.front || newQuestionData.question,
+          back: newQuestionData.flashcard.back || correctText,
+          keyConcepts: contexts
+        };
+      }
+      if (!newQuestionData.subject) newQuestionData.subject = subject;
+      if (!newQuestionData.topic) newQuestionData.topic = topic;
+      if (original) inheritDerivedQuestionTraits(newQuestionData, original);
+      if (!newQuestionData.quizStats) {
+        newQuestionData.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
+      }
+      if (!newQuestionData.srs) {
+        newQuestionData.srs = { interval: 0, easeFactor: 2.5, reps: 0, dueDate: null, lastReviewed: null, state: 'new' };
+      }
+      
+      sharedQuestionsBank.unshift(newQuestionData);
+      saveSharedQuestionsBank();
+      console.info('[Pergunta derivada] Pergunta salva no banco:', newQuestionData.id, newQuestionData.subject);
+
+      if (typeof syncAllDataToFirebaseCloud === 'function') {
+        syncAllDataToFirebaseCloud();
+      }
+      return newQuestionData;
+    }
+
     async function submitDerivedQuestionWithContext() {
       const state = activeDerivedQuestionState;
       const item = state?.item;
@@ -22443,93 +22536,8 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       }
       if (derivedModal) delete derivedModal.dataset.busy;
 
-      if (newQuestionData && (typeof newQuestionData.question === 'string' || typeof newQuestionData.pergunta === 'string')) {
-        const safeDerivedStem = removeUnsupportedVisualLocator(newQuestionData.question || newQuestionData.pergunta);
-        const safeDerivedFront = removeUnsupportedVisualLocator(newQuestionData.flashcard?.front || safeDerivedStem || '');
-        if (!safeDerivedStem || !safeDerivedFront || !isSharedQuestionStemValid(safeDerivedStem)) {
-          console.warn('[Pergunta derivada] Questão descartada: o enunciado depende de um recurso visual não vinculado ao card.');
-          newQuestionData = null;
-        } else {
-          newQuestionData.question = safeDerivedStem;
-          newQuestionData.pergunta = safeDerivedStem;
-          newQuestionData.flashcard = { ...(newQuestionData.flashcard || {}), front: safeDerivedFront };
-        }
-      }
-
-      if (newQuestionData && (typeof newQuestionData.question === 'string' || typeof newQuestionData.pergunta === 'string')) {
-        if (!newQuestionData.id) newQuestionData.id = `deriv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-        const rawOpts = (Array.isArray(newQuestionData.quizOptions) && newQuestionData.quizOptions.length >= 2)
-          ? newQuestionData.quizOptions
-          : ((Array.isArray(newQuestionData.alternativas) && newQuestionData.alternativas.length >= 2)
-            ? newQuestionData.alternativas
-            : ((Array.isArray(newQuestionData.options) && newQuestionData.options.length >= 2)
-              ? newQuestionData.options
-              : [
-                'Conduta diagnóstica de primeira escolha',
-                'Exame complementar de alta sensibilidade',
-                'Manejo terapêutico farmacológico inicial',
-                'Acompanhamento e estratificação de risco'
-              ]));
-
-        const cleanOpts = rawOpts.map((o, idx) =>
-          String(o || '').replace(/^[A-Da-d][\)\.\:\-]\s*/, '').trim() || `Alternativa ${String.fromCharCode(65 + idx)}`
-        );
-        newQuestionData.quizOptions = cleanOpts;
-        newQuestionData.alternativas = cleanOpts;
-        newQuestionData.options = cleanOpts;
-
-        let cIdx = 0;
-        if (typeof newQuestionData.correctIndex === 'number' && newQuestionData.correctIndex >= 0 && newQuestionData.correctIndex < cleanOpts.length) {
-          cIdx = Math.floor(newQuestionData.correctIndex);
-        } else if (typeof newQuestionData.correctIndex === 'string' && /^[0-3]$/.test(newQuestionData.correctIndex.trim())) {
-          cIdx = parseInt(newQuestionData.correctIndex.trim(), 10);
-        } else if (newQuestionData.gabarito && /^[A-D]$/i.test(String(newQuestionData.gabarito).trim())) {
-          cIdx = String(newQuestionData.gabarito).trim().toUpperCase().charCodeAt(0) - 65;
-        }
-
-        const safeLetter = String.fromCharCode(65 + cIdx);
-        const correctText = cleanOpts[cIdx] || '';
-
-        newQuestionData.correctIndex = cIdx;
-        newQuestionData.gabarito = safeLetter;
-        newQuestionData.correctLetter = safeLetter;
-        newQuestionData.correctAnswerText = correctText;
-        newQuestionData.resposta_correta = correctText;
-        newQuestionData.answer = correctText;
-        newQuestionData.reference_answer = correctText;
-        newQuestionData.pergunta = newQuestionData.question || newQuestionData.pergunta;
-
-        if (!newQuestionData.flashcard) {
-          newQuestionData.flashcard = {
-            front: newQuestionData.question,
-            back: correctText,
-            keyConcepts: contexts
-          };
-        } else {
-          newQuestionData.flashcard = {
-            ...newQuestionData.flashcard,
-            front: newQuestionData.flashcard.front || newQuestionData.question,
-            back: newQuestionData.flashcard.back || correctText,
-            keyConcepts: contexts
-          };
-        }
-        if (!newQuestionData.subject) newQuestionData.subject = subject;
-        if (!newQuestionData.topic) newQuestionData.topic = topic;
-        inheritDerivedQuestionTraits(newQuestionData, item);
-        if (!newQuestionData.quizStats) {
-          newQuestionData.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
-        }
-        if (!newQuestionData.srs) {
-          newQuestionData.srs = { interval: 0, easeFactor: 2.5, reps: 0, dueDate: null, lastReviewed: null, state: 'new' };
-        }
-        
-        sharedQuestionsBank.unshift(newQuestionData);
-        saveSharedQuestionsBank();
-        console.info('[Pergunta com contexto] Pergunta salva no banco:', newQuestionData.id, newQuestionData.subject);
-
-        if (typeof syncAllDataToFirebaseCloud === 'function') {
-          syncAllDataToFirebaseCloud();
-        }
+      const storedDerived = storeDerivedQuestion(newQuestionData, { subject, topic, contexts, original: item });
+      if (storedDerived) {
 
         if (typeof closeModals === 'function') closeModals();
 
@@ -28353,14 +28361,14 @@ DIRETRIZES CIRÚRGICAS:
       if (progressContainer) {
         if (total > 1) {
           progressContainer.style.display = 'block';
-          if (counterLabel) counterLabel.textContent = `📋 Processando Material ${index + 1} de ${total}`;
+          if (counterLabel) counterLabel.textContent = `Processando Material ${index + 1} de ${total}`;
           const pct = Math.round(((index + 1) / total) * 100);
           if (percentLabel) percentLabel.textContent = `${pct}%`;
           if (progressBar) progressBar.style.width = `${pct}%`;
           if (btnSkip) btnSkip.style.display = 'inline-flex';
           if (btnAllQueue) {
             btnAllQueue.style.display = 'inline-flex';
-            btnAllQueue.textContent = `⚡ Alocar Todos (${remaining})`;
+            btnAllQueue.textContent = `Alocar Todos (${remaining})`;
           }
           if (btnSuggestedAll) {
             btnSuggestedAll.style.display = 'inline-flex';
@@ -28378,7 +28386,7 @@ DIRETRIZES CIRÚRGICAS:
       if (semesterBadge) {
         if (targetSemester) {
           semesterBadge.style.display = 'inline-flex';
-          semesterBadge.textContent = `🎓 Restrito ao ${targetSemester}`;
+          semesterBadge.textContent = `Restrito ao ${targetSemester}`;
         } else {
           semesterBadge.style.display = 'none';
         }
@@ -28466,7 +28474,7 @@ DIRETRIZES CIRÚRGICAS:
 
       if (confBadge) {
         if (analysis.isGeminiClassified) {
-          confBadge.textContent = `✨ ${analysis.confidencePercent}% Confiança (Gemini)`;
+          confBadge.textContent = `${analysis.confidencePercent}% Confiança (Gemini)`;
           confBadge.style.color = 'var(--neon, #00ff66)';
           confBadge.style.background = 'rgba(var(--accent-rgb, 0, 255, 102), 0.15)';
         } else {
@@ -28541,8 +28549,8 @@ DIRETRIZES CIRÚRGICAS:
         btnProceed.disabled = false;
         const isLast = (index + 1) === total;
         btnProceed.innerHTML = isLast
-          ? `✓ Prosseguir com Destino Sugerido`
-          : `✓ Prosseguir com Este Destino (${index + 1}/${total}) ➔`;
+          ? `Prosseguir com Destino Sugerido`
+          : `Prosseguir com Este Destino (${index + 1}/${total}) ➔`;
       }
 
       // Abre a tela de confirmação já com todos os dados renderizados instantaneamente
@@ -30867,7 +30875,7 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
               
               <div class="drive-file-text">
                 <span class="drive-file-name" title="${file.name}">
-                  ${file.folderPath && file.folderPath !== '/' ? `<span style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-right: 6px; font-weight: 600; display: inline-block;">📁 ${file.folderPath}</span>` : ''}
+                  ${file.folderPath && file.folderPath !== '/' ? `<span style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-right: 6px; font-weight: 600; display: inline-block;">${file.folderPath}</span>` : ''}
                   ${file.name} 
                   <strong style="color: var(--text-muted); font-size: 11px;">(${file.sizeStr} • ${file.disease || file.date})</strong>
                 </span>
@@ -30894,7 +30902,7 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
         if (selectedCount === 0) {
           importBtn.textContent = 'Selecione ao menos 1 aula';
         } else {
-          importBtn.innerHTML = `📥 Sincronizar Flashcards & Quizzes (${selectedCount})`;
+          importBtn.innerHTML = `Sincronizar Flashcards & Quizzes (${selectedCount})`;
         }
       }
     }
@@ -31059,12 +31067,12 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
 
       const select = document.getElementById('driveSemesterSelect');
       if (select) {
-        select.innerHTML = '<option value="">🔍 Não indicar agora (Mapeamento Livre por IA em toda a grade)</option>';
+        select.innerHTML = '<option value="">Não indicar agora (Mapeamento Livre por IA em toda a grade)</option>';
         const periods = getOfficialCurriculumPeriodList();
         periods.forEach(p => {
           const opt = document.createElement('option');
           opt.value = p.periodClean || p.rawPeriod;
-          opt.textContent = `🎓 ${p.rawPeriod} (${p.subjectCount} disciplinas)`;
+          opt.textContent = `${p.rawPeriod} (${p.subjectCount} disciplinas)`;
           select.appendChild(opt);
         });
         if (window.activeBatchTargetSemester) {
@@ -31074,7 +31082,7 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
 
       const btnAll = document.getElementById('btnConfirmDriveSemesterAll');
       if (btnAll) {
-        btnAll.innerHTML = `<span>⚡</span> Alocar Todos (${selectedFiles.length}) de Uma Vez`;
+        btnAll.innerHTML = `<span></span> Alocar Todos (${selectedFiles.length}) de Uma Vez`;
       }
 
       closeModals();
@@ -39266,8 +39274,8 @@ Linha 04: __________________________________________________
       }
       if (subEl) {
         subEl.textContent = sourceSection === 'quizzes'
-          ? '⚡ Seção Ativa: Quizzes • Reconhecimento Inteligente por IA'
-          : '🗂️ Seção Ativa: Flashcards • Reconhecimento Inteligente por IA';
+          ? 'Seção Ativa: Quizzes • Reconhecimento Inteligente por IA'
+          : 'Seção Ativa: Flashcards • Reconhecimento Inteligente por IA';
       }
 
       // Popula o seletor de disciplinas
@@ -39290,7 +39298,7 @@ Linha 04: __________________________________________________
             ${escapeHtml(name)}
           </option>
         `).join('') + `
-          <option value="__new__">➕ Criar Nova Disciplina...</option>
+          <option value="__new__">Criar Nova Disciplina...</option>
         `;
       }
 
@@ -39321,7 +39329,7 @@ Linha 04: __________________________________________________
       const btnConfirm = document.getElementById('btnConfirmImportStudy');
       if (btnConfirm) {
         btnConfirm.disabled = false;
-        btnConfirm.textContent = '✨ Processar com IA';
+        btnConfirm.textContent = 'Processar com IA';
       }
 
       const modal = document.getElementById('modalImportStudyMaterial');
@@ -44248,7 +44256,7 @@ function escapeHtmlText(str) {
             <h4><span class="material-symbol-font" aria-hidden="true">${c.acertou ? 'check_circle' : 'cancel'}</span>${c.acertou ? 'Isso mesmo' : 'Quase'}</h4>
             <p>${studyRichInline(c.retorno)}</p>
             ${c.para_lembrar ? `<div class="mt-tutor-memo"><b>Para lembrar:</b> ${studyRichInline(c.para_lembrar)}</div>` : ''}
-          </div>`;
+          </div>${!c.acertou && c.ponto_que_errou ? tutorPracticeHtml(message) : ''}`;
       }
       const a = message.data || {};
       if (a.semFonte) return `<div class="mt-tutor-who"><span class="mt-tutor-avatar sm"><span class="material-symbol-font" aria-hidden="true">school</span></span>Tutor</div><div class="mt-tutor-blk is-warn"><p>${escapeHtml(a.mensagem)}</p></div>`;
@@ -44262,6 +44270,83 @@ function escapeHtmlText(str) {
         ${block('is-warn', 'error', 'Para não confundir', a.para_nao_confundir)}
         ${(chips || articles) ? `<div class="mt-tutor-srcs">${chips}${articles}</div>` : ''}
         ${a.teste_rapido ? `<div class="mt-tutor-test"><h4><span class="material-symbol-font" aria-hidden="true">quiz</span>Teste rápido</h4><p>${studyRichInline(a.teste_rapido)}</p></div>` : ''}`;
+    }
+
+    // "Virar treino": o ponto errado no teste rápido vira um caso clínico novo + flashcard.
+    function tutorPracticeHtml(message) {
+      const index = tutorState.messages.indexOf(message);
+      const practice = message.practice || {};
+      if (practice.status === 'loading') {
+        // Mesma espera das outras ações com IA (cartão com etapas e tempo).
+        return `<div class="mt-tutor-loading">${mtWaitHtml({
+          title: 'Montando o treino',
+          steps: [
+            { label: 'Lendo o ponto que você errou', state: 'done' },
+            { label: 'Escrevendo o caso clínico e o flashcard', state: 'now' },
+            { label: 'Conferindo alternativas e resposta', state: 'todo' }
+          ],
+          lines: 0,
+          since: practice.since || Date.now(),
+          hint: 'Costuma levar de 10 a 30 segundos.'
+        })}</div>`;
+      }
+      if (practice.status === 'done') {
+        return `<div class="mt-tutor-train is-done"><h4><span class="material-symbol-font" aria-hidden="true">check_circle</span>Treino pronto</h4>
+          <p>Um caso clínico novo e um flashcard sobre esse ponto entraram no seu banco${practice.subject ? `, em ${escapeHtml(practice.subject)}` : ''}. O erro também está no caderno de erros.</p>
+          <button type="button" class="mt-tutor-train-btn" onclick="trainTutorPractice('${escapeHtml(practice.id)}')"><span class="material-symbol-font" aria-hidden="true">fitness_center</span>Treinar agora</button></div>`;
+      }
+      return `<div class="mt-tutor-train"><h4><span class="material-symbol-font" aria-hidden="true">fitness_center</span>Virar treino</h4>
+        <p>Transforme esse erro em um caso clínico novo e um flashcard.${practice.status === 'error' ? ` <span class="mt-tutor-err-inline">${escapeHtml(practice.error || 'Não deu certo agora.')}</span>` : ''}</p>
+        <button type="button" class="mt-tutor-train-btn" onclick="turnTutorMistakeIntoPractice(${index})"><span class="material-symbol-font" aria-hidden="true">bolt</span>${practice.status === 'error' ? 'Tentar de novo' : 'Virar treino'}</button></div>`;
+    }
+
+    function tutorPracticeRequest(item, message) {
+      const c = message.data || {};
+      const test = message.test || {};
+      return {
+        originalQuestion: item?.vignette || item?.question || item?.pergunta || item?.flashcard?.front || test.question || '',
+        originalExplanation: [test.reference, c.retorno, c.para_lembrar].filter(Boolean).join(' '),
+        contexts: [`Ponto que o aluno errou no teste rápido do tutor: ${c.ponto_que_errou}`, `Teste rápido: ${test.question || ''}`],
+        subject: item?.subject || 'Clínica Médica',
+        topic: item?.topic || item?.disease || item?.flashcardTitle || '',
+        studentMistake: message.answer || ''
+      };
+    }
+
+    async function turnTutorMistakeIntoPractice(index) {
+      const state = tutorState;
+      const message = state.messages[index];
+      if (!message || message.role !== 'check' || message.practice?.status === 'loading' || message.practice?.status === 'done') return;
+      message.practice = { status: 'loading', since: Date.now() };
+      tutorRender();
+      const request = tutorPracticeRequest(state.item, message);
+      try {
+        const data = await tutorPostJson('/api/quizzes/gerar-derivada', request);
+        const raw = data && typeof data.question === 'object' ? data.question : data;
+        const stored = storeDerivedQuestion(raw, { subject: request.subject, topic: request.topic, contexts: request.contexts, original: state.item });
+        if (!stored) throw new Error('A questão gerada não passou na checagem. Tente de novo.');
+        stored.origin = 'tutor';
+        if (state.item?.id) stored.derivedFromQuestionId = stored.derivedFromQuestionId || state.item.id;
+        if (typeof saveSharedQuestionsBank === 'function') saveSharedQuestionsBank();
+        tutorRecordCost('Tutor: virar treino', data?.usage);
+        message.practice = { status: 'done', id: stored.id, subject: stored.subject };
+        if (typeof renderSharedStudyItems === 'function') renderSharedStudyItems();
+      } catch (error) {
+        console.warn('[Tutor] Virar treino falhou:', error);
+        message.practice = { status: 'error', error: error.message };
+      }
+      if (tutorState === state) tutorRender();
+    }
+
+    function trainTutorPractice(id) {
+      closeTutorPanel();
+      const tab = document.querySelector('.mobile-nav-btn:nth-child(2)');
+      if (typeof navigateTab === 'function') navigateTab('study', tab);
+      if (typeof handleStudySubmenuSelect === 'function') handleStudySubmenuSelect('quizzes', { preventDefault() {}, stopPropagation() {} });
+      if (typeof renderQuizzesList === 'function') renderQuizzesList();
+      const found = document.getElementById(`quizBox_${id}`);
+      if (found) focusQuizCarouselQuestion(id);
+      else if (typeof showToast === 'function') showToast('O caso novo está no seu banco. Ajuste o filtro de matéria para vê-lo.');
     }
 
     function toggleTutorSource(button) {
@@ -44380,7 +44465,7 @@ function escapeHtmlText(str) {
           const data = await tutorPostJson('/api/tutor/conferir', { teste: test.question, resposta: text, trechos: test.trechos, referencia: test.reference }, signal);
           tutorRecordCost('Tutor: conferir teste rápido', data.usage);
           state.pendingTest = null;
-          state.messages.push({ role: 'check', data });
+          state.messages.push({ role: 'check', data, test, answer: text });
           if (!data.acertou && data.ponto_que_errou && state.item) {
             recordWrittenAnswer(state.item, { text, absorbed: false, feedback: `Teste do tutor: ${data.ponto_que_errou}` });
             if (typeof saveSharedQuestionsBank === 'function') saveSharedQuestionsBank();
@@ -44434,5 +44519,5 @@ function escapeHtmlText(str) {
     });
 
     if (typeof window !== 'undefined') {
-      Object.assign(window, { openTutorPanel, closeTutorPanel, submitTutorMessage, tutorSendOrStop, stopTutorMessage, askTutorSuggestion, skipTutorQuickTest, toggleTutorSource, openQuestionDiscussion });
+      Object.assign(window, { openTutorPanel, closeTutorPanel, submitTutorMessage, tutorSendOrStop, stopTutorMessage, askTutorSuggestion, skipTutorQuickTest, toggleTutorSource, turnTutorMistakeIntoPractice, trainTutorPractice, openQuestionDiscussion });
     }
