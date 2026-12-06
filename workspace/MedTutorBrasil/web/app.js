@@ -1158,13 +1158,13 @@
         const badge = document.getElementById('firebaseStatusBadge');
         if (badge) {
           if (isFirebaseCloudActive && firebaseAuth?.currentUser?.uid && this.authMode === 'firebase') {
-            badge.textContent = '🟢 Nuvem Conectada & Sincronizada';
-            badge.style.background = 'rgba(var(--accent-rgb, 0, 255, 102), 0.15)';
-            badge.style.color = 'var(--neon)';
+            badge.textContent = 'Conectada';
+            badge.className = 'mt-chip mt-chip--ok';
+            badge.removeAttribute('style');
           } else {
-            badge.textContent = '🟢 Modo Local (Anti-F5 Ativo)';
-            badge.style.background = 'rgba(var(--accent-rgb, 0, 229, 255), 0.15)';
-            badge.style.color = 'var(--cyan-ink, #00e5ff)';
+            badge.textContent = 'Só no aparelho';
+            badge.className = 'mt-chip mt-chip--quiet';
+            badge.removeAttribute('style');
           }
         }
       }
@@ -5301,6 +5301,14 @@
       modal.setAttribute('aria-hidden', 'false');
     }
 
+    // Atalho das Configurações e da busca: abre o Perfil direto na Coleção de molduras.
+    function openProfileFrameCollection() {
+      closeModals();
+      openGamificationModal();
+      setGamificationModalView('collection');
+    }
+    window.openProfileFrameCollection = openProfileFrameCollection;
+
     function closeGamificationModal() {
       const modal = document.getElementById('gamificationModal');
       if (!modal) return;
@@ -7045,6 +7053,7 @@
       { label: 'Caderno de Dúvidas', hint: 'Suas anotações e dúvidas', icon: 'edit_note', run: () => openDoubtsDrawer() },
       { label: 'Ementa da faculdade', hint: 'Importar a grade da sua faculdade', icon: 'description', run: () => openSyllabusModal() },
       { label: 'Nível e XP', hint: 'Seu progresso e como pontuar', icon: 'military_tech', run: () => openGamificationModal() },
+      { label: 'Moldura do perfil', hint: 'Escolher a moldura do seu avatar', icon: 'account_circle', run: () => openProfileFrameCollection() },
       { label: 'Conversor para PDF', hint: 'Transformar arquivos em PDF', icon: 'print', run: () => openPdfConverterModal() },
       { label: 'Configurações', hint: 'Conta, aparência e preferências', icon: 'settings', run: () => openConfigModal() },
       { label: 'Suporte', hint: 'Falar com a equipe', icon: 'support_agent', run: () => openSupportModal() }
@@ -10505,12 +10514,12 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       if (list.length === 0) {
         container.innerHTML = `
           <div style="text-align: center; padding: 40px 20px; color: var(--text-secondary);">
-            <div style="font-size: 32px; margin-bottom: 8px;">⭐</div>
+            <div class="mt-icontile" style="margin: 0 auto 10px;" aria-hidden="true"><span class="material-symbol-font">star</span></div>
             <div style="font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px;">
               ${term ? 'Nenhuma pérola encontrada para a busca.' : 'Nenhuma pérola clínica salva ainda.'}
             </div>
             <div style="font-size: 12px; max-width: 380px; margin: 0 auto; line-height: 1.5;">
-              ${term ? 'Tente pesquisar por outros termos médicos ou diretrizes.' : 'Durante seus estudos nos Quizzes e no Chat Clínico, clique no botão ⭐ Salvar Pérola para criar seu resumo de véspera de prova e plantão.'}
+              ${term ? 'Tente pesquisar por outros termos médicos ou diretrizes.' : 'Durante seus estudos nos Quizzes e no Chat Clínico, clique em Salvar pérola para criar seu resumo de véspera de prova e plantão.'}
             </div>
           </div>
         `;
@@ -11817,17 +11826,17 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
           } else if (pct >= 80) {
             progressBarEl.style.background = '#ffbb00';
           } else {
-            progressBarEl.style.background = 'linear-gradient(90deg, #00e5ff, var(--neon, #00ff66))';
+            progressBarEl.style.background = 'var(--mt-brand, var(--neon, #00ff66))';
           }
         }
 
         if (statusBadgeEl) {
           if (this.isBudgetCapExceeded()) {
-            statusBadgeEl.innerHTML = '🛡️ <strong style="color: var(--danger-ink, #ff4444);">Teto Atingido: Redirecionado para Motor Local 100% gratuito</strong>';
+            statusBadgeEl.innerHTML = '<strong style="color: var(--mt-bad, var(--danger-ink, #ff4444));">Teto atingido: usando o modo gratuito</strong>';
           } else if (pct >= 80) {
-            statusBadgeEl.innerHTML = '⚠️ <strong style="color: var(--warn-ink, #ffbb00);">Atenção: Teto quase atingido (' + pct.toFixed(0) + '%)</strong>';
+            statusBadgeEl.innerHTML = '<strong style="color: var(--mt-warn, var(--warn-ink, #ffbb00));">Teto quase atingido (' + pct.toFixed(0) + '%)</strong>';
           } else {
-            statusBadgeEl.innerHTML = '🟢 <span style="color: var(--neon, #00FF66);">Dentro do limite (Gemini Flash-Lite ativo)</span>';
+            statusBadgeEl.innerHTML = '<span>Dentro do limite</span>';
           }
         }
       },
@@ -18322,7 +18331,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (statusEl) {
           statusEl.textContent = topicReportContext.materials.length
             ? `✅ ${topicReportContext.materials.length} matéria(s) carregada(s). Escreva o que você precisa e toque em Buscar.`
-            : '⚠️ Nenhuma matéria com texto foi encontrada nesta disciplina.';
+            : 'Nenhuma matéria com texto foi encontrada nesta disciplina.';
         }
         if (searchButton) searchButton.disabled = !topicReportContext.materials.length;
       } catch (error) {
@@ -18532,7 +18541,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (statusEl) {
           const failed = aiMaterialSearchContext.failedMaterials;
           statusEl.textContent = !aiMaterialSearchContext.materials.length
-            ? `⚠️ Nenhuma matéria com texto foi carregada.${failed.length ? ` ${failed.length} não responderam; tente de novo.` : ''}`
+            ? `Nenhuma matéria com texto foi carregada.${failed.length ? ` ${failed.length} não responderam; tente de novo.` : ''}`
             : failed.length
               ? `⚠️ ${failed.length} matéria(s) não carregaram (${failed.map(item => item.name).join(', ')}). A busca usa as outras ${aiMaterialSearchContext.materials.length}.`
               : 'Cole os temas ou objetivos, um por linha, e toque em Buscar.';
@@ -18761,14 +18770,14 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const total = result?.materials?.length || 0;
       const selected = result ? [...getAiMaterialSelection()] : [];
       const toGenerate = selected.filter(id => reportStatus[id] !== 'pronto').length;
-      if (selectedButton) { selectedButton.disabled = aiMaterialDownloadRunning || !selected.length; selectedButton.textContent = `⬇ Baixar marcados (${selected.length})`; }
-      if (allButton) { allButton.disabled = aiMaterialDownloadRunning || !total; allButton.textContent = `⬇ Baixar todos (${total})`; }
+      if (selectedButton) { selectedButton.disabled = aiMaterialDownloadRunning || !selected.length; selectedButton.textContent = `Baixar marcados (${selected.length})`; }
+      if (allButton) { allButton.disabled = aiMaterialDownloadRunning || !total; allButton.textContent = `Baixar todos (${total})`; }
       const generateButton = document.getElementById('btnAiMaterialGenerate');
-      if (generateButton) { generateButton.disabled = aiMaterialDownloadRunning || !selected.length; generateButton.textContent = `⚡ Gerar quiz e flashcards (${selected.length})`; }
+      if (generateButton) { generateButton.disabled = aiMaterialDownloadRunning || !selected.length; generateButton.textContent = `Gerar quiz e flashcards (${selected.length})`; }
       const studyButton = document.getElementById('btnAiMaterialStudy');
-      if (studyButton) { studyButton.disabled = !selected.length; studyButton.textContent = `▶ Estudar marcadas (${selected.length})`; }
+      if (studyButton) { studyButton.disabled = !selected.length; studyButton.textContent = `Estudar marcadas (${selected.length})`; }
       const tagButton = document.getElementById('btnAiMaterialTag');
-      if (tagButton) { tagButton.disabled = !selected.length; tagButton.textContent = `🏷 Marcar com tag (${selected.length})`; }
+      if (tagButton) { tagButton.disabled = !selected.length; tagButton.textContent = `Marcar com tag (${selected.length})`; }
       if (summaryEl && aiMaterialSearchContext.origin === 'study') {
         const perMaterial = Number(document.getElementById('aiMaterialStudyCount')?.value) || 5;
         summaryEl.textContent = !result ? '' : !selected.length
@@ -41353,6 +41362,13 @@ ${textSample}
         showToast('🧹 Todos os uploads foram zerados! Base 100% limpa para novos testes.');
       }
     }
+
+    // Restaurar a demonstração troca as matérias do aluno: sempre pede confirmação.
+    async function confirmRestoreDemoData() {
+      const ok = await appConfirm('Suas matérias, aulas e questões serão trocadas pelas de exemplo de Dermatologia. Isso não pode ser desfeito.', { title: 'Restaurar demonstração?', confirmLabel: 'Restaurar', tone: 'danger' });
+      if (ok) restoreDemoData();
+    }
+    window.confirmRestoreDemoData = confirmRestoreDemoData;
 
     function restoreDemoData() {
       closeModals();
