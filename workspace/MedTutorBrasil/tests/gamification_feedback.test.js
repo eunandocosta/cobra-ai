@@ -73,6 +73,12 @@ for (const selector of ['.goal-stamp-tile.is-stamping', '@keyframes goalStampIn'
 assert.ok(/icon_names=[^"]*\bac_unit\b/.test(index) && /icon_names=[^"]*\bcheck\b/.test(index), 'ícones do carimbo e do congelamento na fonte');
 console.log('✅ Carimbo do dia e congelamentos validados.');
 
+// Carimbo em qualquer tela (2026-12-06): a celebração da meta mostra o carimbo; sem avisos, um carimbo pequeno no topo.
+assert.ok(app.includes('class="goal-fire-seal"') && app.includes('goal-stamp-week goal-fire-week'), 'celebração mostra o carimbo e a semana em blocos');
+assert.ok(app.includes('function showGoalStampToast(') && app.includes('showGoalStampToast(status, info)'), 'sem avisos em tela cheia, o carimbo aparece pequeno no topo');
+for (const selector of ['@keyframes goalSealSlam', '.goal-stamp-toast.is-on', '.goal-fire-week']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
+console.log('✅ Carimbo em qualquer tela validado.');
+
 // Card de XP opção A (2026-12-06): XP entra na faixa do combo, sem cobrir a questão.
 assert.ok(app.includes('class="xp-combo-level"') && app.includes('class="xp-combo-bar"'), 'faixa do combo mostra XP e barra de nível');
 assert.ok(app.includes('function findVisibleComboStrip(') && app.includes('showFloatingXp(anchor, award, strip)'), 'o +XP voa até a faixa do combo');
