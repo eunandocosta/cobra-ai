@@ -380,6 +380,34 @@ html:root[data-theme] .mt-pop-menu__sep { height: 1px; margin: 4px 6px; backgrou
   html:root[data-theme] .curriculum-lean-hero .curriculum-hero-actions .mt-btn { flex: 1 1 auto; }
 }
 
+/* ===================== REVISÕES ENXUTA (estudo das telas) ===================== */
+html:root[data-theme] .sce-today-card { display: grid; gap: 6px; margin-bottom: 16px; padding: 16px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); }
+html:root[data-theme] .sce-today-label { color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1.2 var(--mt-font-text); }
+html:root[data-theme] .sce-today-title { margin: 0; color: var(--mt-ink); font: 700 clamp(22px, 3vw, 28px)/1.15 var(--mt-font-display); letter-spacing: -.02em; }
+html:root[data-theme] .sce-today-sub { margin: 0; color: var(--mt-ink-2); font-size: var(--mt-text-sm); }
+html:root[data-theme] .sce-today-sub:empty { display: none; }
+html:root[data-theme] .sce-today-btn { margin-top: 8px; justify-self: start; min-width: 220px; }
+html:root[data-theme] .sce-today-btn[hidden] { display: none; }
+html:root[data-theme] .sce-review-section.sce-days-section { margin: 0 0 16px; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; }
+html:root[data-theme] .sce-days-title { margin: 0 0 8px; color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1.2 var(--mt-font-text); }
+html:root[data-theme] .sce-review-bucket-grid.sce-days-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+html:root[data-theme] .sce-day { display: grid; justify-items: center; gap: 2px; padding: 8px 2px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md); background: var(--mt-surface); color: var(--mt-ink-2); cursor: pointer; font: 500 12px/1.2 var(--mt-font-text); }
+html:root[data-theme] .sce-day-count { color: var(--mt-ink); font: 700 18px/1.1 var(--mt-font-display); }
+html:root[data-theme] .sce-day.is-empty .sce-day-count { color: var(--mt-ink-3); }
+html:root[data-theme] .sce-day.is-today { border-color: var(--mt-brand); background: var(--mt-brand-soft); }
+html:root[data-theme] .sce-day.is-today .sce-day-count { color: var(--mt-brand); }
+html:root[data-theme] .sce-day:hover { border-color: var(--mt-brand); }
+html:root[data-theme] #timelineSchedule[hidden] { display: none !important; }
+html:root[data-theme] .exam-planner-heading { flex-direction: row !important; flex-wrap: wrap; align-items: center !important; text-align: left; gap: 4px 8px; }
+html:root[data-theme] .exam-planner-heading h3 { margin: 0; font: 700 16px/1.2 var(--mt-font-display); }
+html:root[data-theme] .exam-planner-heading > div { flex: 1; min-width: 0; }
+html:root[data-theme] .sce-help-btn { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--mt-radius-pill); background: transparent; color: var(--mt-ink-2); cursor: pointer; }
+html:root[data-theme] .sce-help-btn:hover { background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .exam-plan-sync-status { flex-basis: 100%; color: var(--mt-ink-3); font-size: 12px; }
+@media (max-width: 640px) {
+  html:root[data-theme] .sce-today-btn { justify-self: stretch; }
+}
+
 /* ===================== COMPONENTES ===================== */
 
 .mt-eyebrow {

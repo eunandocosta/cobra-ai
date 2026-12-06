@@ -33258,7 +33258,7 @@ ${rawText}`;
       const existing = getExamPlanForCurrentContext()?.materials || [];
       const materials = ExamStudyPlanner.mergeMaterialsById(existing, additions);
       const generateButton = document.getElementById('examPlanGenerateBtn');
-      if (generateButton) generateButton.textContent = existing.length ? '➕ Adicionar materiais à prova' : '🧭 Criar roteiro até a prova';
+      if (generateButton) generateButton.textContent = existing.length ? 'Adicionar materiais à prova' : 'Criar plano';
       if (count) count.textContent = `${materials.length} ${materials.length === 1 ? 'material previsto' : 'materiais previstos'}${existing.length ? ` · ${additions.length > existing.length ? `${additions.length - existing.length} novo(s)` : 'pode adicionar mais'}` : ''}`;
       if (list) list.textContent = materials.length
         ? materials.map(material => `${material.period ? `${material.period} · ` : ''}${material.subject}: ${material.name}`).join('  •  ')
@@ -33742,18 +33742,36 @@ ${rawText}`;
       const container = document.getElementById('sceReviewBuckets');
       if (!container) return;
       const buckets = getSceReviewBucketData();
-      container.innerHTML = sceReviewBucketDefinitions.map(definition => {
+
+      // Cartão "Hoje": quantas revisões, de quais matérias, e um botão só.
+      const today = buckets.today;
+      const todayCount = today.cards.length;
+      const todaySubjects = [...new Set(today.cards.map(card => card.subject))];
+      const overdue = today.cards.filter(card => card.overdue).length;
+      const titleEl = document.getElementById('sceTodayTitle');
+      const subEl = document.getElementById('sceTodaySub');
+      const startEl = document.getElementById('sceTodayStart');
+      if (titleEl) titleEl.textContent = todayCount ? `${todayCount} ${todayCount === 1 ? 'revisão' : 'revisões'}` : 'Nenhuma revisão para hoje';
+      if (subEl) {
+        const nextDay = sceReviewBucketDefinitions.slice(1).find(def => buckets[def.id].cards.length);
+        subEl.textContent = todayCount
+          ? [todaySubjects.slice(0, 2).join(' · ') + (todaySubjects.length > 2 ? ` · +${todaySubjects.length - 2}` : ''), overdue ? `${overdue} ${overdue === 1 ? 'atrasada' : 'atrasadas'}` : ''].filter(Boolean).join(' · ')
+          : (nextDay ? `Próximas: ${nextDay.label.toLowerCase()}, ${buckets[nextDay.id].cards.length}` : 'Responda flashcards para o MedTutor agendar as revisões.');
+      }
+      if (startEl) startEl.hidden = !todayCount;
+
+      // Faixa com os próximos 5 dias (hoje + 4).
+      const start = getStartOfDay();
+      container.innerHTML = sceReviewBucketDefinitions.slice(0, 5).map((definition, offset) => {
         const bucket = buckets[definition.id];
-        const subjectNames = [...new Set(bucket.cards.map(card => card.subject))];
-        const visibleSubjects = subjectNames.slice(0, 3).map(escapeHtmlText).join(' · ');
-        const remainingSubjects = Math.max(0, subjectNames.length - 3);
-        const overdueCount = bucket.cards.filter(card => card.overdue).length;
-        const isTodayWithOverdue = definition.id === 'today' && overdueCount > 0;
-        return `<button class="sce-review-bucket-button ${isTodayWithOverdue ? 'has-overdue' : ''}" type="button" data-sce-review-bucket="${definition.id}" aria-haspopup="dialog">
-          <span class="sce-review-bucket-top"><strong>${escapeHtmlText(definition.label)}</strong><span class="sce-review-bucket-count">${bucket.cards.length}</span></span>
-          <span class="sce-review-bucket-caption">${escapeHtmlText(definition.caption)}</span>
-          <span class="sce-review-bucket-subjects">${visibleSubjects || 'Nenhuma matéria'}${remainingSubjects ? ` · +${remainingSubjects}` : ''}</span>
-          ${overdueCount ? `<span class="sce-review-overdue-count">${overdueCount} vencido(s)</span>` : ''}
+        const date = new Date(start);
+        date.setDate(date.getDate() + offset);
+        const label = offset === 0 ? 'Hoje' : date.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+        const count = bucket.cards.length;
+        const subjects = [...new Set(bucket.cards.map(card => card.subject))];
+        return `<button class="sce-day${offset === 0 ? ' is-today' : ''}${count ? '' : ' is-empty'}" type="button" data-sce-review-bucket="${definition.id}" aria-haspopup="dialog" aria-label="${escapeHtmlText(definition.label)}: ${count} ${count === 1 ? 'revisão' : 'revisões'}" title="${escapeHtmlText(subjects.join(' · ') || 'Nenhuma revisão')}">
+          <span class="sce-day-label">${escapeHtmlText(label.charAt(0).toUpperCase() + label.slice(1))}</span>
+          <strong class="sce-day-count">${count}</strong>
         </button>`;
       }).join('');
       container.querySelectorAll('[data-sce-review-bucket]').forEach(button => {

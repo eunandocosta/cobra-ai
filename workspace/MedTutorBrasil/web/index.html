@@ -954,38 +954,30 @@
         <!-- 5. ABA SCE & ROTEIRO DINÂMICO ("WAZE DA MEDICINA") -->
         <section id="tab-sce" class="tab-section">
           
-          <!-- BANNER WAZE DA MEDICINA -->
-          <div class="waze-banner">
-            <div class="waze-header">
-              <div class="waze-title">
-                <svg class="icon" style="color: var(--neon);" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
-                Roteiro Adaptativo de Estudos ("Waze da Medicina")
-              </div>
-              <div id="wazeStatusTag" class="waze-status-tag on-track">
-                <svg class="icon" style="width: 14px; height: 14px;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                <span id="wazeStatusLabel">Calculando rota…</span>
-              </div>
-            </div>
-
-            <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.5;">
-              O cronograma é recalculado dinamicamente conforme seus uploads e cumprimento das metas. Se imprevistos ocorrerem, o algoritmo redistribui os tópicos nos dias úteis seguintes sem sobrecarregar sua rotina.
-            </p>
-
-            <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
-              <button class="btn-outline-action primary" id="btnRecalculateRoute" onclick="triggerRecalculateRoute()">
-                <svg class="icon" id="recalcIcon" viewBox="0 0 24 24"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-                <span id="recalcBtnText">Recalcular Rota Agora</span>
-              </button>
-              <span style="font-size: 12px; color: var(--text-muted);" id="lastRecalcInfo">Última otimização: calculando…</span>
-            </div>
+          <!-- HOJE: o que revisar agora, com um botão só -->
+          <div class="sce-today-card">
+            <div class="sce-today-label">Hoje</div>
+            <h2 class="sce-today-title" id="sceTodayTitle">Nenhuma revisão para hoje</h2>
+            <p class="sce-today-sub" id="sceTodaySub"></p>
+            <button type="button" class="mt-btn mt-btn--primary mt-btn--lg sce-today-btn" id="sceTodayStart" onclick="openSceReviewModal('today')" hidden>
+              <span class="material-symbol-font" aria-hidden="true">play_arrow</span>Começar
+            </button>
           </div>
+
+          <!-- PRÓXIMOS DIAS: uma agenda só, com as revisões de cada dia -->
+          <section class="sce-review-section sce-days-section" aria-labelledby="sceReviewBucketsTitle">
+            <h3 class="sce-days-title" id="sceReviewBucketsTitle">Próximos dias</h3>
+            <div class="sce-review-bucket-grid sce-days-strip" id="sceReviewBuckets" aria-live="polite"></div>
+          </section>
 
           <section class="exam-planner-card" aria-labelledby="examPlannerTitle">
             <div class="exam-planner-heading">
               <div>
-                <h3 id="examPlannerTitle">📅 Planejamento para prova</h3>
-                <p>Escolha período, disciplina, data e tempo diário. Cada combinação de disciplina e data vira uma prova independente; adicionar materiais mantém os já selecionados. Os roteiros ficam sincronizados na nuvem até o fim do dia seguinte à prova.</p>
+                <h3 id="examPlannerTitle">Plano até a prova</h3>
               </div>
+              <button type="button" class="sce-help-btn" onclick="openHelpModal('Plano até a prova', 'Escolha a disciplina, a data da prova e quanto tempo você tem por dia. O MedTutor distribui os materiais até a prova e se ajusta sozinho: quando você estuda, adianta ou atrasa, as tarefas pendentes são redistribuídas nos dias seguintes sem sobrecarregar sua rotina. Cada disciplina com data vira uma prova separada.')" aria-label="Como funciona o plano até a prova" title="Como funciona">
+                <span class="material-symbol-font" aria-hidden="true">help</span>
+              </button>
               <span class="exam-plan-sync-status" id="examPlanSyncStatus" aria-live="polite">Salvo neste dispositivo</span>
             </div>
             <div class="exam-planner-controls">
@@ -1014,32 +1006,19 @@
                 <strong id="examPlanSelectedCount">Nenhum material selecionado</strong>
                 <div class="exam-plan-selected-list" id="examPlanSelectedList">Selecione os materiais navegando pela ementa.</div>
               </div>
-              <button class="btn-outline-action" type="button" onclick="openExamMaterialPicker()">📚 Selecionar materiais</button>
+              <button class="btn-outline-action" type="button" onclick="openExamMaterialPicker()">Selecionar materiais</button>
             </div>
             <div class="exam-planner-actions">
-              <button class="btn-outline-action primary" id="examPlanGenerateBtn" type="button" onclick="createExamStudyPlan()">🧭 Criar roteiro até a prova</button>
-              <button class="btn-outline-action" id="examPlanRecalculateBtn" type="button" onclick="recalculateExamStudyPlanNow()" style="display:none">🔄 Recalcular tarefas pendentes</button>
+              <button class="mt-btn mt-btn--soft" id="examPlanGenerateBtn" type="button" onclick="createExamStudyPlan()">Criar plano</button>
+              <button class="btn-outline-action" id="examPlanRecalculateBtn" type="button" onclick="recalculateExamStudyPlanNow()" style="display:none">Recalcular tarefas pendentes</button>
             </div>
             <div id="examPlanFeedback" class="exam-plan-feedback" role="status" aria-live="polite"></div>
             <div id="examPlanRoute" class="exam-plan-route"></div>
           </section>
 
-          <!-- CRONOGRAMA SEMANAL (TIMELINE) -->
-          <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
-            <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            Cronograma Dinâmico da Semana
-          </h3>
-          <div class="timeline-grid" id="timelineSchedule"></div>
-
-          <section class="sce-review-section" aria-labelledby="sceReviewBucketsTitle">
-            <div class="sce-review-section-heading">
-              <div>
-                <h3 id="sceReviewBucketsTitle">Flashcards por data de revisão</h3>
-                <p>Veja os cards previstos para cada dia. Revisões vencidas são incluídas em Hoje.</p>
-              </div>
-            </div>
-            <div class="sce-review-bucket-grid" id="sceReviewBuckets" aria-live="polite"></div>
-          </section>
+          <!-- O roteiro automático continua sendo calculado (abre flashcards pelo plano),
+               mas a agenda à vista é só a dos próximos dias, acima. -->
+          <div class="timeline-grid" id="timelineSchedule" hidden></div>
 
           <!-- DESEMPENHO POR TEMA E EVOLUÇÃO SEMANAL -->
           <div class="sce-chart-card">
