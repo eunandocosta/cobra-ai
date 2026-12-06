@@ -29,7 +29,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261206-tela-nivel-v1">
+  <link rel="stylesheet" href="/styles.css?v=20261206-moldura-v1">
   <link rel="stylesheet" href="/design-system.css?v=20261206-tutor-adapta-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
@@ -145,6 +145,16 @@
         </button>
       </nav>
 
+      <!-- Cartão do estudante: moldura equipada, nome e nível sempre à vista no computador -->
+      <button class="sidebar-profile-card" id="sidebarProfileCard" type="button" onclick="openGamificationModal()" hidden aria-label="Abrir Perfil do estudante" title="Perfil do estudante: moldura, nível e coleção">
+        <span class="user-avatar-initials sidebar-profile-avatar" id="sidebarProfileAvatar" aria-hidden="true">--</span>
+        <span class="sidebar-profile-copy">
+          <strong id="sidebarProfileName">Estudante</strong>
+          <small id="sidebarProfileFrame">Escolha uma moldura</small>
+          <span class="sidebar-profile-level" id="sidebarProfileLevel">Nível 1</span>
+          <span class="sidebar-profile-track" aria-hidden="true"><span class="sidebar-profile-fill" id="sidebarProfileFill"></span></span>
+        </span>
+      </button>
     </aside>
 
     <!-- VIEWPORT PRINCIPAL -->
@@ -4132,7 +4142,7 @@
   <script defer src="/gamification-rules.js?v=20261206-nivel-sync-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261206-tela-nivel-v1"></script>
-  <script defer src="/app.min.js?v=20261206-nivel-sync-v1"></script>
+  <script defer src="/app.min.js?v=20261206-moldura-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
