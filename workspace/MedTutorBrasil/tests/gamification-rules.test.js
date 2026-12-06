@@ -6,13 +6,13 @@ function run() {
   assert.strictEqual(rules.baseXp({ kind: 'flashcard', difficulty: 'intermediario', reviewStatus: 'today' }), 10);
   assert.strictEqual(rules.baseXp({ kind: 'flashcard', difficulty: 'avancado', reviewStatus: 'overdue' }), 8);
   assert.strictEqual(rules.baseXp({ kind: 'quiz', difficulty: 'avancado' }), 4);
-  assert.deepStrictEqual(rules.QUIZ_MISTAKE_PENALTY_XP, { easy: 1, medium: 2, hard: 3 });
+  assert.strictEqual(rules.QUIZ_MISTAKE_PENALTY_XP, undefined, 'errar não tira XP');
   for (const [count, multiplier] of [[0, 1], [9, 1], [10, 1.1], [19, 1.1], [20, 1.2], [30, 1.3], [40, 1.5], [79, 1.5], [80, 2]]) {
     assert.strictEqual(rules.getDailyQuizXpMultiplier(count), multiplier, `multiplicador após ${count} questões`);
   }
   for (const difficulty of ['easy', 'medium', 'hard']) {
     const flashcard = rules.baseXp({ kind: 'flashcard', difficulty, reviewStatus: 'overdue' });
-    const quizMaximum = rules.baseXp({ kind: 'quiz', difficulty }) + 2;
+    const quizMaximum = rules.baseXp({ kind: 'quiz', difficulty }) + 2; // questão + degrau do combo de 3
     assert.ok(quizMaximum < flashcard, `Quiz deve render menos que flashcard atrasado (${difficulty})`);
   }
 
@@ -79,11 +79,9 @@ function run() {
     state = outcome.state;
     comboResults.push(outcome.award.comboBonus);
   }
-  assert.strictEqual(comboResults[0], 0);
-  assert.strictEqual(comboResults[1], 0);
-  assert.strictEqual(comboResults[2], 1);
-  assert.strictEqual(comboResults[4], 2);
-  assert.strictEqual(comboResults.reduce((sum, points) => sum + points, 0), 20);
+  // Bônus só nos degraus 3, 5, 10, 20 e 30.
+  assert.deepStrictEqual(comboResults.map((bonus, index) => bonus ? `${index + 1}:${bonus}` : null).filter(Boolean), ['3:2', '5:4', '10:8', '20:8', '30:8']);
+  assert.strictEqual(comboResults.reduce((sum, points) => sum + points, 0), 30);
 
   outcome = rules.applyEvent(state, { eventId: 'new-day', dayKey: '2026-10-03', kind: 'quiz', difficulty: 'easy' }, 2_001_000);
   assert.strictEqual(outcome.award.combo, 1);
@@ -113,34 +111,69 @@ function run() {
   assert.strictEqual(nextDayQuiz.award.quizQuestionsAnsweredToday, 1, 'a contagem diária deve reiniciar no dia seguinte');
   assert.strictEqual(nextDayQuiz.award.xpMultiplier, 1);
 
+  // Errar: 0 XP, zera o combo e nunca tira XP já ganho.
   state = rules.createInitialState();
   state.totalXp = 20;
-  for (const [index, difficulty, penalty] of [[0, 'easy', 1], [1, 'medium', 2], [2, 'hard', 3]]) {
-    outcome = rules.applyEvent(state, {
-      eventId: `wrong-${index}`,
-      dayKey: '2026-10-03',
-      kind: 'quiz',
-      difficulty,
-      outcome: 'incorrect'
-    }, 3_000_000 + index * 1_000);
-    assert.strictEqual(outcome.award.earnedXp, -penalty, `Resposta errada ${difficulty} deve remover ${penalty} XP`);
-    assert.strictEqual(outcome.award.comboBonus, 0, 'Resposta errada não deve receber bônus de combo');
-    assert.strictEqual(outcome.state.totalXp, state.totalXp - penalty);
+  for (const [index, kind] of [[0, 'quiz'], [1, 'flashcard']]) {
+    outcome = rules.applyEvent(state, { eventId: `ok-${index}`, dayKey: '2026-10-03', kind, difficulty: 'easy', outcome: 'correct' }, 3_000_000 + index * 1_000);
     state = outcome.state;
   }
-  assert.strictEqual(state.combo, 0, 'Resposta errada deve quebrar o combo');
-  const duplicatePenalty = rules.applyEvent(state, {
-    eventId: 'wrong-2', dayKey: '2026-10-03', kind: 'quiz', difficulty: 'hard', outcome: 'incorrect'
-  }, 3_004_000);
-  assert.strictEqual(duplicatePenalty.duplicate, true, 'Penalidade duplicada deve ser idempotente');
-  assert.strictEqual(duplicatePenalty.state.totalXp, state.totalXp);
+  assert.strictEqual(state.combo, 2);
+  const xpBeforeMistake = state.totalXp;
+  outcome = rules.applyEvent(state, { eventId: 'wrong-fc', dayKey: '2026-10-03', kind: 'flashcard', difficulty: 'hard', outcome: 'incorrect' }, 3_002_000);
+  assert.strictEqual(outcome.award.earnedXp, 0, 'Repetir no flashcard não rende XP');
+  assert.strictEqual(outcome.state.combo, 0, 'erro no flashcard zera o combo');
+  assert.strictEqual(outcome.state.totalXp, xpBeforeMistake, 'erro não tira XP');
+  state = outcome.state;
+  outcome = rules.applyEvent(state, { eventId: 'wrong-quiz', dayKey: '2026-10-03', kind: 'quiz', difficulty: 'hard', outcome: 'incorrect' }, 3_003_000);
+  assert.strictEqual(outcome.award.earnedXp, 0);
+  assert.strictEqual(outcome.award.outcome, 'incorrect');
+  assert.strictEqual(outcome.state.totalXp, xpBeforeMistake);
+  state = outcome.state;
 
-  state.totalXp = 1;
-  outcome = rules.applyEvent(state, {
-    eventId: 'wrong-floor', dayKey: '2026-10-03', kind: 'quiz', difficulty: 'hard', outcome: 'incorrect'
-  }, 3_005_000);
-  assert.strictEqual(outcome.award.earnedXp, -1, 'A penalidade deve ser limitada ao XP disponível');
-  assert.strictEqual(outcome.state.totalXp, 0, 'O XP total não pode ficar negativo');
+  // Menos de 3 s: sem XP e o combo fica onde estava.
+  outcome = rules.applyEvent(state, { eventId: 'ok-a', dayKey: '2026-10-03', kind: 'quiz', difficulty: 'easy', outcome: 'correct' }, 3_004_000);
+  state = outcome.state;
+  outcome = rules.applyEvent(state, { eventId: 'fast-1', dayKey: '2026-10-03', kind: 'quiz', difficulty: 'hard', outcome: 'correct', fast: true }, 3_005_000);
+  assert.strictEqual(outcome.award.earnedXp, 0, 'resposta rápida demais não rende XP');
+  assert.strictEqual(outcome.award.fast, true);
+  assert.strictEqual(outcome.state.combo, 1, 'resposta rápida não sobe o combo');
+  state = outcome.state;
+
+  // Erro vencido: dobro da questão, conta no combo, um por erro.
+  outcome = rules.applyEvent(state, { eventId: 'won-q1', dayKey: '2026-10-03', kind: 'mistake-won', sourceKind: 'quiz', difficulty: 'medium', outcome: 'correct' }, 3_006_000);
+  assert.strictEqual(outcome.award.base, 6, 'quiz médio vale 3, vencido vale 6');
+  assert.strictEqual(outcome.award.mistakeWon, true);
+  assert.strictEqual(outcome.state.combo, 2);
+  state = outcome.state;
+  assert.strictEqual(rules.applyEvent(state, { eventId: 'won-q1', dayKey: '2026-10-03', kind: 'mistake-won', sourceKind: 'quiz', difficulty: 'medium' }, 3_007_000).duplicate, true);
+  assert.strictEqual(rules.baseXp({ kind: 'mistake-won', sourceKind: 'flashcard', difficulty: 'easy' }), 16);
+
+  // Escrita: XP fixo, não mexe no combo nem na contagem do quiz.
+  const answeredBefore = state.quizQuestionsAnsweredToday;
+  outcome = rules.applyEvent(state, { eventId: 'write-1', dayKey: '2026-10-03', kind: 'writing' }, 3_008_000);
+  assert.strictEqual(outcome.award.earnedXp, rules.WRITING_XP);
+  assert.strictEqual(outcome.state.combo, 2);
+  assert.strictEqual(outcome.state.quizQuestionsAnsweredToday, answeredBefore);
+  assert.strictEqual(rules.countWords('No pênfigo o anticorpo ataca a desmogleína fixa'), 8);
+  assert.strictEqual(rules.countWords('a b c - -'), 3);
+
+  // Sequência de dias com meta batida: 1 protetor por semana (seg-dom).
+  const streakOf = (days, today) => rules.computeGoalStreak(days, today);
+  let streakInfo = streakOf(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'], '2026-12-06');
+  assert.deepStrictEqual([streakInfo.streak, streakInfo.todayDone], [5, false], 'hoje ainda sem meta não quebra a sequência');
+  assert.strictEqual(streakInfo.week.map(day => day.status[0]).join(''), 'mdddddt');
+  streakInfo = streakOf(['2026-12-01', '2026-12-02', '2026-12-04', '2026-12-05', '2026-12-06'], '2026-12-06');
+  assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays], [5, ['2026-12-03']], 'um dia perdido na semana é protegido');
+  streakInfo = streakOf(['2026-12-01', '2026-12-04', '2026-12-05'], '2026-12-06');
+  assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays, streakInfo.total], [2, [], 3], 'dois dias perdidos na mesma semana quebram; o total continua');
+  streakInfo = streakOf(['2026-11-27', '2026-11-28', '2026-11-30', '2026-12-01'], '2026-12-01');
+  assert.strictEqual(streakInfo.streak, 4, 'o protetor de uma semana não gasta o da outra');
+  assert.strictEqual(streakOf([], '2026-12-06').streak, 0);
+  state = rules.createInitialState();
+  outcome = rules.applyEvent(state, { eventId: '2026-12-06:goal-day', dayKey: '2026-12-06', kind: 'goal-day' }, 4_000_000);
+  assert.deepStrictEqual([outcome.award.earnedXp, outcome.state.goalDays, outcome.state.combo], [0, ['2026-12-06'], 0], 'meta batida só registra o dia');
+  assert.deepStrictEqual(rules.normalizeState({ goalDays: ['x', '2026-12-02', '2026-12-01', '2026-12-02'] }).goalDays, ['2026-12-01', '2026-12-02']);
 
   // Baralhos antigos são podados ao ler (o documento chegou a 41 e ~500 KB).
   const bloated = { dailyDecks: {} };

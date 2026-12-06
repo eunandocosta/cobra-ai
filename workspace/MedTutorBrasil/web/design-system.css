@@ -278,6 +278,140 @@ html:root[data-theme] .app-search-empty { padding: 20px 12px; color: var(--mt-in
   html:root[data-theme] .app-search-window { max-height: calc(100dvh - 24px); }
 }
 
+/* ===================== ESTUDAR ENXUTO (estudo das telas) =====================
+   Na questão fica à vista só "Perguntar"; Favoritar, Anotar, Tag e Excluir
+   ficam no ⋯, no computador e no celular. */
+html:root[data-theme] .quiz-card-topbar { flex-wrap: nowrap; align-items: flex-start; }
+html:root[data-theme] .quiz-card-topbar .quiz-card-metadata { flex: 1 1 auto; }
+html:root[data-theme] .quiz-card-actions { position: relative; display: flex; align-items: center; gap: 6px; width: auto; margin-left: auto; flex: 0 0 auto; flex-wrap: nowrap; }
+html:root[data-theme] .quiz-ask-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md); background: var(--mt-surface); color: var(--mt-brand); font: 600 var(--mt-text-sm)/1 var(--mt-font-display); cursor: pointer; }
+html:root[data-theme] .quiz-ask-btn:hover { border-color: var(--mt-brand); }
+html:root[data-theme] .quiz-ask-btn .material-symbol-font { font-size: 20px; }
+html:root[data-theme] .quiz-actions-toggle { display: inline-flex !important; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md); background: var(--mt-surface); color: var(--mt-ink); cursor: pointer; }
+html:root[data-theme] .quiz-card-actions.is-menu-open .quiz-actions-toggle { border-color: var(--mt-brand); color: var(--mt-brand); }
+html:root[data-theme] .quiz-card-actions-menu { display: none !important; position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 220px; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); box-shadow: var(--mt-shadow-float); }
+html:root[data-theme] .quiz-card-actions.is-menu-open .quiz-card-actions-menu { display: flex !important; }
+html:root[data-theme] .quiz-card-actions .quiz-card-actions-menu .btn-outline-action { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; justify-content: flex-start; padding: 8px 12px !important; font-size: 13.5px !important; border-color: transparent !important; background: transparent !important; text-align: left; }
+html:root[data-theme] .quiz-card-actions .quiz-card-actions-menu .btn-outline-action:hover { background: var(--mt-brand-soft) !important; }
+html:root[data-theme] .quiz-card-actions .quiz-card-actions-menu .btn-outline-action.danger { margin-top: 4px; border-top: 1px solid var(--mt-line) !important; border-radius: 0 0 8px 8px; color: var(--mt-bad) !important; }
+html:root[data-theme] .quiz-card-actions-menu .material-symbol-font { font-size: 20px; }
+html:root[data-theme] .study-group-bar[hidden] { display: none !important; }
+html:root[data-theme] .study-mode-switch .mt-seg__item { white-space: nowrap; }
+@media (max-width: 640px) {
+  html:root[data-theme] .study-mode-switch .mt-seg__item { padding: 0 10px; font-size: 13px; }
+  html:root[data-theme] .quiz-ask-label { display: none; }
+  html:root[data-theme] .quiz-ask-btn { width: 40px; padding: 0; justify-content: center; }
+}
+
+/* ===================== HOJE COM UM BOTÃO (estudo das telas) ===================== */
+html:root[data-theme] .home-next-card { display: grid; gap: 6px; margin: 0; }
+html:root[data-theme] .home-next-date { color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1.3 var(--mt-font-text); }
+html:root[data-theme] .home-next-date::first-letter { text-transform: uppercase; }
+html:root[data-theme] .home-next-title { margin: 0; color: var(--mt-ink); font: 700 clamp(22px, 3vw, 30px)/1.15 var(--mt-font-display); letter-spacing: -.02em; }
+html:root[data-theme] .home-next-sub { margin: 0; color: var(--mt-ink-2); font: 500 var(--mt-text-sm)/1.4 var(--mt-font-text); }
+html:root[data-theme] .home-next-sub:empty { display: none; }
+html:root[data-theme] .home-next-btn { margin-top: 10px; max-width: 420px; }
+html:root[data-theme] .home-goal-card { gap: 12px; margin-top: 14px; padding: 14px 16px; border-color: var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); }
+html:root[data-theme] .home-goal-kicker { color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1.2 var(--mt-font-text); letter-spacing: 0; text-transform: none; }
+html:root[data-theme] .home-goal-edit { display: inline-grid; place-items: center; width: 36px; height: 36px; min-height: 0; padding: 0; color: var(--mt-ink-2); }
+html:root[data-theme] .home-goal-edit:hover { background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .home-goal-hint { margin: 0; color: var(--mt-ink-2); font-size: 12.5px; }
+html:root[data-theme] .home-mini-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 12px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); overflow: hidden; }
+html:root[data-theme] .home-mini-metric { display: grid; gap: 2px; padding: 10px 12px; border: 0; background: transparent; color: var(--mt-ink-2); font: 500 12px/1.2 var(--mt-font-text); text-align: left; }
+html:root[data-theme] .home-mini-metric + .home-mini-metric { border-left: 1px solid var(--mt-line); }
+html:root[data-theme] button.home-mini-metric { cursor: pointer; }
+html:root[data-theme] button.home-mini-metric:hover { background: var(--mt-brand-soft); }
+html:root[data-theme] .home-mini-metric strong { color: var(--mt-ink); font: 700 16px/1.15 var(--mt-font-display); }
+html:root[data-theme] .home-resume-card { margin-top: 12px; padding: 10px 14px 6px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); }
+html:root[data-theme] .home-resume-card[hidden] { display: none; }
+html:root[data-theme] .home-resume-label { color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1.2 var(--mt-font-text); }
+html:root[data-theme] .home-resume-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 0; border: 0; background: transparent; color: var(--mt-ink); text-align: left; cursor: pointer; }
+html:root[data-theme] .home-resume-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--mt-radius-md); background: var(--mt-brand-soft); color: var(--mt-brand); font-size: 20px; }
+html:root[data-theme] .home-resume-text { display: grid; flex: 1; min-width: 0; }
+html:root[data-theme] .home-resume-text strong { font: 600 14px/1.25 var(--mt-font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root[data-theme] .home-resume-text small { color: var(--mt-ink-2); font-size: 12px; }
+html:root[data-theme] .home-onboarding-panel[hidden] { display: none !important; }
+@media (max-width: 640px) {
+  html:root[data-theme] .home-mini-metric { padding: 8px; font-size: 11px; }
+  html:root[data-theme] .home-mini-metric strong { font-size: 14px; }
+  html:root[data-theme] .home-next-btn { max-width: none; }
+}
+
+/* ===================== MATÉRIAS ENXUTA (estudo das telas) ===================== */
+html:root[data-theme] .curriculum-lean-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+html:root[data-theme] .curriculum-lean-title { margin: 0 0 4px; font: 700 var(--mt-title-sm)/1.2 var(--mt-font-display); color: var(--mt-ink); }
+html:root[data-theme] .curriculum-lean-sub { margin: 0; color: var(--mt-ink-2); font-size: var(--mt-text-sm); }
+html:root[data-theme] .curriculum-lean-hero .curriculum-hero-actions { display: flex; gap: 8px; align-items: center; }
+html:root[data-theme] .curriculum-tools-btn { display: inline-grid; place-items: center; flex: none; width: var(--mt-control-h); height: var(--mt-control-h); padding: 0; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md); background: var(--mt-surface); color: var(--mt-ink); cursor: pointer; }
+html:root[data-theme] .curriculum-tools-btn[aria-expanded="true"], html:root[data-theme] .curriculum-tools-btn:hover { border-color: var(--mt-brand); color: var(--mt-brand); }
+html:root[data-theme] #materialTagBar[hidden], html:root[data-theme] #curriculumHeaderBar[hidden] { display: none !important; }
+html:root[data-theme] .curriculum-lean-layout { display: grid; gap: 10px; }
+html:root[data-theme] .curriculum-period-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+html:root[data-theme] .curriculum-period-tabs::-webkit-scrollbar { display: none; }
+html:root[data-theme] .curriculum-period-tab { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-pill); background: var(--mt-surface); color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1 var(--mt-font-display); cursor: pointer; }
+html:root[data-theme] .curriculum-period-tab span { min-width: 20px; padding: 2px 6px; border-radius: var(--mt-radius-pill); background: var(--mt-surface-2); font-size: 11px; text-align: center; }
+html:root[data-theme] .curriculum-period-tab.is-on { border-color: var(--mt-brand); background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .curriculum-period-tab.is-on span { background: var(--mt-surface); color: inherit; }
+html:root[data-theme] .curriculum-lean-layout .curriculum-detail-main { padding: 4px 14px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); }
+html:root[data-theme] .curriculum-detail-meta { padding: 10px 0 4px; color: var(--mt-ink-2); font: 600 12px/1.2 var(--mt-font-text); }
+html:root[data-theme] .curriculum-lean-layout .curriculum-detail-subjects-list { display: block; }
+html:root[data-theme] .curriculum-lean-layout .subject-row.curriculum-subject { display: flex; flex-direction: row !important; flex-wrap: nowrap; align-items: center !important; justify-content: flex-start; gap: 10px; margin: 0; padding: 10px 0 !important; border: 0 !important; border-radius: 0; background: transparent !important; text-align: left; cursor: pointer; }
+html:root[data-theme] .curriculum-lean-layout .curriculum-subject + .curriculum-subject { border-top: 1px solid var(--mt-line) !important; }
+html:root[data-theme] .curriculum-subject-tile { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: var(--mt-radius-md); background: var(--mt-surface-2); color: var(--mt-ink-3); font-size: 19px; }
+html:root[data-theme] .curriculum-subject.has-materials .curriculum-subject-tile { background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .curriculum-subject-text { display: grid; flex: 1; min-width: 0; gap: 2px; }
+html:root[data-theme] .curriculum-subject-text strong { color: var(--mt-ink); font: 600 14px/1.25 var(--mt-font-display); overflow-wrap: anywhere; }
+html:root[data-theme] .curriculum-subject-text small { color: var(--mt-ink-2); font-size: 12px; }
+html:root[data-theme] .curriculum-subject-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+html:root[data-theme] .curriculum-subject-go { min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--mt-radius-sm); background: var(--mt-brand-soft); color: var(--mt-brand); font: 700 12.5px/1 var(--mt-font-display); cursor: pointer; }
+html:root[data-theme] .curriculum-subject-go:hover { background: var(--mt-brand); color: var(--mt-on-brand); }
+html:root[data-theme] .curriculum-subject-go.is-quiet { border: 1px solid var(--mt-line); background: var(--mt-surface); color: var(--mt-ink-2); }
+html:root[data-theme] .curriculum-subject-more { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--mt-radius-sm); background: transparent; color: var(--mt-ink-2); cursor: pointer; }
+html:root[data-theme] .curriculum-subject-more:hover, html:root[data-theme] .curriculum-subject-more[aria-expanded="true"] { background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .mt-pop-menu { position: fixed; z-index: 4000; display: flex; flex-direction: column; gap: 2px; min-width: 230px; max-width: min(320px, calc(100vw - 24px)); padding: 6px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); box-shadow: var(--mt-shadow-float); }
+html:root[data-theme] .mt-pop-menu__item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 8px 12px; border: 0; border-radius: var(--mt-radius-sm); background: transparent; color: var(--mt-ink); font: 500 13.5px/1.2 var(--mt-font-text); text-align: left; cursor: pointer; }
+html:root[data-theme] .mt-pop-menu__item .material-symbol-font { font-size: 20px; color: var(--mt-ink-2); }
+html:root[data-theme] .mt-pop-menu__item:hover, html:root[data-theme] .mt-pop-menu__item:focus-visible { background: var(--mt-brand-soft); outline: none; }
+html:root[data-theme] .mt-pop-menu__item.is-danger, html:root[data-theme] .mt-pop-menu__item.is-danger .material-symbol-font { color: var(--mt-bad); }
+html:root[data-theme] .mt-pop-menu__item.is-danger:hover { background: var(--mt-bad-soft); }
+html:root[data-theme] .mt-pop-menu__sep { height: 1px; margin: 4px 6px; background: var(--mt-line); }
+@media (max-width: 640px) {
+  html:root[data-theme] .curriculum-lean-hero .curriculum-hero-actions { width: 100%; }
+  html:root[data-theme] .curriculum-lean-hero .curriculum-hero-actions .mt-btn { flex: 1 1 auto; }
+}
+
+/* ===================== REVISÕES ENXUTA (estudo das telas) ===================== */
+html:root[data-theme] .sce-today-card { display: grid; gap: 6px; margin-bottom: 16px; padding: 16px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); }
+html:root[data-theme] .sce-today-label { color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1.2 var(--mt-font-text); }
+html:root[data-theme] .sce-today-title { margin: 0; color: var(--mt-ink); font: 700 clamp(22px, 3vw, 28px)/1.15 var(--mt-font-display); letter-spacing: -.02em; }
+html:root[data-theme] .sce-today-sub { margin: 0; color: var(--mt-ink-2); font-size: var(--mt-text-sm); }
+html:root[data-theme] .sce-today-sub:empty { display: none; }
+html:root[data-theme] .sce-today-btn { margin-top: 8px; justify-self: start; min-width: 220px; }
+html:root[data-theme] .sce-today-btn[hidden] { display: none; }
+html:root[data-theme] .sce-review-section.sce-days-section { margin: 0 0 16px; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; }
+html:root[data-theme] .sce-days-title { margin: 0 0 8px; color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1.2 var(--mt-font-text); }
+html:root[data-theme] .sce-review-bucket-grid.sce-days-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+html:root[data-theme] .sce-day { display: grid; justify-items: center; gap: 2px; padding: 8px 2px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md); background: var(--mt-surface); color: var(--mt-ink-2); cursor: pointer; font: 500 12px/1.2 var(--mt-font-text); }
+html:root[data-theme] .sce-day-count { color: var(--mt-ink); font: 700 18px/1.1 var(--mt-font-display); }
+html:root[data-theme] .sce-day.is-empty .sce-day-count { color: var(--mt-ink-3); }
+html:root[data-theme] .sce-day.is-today { border-color: var(--mt-brand); background: var(--mt-brand-soft); }
+html:root[data-theme] .sce-day.is-today .sce-day-count { color: var(--mt-brand); }
+html:root[data-theme] .sce-day:hover { border-color: var(--mt-brand); }
+html:root[data-theme] #timelineSchedule[hidden] { display: none !important; }
+html:root[data-theme] .exam-planner-heading { flex-direction: row !important; flex-wrap: wrap; align-items: center !important; text-align: left; gap: 4px 8px; }
+html:root[data-theme] .exam-planner-heading h3 { margin: 0; font: 700 16px/1.2 var(--mt-font-display); }
+html:root[data-theme] .exam-planner-heading > div { flex: 1; min-width: 0; }
+html:root[data-theme] .sce-help-btn { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--mt-radius-pill); background: transparent; color: var(--mt-ink-2); cursor: pointer; }
+html:root[data-theme] .sce-help-btn:hover { background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .exam-plan-sync-status { flex-basis: 100%; color: var(--mt-ink-3); font-size: 12px; }
+@media (max-width: 640px) {
+  html:root[data-theme] .sce-today-btn { justify-self: stretch; }
+}
+
+/* ===================== TURMA ENXUTA (estudo das telas) ===================== */
+html:root[data-theme] .challenge-form-label { color: var(--mt-ink); font: 600 var(--mt-text-sm)/1.3 var(--mt-font-display); letter-spacing: 0; text-transform: none; }
+html:root[data-theme] .challenges-subnav-btn .material-symbol-font.icon { font-size: 19px; }
+
 /* ===================== COMPONENTES ===================== */
 
 .mt-eyebrow {
@@ -776,7 +910,12 @@ body.startup-data-syncing .startup-sync-pill .loader-spinner {
 
 /* ===== Voltar e Próximo sempre à vista ===== */
 /* Quiz: a navegação de cima fica presa no topo enquanto se lê a questão e o feedback; a de baixo sai. */
-#quizDeck .quiz-carousel-nav-top{position:sticky;top:0;z-index:14;margin:0;padding:8px 0;background:var(--mt-bg);box-shadow:0 -28px 0 0 var(--mt-bg)}
+#quizDeck .quiz-carousel-nav-top{position:sticky;top:0;z-index:14;margin:0;padding:8px 0;background:var(--mt-bg)}
+/* O fundo extra acima (que esconde o texto rolando por trás) só vale com a barra presa no topo;
+   sem isso ele cobria a barra "Modo de Estudo" logo acima. */
+#quizDeck .quiz-carousel-nav-top.is-stuck{box-shadow:0 -28px 0 0 var(--mt-bg)}
+/* Menu lateral acima do conteúdo, para os nomes dos ícones (menu recolhido) não ficarem por baixo da navegação presa. */
+.app-root .sidebar{z-index:30}
 #quizDeck .quiz-carousel-nav-bottom{display:none}
 .quiz-carousel-nav .btn-outline-action{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 /* Flashcard: Voltar e Próximo nas pontas da barra fixa; ferramentas do card numa linha discreta abaixo. */
@@ -963,6 +1102,11 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(
 .ai-search-format span{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;font-size:12px;color:var(--mt-ink-2)}
 .ai-search-format input:checked+span{background:var(--mt-brand-soft);color:var(--mt-brand);font-weight:700}
 .ai-search-format input:focus-visible+span{outline:2px solid var(--mt-focus);outline-offset:-2px}
+.ai-search-study-only{display:none!important}
+.is-study-origin .ai-search-study-only{display:inline-flex!important}
+.is-study-origin .ai-search-report-only,.is-study-origin .ai-search-status{display:none!important}
+.ai-search-count{align-items:center;gap:6px;font-size:12px;color:var(--mt-ink-2)}
+.ai-search-count select{min-height:36px;padding:0 8px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-bg);color:var(--mt-ink)}
 
 /* ===== Tags das aulas =====
    Nome curto + cor escolhida pelo aluno. A cor vem em --tag. */
@@ -1002,7 +1146,50 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(
 .study-group-bar .study-group-search{margin-left:auto;padding:6px 12px;font-size:12px}
 .study-group-bar.is-active{padding:8px 10px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-brand-soft)}
 .study-group-active{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:var(--mt-ink)}
-.study-group-bar .study-group-exit{margin-left:auto;padding:6px 12px;font-size:12px}
+.study-group-bar .study-group-exit{margin-left:auto;padding:6px 12px;font-size:12px;flex:0 0 auto}
+.study-group-filter{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;flex:1 1 320px;min-width:0}
+.study-group-chip-strip{display:flex;gap:6px;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,black 88%,transparent);mask-image:linear-gradient(90deg,black 88%,transparent)}
+.study-group-chip-strip::-webkit-scrollbar{display:none}
+.study-group-chip-strip .study-group-filter-chip{flex:0 0 auto;max-width:220px}
+.study-group-filter > .study-group-filter-chip{flex:0 0 auto}
+.study-group-menu-wrap{position:relative;flex:0 0 auto}
+.study-group-menu-toggle{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--mt-line);border-radius:999px;background:var(--mt-surface);color:var(--mt-ink);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.study-group-menu-toggle.is-open{border-color:var(--mt-brand)}
+.study-group-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:40;width:min(520px,88vw);max-height:min(60vh,420px);overflow:auto;padding:6px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface);box-shadow:var(--mt-shadow-float)}
+.study-group-menu-item{display:flex;align-items:center;gap:10px;padding:8px;border-radius:6px;font-size:13px;color:var(--mt-ink);cursor:pointer}
+.study-group-menu-item:hover{background:var(--mt-surface-2)}
+.study-group-menu-item span{flex:1;min-width:0}
+.study-group-menu-item > small{margin-left:auto;color:var(--mt-ink-2)}
+.study-group-menu-item.is-all{border-bottom:1px solid var(--mt-line);border-radius:0;margin-bottom:4px}
+.study-group-filter-chip{padding:5px 10px;border:1px solid var(--mt-line);border-radius:999px;background:var(--mt-surface);color:var(--mt-ink);font-size:12px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.study-group-filter-chip small{opacity:.7}
+.study-group-filter-chip.is-loading{display:inline-flex;align-items:center;gap:6px;background:var(--mt-brand);border-color:var(--mt-brand);color:var(--mt-on-brand)}
+.study-group-bar .study-group-recent{padding:6px 12px;font-size:12px}
+.study-group-bar .study-group-recent.is-on{background:var(--mt-brand-soft);border-color:var(--mt-brand)}
+.study-recent-panel{display:flex;flex-direction:column;gap:6px;flex-basis:100%;padding-top:6px;border-top:1px solid var(--mt-line)}
+.study-recent-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface)}
+.study-recent-info{display:flex;flex-direction:column;gap:2px;flex:1 1 220px;min-width:0;font-size:13px;color:var(--mt-ink)}
+.study-recent-info span{color:var(--mt-ink-2);font-size:12px}
+.study-recent-info small{color:var(--mt-ink-3);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.study-recent-actions{display:flex;gap:6px}
+.ai-search-tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mt-ink-2)}
+.ai-search-tag input{width:110px;padding:6px 8px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface-2);color:var(--mt-ink);font-size:13px}
+.ai-search-tag-clear{width:26px;height:26px;border:1px solid var(--mt-line);border-radius:50%;background:transparent;color:var(--mt-ink-2);cursor:pointer;line-height:1}
+.study-recent-actions .btn-outline-action{padding:6px 10px;font-size:12px}
+.study-group-bar .mt-tag-chip.is-loading{background:var(--tag);border-color:var(--tag);color:var(--mt-on-deep)}
+.study-group-spinner{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:mt-group-spin .7s linear infinite}
+.study-group-loading{display:flex;flex-direction:column;gap:6px;flex-basis:100%}
+.study-group-progress{height:4px;border-radius:999px;background:var(--mt-surface-2);overflow:hidden}
+.study-group-progress b{display:block;width:40%;height:100%;border-radius:999px;background:var(--mt-brand);animation:mt-group-progress 1.1s ease-in-out infinite}
+.study-group-skeleton{display:flex;flex-direction:column;gap:8px;margin-top:6px;padding:12px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface)}
+.study-group-skeleton i{display:block;height:12px;border-radius:6px;background:var(--mt-surface-2);animation:mt-group-pulse 1.2s ease-in-out infinite}
+.study-group-skeleton i.is-option{height:36px;width:100%}
+body.is-study-group-loading #quizDeck,body.is-study-group-loading #flashcardBox{visibility:hidden}
+@keyframes mt-group-spin{to{transform:rotate(360deg)}}
+@keyframes mt-group-progress{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+@keyframes mt-group-pulse{50%{opacity:.45}}
+@media (prefers-reduced-motion: reduce){.study-group-spinner,.study-group-progress b,.study-group-skeleton i{animation:none}}
+.study-group-filter-chip.is-on{background:var(--mt-brand);border-color:var(--mt-brand);color:var(--mt-on-deep)}
 .has-study-group .study-nav-hierarchy,.has-study-group .study-filters-summary{opacity:.55}
 
 /* ===== Chat tutor =====
@@ -1069,3 +1256,47 @@ html:root .mt-tutor-src[aria-expanded="true"]{border-color:var(--mt-brand);color
   .mt-tutor-grab{display:none}
   body.mt-tutor-open .main-viewport{padding-right:420px}
 }
+
+/* Espaço livre embaixo do cartão da questão e do flashcard (respiro ao rolar até o fim). */
+#tab-quizzes #quizDeck,#tab-flashcards #flashcardDeck{padding-bottom:clamp(40px,8vh,80px)}
+html.fc-focus #tab-flashcards.active #flashcardDeck{padding-bottom:0}
+
+/* ===================== CORREÇÃO DO QUIZ A+C =====================
+   Porquê curto dentro da alternativa, ideia em 1 frase acima, e o texto
+   completo na caixa lateral "Explicação completa". */
+#quizDeck .quiz-options-list.has-inline-why .quiz-opt{flex-wrap:wrap}
+.quiz-opt-why{flex-basis:100%;display:flex;gap:7px;align-items:flex-start;margin:2px 0 0 34px;font-size:13px;line-height:1.45;color:var(--mt-ink)}
+.quiz-opt-why .material-symbol-font{font-size:18px;flex:none;margin-top:1px}
+.quiz-opt-why.is-ok .material-symbol-font{color:var(--mt-ok)}
+.quiz-opt-why.is-bad .material-symbol-font{color:var(--mt-bad)}
+.quiz-inline-idea{display:flex;gap:8px;align-items:flex-start;margin:0 0 10px;padding:10px 12px;border-radius:var(--mt-radius-md);background:var(--mt-brand-soft);color:var(--mt-ink);font-size:14px;line-height:1.5}
+.quiz-inline-idea .material-symbol-font{color:var(--mt-brand);font-size:20px;flex:none}
+.quiz-inline-idea strong{color:var(--mt-brand);font-family:var(--mt-font-display)}
+.quiz-feedback-lean{padding:0 !important;border:0 !important;background:transparent !important}
+html:root .mt-dock-mini .mt-dock-explain{background:var(--mt-brand-soft) !important;border-color:transparent !important;color:var(--mt-brand) !important}
+html:root .mt-dock-mini .mt-dock-explain[aria-expanded="true"]{background:var(--mt-brand) !important;color:var(--mt-on-brand) !important}
+.mt-dock-explain-short{display:none}
+.quiz-explain-panel{position:fixed;top:var(--quiz-explain-top,0px);right:0;bottom:0;z-index:950;width:min(460px,40vw);display:flex;flex-direction:column;background:var(--mt-surface);border-left:1px solid var(--mt-line);box-shadow:var(--mt-shadow-float);padding-bottom:env(safe-area-inset-bottom,0px)}
+.quiz-explain-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 10px}
+.quiz-explain-head h3{margin:0;font:700 17px/1.2 var(--mt-font-display);color:var(--mt-ink)}
+.quiz-explain-close{display:grid;place-items:center;width:38px;height:38px;padding:0;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface);color:var(--mt-ink-2);cursor:pointer}
+.quiz-explain-body{flex:1;overflow-y:auto;padding:0 16px 32px;display:flex;flex-direction:column;gap:10px}
+.quiz-explain-verdict{display:flex;align-items:center;gap:6px;font:700 14px/1.2 var(--mt-font-display)}
+.quiz-explain-verdict.is-ok{color:var(--mt-ok)}.quiz-explain-verdict.is-bad{color:var(--mt-bad)}
+.quiz-explain-verdict span:last-child{margin-left:6px;color:var(--mt-ink-2);font-weight:600;font-size:13px}
+.quiz-explain-actions{display:flex;flex-wrap:wrap;gap:8px}
+.quiz-explain-actions .btn-outline-action{display:inline-flex;align-items:center;gap:6px;min-height:40px;font-size:13px}
+.quiz-explain-evidence{margin:0;padding:10px 12px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface-2)}
+.quiz-explain-evidence-title{font:600 12.5px/1.2 var(--mt-font-display);color:var(--mt-ink-2);margin-bottom:6px}
+.quiz-explain-evidence-links{display:flex;flex-wrap:wrap;gap:6px}
+.quiz-explain-scrim{display:none}
+.quiz-explain-panel[hidden]{display:none !important}
+body.has-quiz-explain .quiz-explain-scrim{display:block;position:fixed;inset:0;z-index:945;background:color-mix(in srgb,var(--mt-deep) 28%,transparent);animation:fadeIn .2s ease}
+.ai-feedback-banner:has(> .quiz-feedback-lean){padding:0;border:0;background:transparent;box-shadow:none}
+@media (max-width:999px){
+  .quiz-explain-panel{top:0;width:min(420px,88vw);z-index:960;box-shadow:var(--mt-shadow-float);padding-top:env(safe-area-inset-top,0px)}
+  body.has-quiz-explain .quiz-explain-scrim{display:block;position:fixed;inset:0;z-index:955;background:color-mix(in srgb,var(--mt-deep) 40%,transparent)}
+  .mt-dock-explain-long{display:none}.mt-dock-explain-short{display:inline}
+  .quiz-opt-why{margin-left:0}
+}
+.quiz-opt .quiz-opt-why{font-weight:400;color:var(--mt-ink)}.quiz-opt .quiz-opt-why strong{font-weight:700}

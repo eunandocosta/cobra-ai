@@ -7,13 +7,13 @@ const index = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), '
 function extract(name) {
   const m = app.match(new RegExp(`function\\s+${name}\\s*\\(`));
   let depth = 0;
-  for (let i = app.indexOf('{', m.index); i < app.length; i++) {
+  for (let i = app.indexOf(') {', m.index) + 2; i < app.length; i++) {
     if (app[i] === '{') depth++;
     else if (app[i] === '}' && --depth === 0) return app.slice(m.index, i + 1);
   }
 }
 const normalizeStudyComparisonText = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-const build = new Function('normalizeStudyComparisonText', `${extract('buildStudyMaterialMatcher')}; return buildStudyMaterialMatcher;`)(normalizeStudyComparisonText);
+const build = new Function('normalizeStudyComparisonText', `var studyGroupBucketMemo = new WeakMap();\n${extract('studyGroupBucketOf')}\n${extract('buildStudyMaterialMatcher')}; return buildStudyMaterialMatcher;`)(normalizeStudyComparisonText);
 
 const matches = build([
   { id: 'm009-a', name: 'Aula 03 · Imunoglobulinas', subject: 'M009' },
@@ -36,6 +36,46 @@ assert(filtered.indexOf('if (studyMaterialGroup) return list.filter(studyMateria
 assert(extract('renderSharedStudyItems').includes('!studyMaterialGroup && !curatedCount'), 'grupo não mostra o aviso de disciplina sem questões');
 assert(extract('renderSharedStudyItems').includes('renderStudyGroupBars()'), 'faixa de grupo no quiz e no flashcard');
 assert(index.includes('onclick="studyAiMaterialSelection()"'), 'Buscar com IA tem Estudar marcadas');
-assert(extract('renderStudyGroupBars').includes('onclick="openStudyAiSearch()"'), 'Buscar com IA na tela de estudo');
+assert((index.match(/onclick="openStudyAiSearch\(\)"><span class="material-symbol-font study-menu-icon" aria-hidden="true">auto_awesome<\/span><span class="study-menu-label">Buscar com IA por temas/g) || []).length === 2, 'Buscar com IA fica em Opções do quiz e do flashcard');
 assert(extract('materialTagsChanged').includes("studyMaterialGroup?.kind === 'tag'"), 'grupo de tag acompanha mudanças nas tags');
 console.log('study_material_group.test.js OK');
+
+// Buscar com IA aberto do estudo gera quiz e flashcards só dos temas achados.
+const S = require('../web/topic-report-search.js');
+const lesson = '## Impetigo\nImpetigo bolhoso por S. aureus.\n\n' + 'Parágrafo neutro sobre outro assunto, com bastante texto de enchimento para separar os trechos.\n\n'.repeat(40) + '## Erisipela\nErisipela causada por estreptococo.\n\n' + 'Mais texto neutro de outra parte da aula, longe dos temas.\n\n'.repeat(40) + '## Escabiose\nSarna.';
+const both = S.extractTopicPassages(lesson, ['Impetigo', 'Erisipela', 'Escabiose'], { topicIndexes: [0, 1], neighbors: 0 });
+assert(/Impetigo bolhoso/.test(both.text) && /Erisipela causada/.test(both.text), 'traz os trechos dos temas pedidos');
+assert(!/Sarna/.test(both.text), 'não traz tema que a aula não deve cobrir neste pedido');
+assert(both.passages < both.total, 'manda só parte da aula');
+assert(/\[…\]/.test(both.text), 'marca o corte entre trechos distantes');
+assert.strictEqual(S.extractTopicPassages(lesson, ['Hanseníase']).text, '', 'tema ausente não traz nada');
+const gen = extract('generateAiMaterialStudy');
+assert(gen.includes('extractTopicPassages') && gen.includes('customInstructions') && gen.includes("kind: 'questoes'"), 'gera com trechos e foco e abre só as questões novas');
+assert(extract('openStudyAiSearch').includes("origin: 'study'"), 'busca do estudo abre no modo gerar');
+assert(index.includes('onclick="generateAiMaterialStudy()"') && index.includes('id="aiMaterialStudyCount"'));
+console.log('study_material_group (gerar pela busca) OK');
+
+// Várias aulas: a janela de progresso não fecha entre uma aula e outra.
+const progressSrc = extract('setStudyGenerationProgress');
+const calls = [];
+const doc = { getElementById: () => null, createElement: () => ({ style: {}, set innerHTML(v) {} }), body: { appendChild() {} } };
+const run = new Function('document', 'window', 'showToast', 'calls', `var studyProcessingTimer = null, studyProcessingStartedAt = 0; var studyGenerationBatch = null;
+  ${progressSrc.replace("let overlay = document.getElementById('studyGenerationOverlay');", "calls.push(state); let overlay = document.getElementById('studyGenerationOverlay');")}
+  studyGenerationBatch = { current: 2, total: 15, name: 'Aula HIV', next: 'Aula 3', stopRequested: false };
+  setStudyGenerationProgress({ done: true });
+  setStudyGenerationProgress({ title: 'Gerando questão 1 de 5', current: 1, total: 5 });
+  studyGenerationBatch = null;
+  setStudyGenerationProgress({ batchDone: true });`);
+run(doc, { setInterval() {}, clearInterval() {} }, () => {}, calls);
+assert.strictEqual(calls[0].done, undefined, 'fim de uma aula não fecha a janela');
+assert(/Aula 2 de 15 concluída/.test(calls[0].title) && /Aula 3/.test(calls[0].detail));
+assert(/^Aula 2 de 15 · Gerando questão 1 de 5/.test(calls[1].title) && calls[1].actions.length === 1, 'mostra a aula e o botão de parar');
+assert.strictEqual(calls[2].done, true, 'fim do lote fecha a janela');
+assert(extract('generateAiMaterialStudy').includes('studyGenerationBatch = { current: 0, total: picked.length'), 'lote marca as aulas');
+console.log('study_material_group (progresso em lote) OK');
+
+// Tags carregam depois do login (antes, carregar sem conta travava a faixa vazia).
+const storeSrc = app.slice(app.indexOf('const MaterialTagStore = {'), app.indexOf('window.MaterialTagStore = MaterialTagStore;'));
+assert(/if \(!uid\) return Promise\.resolve\(this\.state\);/.test(storeSrc), 'sem conta não marca como carregado');
+assert(extract('renderStudyGroupBars').includes('MaterialTagStore.uid !== accountUid'), 'recarrega quando a conta muda');
+console.log('study_material_group (tags após login) OK');
