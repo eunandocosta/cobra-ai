@@ -17990,8 +17990,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const counts = window.MaterialTags.countByTag(MaterialTagStore.state, materials.map(item => item.id));
       if (selectedMaterialTagId && !tags.some(tag => tag.id === selectedMaterialTagId)) selectedMaterialTagId = '';
       bar.innerHTML = tags.length
-        ? `<span class="mt-tag-bar-label">🏷 Tags</span>${tags.map(tag => `<button type="button" class="mt-tag-chip${tag.id === selectedMaterialTagId ? ' is-on' : ''}" style="--tag:${tag.hex}" onclick="selectMaterialTag('${tag.id}')" aria-pressed="${tag.id === selectedMaterialTagId}"><i></i>${escapeHtml(tag.name)} · ${counts[tag.id] || 0}</button>`).join('')}`
-        : '<span class="mt-tag-bar-label">🏷 Tags: marque aulas pelo ✨ Buscar com IA ou pelo botão 🏷 de cada aula, e filtre aqui.</span>';
+        ? `<span class="mt-tag-bar-label">Tags</span>${tags.map(tag => `<button type="button" class="mt-tag-chip${tag.id === selectedMaterialTagId ? ' is-on' : ''}" style="--tag:${tag.hex}" onclick="selectMaterialTag('${tag.id}')" aria-pressed="${tag.id === selectedMaterialTagId}"><i></i>${escapeHtml(tag.name)} · ${counts[tag.id] || 0}</button>`).join('')}`
+        : '';
+      bar.hidden = !tags.length;
       if (!panel) return;
       const tag = tags.find(item => item.id === selectedMaterialTagId);
       if (!tag) { panel.innerHTML = ''; return; }
@@ -32618,7 +32619,6 @@ ${rawText}`;
       }
 
       if (empty) empty.style.display = 'none';
-      if (headerBar) headerBar.style.display = 'flex';
       if (grid) {
         grid.style.display = 'block';
         grid.innerHTML = '';
@@ -32661,57 +32661,17 @@ ${rawText}`;
 
         const selectedCat = filtered.find(p => p.id === selectedCurriculumPeriodId) || filtered[0];
 
-        // 1. LATERAL MASTER (LISTA COMPACTA DE SEMESTRES E PERÍODOS)
-        let sidebarItemsHtml = filtered.map((cat) => {
-          const periodId = cat.id;
-          const isSelected = periodId === selectedCurriculumPeriodId;
+        // 1. ABAS DE PERÍODO (substituem a lista lateral e os filtros de ciclo)
+        const periodTabsHtml = filtered.map(cat => {
+          const periodId = String(cat.id);
+          const isSelected = periodId === String(selectedCurriculumPeriodId);
           const subjCount = (cat.subjects || []).length;
-          
-          let activeCountInPeriod = 0;
-          (cat.subjects || []).forEach(s => {
-            const sName = typeof s === 'string' ? s : s.name;
-            if (getDisciplineMaterialsCount(sName) > 0) activeCountInPeriod++;
-          });
-
-          let cycleColor = 'var(--neon)';
-          if (cat.cycle === 'clinico') cycleColor = 'var(--neon-green, #00ff66)';
-          else if (cat.cycle === 'internato') cycleColor = 'var(--warning, #ffaa00)';
-
-          const escapedPeriodId = periodId.replace(/'/g, "\\'");
-
-          return `
-            <div class="curriculum-sidebar-item ${isSelected ? 'active' : ''}" onclick="selectCurriculumPeriod('${escapedPeriodId}')" title="Ver disciplinas do ${cat.period}">
-              <div style="display: flex; flex-direction: column; gap: 2px;">
-                <span style="font-weight: 700; font-size: 13px; color: ${isSelected ? 'var(--neon)' : 'var(--text-primary)'};">
-                  ${activeCountInPeriod > 0 ? '🟢 ' : ''}${cat.period}
-                </span>
-                <span style="font-size: 10px; color: ${cycleColor}; font-weight: 600;">
-                  ${cat.cycleName || 'Obrigatória'}
-                </span>
-              </div>
-              <div style="display: flex; align-items: center; gap: 6px;">
-                <span style="font-size: 10.5px; background: rgba(255, 255, 255, 0.06); padding: 2px 7px; border-radius: 10px; color: var(--text-muted); font-weight: 600;">
-                  ${subjCount}
-                </span>
-              </div>
-            </div>
-          `;
+          return `<button type="button" class="curriculum-period-tab${isSelected ? ' is-on' : ''}" role="tab" aria-selected="${isSelected}" onclick="selectCurriculumPeriod('${periodId.replace(/'/g, "\\'")}')">${escapeHtml(cat.period || 'Período')}<span>${subjCount}</span></button>`;
         }).join('');
 
-        const sidebarHtml = `
-          <div class="curriculum-master-sidebar">
-            <div class="curriculum-sidebar-title">Semestres & Períodos</div>
-            ${sidebarItemsHtml}
-          </div>
-        `;
-
-        // 2. PAINEL PRINCIPAL DETAIL (MATÉRIAS E DADOS DO SEMESTRE SELECIONADO)
+        // 2. LISTA DE DISCIPLINAS DO PERÍODO: uma linha com "Estudar" e um ⋯
         let detailHtml = '';
         if (selectedCat) {
-          // O identificador usado no botão do painel de detalhes pertence ao
-          // período selecionado, não ao escopo do `.map()` da barra lateral.
-          // Declará-lo aqui evita interromper toda a inicialização da SPA.
-          const escapedSelectedPeriodId = String(selectedCat.id || selectedCat.period || '').replace(/'/g, "\\'");
           const catSubjCount = (selectedCat.subjects || []).length;
           let activeCountInPeriod = 0;
           (selectedCat.subjects || []).forEach(s => {
@@ -32719,88 +32679,37 @@ ${rawText}`;
             if (getDisciplineMaterialsCount(sName) > 0) activeCountInPeriod++;
           });
 
-          let cycleColor = 'var(--neon)';
-          let cycleBg = 'rgba(var(--accent-rgb, 0, 229, 255), 0.12)';
-          if (selectedCat.cycle === 'clinico') {
-            cycleColor = 'var(--neon-green, #00ff66)';
-            cycleBg = 'rgba(var(--accent-rgb, 0, 255, 102), 0.12)';
-          } else if (selectedCat.cycle === 'internato') {
-            cycleColor = 'var(--warning, #ffaa00)';
-            cycleBg = 'rgba(255, 170, 0, 0.14)';
-          }
-
           const subjectsCardsHtml = (selectedCat.subjects || []).map(s => {
             const sName = typeof s === 'string' ? s : s.name;
-            const escapedName = sName.replace(/'/g, "\\'");
+            const escapedName = sName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const matCount = getDisciplineMaterialsCount(sName);
             const hasMaterials = matCount > 0;
-            
             const matchedSubjectKey = findExactSubjectKey(sName, Object.keys(subjectGenerationStatus)) || sName;
+            const escapedKey = matchedSubjectKey.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const statusObj = subjectGenerationStatus[matchedSubjectKey];
             const isPending = hasMaterials && (!statusObj || statusObj.status === 'pending');
-
-            let rightTag = '';
-            if (hasMaterials) {
-              if (isPending) {
-                rightTag = `
-                  <span style="background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">⚡ ${matCount} ${matCount === 1 ? 'aula' : 'aulas'} • Pendente</span>
-                  <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="openAcademicReportForSubject('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Gerar Relatório Acadêmico Formal (Artigo & Prova)">📄 Relatório</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openDisciplineReviewModal('${escapedName}')" title="Usar texto/TXT/PDF como tema e complementar apenas com materiais pertinentes desta disciplina">📖 Gerar revisão</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openTopicReportModal('${escapedName}')" title="Escreva o que você precisa: o app acha as matérias desta disciplina que tratam disso e junta tudo em um relatório">🔎 Relatório por tema</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openAiMaterialSearchModal('${escapedName}')" title="Cole uma lista de temas (ex.: patologias): a IA lista as matérias desta disciplina que tratam de cada um e baixa os relatórios">✨ Buscar com IA</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="synchronizeSubjectQuestions('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Ler todos os arquivos enviados desta disciplina e criar os primeiros Quiz e Flashcards">🔄 Sincronizar Questões</button>
-                  <button class="btn-outline-action danger" style="padding: 4px 10px; font-size: 11px;" onclick="deleteSubjectAllMaterials('${escapedName}')" title="Excluir todas as aulas de ${escapedName}">🗑️ Excluir Aulas</button>
-                `;
-              } else {
-                rightTag = `
-                  <span style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.15); color: var(--neon, #00FF66); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">🟢 ${matCount} ${matCount === 1 ? 'aula' : 'aulas'}</span>
-                  <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="openAcademicReportForSubject('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Ver Relatório Acadêmico Formal (Artigo & Prova)">📄 Relatório</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openDisciplineReviewModal('${escapedName}')" title="Usar texto/TXT/PDF como tema e complementar apenas com materiais pertinentes desta disciplina">📖 Gerar revisão</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openTopicReportModal('${escapedName}')" title="Escreva o que você precisa: o app acha as matérias desta disciplina que tratam disso e junta tudo em um relatório">🔎 Relatório por tema</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openAiMaterialSearchModal('${escapedName}')" title="Cole uma lista de temas (ex.: patologias): a IA lista as matérias desta disciplina que tratam de cada um e baixa os relatórios">✨ Buscar com IA</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openSubjectInTab('${matchedSubjectKey.replace(/'/g, "\\'")}', 'quizzes')" title="Ver Quizzes desta disciplina">📝 Quizzes</button>
-                  <button class="btn-outline-action danger" style="padding: 4px 10px; font-size: 11px;" onclick="deleteSubjectAllMaterials('${escapedName}')" title="Excluir todas as aulas de ${escapedName}">🗑️ Excluir Aulas</button>
-                `;
-              }
-            } else {
-              rightTag = `
-                <span style="font-size: 11px; color: var(--text-muted); background: var(--bg-card); padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border);">ℹ️ Ementa</span>
-              `;
-            }
-
+            const lessons = `${matCount} ${matCount === 1 ? 'aula' : 'aulas'}`;
+            const sub = !hasMaterials ? 'Sem aulas ainda' : (isPending ? `${lessons} · questões ainda não criadas` : lessons);
+            const action = !hasMaterials
+              ? `<button type="button" class="curriculum-subject-go is-quiet" onclick="openGeneralUploadModal()">Enviar</button>`
+              : (isPending
+                ? `<button type="button" class="curriculum-subject-go" onclick="synchronizeSubjectQuestions('${escapedKey}')" title="Ler as aulas desta disciplina e criar os primeiros quizzes e flashcards">Criar questões</button>`
+                : `<button type="button" class="curriculum-subject-go" onclick="openSubjectInTab('${escapedKey}', 'quizzes')">Estudar</button>`);
+            const more = hasMaterials
+              ? `<button type="button" class="curriculum-subject-more" aria-label="Mais ações de ${escapeHtml(sName)}" aria-haspopup="menu" aria-expanded="false" onclick="openCurriculumSubjectMenu(event, '${escapedName}', '${escapedKey}', ${isPending})"><span class="material-symbol-font" aria-hidden="true">more_vert</span></button>`
+              : '';
             return `
-              <div class="subject-row" onclick="openSubjectDetailModal('${escapedName}')" style="${hasMaterials ? 'background: rgba(var(--accent-rgb, 0, 255, 102), 0.05); border-radius: 10px; padding: 12px 16px; border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.25);' : 'background: var(--bg-surface); border-radius: 10px; padding: 12px 16px; border: 1px solid var(--border);'} cursor: pointer;" title="Clique para ver matérias específicas e detalhes de ${escapedName}">
-                <div style="display: flex; align-items: center; gap: 10px; flex: 1 1 200px; min-width: 150px;">
-                  <span style="font-size: 13.5px; color: ${hasMaterials ? 'var(--neon, #00ff66)' : 'var(--text-primary)'}; font-weight: ${hasMaterials ? '700' : '600'}; line-height: 1.4; word-break: break-word;">
-                    ${hasMaterials ? '🟢 ' : '• '}${sName}
-                  </span>
-                </div>
-                <div class="subject-actions-box" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto;" onclick="event.stopPropagation()">
-                  ${rightTag}
-                </div>
+              <div class="subject-row curriculum-subject${hasMaterials ? ' has-materials' : ''}" onclick="openSubjectDetailModal('${escapedName}')" title="Ver aulas e detalhes de ${escapeHtml(sName)}">
+                <span class="curriculum-subject-tile material-symbol-font" aria-hidden="true">${hasMaterials ? 'menu_book' : 'school'}</span>
+                <span class="curriculum-subject-text"><strong>${escapeHtml(sName)}</strong><small>${sub}</small></span>
+                <span class="curriculum-subject-actions" onclick="event.stopPropagation()">${action}${more}</span>
               </div>
             `;
           }).join('');
 
           detailHtml = `
             <div class="curriculum-detail-main">
-              <div class="curriculum-detail-header">
-                <div>
-                  <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px;">
-                    <h3 style="margin: 0; font-size: 17px; font-weight: 700; color: var(--text-primary);">${selectedCat.period}</h3>
-                    <span style="background: ${cycleBg}; color: ${cycleColor}; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px;">
-                      ${selectedCat.cycleName || 'Obrigatória'}
-                    </span>
-                  </div>
-                  <div style="font-size: 12px; color: var(--text-muted); font-weight: 600;">
-                    ${catSubjCount} ${catSubjCount === 1 ? 'disciplina' : 'disciplinas'} neste período ${activeCountInPeriod > 0 ? `• <strong style="color: var(--neon, #00FF66);">${activeCountInPeriod} com aulas ativas</strong>` : ''}
-                  </div>
-                </div>
-                <button class="btn-outline-action primary" type="button" onclick="analyzeSemesterSubjectNames('${escapedSelectedPeriodId}')" title="Ler os materiais deste semestre no Firestore e sugerir a disciplina correta com base no conteúdo">
-                  ✨ Organizar matérias pelo conteúdo
-                </button>
-              </div>
-
+              <div class="curriculum-detail-meta">${catSubjCount} ${catSubjCount === 1 ? 'disciplina' : 'disciplinas'}${activeCountInPeriod > 0 ? ` · ${activeCountInPeriod} com aulas` : ''}</div>
               <div class="curriculum-detail-subjects-list">
                 ${subjectsCardsHtml}
               </div>
@@ -32809,11 +32718,93 @@ ${rawText}`;
         }
 
         const container = document.createElement('div');
-        container.className = 'curriculum-master-detail-layout';
-        container.innerHTML = sidebarHtml + detailHtml;
+        container.className = 'curriculum-lean-layout';
+        container.innerHTML = `<div class="curriculum-period-tabs" role="tablist" aria-label="Períodos">${periodTabsHtml}</div>` + detailHtml;
         grid.appendChild(container);
       }
     }
+
+    // Menu ⋯ simples, preso ao botão que o abriu. Fecha ao tocar fora, rolar ou Esc.
+    let mtPopMenuState = null;
+    function closeMtPopMenu() {
+      if (!mtPopMenuState) return;
+      const { menu, trigger, onDoc, onKey } = mtPopMenuState;
+      document.removeEventListener('pointerdown', onDoc, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', closeMtPopMenu, true);
+      window.removeEventListener('resize', closeMtPopMenu);
+      menu.remove();
+      trigger?.setAttribute('aria-expanded', 'false');
+      mtPopMenuState = null;
+    }
+    function openMtPopMenu(trigger, items) {
+      const wasSame = mtPopMenuState && mtPopMenuState.trigger === trigger;
+      closeMtPopMenu();
+      if (wasSame || !trigger) return;
+      const list = items.filter(Boolean);
+      const menu = document.createElement('div');
+      menu.className = 'mt-pop-menu';
+      menu.setAttribute('role', 'menu');
+      list.forEach(item => {
+        if (item.sep) { const sep = document.createElement('div'); sep.className = 'mt-pop-menu__sep'; sep.setAttribute('role', 'separator'); menu.appendChild(sep); return; }
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mt-pop-menu__item' + (item.danger ? ' is-danger' : '');
+        btn.setAttribute('role', 'menuitem');
+        btn.innerHTML = `<span class="material-symbol-font" aria-hidden="true">${item.icon}</span><span>${escapeHtml(item.label)}</span>`;
+        btn.addEventListener('click', () => { closeMtPopMenu(); item.run(); });
+        menu.appendChild(btn);
+      });
+      document.body.appendChild(menu);
+      const rect = trigger.getBoundingClientRect();
+      const w = menu.offsetWidth, h = menu.offsetHeight;
+      const left = Math.max(12, Math.min(rect.right - w, window.innerWidth - w - 12));
+      const top = rect.bottom + h + 8 <= window.innerHeight ? rect.bottom + 6 : Math.max(12, rect.top - h - 6);
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+      trigger.setAttribute('aria-expanded', 'true');
+      const onDoc = event => { if (!menu.contains(event.target) && !trigger.contains(event.target)) closeMtPopMenu(); };
+      const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); closeMtPopMenu(); trigger.focus(); } };
+      document.addEventListener('pointerdown', onDoc, true);
+      document.addEventListener('keydown', onKey, true);
+      window.addEventListener('scroll', closeMtPopMenu, true);
+      window.addEventListener('resize', closeMtPopMenu);
+      mtPopMenuState = { menu, trigger, onDoc, onKey };
+      menu.querySelector('button')?.focus({ preventScroll: true });
+    }
+    window.closeMtPopMenu = closeMtPopMenu;
+
+    // ⋯ de cada disciplina em Matérias. Excluir fica por último, em vermelho.
+    function openCurriculumSubjectMenu(event, subjectName, subjectKey, isPending) {
+      event?.stopPropagation();
+      openMtPopMenu(event?.currentTarget, [
+        { icon: 'description', label: 'Relatório', run: () => openAcademicReportForSubject(subjectKey) },
+        { icon: 'search', label: 'Relatório por tema', run: () => openTopicReportModal(subjectName) },
+        { icon: 'menu_book', label: 'Gerar revisão', run: () => openDisciplineReviewModal(subjectName) },
+        { icon: 'auto_awesome', label: 'Buscar com IA', run: () => openAiMaterialSearchModal(subjectName) },
+        isPending ? null : { icon: 'sync', label: 'Criar questões das aulas novas', run: () => synchronizeSubjectQuestions(subjectKey) },
+        { sep: true },
+        { icon: 'delete', label: 'Excluir aulas e perguntas', danger: true, run: () => deleteSubjectAllMaterials(subjectName) }
+      ]);
+    }
+    window.openCurriculumSubjectMenu = openCurriculumSubjectMenu;
+
+    // ⋯ ao lado de "Enviar aula": ferramentas da grade inteira.
+    function openCurriculumToolsMenu(event) {
+      event?.stopPropagation();
+      const hasGrid = Array.isArray(universityCurriculum) && universityCurriculum.length > 0;
+      const periodId = String(selectedCurriculumPeriodId || '');
+      openMtPopMenu(event?.currentTarget, [
+        { icon: 'description', label: 'Importar ementa', run: () => openSyllabusModal() },
+        hasGrid && periodId ? { icon: 'auto_awesome', label: 'Organizar matérias pelo conteúdo', run: () => analyzeSemesterSubjectNames(periodId) } : null,
+        hasGrid ? { icon: 'sync', label: 'Criar questões pendentes', run: () => synchronizePendingDisciplinesQuestions() } : null,
+        { icon: 'content_copy', label: 'Limpar cópias idênticas', run: () => removeExactMaterialDuplicates() },
+        isBetaDeveloperUser() ? { icon: 'cleaning_services', label: 'Excluir aulas vazias (admin)', run: () => removeEmptyMaterials() } : null,
+        hasGrid ? { sep: true } : null,
+        hasGrid ? { icon: 'delete', label: 'Limpar grade', danger: true, run: () => deleteCurriculum() } : null
+      ]);
+    }
+    window.openCurriculumToolsMenu = openCurriculumToolsMenu;
 
     // 9. SCE & WAZE DA MEDICINA (ROTEIRO DINÂMICO & RECÁLCULO)
     // O roteiro é sempre calculado da biblioteca real do estudante. Nunca use

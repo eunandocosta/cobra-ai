@@ -337,6 +337,49 @@ html:root[data-theme] .home-onboarding-panel[hidden] { display: none !important;
   html:root[data-theme] .home-next-btn { max-width: none; }
 }
 
+/* ===================== MATÉRIAS ENXUTA (estudo das telas) ===================== */
+html:root[data-theme] .curriculum-lean-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+html:root[data-theme] .curriculum-lean-title { margin: 0 0 4px; font: 700 var(--mt-title-sm)/1.2 var(--mt-font-display); color: var(--mt-ink); }
+html:root[data-theme] .curriculum-lean-sub { margin: 0; color: var(--mt-ink-2); font-size: var(--mt-text-sm); }
+html:root[data-theme] .curriculum-lean-hero .curriculum-hero-actions { display: flex; gap: 8px; align-items: center; }
+html:root[data-theme] .curriculum-tools-btn { display: inline-grid; place-items: center; flex: none; width: var(--mt-control-h); height: var(--mt-control-h); padding: 0; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md); background: var(--mt-surface); color: var(--mt-ink); cursor: pointer; }
+html:root[data-theme] .curriculum-tools-btn[aria-expanded="true"], html:root[data-theme] .curriculum-tools-btn:hover { border-color: var(--mt-brand); color: var(--mt-brand); }
+html:root[data-theme] #materialTagBar[hidden], html:root[data-theme] #curriculumHeaderBar[hidden] { display: none !important; }
+html:root[data-theme] .curriculum-lean-layout { display: grid; gap: 10px; }
+html:root[data-theme] .curriculum-period-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+html:root[data-theme] .curriculum-period-tabs::-webkit-scrollbar { display: none; }
+html:root[data-theme] .curriculum-period-tab { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-pill); background: var(--mt-surface); color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1 var(--mt-font-display); cursor: pointer; }
+html:root[data-theme] .curriculum-period-tab span { min-width: 20px; padding: 2px 6px; border-radius: var(--mt-radius-pill); background: var(--mt-surface-2); font-size: 11px; text-align: center; }
+html:root[data-theme] .curriculum-period-tab.is-on { border-color: var(--mt-brand); background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .curriculum-period-tab.is-on span { background: var(--mt-surface); color: inherit; }
+html:root[data-theme] .curriculum-lean-layout .curriculum-detail-main { padding: 4px 14px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); }
+html:root[data-theme] .curriculum-detail-meta { padding: 10px 0 4px; color: var(--mt-ink-2); font: 600 12px/1.2 var(--mt-font-text); }
+html:root[data-theme] .curriculum-lean-layout .curriculum-detail-subjects-list { display: block; }
+html:root[data-theme] .curriculum-lean-layout .subject-row.curriculum-subject { display: flex; flex-direction: row !important; flex-wrap: nowrap; align-items: center !important; justify-content: flex-start; gap: 10px; margin: 0; padding: 10px 0 !important; border: 0 !important; border-radius: 0; background: transparent !important; text-align: left; cursor: pointer; }
+html:root[data-theme] .curriculum-lean-layout .curriculum-subject + .curriculum-subject { border-top: 1px solid var(--mt-line) !important; }
+html:root[data-theme] .curriculum-subject-tile { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: var(--mt-radius-md); background: var(--mt-surface-2); color: var(--mt-ink-3); font-size: 19px; }
+html:root[data-theme] .curriculum-subject.has-materials .curriculum-subject-tile { background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .curriculum-subject-text { display: grid; flex: 1; min-width: 0; gap: 2px; }
+html:root[data-theme] .curriculum-subject-text strong { color: var(--mt-ink); font: 600 14px/1.25 var(--mt-font-display); overflow-wrap: anywhere; }
+html:root[data-theme] .curriculum-subject-text small { color: var(--mt-ink-2); font-size: 12px; }
+html:root[data-theme] .curriculum-subject-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+html:root[data-theme] .curriculum-subject-go { min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--mt-radius-sm); background: var(--mt-brand-soft); color: var(--mt-brand); font: 700 12.5px/1 var(--mt-font-display); cursor: pointer; }
+html:root[data-theme] .curriculum-subject-go:hover { background: var(--mt-brand); color: var(--mt-on-brand); }
+html:root[data-theme] .curriculum-subject-go.is-quiet { border: 1px solid var(--mt-line); background: var(--mt-surface); color: var(--mt-ink-2); }
+html:root[data-theme] .curriculum-subject-more { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--mt-radius-sm); background: transparent; color: var(--mt-ink-2); cursor: pointer; }
+html:root[data-theme] .curriculum-subject-more:hover, html:root[data-theme] .curriculum-subject-more[aria-expanded="true"] { background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .mt-pop-menu { position: fixed; z-index: 4000; display: flex; flex-direction: column; gap: 2px; min-width: 230px; max-width: min(320px, calc(100vw - 24px)); padding: 6px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); box-shadow: var(--mt-shadow-float); }
+html:root[data-theme] .mt-pop-menu__item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 8px 12px; border: 0; border-radius: var(--mt-radius-sm); background: transparent; color: var(--mt-ink); font: 500 13.5px/1.2 var(--mt-font-text); text-align: left; cursor: pointer; }
+html:root[data-theme] .mt-pop-menu__item .material-symbol-font { font-size: 20px; color: var(--mt-ink-2); }
+html:root[data-theme] .mt-pop-menu__item:hover, html:root[data-theme] .mt-pop-menu__item:focus-visible { background: var(--mt-brand-soft); outline: none; }
+html:root[data-theme] .mt-pop-menu__item.is-danger, html:root[data-theme] .mt-pop-menu__item.is-danger .material-symbol-font { color: var(--mt-bad); }
+html:root[data-theme] .mt-pop-menu__item.is-danger:hover { background: var(--mt-bad-soft); }
+html:root[data-theme] .mt-pop-menu__sep { height: 1px; margin: 4px 6px; background: var(--mt-line); }
+@media (max-width: 640px) {
+  html:root[data-theme] .curriculum-lean-hero .curriculum-hero-actions { width: 100%; }
+  html:root[data-theme] .curriculum-lean-hero .curriculum-hero-actions .mt-btn { flex: 1 1 auto; }
+}
+
 /* ===================== COMPONENTES ===================== */
 
 .mt-eyebrow {

@@ -81,7 +81,7 @@ assert.deepEqual(consulta.parseExpansionJson('{"conceitos":[{"label":"asma","ter
   const html = fs.readFileSync(path.join(root, 'web/index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(root, 'web/service-worker.js'), 'utf8');
   const routes = fs.readFileSync(path.join(root, 'src/modules/relatorios/relatorios.routes.js'), 'utf8');
-  assert.equal((app.match(/onclick="openTopicReportModal\(/g) || []).length, 2, 'botão em disciplinas pendentes e prontas');
+  assert.ok(app.includes("{ icon: 'search', label: 'Relatório por tema', run: () => openTopicReportModal(subjectName) }"), 'Relatório por tema no ⋯ de cada disciplina');
   assert.ok(html.includes('id="topicReportModal"') && html.includes('/topic-report-search.js?v='));
   assert.ok(sw.includes('/topic-report-search.js?v='));
   assert.ok(routes.includes("router.post('/consulta'") && routes.includes("router.post('/consulta/termos'"));
