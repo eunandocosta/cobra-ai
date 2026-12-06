@@ -29,12 +29,12 @@ assert.ok(app.includes('const answeredTooFast = takeStudyAnswerWasFast(item.id);
 assert.ok(app.includes("makeGamificationEventId('mistake-won', `${item.id}@${wrongAt}`)"));
 assert.ok(app.includes("gamificationEvent = makeMistakeWonEvent(item, 'flashcard');"));
 assert.ok(app.includes("answeredEntry.mistakeWon = true"));
-assert.ok(app.includes('<strong>Erro vencido!</strong>'));
+assert.ok(app.includes("won ? 'Erro vencido!'"), 'Erro vencido aparece no selo do clique');
 assert.ok(app.includes("if (gamificationEvent) gamificationEvent.outcome = 'incorrect';"), '"Repetir" zera o combo e não rende XP');
 
-// +XP sobe da alternativa certa.
+// +XP sai da alternativa certa, no ponto do clique.
 assert.ok(app.includes('anchor: document.getElementById(`opt_${qId}_${correctIndex}`)'));
-assert.ok(app.includes('function showFloatingXp(anchor, award, strip = null)'));
+assert.ok(app.includes('function showAnswerHit(anchor, award)'));
 
 // Escrita: 8 palavras, uma vez por questão por dia, nos dois caminhos (salvar e conferir).
 assert.strictEqual((app.match(/awardWritingXp\(item, text, input, result\);/g) || []).length, 2);
@@ -44,7 +44,7 @@ assert.ok(app.includes('não vale nota, vale XP'));
 // Fogo com o número dentro, nas telas de quiz e flashcard.
 assert.strictEqual((index.match(/data-combo-strip/g) || []).length, 2);
 assert.ok(app.includes('<b class="xp-flame-num">'));
-for (const selector of ['.xp-combo-strip[hidden]', '.xp-flame.is-tier-3', '.xp-float', '.xp-mistake-won', '@keyframes xpFlameFlicker', 'prefers-reduced-motion']) {
+for (const selector of ['.xp-combo-strip[hidden]', '.xp-flame.is-tier-3', '.xp-hit-chip', '@keyframes xpFlameFlicker', 'prefers-reduced-motion']) {
   assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
 }
 // Critérios no perfil descrevem as regras novas.
@@ -81,9 +81,9 @@ console.log('✅ Carimbo em qualquer tela validado.');
 
 // Card de XP opção A (2026-12-06): XP entra na faixa do combo, sem cobrir a questão.
 assert.ok(app.includes('class="xp-combo-level"') && app.includes('class="xp-combo-bar"'), 'faixa do combo mostra XP e barra de nível');
-assert.ok(app.includes('function findVisibleComboStrip(') && app.includes('showFloatingXp(anchor, award, strip)'), 'o +XP voa até a faixa do combo');
+assert.ok(app.includes('function findVisibleComboStrip(') && !app.includes('showFloatingXp('), 'o +XP não voa mais pela tela até a faixa');
 assert.ok(app.includes('combo >= 2 || Boolean(gain)'), 'faixa aparece ao ganhar XP mesmo antes do combo 2');
-for (const selector of ['.xp-combo-gain', '.xp-combo-strip.is-xp-landed', '.xp-float.is-flying']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
+for (const selector of ['.xp-combo-gain', '.xp-combo-bar']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
 console.log('✅ Card de XP na faixa do combo validado.');
 
 // Medalhas por questão e troféu do conceito (2026-12-06).
@@ -93,14 +93,22 @@ assert.ok(app.includes('data-medal-for=') && app.includes('renderFlashcardMedalH
 assert.ok(app.includes('MedTutorGamificationRules.conceptTrophyLevel(') && app.includes('qm-trophy-row'), 'conceito ganha troféu');
 for (const selector of ['.qm-medal', '.qm-medal-pop', '.qm-trophy', '.qm-badge']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
 console.log('✅ Medalhas e troféus na interface validados.');
-// Explosão na alternativa a cada acerto (opção A, 2026-12-06), sem mexer a caixa.
-assert.ok(app.includes('function showAnswerBurst(') && app.includes("showAnswerBurst(anchor, award.combo)"), 'cada acerto solta uma explosão na alternativa');
+// Acerto no lugar do clique (Fernando, 2026-12-06): nada por cima da tela, efeito e som no clique.
+assert.ok(!app.includes('showAnswerBurst(') && !cssAll.includes('.answer-burst-canvas') && !cssAll.includes('.xp-mistake-won'), 'sem canvas de tela cheia, sem "N seguidas!" gigante e sem cartão central');
+assert.ok(!app.includes('showMistakeWonBanner('), 'Erro vencido vira etiqueta no selo do clique');
 assert.ok(!app.includes('showComboEdgeFire('), 'o fogo nas bordas do 3/5/10 foi substituído');
-assert.ok(app.includes('return n === 3 || n === 5 || (n >= 10 && n % 5 === 0);') && app.includes('if (isComboHighlight(n))') && app.includes('seguidas!`'), '"N seguidas!" no 3, 5, 10 e depois a cada 5');
-assert.ok(app.includes('fx.parts.length < 700'), 'partículas limitadas');
-assert.ok(!/answer-burst[^{]*\{[^}]*shake/.test(cssAll) && cssAll.includes('.answer-burst-canvas') && /\.answer-burst-canvas \{[^}]*pointer-events: none/.test(cssAll), 'a explosão não bloqueia cliques nem mexe a caixa');
+assert.ok(app.includes('return n === 3 || n === 5 || (n >= 10 && n % 5 === 0);') && app.includes('isComboHighlight(combo)') && app.includes('seguidas!`'), '"N seguidas!" no 3, 5, 10 e depois a cada 5, dentro do selo');
+assert.ok(app.includes('const ANSWER_HIT_PARTS = 28;') && app.includes("document.addEventListener('pointerdown'"), 'partículas fixas e ponto do último clique');
+assert.ok(app.includes('const instant = quiet ? null : this.showInstantReward(event, anchor);'), 'efeito e som saem antes de esperar a nuvem');
+assert.ok(app.includes("dailyDecks: JSON.parse(JSON.stringify(this.state.dailyDecks || {}))"), 'a prévia não mexe no estado real');
+assert.ok(app.includes("(soundType === 'correct' && instant?.sound)"), 'o som do acerto não toca duas vezes');
+const quizAnswerFn = app.slice(app.indexOf('    function answerQuizOption('), app.indexOf('    function answerQuizOption(') + 6000);
+assert.ok(quizAnswerFn.indexOf('awardQuizGamification(item, {') < quizAnswerFn.indexOf('runAfterNextPaint(() => {') && quizAnswerFn.indexOf('runAfterNextPaint(() => {') < quizAnswerFn.indexOf('saveSharedQuestionsBank();'), 'quiz: prêmio antes de salvar e redesenhar');
+assert.ok(/\.xp-hit \{|\.xp-hit\{[^}]*pointer-events:none/.test(cssAll), 'o efeito não bloqueia cliques');
+for (const kf of ['@keyframes xpHitPA', '@keyframes xpHitChipB', '.xp-hit-pop']) assert.ok(cssAll.includes(kf), `CSS deve ter ${kf}`);
+assert.ok(!/@keyframes xpHit[^{]*\{[^@]*(width|height|top|left|margin)\s*:/.test(cssAll.slice(cssAll.indexOf('@keyframes xpHitRingA'))), 'efeito anima só transform/opacity');
 assert.ok(app.includes('function comboSoundRate(') && app.includes('comboSoundRate(award.combo)'), 'cada acerto seguido sobe uma nota');
-console.log('✅ Explosão a cada acerto validada.');
+console.log('✅ Acerto no lugar do clique validado.');
 // Nível de ouro (G2) a cada 5 e coroa de louros (L2) a cada 10.
 assert.strictEqual(rules.levelUpTier(5), 'gold');
 assert.strictEqual(rules.levelUpTier(25), 'gold');
@@ -110,3 +118,37 @@ assert.strictEqual(rules.levelUpTier(21), 'normal');
 assert.strictEqual(rules.levelUpTier(1), 'normal');
 assert.ok(app.includes("modal.classList.toggle('lvx-laurel', tier === 'laurel')") && cssAll.includes('.lvx-overlay.lvx-laurel .lvx-wreath { display: inline; }'), 'coroa de louros só aparece no nível múltiplo de 10');
 console.log('✅ Níveis especiais validados.');
+
+// Desafio semanal da Turma por tag (2026-12-06).
+{
+  assert.strictEqual(rules.turmaWeekKey(new Date(2026, 11, 6)), '2026-W49', 'domingo fecha a semana');
+  assert.strictEqual(rules.turmaWeekKey(new Date(2026, 11, 7)), '2026-W50', 'segunda abre semana nova');
+  let me = rules.normalizeTurmaState({ joined: ['AV2'] }, '2026-W49');
+  me = rules.addTurmaProgress(me, ['av2', 'Prova 1'], { xp: 60, correct: 1, week: '2026-W49' });
+  assert.deepStrictEqual(me.weekly.xp, { av2: 60 }, 'só conta tag em que a pessoa entrou');
+  const friends = [
+    { name: 'Ana', turma: { joined: ['Av2'], weekly: { week: '2026-W49', xp: { av2: 300 }, correct: { av2: 40 } } } },
+    { name: 'Bia', turma: { joined: ['Outra'] } }
+  ];
+  let s = rules.turmaGroupSummary('AV2', [{ name: 'Você', me: true, turma: me }, ...friends], '2026-W49');
+  assert.strictEqual(s.people.length, 2, 'entra quem tem tag com o mesmo nome');
+  assert.strictEqual(s.goal, 500, '250 XP por pessoa');
+  assert.strictEqual(s.myRank, 2);
+  assert.strictEqual(s.hit, false);
+  assert.strictEqual(rules.turmaBonusFor(s), 'participation', 'participou e não bateu: +50');
+  me = rules.addTurmaProgress(me, ['AV2'], { xp: 200, correct: 10, week: '2026-W49' });
+  s = rules.turmaGroupSummary('AV2', [{ name: 'Você', me: true, turma: me }, ...friends], '2026-W49');
+  assert.strictEqual(s.hit, true);
+  assert.strictEqual(rules.turmaBonusFor(s), 'hit');
+  const low = rules.turmaGroupSummary('AV2', [{ name: 'Você', me: true, turma: rules.addTurmaProgress(rules.normalizeTurmaState({ joined: ['AV2'] }, '2026-W49'), ['AV2'], { xp: 10, week: '2026-W49' }) }, { name: 'Ana', turma: { joined: ['AV2'], weekly: { week: '2026-W49', xp: { av2: 900 } } } }], '2026-W49');
+  assert.strictEqual(rules.turmaBonusFor(low), null, 'menos de 50 XP na semana não ganha bônus');
+  const rolled = rules.normalizeTurmaState(me, '2026-W50');
+  assert.strictEqual(rolled.prev.week, '2026-W49');
+  assert.deepStrictEqual(rolled.weekly.xp, {}, 'semana nova começa zerada');
+  assert.strictEqual(rules.applyEvent(rules.createInitialState(), { eventId: 'turma:w:av2', kind: 'turma-bonus', bonus: 'hit' }).award.earnedXp, 200);
+  assert.strictEqual(rules.applyEvent(rules.createInitialState(), { eventId: 'turma:w:av2', kind: 'turma-bonus', bonus: 'participation' }).award.earnedXp, 50);
+  assert.ok(app.includes('MedTutorTurma.recordAward(normalized, result.award)'), 'XP do acerto alimenta o desafio');
+  assert.ok(index.includes('id="turmaChallengeHost"') && app.includes('function renderTurmaChallengeCard(') && app.includes('function renderTurmaHomeLine('), 'card na Turma e linha no Hoje');
+  assert.ok(app.includes('function showTurmaTrophy(') && app.includes('Caminhão de XP') && app.includes('Órbita: cada avatar anda exatamente em cima do anel'), 'troféu da turma com caminhão de XP');
+  console.log('✅ Desafio semanal da Turma validado.');
+}
