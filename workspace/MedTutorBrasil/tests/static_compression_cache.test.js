@@ -85,10 +85,12 @@ function decode(res) {
     assert.strictEqual(notModified.body.length, 0);
     const head = await get(port, '/app.min.js', { 'Accept-Encoding': 'br' }, 'HEAD');
     assert.strictEqual(head.status, 200);
+    // O ETag (tamanho e data em hexadecimal) pode conter "206" por acaso; compara o tamanho do cache.
+    const cacheKeysBeforeRange = [...cache.keys()];
     const range = await get(port, '/app.min.js', { 'Accept-Encoding': 'br', Range: 'bytes=0-2047' });
     assert.strictEqual(range.status, 206);
     assert.ok(decode(range).equals(appSource.subarray(0, 2048)), 'faixa parcial deve continuar correta');
-    assert.ok(![...cache.keys()].some(k => k.includes('206')), 'respostas parciais não entram no cache');
+    assert.deepStrictEqual([...cache.keys()], cacheKeysBeforeRange, 'respostas parciais não entram no cache');
 
     // Respostas da API não são guardadas e continuam legíveis.
     const before = cache.size;
