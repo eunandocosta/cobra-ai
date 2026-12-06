@@ -171,6 +171,12 @@
         element.removeAttribute('title');
         continue;
       }
+      if (element.closest('.user-profile-dropdown')) {
+        // No menu do perfil o nome do item já diz o que ele faz; o balão nativo
+        // cobria o item de baixo (ex.: "Configurações").
+        element.removeAttribute('title');
+        continue;
+      }
       const action = String(element.getAttribute('onclick') || '').toLowerCase();
       let description = '';
       if (/openconfigmodal/.test(action)) description = 'Abrir as configurações da conta e das preferências do aplicativo.';

@@ -1,13 +1,13 @@
-const CACHE_NAME = 'medtutor-static-v275';
+const CACHE_NAME = 'medtutor-static-v276';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/landing.html',
   '/material-icons.css?v=20261005-material-symbols-v3',
-  '/material-icons.js?v=20261201-nova-interface-v1',
+  '/material-icons.js?v=20261206-menu-perfil-v1',
   '/landing.css?v=20261025-ux-v1',
   '/styles.css?v=20261206-card-xp-v1',
-  '/design-system.css?v=20261206-tutor-print-v1',
+  '/design-system.css?v=20261206-menu-perfil-v1',
   '/academic-report-renderer.js?v=20261129-erro-422-v1',
   '/topic-report-search.js?v=20261206-painel-fecha-v1',
   '/material-tags.js?v=20261206-painel-fecha-v1',
