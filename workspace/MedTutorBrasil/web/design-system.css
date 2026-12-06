@@ -1032,6 +1032,38 @@ html.fc-focus #flashcardDeck .fc-focus-menu:not([hidden]){display:block;position
 .fc-eval-more summary::-webkit-details-marker{display:none}
 .fc-eval-more[open] summary .material-symbol-font{transform:rotate(180deg)}
 .fc-eval-more[open]{display:flex;flex-direction:column;gap:12px}
+/* Correção em abas (2026-12-06): nota + etiqueta do caderno no topo, uma aba por vez
+   (O que faltou, Referência, Explicação, Reescrever). A barra de revisão fica embaixo do card. */
+.fc-eval-notebook:empty{display:none}
+.fc-eval-chip{display:inline-grid;grid-template-columns:auto auto auto;justify-self:start;align-self:flex-start;align-items:center;column-gap:6px;row-gap:2px;padding:5px 12px;border-radius:var(--mt-radius-pill);font:500 var(--mt-text-sm)/1.35 var(--mt-font-text);background:var(--mt-surface-2);color:var(--mt-ink-2)}
+.fc-eval-chip .material-symbol-font{font-size:18px}
+.fc-eval-chip.is-bad{background:var(--mt-bad-soft);color:var(--mt-bad)}
+.fc-eval-chip.is-warn{background:var(--mt-warn-soft);color:var(--mt-warn)}
+.fc-eval-chip.is-ok{background:var(--mt-ok-soft);color:var(--mt-ok)}
+.fc-eval-chip-action{border:0;background:none;padding:0;margin-left:4px;color:var(--mt-ink-2);font:500 var(--mt-text-sm) var(--mt-font-text);text-decoration:underline;cursor:pointer}
+.fc-eval-tabs{display:flex;gap:2px;border-bottom:1px solid var(--mt-line);overflow-x:auto;scrollbar-width:none}
+.fc-eval-tabs::-webkit-scrollbar{display:none}
+.fc-eval-tab{display:inline-flex;align-items:center;gap:6px;flex:none;padding:9px 12px;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;color:var(--mt-ink-2);font:600 var(--mt-text-sm) var(--mt-font-text);cursor:pointer;white-space:nowrap}
+.fc-eval-tab .material-symbol-font{font-size:18px}
+.fc-eval-tab:hover{color:var(--mt-ink)}
+.fc-eval-tab.is-active{color:var(--mt-brand);border-bottom-color:var(--mt-brand)}
+.fc-eval-tab-short{display:none}
+.fc-eval-tab-dot{width:7px;height:7px;border-radius:50%;background:var(--mt-warn)}
+.fc-eval-panel{display:flex;flex-direction:column;gap:12px}
+.fc-eval-panel[hidden]{display:none}
+.fc-eval .fc-eval-comment{color:var(--mt-ink);font-size:var(--mt-text-md);background:var(--mt-surface-2);border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);padding:12px 14px}
+.fc-eval-comment-title{display:flex;align-items:center;gap:6px;font:600 var(--mt-text-sm) var(--mt-font-text);margin-bottom:4px}
+.fc-eval-comment-title .material-symbol-font{font-size:18px;color:var(--mt-ink-2)}
+@media (max-width:700px){
+  .fc-eval-tab .material-symbol-font,.fc-eval-tab-long{display:none}
+  .fc-eval-tab-short{display:inline}
+  .fc-eval-tab{padding:8px 10px}
+  .fc-eval-chip{grid-template-columns:auto 1fr;border-radius:var(--mt-radius-md);padding:8px 12px}
+  .fc-eval-chip-action{grid-column:2;justify-self:start;margin-left:0}
+}
+/* Fora do modo foco não há card: só filas, filtros e o botão de entrar no modo foco. */
+html:not(.fc-focus) #flashcardDeck > :is(#flashcardBox,.study-review-actions,#fcAnswerDock,.xp-combo-strip){display:none !important}
+html:not(.fc-focus) #flashcardDeck .fc-focus-enter{display:flex;width:100%;justify-content:center;min-height:56px;margin:4px 0 12px;font:600 var(--mt-text-lg) var(--mt-font-display)}
 html.fc-focus #flashcardDeck #aiEvaluationFeedback{margin:0;padding:0;border:0;background:none;box-shadow:none}
 
 @media (max-width:700px){
