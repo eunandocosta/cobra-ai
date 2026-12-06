@@ -12662,7 +12662,19 @@ ${cleanText}
       let list = sharedQuestionsBank.filter(item => !(item?.reinforcementOf && originalIds.has(item.reinforcementOf)));
       // Grupo de aulas (tag ou Buscar com IA): junta aulas de várias disciplinas
       // e substitui os filtros de disciplina e de slide.
-      if (studyMaterialGroup) return orderStudyGroupQuestions(list.filter(studyMaterialGroup.matches), studyMaterialGroup);
+      if (studyMaterialGroup) {
+        // Uma tela chama esta função ~30 vezes seguidas: com grupo ativo o
+        // filtro passa pelo banco inteiro. Guarda o resultado só até o fim
+        // da tarefa atual (mesma passada de desenho), sem risco de ficar velho.
+        const cache = studyGroupFilterCache;
+        if (cache && cache.bank === sharedQuestionsBank && cache.length === sharedQuestionsBank.length && cache.group === studyMaterialGroup && cache.only === studyGroupOnlyKey(studyMaterialGroup)) {
+          return cache.result.slice();
+        }
+        const result = orderStudyGroupQuestions(list.filter(studyMaterialGroup.matches), studyMaterialGroup);
+        studyGroupFilterCache = { bank: sharedQuestionsBank, length: sharedQuestionsBank.length, group: studyMaterialGroup, only: studyGroupOnlyKey(studyMaterialGroup), result };
+        setTimeout(() => { studyGroupFilterCache = null; }, 0);
+        return result.slice();
+      }
       if (currentStudySubject) {
         list = list.filter(q => isSameCurriculumSubject(q.subject || q.disciplina, currentStudySubject));
       }
@@ -18147,17 +18159,27 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       return question => {
         const linked = [question?.materialId, question?.material_id, question?.sourceMaterialId].filter(Boolean).map(String);
         if (linked.length) return linked.some(id => ids.has(id));
-        const key = normalizeStudyComparisonText(question?.slideName || question?.materialName || '');
-        return Boolean(key) && names.has(key);
+        const key = studyGroupBucketOf(question).key;
+        return key !== '__sem_aula__' && names.has(key);
       };
     }
 
     // Aula de cada questão dentro de um grupo (tag usada em várias matérias):
     // serve para filtrar por matéria e para estudar em blocos, sem misturar.
+    var studyGroupFilterCache = null;
+    var studyGroupBucketMemo = typeof WeakMap === 'function' ? new WeakMap() : null;
+    function studyGroupOnlyKey(group) {
+      return group?.only instanceof Set ? [...group.only].sort().join('|') : '';
+    }
+
     function studyGroupBucketOf(question) {
       const label = String(question?.slideName || question?.materialName || '').trim();
+      const memo = studyGroupBucketMemo && question && typeof question === 'object' ? studyGroupBucketMemo.get(question) : null;
+      if (memo && memo.label === (label || 'Sem aula')) return memo;
       const key = normalizeStudyComparisonText(label) || '__sem_aula__';
-      return { key, label: label || 'Sem aula', subject: String(question?.subject || question?.disciplina || '').trim() };
+      const bucket = { key, label: label || 'Sem aula', subject: String(question?.subject || question?.disciplina || '').trim() };
+      if (studyGroupBucketMemo && question && typeof question === 'object') studyGroupBucketMemo.set(question, bucket);
+      return bucket;
     }
 
     function listStudyGroupBuckets(questions) {
@@ -18267,9 +18289,55 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }
     }
 
+    // Abrir uma tag junta questões de várias disciplinas e redesenha quiz e
+    // flashcard. Mostra o carregamento (botão girando, barra e questão em
+    // esqueleto) antes de começar, para a tela não parecer travada.
+    var studyGroupLoading = false;
+    function showStudyGroupLoading(tagId) {
+      const tag = MaterialTagStore.state.catalog[tagId];
+      if (!tag) return;
+      const materials = Object.values(MaterialTagStore.state.assign || {}).filter(list => list.includes(tagId)).length;
+      const questions = Object.values(MaterialTagStore.state.qassign || {}).filter(list => list.includes(tagId)).length;
+      const scope = [materials ? `${materials} matéria(s)` : '', questions ? `${questions} questão(ões) marcada(s)` : ''].filter(Boolean).join(' e ');
+      document.body.classList.add('is-study-group-loading');
+      document.querySelectorAll('.study-group-bar').forEach(bar => {
+        bar.querySelectorAll('.mt-tag-chip').forEach(chip => { chip.disabled = true; });
+        const chip = bar.querySelector(`.mt-tag-chip[data-tag-id="${tagId}"]`);
+        if (chip) {
+          chip.classList.add('is-loading');
+          chip.innerHTML = `<span class="study-group-spinner" aria-hidden="true"></span>${escapeHtml(tag.name)} · carregando`;
+        }
+        if (!bar.querySelector('.study-group-loading')) {
+          bar.insertAdjacentHTML('beforeend', `<div class="study-group-loading" role="status" aria-live="polite">
+            <div class="study-group-progress"><b></b></div>
+            <span class="mt-tag-bar-label">Juntando as questões${scope ? ` de ${scope}` : ''}…</span>
+            <div class="study-group-skeleton" aria-hidden="true"><i style="width:35%"></i><i style="width:95%"></i><i style="width:78%"></i><i class="is-option"></i><i class="is-option"></i><i class="is-option"></i></div>
+          </div>`);
+        }
+      });
+    }
+
+    function hideStudyGroupLoading() {
+      document.body.classList.remove('is-study-group-loading');
+      document.querySelectorAll('.study-group-loading').forEach(el => el.remove());
+    }
+
     function toggleStudyTagGroup(tagId) {
-      if (studyMaterialGroup?.kind === 'tag' && studyMaterialGroup.tagId === tagId) clearStudyMaterialGroup();
-      else startStudyMaterialGroup({ kind: 'tag', tagId });
+      if (studyGroupLoading) return;
+      if (studyMaterialGroup?.kind === 'tag' && studyMaterialGroup.tagId === tagId) { clearStudyMaterialGroup(); return; }
+      studyGroupLoading = true;
+      showStudyGroupLoading(tagId);
+      // Dois quadros: o navegador pinta o carregamento antes do trabalho pesado.
+      const run = () => {
+        try { startStudyMaterialGroup({ kind: 'tag', tagId }); }
+        finally {
+          studyGroupLoading = false;
+          hideStudyGroupLoading();
+          renderStudyGroupBars();
+        }
+      };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(run, 0));
+      else setTimeout(run, 0);
     }
 
     function openStudyAiSearch() {
@@ -18407,7 +18475,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const chips = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]).map(tag => {
           const parts = [counts[tag.id] ? `${counts[tag.id]} aula(s)` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]} questão(ões)` : ''].filter(Boolean);
           const short = [counts[tag.id] ? `${counts[tag.id]}` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]}q` : ''].filter(Boolean).join(' + ');
-          return `<button type="button" class="mt-tag-chip" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar ${parts.join(' e ')} com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${short}</button>`;
+          return `<button type="button" class="mt-tag-chip" data-tag-id="${tag.id}" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar ${parts.join(' e ')} com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${short}</button>`;
         }).join('');
         html = `<span class="mt-tag-bar-label">🏷 Estudar por tag</span>${chips || '<span class="mt-tag-bar-label">(marque aulas com tags na tela Matérias ou no Buscar com IA)</span>'}
           <button type="button" class="btn-outline-action study-group-search" onclick="openStudyAiSearch()">✨ Buscar com IA</button>`;
