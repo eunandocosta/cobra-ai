@@ -13534,3 +13534,10 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
 .app-root.sidebar-collapsed .sidebar-profile-copy { display: none; }
 .app-root.sidebar-collapsed .sidebar-profile-card .sidebar-profile-avatar.has-frame { width: 52px; height: 52px; }
 .app-root.sidebar-collapsed .sidebar-profile-card .sidebar-profile-avatar.has-frame .profile-frame-initials { width: 28px; height: 28px; font-size: 11px; }
+
+/* Coleção no tema Dia: cores vivas e contorno fino para as molduras claras
+   (Prata, Prisma, Grafite) não sumirem no fundo claro. O brilho animado fica só
+   no tema Noite; as partes internas continuam se mexendo. */
+:root[data-theme="light"] .gamification-frame-option { background: #e4ebe8; }
+:root[data-theme="light"] .gamification-frame-option.is-selected { background: #fff; }
+:root[data-theme="light"] .gamification-frame-option .profile-frame-svg { filter: saturate(1.6) contrast(1.25) drop-shadow(0 0 .6px #0a1a4a) drop-shadow(0 0 .6px #0a1a4a) drop-shadow(0 2px 3px rgba(10,26,74,.35)) !important; animation: none !important; }
