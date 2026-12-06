@@ -1016,6 +1016,15 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(
 .study-group-filter{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex-basis:100%;padding-top:6px;border-top:1px solid var(--mt-line)}
 .study-group-filter-chip{padding:5px 10px;border:1px solid var(--mt-line);border-radius:999px;background:var(--mt-surface);color:var(--mt-ink);font-size:12px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .study-group-filter-chip small{opacity:.7}
+.study-group-bar .study-group-recent{padding:6px 12px;font-size:12px}
+.study-group-bar .study-group-recent.is-on{background:var(--mt-brand-soft);border-color:var(--mt-brand)}
+.study-recent-panel{display:flex;flex-direction:column;gap:6px;flex-basis:100%;padding-top:6px;border-top:1px solid var(--mt-line)}
+.study-recent-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface)}
+.study-recent-info{display:flex;flex-direction:column;gap:2px;flex:1 1 220px;min-width:0;font-size:13px;color:var(--mt-ink)}
+.study-recent-info span{color:var(--mt-ink-2);font-size:12px}
+.study-recent-info small{color:var(--mt-ink-3);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.study-recent-actions{display:flex;gap:6px}
+.study-recent-actions .btn-outline-action{padding:6px 10px;font-size:12px}
 .study-group-bar .mt-tag-chip.is-loading{background:var(--tag);border-color:var(--tag);color:var(--mt-on-deep)}
 .study-group-spinner{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:mt-group-spin .7s linear infinite}
 .study-group-loading{display:flex;flex-direction:column;gap:6px;flex-basis:100%}
