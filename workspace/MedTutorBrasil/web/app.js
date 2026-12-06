@@ -12515,9 +12515,16 @@ ${cleanText}
     // apenas pelo código M###, numeral romano/arábico ou pelo rótulo entre
     // parênteses. Mantém a comparação conservadora: as partes centrais precisam
     // coincidir por inteiro; não usa busca parcial que misture disciplinas.
+    // Nomes de disciplina se repetem milhares de vezes (uma por questão) e cada
+    // apelido passa por várias regex: guarda o resultado por texto. Função pura,
+    // então o cache nunca fica errado; o limite só evita crescer sem fim.
     function getCurriculumSubjectAliases(value) {
       const raw = String(value || '');
       if (!raw.trim()) return [];
+      const aliasCache = getCurriculumSubjectAliases.cache || (getCurriculumSubjectAliases.cache = new Map());
+      const cached = aliasCache.get(raw);
+      if (cached) return cached.slice();
+
       const aliases = new Set();
       const romanNumerals = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10' };
       const normalizeCore = text => normalizeStudyComparisonText(text)
@@ -12537,13 +12544,23 @@ ${cleanText}
         const key = normalizeCore(match[1]);
         if (key) aliases.add(key);
       }
-      return [...aliases];
+      const result = [...aliases];
+      if (aliasCache.size > 5000) aliasCache.clear();
+      aliasCache.set(raw, result);
+      return result.slice();
     }
 
     function isSameCurriculumSubject(first, second) {
+      const key = `${String(first || '')}\u0000${String(second || '')}`;
+      const sameCache = isSameCurriculumSubject.cache || (isSameCurriculumSubject.cache = new Map());
+      const cached = sameCache.get(key);
+      if (cached !== undefined) return cached;
       const firstAliases = getCurriculumSubjectAliases(first);
       const secondAliases = new Set(getCurriculumSubjectAliases(second));
-      return firstAliases.some(alias => secondAliases.has(alias));
+      const same = firstAliases.some(alias => secondAliases.has(alias));
+      if (sameCache.size > 20000) sameCache.clear();
+      sameCache.set(key, same);
+      return same;
     }
 
     function getUniqueCurriculumDisciplines(disciplines = []) {
@@ -18227,16 +18244,46 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         .map(entry => entry.question);
     }
 
+    // Trocar a matéria dentro do grupo: mesmo carregamento da tag (chip gira,
+    // esqueleto) e só redesenha o estudo; os seletores de disciplina não mudam.
     function toggleStudyGroupBucket(key) {
-      if (!studyMaterialGroup) return;
-      if (!(studyMaterialGroup.only instanceof Set)) studyMaterialGroup.only = new Set();
-      if (key === '__todas__') studyMaterialGroup.only.clear();
-      else if (studyMaterialGroup.only.has(key)) studyMaterialGroup.only.delete(key);
-      else studyMaterialGroup.only.add(key);
-      currentCardIndex = 0;
-      quizCarouselIndex = 0;
-      renderSlideSelectors();
-      renderSharedStudyItems();
+      if (!studyMaterialGroup || studyGroupLoading) return;
+      studyGroupLoading = true;
+      document.body.classList.add('is-study-group-loading');
+      document.querySelectorAll('.study-group-filter').forEach(row => {
+        row.querySelectorAll('.study-group-filter-chip').forEach(chip => {
+          chip.disabled = true;
+          if (chip.dataset.bucket === key) {
+            chip.classList.add('is-loading');
+            chip.insertAdjacentHTML('afterbegin', '<span class="study-group-spinner" aria-hidden="true"></span>');
+          }
+        });
+        if (!row.parentElement.querySelector('.study-group-loading')) {
+          row.insertAdjacentHTML('afterend', `<div class="study-group-loading" role="status" aria-live="polite">
+            <div class="study-group-progress"><b></b></div>
+            <span class="mt-tag-bar-label">Separando as questões…</span>
+            <div class="study-group-skeleton" aria-hidden="true"><i style="width:35%"></i><i style="width:95%"></i><i style="width:78%"></i><i class="is-option"></i><i class="is-option"></i><i class="is-option"></i></div>
+          </div>`);
+        }
+      });
+      const run = () => {
+        try {
+          if (!studyMaterialGroup) return;
+          if (!(studyMaterialGroup.only instanceof Set)) studyMaterialGroup.only = new Set();
+          if (key === '__todas__') studyMaterialGroup.only.clear();
+          else if (studyMaterialGroup.only.has(key)) studyMaterialGroup.only.delete(key);
+          else studyMaterialGroup.only.add(key);
+          currentCardIndex = 0;
+          quizCarouselIndex = 0;
+          renderSharedStudyItems();
+        } finally {
+          studyGroupLoading = false;
+          hideStudyGroupLoading();
+          renderStudyGroupBars();
+        }
+      };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(run, 0));
+      else setTimeout(run, 0);
     }
 
     function startStudyMaterialGroup({ kind, tagId = '', ids = [], label = '', silent = false, materialIdsForLabel = [], subjectsForLabel = [] }) {
@@ -18606,7 +18653,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (buckets.length > 1) {
           const only = group.only instanceof Set ? group.only : new Set();
           const manySubjects = new Set(buckets.map(bucket => bucket.subject)).size > 1;
-          const chip = (key, text, on) => `<button type="button" class="study-group-filter-chip${on ? ' is-on' : ''}" aria-pressed="${on}" onclick="toggleStudyGroupBucket(${escapeHtml(JSON.stringify(key))})">${text}</button>`;
+          const chip = (key, text, on) => `<button type="button" class="study-group-filter-chip${on ? ' is-on' : ''}" data-bucket="${escapeHtml(key)}" aria-pressed="${on}" onclick="toggleStudyGroupBucket(${escapeHtml(JSON.stringify(key))})">${text}</button>`;
           html += `<div class="study-group-filter" role="group" aria-label="Filtrar por matéria">
             <span class="mt-tag-bar-label">Matérias:</span>
             ${chip('__todas__', `Todas · ${inGroup.length}`, !only.size)}
