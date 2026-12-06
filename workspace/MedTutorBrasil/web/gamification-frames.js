@@ -32,6 +32,41 @@
   }
   const ECG_PATH = ecgRingPath();
 
+  // Coroa de louros no mesmo desenho da tela de subir de nível (L2): caule em
+  // arco, pares de folhas em elipse com degradê claro→principal e uma folha
+  // na ponta. A rotação fica no <g> e a animação (pf-leaf) na elipse, para a
+  // animação não apagar a rotação. pairs: 1 a 10 nós por ramo, de baixo para cima.
+  function laurelWreath(c, { pairs = 10, radius = 73, leafRy = 9.5, leafRx = 3.8, ribbon = false } = {}) {
+    const id = `pflw${++svgInstance}`;
+    const step = 14.5;
+    const startDeg = 198;
+    const endDeg = startDeg + (pairs - 1) * step + 4;
+    const pointAt = deg => polar(radius, deg);
+    const arc = (from, to, sweep) => { const [x1, y1] = pointAt(from); const [x2, y2] = pointAt(to); return `<path d="M${f2(x1)} ${f2(y1)} A${radius} ${radius} 0 0 ${sweep} ${f2(x2)} ${f2(y2)}" fill="none" stroke="${c[0]}" stroke-width="1.8" stroke-linecap="round"/>`; };
+    let s = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c[1]}"/><stop offset="1" stop-color="${c[0]}"/></linearGradient></defs>` +
+      arc(startDeg - 2, endDeg, 1) + arc(360 - startDeg + 2, 360 - endDeg, 0);
+    for (let index = 0; index < pairs; index++) {
+      [-1, 1].forEach(side => {
+        const deg = side < 0 ? startDeg + index * step : 360 - startDeg - index * step;
+        const rad = deg * Math.PI / 180;
+        const [px, py] = pointAt(deg);
+        const nx = Math.sin(rad), ny = -Math.cos(rad);
+        const tx = side < 0 ? Math.cos(rad) : -Math.cos(rad), ty = side < 0 ? Math.sin(rad) : -Math.sin(rad);
+        [1, -1].forEach(outward => {
+          if (index === pairs - 1 && outward < 0) return;
+          const spread = index === pairs - 1 ? 0.25 : 0.62;
+          const dx = tx * Math.cos(spread) + nx * Math.sin(spread) * outward;
+          const dy = ty * Math.cos(spread) + ny * Math.sin(spread) * outward;
+          const x = px + dx * leafRy * 0.95, y = py + dy * leafRy * 0.95;
+          const rotation = Math.atan2(dx, -dy) * 180 / Math.PI;
+          s += `<g transform="rotate(${f2(rotation)} ${f2(x)} ${f2(y)})"><ellipse class="pf-leaf" style="animation-delay:-${(index * 0.12 + (outward < 0 ? 0.06 : 0)).toFixed(2)}s" cx="${f2(x)}" cy="${f2(y)}" rx="${leafRx}" ry="${leafRy}" fill="url(#${id})" stroke="${c[2]}" stroke-width=".7" stroke-opacity=".85"/></g>`;
+        });
+      });
+    }
+    if (ribbon) s += `<path d="M69 150 l-7 11 7 -2 3 6 5 -13z M91 150 l7 11 -7 -2 -3 6 -5 -13z" fill="#C8102E"/><circle cx="80" cy="150" r="4" fill="${c[1]}" stroke="${c[0]}" stroke-width="1"/>`;
+    return s;
+  }
+
   // Bastão de Asclépio e Selo da Curadoria: brasão com escudo e fita na base.
   // O SVG fica por cima do círculo das iniciais (classe pf-crest), então o
   // escudo sobe sobre a borda do círculo, como uma medalha presa ao avatar.
@@ -48,16 +83,7 @@
     const id = `pfcr${++svgInstance}`;
     let s = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c[1]}"/><stop offset=".45" stop-color="${c[0]}"/><stop offset="1" stop-color="${c[2]}"/></linearGradient></defs>`;
     s += ring(65, c[2], 6) + `<circle cx="80" cy="80" r="65" fill="none" stroke="url(#${id})" stroke-width="3.6"/>` + ring(71, c[0], 1.2, 'opacity=".7"');
-    if (stage >= 2) {
-      const pairs = stage >= 4 ? 8 : 5;
-      [-1, 1].forEach(side => {
-        for (let index = 0; index < pairs; index++) {
-          const angle = 180 + side * (36 + index * 13);
-          const [x, y] = polar(71, angle);
-          s += `<ellipse cx="${f2(x)}" cy="${f2(y)}" rx="7" ry="3" fill="${index % 2 ? c[1] : c[0]}" stroke="${c[2]}" stroke-width=".9" transform="rotate(${f2(angle + 90 + side * 30)} ${f2(x)} ${f2(y)})"/>`;
-        }
-      });
-    }
+    if (stage >= 2) s += laurelWreath(c, { pairs: stage >= 4 ? 10 : 6 });
     if (stage >= 3) s += [-1, 1].map(side => `<g transform="translate(${80 + side * 14} 134) scale(${side} 1)"><path d="M0 0 C10 -10 22 -12 32 -8 C24 -4 18 0 0 7Z" fill="${c[1]}" stroke="${c[2]}" stroke-width="1.1"/><path d="M2 6 C12 2 20 1 28 2 C20 6 12 9 2 11Z" fill="${c[0]}" stroke="${c[2]}" stroke-width=".9"/></g>`).join('');
     s += stage >= 4
       ? `<g class="pf-crown"><path d="M64 20 L67 6 L74 14 L80 3 L86 14 L93 6 L96 20 Z" fill="url(#${id})" stroke="${c[2]}" stroke-width="1.4" stroke-linejoin="round"/><circle cx="80" cy="3.5" r="2.3" fill="${c[1]}" stroke="${c[2]}"/></g>`
@@ -136,42 +162,16 @@
   // colors = [profunda, principal, clara], na mesma ordem do app.
   function laurelSvg(period, colors) {
     const [deep, main, light] = colors;
-    const leavesPerSide = period <= 4 ? 5 : period <= 8 ? 6 : 7;
-    const start = 200;
-    const end = period <= 4 ? 300 : period <= 8 ? 316 : 330;
-    const radius = 70;
-    const direction = (degree, side) => {
-      const theta = (degree - 90) * Math.PI / 180;
-      const vector = side < 0 ? [-Math.sin(theta), Math.cos(theta)] : [Math.sin(theta), -Math.cos(theta)];
-      return Math.atan2(vector[1], vector[0]) * 180 / Math.PI;
-    };
-    let stems = '';
-    let leaves = '';
-    [-1, 1].forEach(side => {
-      const points = [];
-      for (let angle = start; angle <= end; angle += 3) points.push(polar(radius, side < 0 ? angle : 360 - angle));
-      stems += `<path d="M${points.map(point => point.map(f2).join(' ')).join(' L')}" fill="none" stroke="${deep}" stroke-width="2" stroke-linecap="round"/>`;
-      for (let index = 0; index < leavesPerSide; index++) {
-        const angle = start + (end - start) * (index + 0.5) / leavesPerSide;
-        const degree = side < 0 ? angle : 360 - angle;
-        const [x, y] = polar(radius, degree);
-        [[side < 0 ? -34 : 34, 17, main], [side < 0 ? 30 : -30, 12, light]].forEach(([offset, length, fill], k) => {
-          const width = length * 0.3;
-          leaves += `<g transform="translate(${f2(x)} ${f2(y)}) rotate(${f2(direction(degree, side) + offset)})"><path class="pf-leaf" style="animation-delay:-${(index * 0.14 + k * 0.07).toFixed(2)}s" d="M0 0 C${f2(length * 0.3)} ${f2(-width)} ${f2(length * 0.75)} ${f2(-width)} ${length} 0 C${f2(length * 0.75)} ${f2(width)} ${f2(length * 0.3)} ${f2(width)} 0 0Z" fill="${fill}" stroke="${deep}" stroke-width=".8"/><path d="M1.5 0 H${length - 2}" stroke="${deep}" stroke-width=".6" opacity=".7"/></g>`;
-        });
-      }
-      const tipDegree = side < 0 ? end : 360 - end;
-      const [tx, ty] = polar(radius, tipDegree);
-      leaves += `<g transform="translate(${f2(tx)} ${f2(ty)}) rotate(${f2(direction(tipDegree, side))})"><path class="pf-leaf" d="M0 0 C4 -4 11 -4 15 0 C11 4 4 4 0 0Z" fill="${main}" stroke="${deep}" stroke-width=".8"/></g>`;
-      if (period >= 5) [0.3, 0.62].forEach(t => {
-        const [bx, by] = polar(radius + 9, side < 0 ? start + (end - start) * t : 360 - (start + (end - start) * t));
-        leaves += `<circle class="pf-beat" cx="${f2(bx)}" cy="${f2(by)}" r="2.4" fill="${light}" stroke="${deep}" stroke-width=".7"/>`;
-      });
-    });
-    const shine = period >= 9 ? `<circle class="pf-shine" cx="80" cy="80" r="70" fill="none" stroke="${light}" stroke-width="5" pathLength="100" stroke-linecap="round" opacity=".55"/>` : '';
+    const pairs = period <= 4 ? 7 : period <= 8 ? 8 : 10;
+    let berries = '';
+    if (period >= 5) [-1, 1].forEach(side => [0.3, 0.62].forEach(t => {
+      const deg = 198 + (pairs - 1) * 14.5 * t;
+      const [bx, by] = polar(83, side < 0 ? deg : 360 - deg);
+      berries += `<circle class="pf-beat" cx="${f2(bx)}" cy="${f2(by)}" r="2.4" fill="${light}" stroke="${deep}" stroke-width=".7"/>`;
+    }));
+    const shine = period >= 9 ? `<circle class="pf-shine" cx="80" cy="80" r="63.5" fill="none" stroke="${light}" stroke-width="4" pathLength="100" stroke-linecap="round" opacity=".55"/>` : '';
     const star = period >= 9 ? `<path class="pf-twinkle" d="M80 1.5 l2.6 6.2 6.6.5-5 4.3 1.6 6.4-5.8-3.5-5.8 3.5 1.6-6.4-5-4.3 6.6-.5z" fill="${light}" stroke="${main}" stroke-width=".8"/>` : '';
-    return ring(63.5, main, 2.2) + stems + leaves + shine +
-      `<path d="M69 140 L60 135 M91 140 L100 135" stroke="${main}" stroke-width="3" stroke-linecap="round"/>` +
+    return ring(63.5, main, 2.2) + laurelWreath([main, light, deep], { pairs }) + berries + shine +
       `<g class="pf-breathe"><circle cx="80" cy="146" r="12.5" fill="${deep}" stroke="${main}" stroke-width="2"/><text x="80" y="150.6" text-anchor="middle" font-family="inherit" font-size="${period >= 10 ? 10.5 : 12}" font-weight="800" fill="${light}">${period}º</text></g>` + star;
   }
 
@@ -586,7 +586,7 @@
 
   return {
     FAMILIES, LACO_MIN_ANSWERS, ANUAL_TIERS,
-    getDefinitions, getDefinition, isCatalogFrame, buildSvg, buildLegacySvg,
+    getDefinitions, getDefinition, isCatalogFrame, buildSvg, buildLegacySvg, laurelWreath,
     RETROACTIVE_YEAR,
     createProgress, normalizeProgress, recordActiveDay, recordQuizAnswer, longestStreak, backfillProgress,
     evaluate, collectNewUnlocks, metricsFromProgress
