@@ -4177,6 +4177,7 @@
           return;
         }
         if (award.mistakeWon) showMistakeWonBanner(award);
+        if (award.kind !== 'writing') showComboEdgeFire(award.combo);
         const strip = findVisibleComboStrip();
         if (anchor?.isConnected && anchor.getClientRects().length) {
           showFloatingXp(anchor, award, strip);
@@ -6254,6 +6255,106 @@
           parts = [];
           canvas.width = canvas.height = 0; // libera a memória do desenho
           canvas.remove();
+          onDone?.();
+        }
+      };
+      requestAnimationFrame(step);
+    }
+
+    // Fogo nas bordas no combo: 3 (laranja), 5 (vermelho) e 10 (azul); depois, a
+    // animação do 10 volta em 20, 30... (pedido do Fernando, 2026-12-06).
+    function comboEdgeFireLevel(combo) {
+      const n = Math.floor(Number(combo) || 0);
+      if (n >= 10) return n % 10 === 0 ? 1 : 0;
+      // Só nos degraus 3 e 5 antes do 10 (pedido do Fernando).
+      return n === 5 ? .75 : n === 3 ? .45 : 0;
+    }
+    function showComboEdgeFire(combo) {
+      const level = comboEdgeFireLevel(combo);
+      if (!level || document.getElementById('goalFireOverlay')) return;
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      document.getElementById('comboEdgeFire')?.remove();
+      const layer = document.createElement('div');
+      layer.id = 'comboEdgeFire';
+      layer.className = `combo-edge-fire${level >= 1 ? ' is-peak' : ''}`;
+      layer.setAttribute('aria-hidden', 'true');
+      const canvas = document.createElement('canvas');
+      canvas.className = 'goal-fire-canvas';
+      layer.appendChild(canvas);
+      if (level >= 1) {
+        const title = document.createElement('div');
+        title.className = 'combo-edge-fire-title';
+        title.innerHTML = `${renderComboFlameHtml(combo, { tier: 3 })}<strong>${Number(combo)} seguidas!</strong>`;
+        layer.appendChild(title);
+      }
+      document.body.appendChild(layer);
+      runComboEdgeFireCanvas(canvas, level, () => layer.remove());
+    }
+    function runComboEdgeFireCanvas(canvas, level, onDone) {
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width = window.innerWidth;
+      const H = canvas.height = window.innerHeight;
+      // Em tela grande as chamas crescem junto (no PC o 10 ficava modesto).
+      const SC = Math.min(3, Math.max(1, W / 390));
+      const peak = level >= 1;
+      const boost = peak ? 1 + (SC - 1) * .45 : 1;
+      const duration = peak ? 2.4 : 1 + .8 * level;
+      // Laranja no começo, vermelho a partir do 6, azul no 10.
+      const palette = level >= 1
+        ? [[160, 240, 255], [90, 170, 255], [109, 75, 255], [60, 20, 160]]
+        : level >= .5 ? [[255, 190, 90], [245, 90, 20], [200, 30, 10], [110, 10, 5]]
+          : [[255, 214, 110], [255, 150, 30], [235, 70, 10], [150, 20, 5]];
+      const MAX_PARTICLES = 650;
+      let parts = [];
+      const started = performance.now();
+      const color = k => {
+        const i = Math.min(palette.length - 1.001, k * (palette.length - 1));
+        const a = palette[Math.floor(i)], b = palette[Math.ceil(i)], f = i - Math.floor(i);
+        return a.map((v, j) => Math.round(v + (b[j] - v) * f));
+      };
+      const spawn = (x, y, o) => {
+        if (parts.length >= MAX_PARTICLES) return;
+        parts.push({ x, y, vx: (Math.random() - .5) * .6, vy: -o.speed * (.6 + Math.random() * .8), r: o.size * (.6 + Math.random() * .7), life: 0, max: o.life * (.7 + Math.random() * .6), ember: o.ember });
+      };
+      const step = now => {
+        const e = (now - started) / 1000;
+        const f = Math.min(1, e / .25) * Math.max(0, Math.min(1, (duration - .6 - e) / .5));
+        const k = level * f;
+        if (k > 0) {
+          for (let i = 0; i < (10 + W / 90) * k * (peak ? 1.6 : 1); i++) spawn(Math.random() * W, H + 4, { size: (16 + 16 * level) * boost * (peak ? 1.35 : 1), speed: (2 + 2.4 * level) * boost * (peak ? 1.5 : 1), life: (40 + 30 * level) * (peak ? 1.3 : 1) });
+          for (let i = 0; i < 5 * k * (peak ? SC * 1.5 : 1); i++) {
+            const y = H - Math.random() * H * (peak ? 1 : .35 + .6 * level);
+            spawn(-4 + Math.random() * 8, y, { size: (14 + 8 * level) * boost * (peak ? 1.4 : 1), speed: 1.4, life: 36 });
+            spawn(W - 4 + Math.random() * 8, y, { size: (14 + 8 * level) * boost * (peak ? 1.4 : 1), speed: 1.4, life: 36 });
+          }
+          const embers = peak ? 3 * k * SC : (Math.random() < .25 * k ? 1 : 0);
+          for (let i = 0; i < embers; i++) spawn(Math.random() * W, H - Math.random() * H * (peak ? .5 : 0), { ember: true, speed: 3.5, life: 90, size: 2 });
+        }
+        ctx.clearRect(0, 0, W, H);
+        ctx.globalCompositeOperation = 'lighter';
+        parts = parts.filter(p => p.life < p.max);
+        for (const p of parts) {
+          p.life++;
+          const q = p.life / p.max;
+          p.x += p.vx + Math.sin((p.life + p.y) * .08) * .4;
+          p.y += p.vy;
+          p.vy *= p.ember ? .99 : .985;
+          const r = p.ember ? 2.2 * (1 - q) + .6 : p.r * (1 - q * .75);
+          const [R, G, B] = color(q);
+          const alpha = (1 - q) * (p.ember ? 1 : .26);
+          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+          g.addColorStop(0, `rgba(${R},${G},${B},${alpha})`);
+          g.addColorStop(1, `rgba(${R},${G},${B},0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, 7);
+          ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        if (e < duration && canvas.isConnected) requestAnimationFrame(step);
+        else {
+          parts = [];
+          canvas.width = canvas.height = 0; // libera a memória do desenho
           onDone?.();
         }
       };
@@ -12516,7 +12617,8 @@ ${cleanText}
         const list = byConcept.get(concept.id) || [];
         const status = list.some(item => isInMistakeNotebook(item)) ? 'bad'
           : list.some(item => item.quizStats?.lastStatus === 'correct' || (item.quizStats?.correct || 0) > 0) ? 'ok' : 'todo';
-        return { ...concept, status };
+        const trophy = typeof MedTutorGamificationRules !== 'undefined' && typeof getQuestionMedalLevel === 'function' ? MedTutorGamificationRules.conceptTrophyLevel(list.map(getQuestionMedalLevel)) : 0;
+        return { ...concept, status, trophy };
       });
     }
 
@@ -12532,9 +12634,15 @@ ${cleanText}
       const done = coverage.filter(concept => concept.status === 'ok').length;
       const bad = coverage.filter(concept => concept.status === 'bad').length;
       const label = { ok: 'acertou', bad: 'no Caderno de Erros', todo: 'falta' };
+      const trophyNames = ['', 'troféu de bronze', 'troféu de prata', 'troféu de ouro'];
+      const trophies = [3, 2, 1].map(level => ({ level, count: coverage.filter(concept => concept.trophy === level).length })).filter(entry => entry.count);
+      const trophyRow = `<div class="qm-trophy-row">${trophies.length
+        ? trophies.map(entry => `<span class="qm-trophy-count">${renderTrophyIconHtml(entry.level)}<b>${entry.count}</b> ${['', 'bronze', 'prata', 'ouro'][entry.level]}</span>`).join('')
+        : `<span class="qm-trophy-count is-empty">${renderTrophyIconHtml(0)}Acerte todas as questões de um conceito para o troféu de bronze</span>`}</div>`;
       return `<div class="concept-coverage" data-concept-map="${escapeHtml(mapId)}">
         <div class="concept-coverage-head"><strong>Cobertura${record?.map?.theme ? `: ${escapeHtml(record.map.theme)}` : ''}</strong><span>${done} de ${coverage.length} conceitos${bad ? ` · ${bad} para revisar` : ''}</span></div>
-        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}" title="${escapeHtml(concept.name)}: ${label[concept.status]}"></i>`).join('')}</div>
+        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}${concept.trophy ? ` has-trophy-${concept.trophy}` : ''}" title="${escapeHtml(concept.name)}: ${label[concept.status]}${concept.trophy ? ` · ${trophyNames[concept.trophy]}` : ''}"></i>`).join('')}</div>
+        ${trophyRow}
         <div class="concept-coverage-foot">
           <span class="concept-coverage-legend"><span class="is-ok">acertou</span><span class="is-bad">Caderno de Erros</span><span class="is-todo">falta</span></span>
           <span class="concept-coverage-actions">
@@ -21421,6 +21529,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (difficultyBadge) {
         difficultyBadge.style.display = 'inline-block';
         difficultyBadge.textContent = getFlashcardDifficultyLabel(item);
+        document.getElementById('fcMedalBadge')?.remove();
+        difficultyBadge.insertAdjacentHTML('afterend', renderFlashcardMedalHolder(item));
       }
       if (learningAxisBadge) {
         const axisLabels = { base: 'Base', reconhecimento: 'Reconhecimento', tratamento: 'Tratamento' };
@@ -23153,6 +23263,78 @@ Retorne EXCLUSIVAMENTE um JSON:
       const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const history = Array.isArray(item.quizStats.history) ? item.quizStats.history : [];
       item.quizStats.history = history.concat([{ d: day, ok: Boolean(isCorrect) }]).slice(-20);
+      if (typeof recordQuestionMedal === 'function') recordQuestionMedal(item, isCorrect, now);
+    }
+
+    // ---- Medalhas por questão e troféu do conceito (2026-12-06) ----------
+    // Bronze no 1º acerto, prata ao acertar de novo 1 dia depois, ouro 7 dias
+    // depois da prata. Fica em quizStats.medal (sobe junto para a nuvem); o
+    // histórico curto preenche medalhas de questões antigas.
+    function getQuestionMedalLevel(item) {
+      const stored = Number(item?.quizStats?.medal?.lv) || 0;
+      const fromHistory = MedTutorGamificationRules.medalFromHistory(item?.quizStats?.history)?.lv || 0;
+      return Math.max(stored, fromHistory);
+    }
+    function recordQuestionMedal(item, isCorrect, now = new Date()) {
+      if (!item || !isCorrect) return 0;
+      // Acerto com o gabarito fresco (menos de 2 min do erro) é treino: não vale medalha.
+      if (typeof getMistakeRetryRemainingMs === 'function' && getMistakeRetryRemainingMs(item) > 0) return 0;
+      if (!item.quizStats) item.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
+      const before = getQuestionMedalLevel(item);
+      const current = item.quizStats.medal || (before ? { lv: before, at: MedTutorGamificationRules.medalFromHistory(item.quizStats.history)?.at } : null);
+      const next = MedTutorGamificationRules.nextQuestionMedal(current, localDayKey(now), true);
+      item.quizStats.medal = next;
+      const after = Number(next?.lv) || 0;
+      if (after > before) setTimeout(() => showMedalUp(item, after), 450);
+      return after > before ? after : 0;
+    }
+    function renderMedalIconHtml(level, { size = '' } = {}) {
+      if (!level) return '';
+      return `<span class="qm-medal is-lv-${level}${size ? ` is-${size}` : ''}" aria-hidden="true"><i class="qm-medal-ribbon"></i><i class="qm-medal-disc"></i></span>`;
+    }
+    function renderQuestionMedalBadge(item) {
+      const level = getQuestionMedalLevel(item);
+      if (!level) return '';
+      const name = MedTutorGamificationRules.MEDAL_NAMES[level];
+      return `<span class="qm-badge is-lv-${level}" title="Medalha ${name} nesta questão">${renderMedalIconHtml(level, { size: 'sm' })}${name}</span>`;
+    }
+    function renderTrophyIconHtml(level, { size = '' } = {}) {
+      return `<span class="qm-trophy is-lv-${level}${size ? ` is-${size}` : ''}" aria-hidden="true"><i class="qm-trophy-cup"></i><i class="qm-trophy-stem"></i><i class="qm-trophy-base"></i></span>`;
+    }
+    function medalUpHint(level) {
+      if (level === 1) return 'Acerte de novo amanhã para a prata.';
+      if (level === 2) return 'Acerte de novo daqui a 7 dias para o ouro.';
+      return 'Está na memória de longo prazo.';
+    }
+    function showMedalUp(item, level) {
+      if (!MedTutorGamificationPreferences.enabled('alerts')) return;
+      document.getElementById('qmMedalPop')?.remove();
+      const safeId = window.CSS?.escape ? CSS.escape(String(item?.id || '')) : String(item?.id || '');
+      const anchor = document.querySelector(`[id^="opt_${safeId}_"].correct`) || document.querySelector('#flashcardBox:not([hidden])') || document.querySelector('#quizDeck');
+      const pop = document.createElement('div');
+      pop.id = 'qmMedalPop';
+      pop.className = `qm-medal-pop is-lv-${level}`;
+      pop.setAttribute('role', 'status');
+      pop.innerHTML = `${renderMedalIconHtml(level, { size: 'lg' })}<span><strong>${MedTutorGamificationRules.MEDAL_NAMES[level]}!</strong><small>${medalUpHint(level)}</small></span>`;
+      document.body.appendChild(pop);
+      const rect = anchor?.getBoundingClientRect?.();
+      if (rect && rect.width && rect.bottom > 0 && rect.top < window.innerHeight) {
+        const width = pop.offsetWidth;
+        pop.style.left = `${Math.round(Math.max(12, Math.min(window.innerWidth - width - 12, rect.right - width - 8)))}px`;
+        pop.style.top = `${Math.round(Math.max(72, Math.min(window.innerHeight - pop.offsetHeight - 12, rect.bottom + 8)))}px`;
+      } else pop.classList.add('is-floating');
+      setTimeout(() => pop.classList.add('is-leaving'), 3200);
+      setTimeout(() => pop.remove(), 3600);
+      refreshVisibleMedalBadges(item);
+    }
+    function refreshVisibleMedalBadges(item) {
+      const holder = document.getElementById('fcMedalBadge');
+      if (holder && String(holder.dataset.itemId) === String(item?.id)) holder.outerHTML = renderFlashcardMedalHolder(item);
+      const quizHolder = document.querySelector(`[data-medal-for="${window.CSS?.escape ? CSS.escape(String(item?.id || '')) : item?.id}"]`);
+      if (quizHolder) quizHolder.innerHTML = renderQuestionMedalBadge(item);
+    }
+    function renderFlashcardMedalHolder(item) {
+      return `<span id="fcMedalBadge" data-item-id="${escapeHtml(String(item?.id || ''))}">${renderQuestionMedalBadge(item)}</span>`;
     }
 
     function renderActiveQuizSetBanner(setItems) {
@@ -23283,6 +23465,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           <div class="quiz-card-topbar">
             <div class="quiz-card-metadata">
               <span class="area-badge area-${areaClass}">${areaLabel}</span>
+              <span class="qm-badge-slot" data-medal-for="${escapeHtml(String(item.id))}">${renderQuestionMedalBadge(item)}</span>
               ${isCuratedForInstitution ? `
                 <span class="resource-badge-tag partner" title="Questão Curada da Instituição">
                   🏛️ Curadoria ${institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id))?.curatedInstitution ? `• ${escapeHtml(institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id)).curatedInstitution)}` : ''}
@@ -34879,6 +35062,7 @@ ${rawText}`;
         gamificationEvent = makeMistakeWonEvent(item, 'flashcard');
       }
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
+      if (Number(rating) >= 2) recordQuestionMedal(item, true);
       const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');
       saveSharedQuestionsBank();
       if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
