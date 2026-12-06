@@ -278,6 +278,140 @@ html:root[data-theme] .app-search-empty { padding: 20px 12px; color: var(--mt-in
   html:root[data-theme] .app-search-window { max-height: calc(100dvh - 24px); }
 }
 
+/* ===================== ESTUDAR ENXUTO (estudo das telas) =====================
+   Na questão fica à vista só "Perguntar"; Favoritar, Anotar, Tag e Excluir
+   ficam no ⋯, no computador e no celular. */
+html:root[data-theme] .quiz-card-topbar { flex-wrap: nowrap; align-items: flex-start; }
+html:root[data-theme] .quiz-card-topbar .quiz-card-metadata { flex: 1 1 auto; }
+html:root[data-theme] .quiz-card-actions { position: relative; display: flex; align-items: center; gap: 6px; width: auto; margin-left: auto; flex: 0 0 auto; flex-wrap: nowrap; }
+html:root[data-theme] .quiz-ask-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md); background: var(--mt-surface); color: var(--mt-brand); font: 600 var(--mt-text-sm)/1 var(--mt-font-display); cursor: pointer; }
+html:root[data-theme] .quiz-ask-btn:hover { border-color: var(--mt-brand); }
+html:root[data-theme] .quiz-ask-btn .material-symbol-font { font-size: 20px; }
+html:root[data-theme] .quiz-actions-toggle { display: inline-flex !important; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md); background: var(--mt-surface); color: var(--mt-ink); cursor: pointer; }
+html:root[data-theme] .quiz-card-actions.is-menu-open .quiz-actions-toggle { border-color: var(--mt-brand); color: var(--mt-brand); }
+html:root[data-theme] .quiz-card-actions-menu { display: none !important; position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 220px; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); box-shadow: var(--mt-shadow-float); }
+html:root[data-theme] .quiz-card-actions.is-menu-open .quiz-card-actions-menu { display: flex !important; }
+html:root[data-theme] .quiz-card-actions .quiz-card-actions-menu .btn-outline-action { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; justify-content: flex-start; padding: 8px 12px !important; font-size: 13.5px !important; border-color: transparent !important; background: transparent !important; text-align: left; }
+html:root[data-theme] .quiz-card-actions .quiz-card-actions-menu .btn-outline-action:hover { background: var(--mt-brand-soft) !important; }
+html:root[data-theme] .quiz-card-actions .quiz-card-actions-menu .btn-outline-action.danger { margin-top: 4px; border-top: 1px solid var(--mt-line) !important; border-radius: 0 0 8px 8px; color: var(--mt-bad) !important; }
+html:root[data-theme] .quiz-card-actions-menu .material-symbol-font { font-size: 20px; }
+html:root[data-theme] .study-group-bar[hidden] { display: none !important; }
+html:root[data-theme] .study-mode-switch .mt-seg__item { white-space: nowrap; }
+@media (max-width: 640px) {
+  html:root[data-theme] .study-mode-switch .mt-seg__item { padding: 0 10px; font-size: 13px; }
+  html:root[data-theme] .quiz-ask-label { display: none; }
+  html:root[data-theme] .quiz-ask-btn { width: 40px; padding: 0; justify-content: center; }
+}
+
+/* ===================== HOJE COM UM BOTÃO (estudo das telas) ===================== */
+html:root[data-theme] .home-next-card { display: grid; gap: 6px; margin: 0; }
+html:root[data-theme] .home-next-date { color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1.3 var(--mt-font-text); }
+html:root[data-theme] .home-next-date::first-letter { text-transform: uppercase; }
+html:root[data-theme] .home-next-title { margin: 0; color: var(--mt-ink); font: 700 clamp(22px, 3vw, 30px)/1.15 var(--mt-font-display); letter-spacing: -.02em; }
+html:root[data-theme] .home-next-sub { margin: 0; color: var(--mt-ink-2); font: 500 var(--mt-text-sm)/1.4 var(--mt-font-text); }
+html:root[data-theme] .home-next-sub:empty { display: none; }
+html:root[data-theme] .home-next-btn { margin-top: 10px; max-width: 420px; }
+html:root[data-theme] .home-goal-card { gap: 12px; margin-top: 14px; padding: 14px 16px; border-color: var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); }
+html:root[data-theme] .home-goal-kicker { color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1.2 var(--mt-font-text); letter-spacing: 0; text-transform: none; }
+html:root[data-theme] .home-goal-edit { display: inline-grid; place-items: center; width: 36px; height: 36px; min-height: 0; padding: 0; color: var(--mt-ink-2); }
+html:root[data-theme] .home-goal-edit:hover { background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .home-goal-hint { margin: 0; color: var(--mt-ink-2); font-size: 12.5px; }
+html:root[data-theme] .home-mini-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 12px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); overflow: hidden; }
+html:root[data-theme] .home-mini-metric { display: grid; gap: 2px; padding: 10px 12px; border: 0; background: transparent; color: var(--mt-ink-2); font: 500 12px/1.2 var(--mt-font-text); text-align: left; }
+html:root[data-theme] .home-mini-metric + .home-mini-metric { border-left: 1px solid var(--mt-line); }
+html:root[data-theme] button.home-mini-metric { cursor: pointer; }
+html:root[data-theme] button.home-mini-metric:hover { background: var(--mt-brand-soft); }
+html:root[data-theme] .home-mini-metric strong { color: var(--mt-ink); font: 700 16px/1.15 var(--mt-font-display); }
+html:root[data-theme] .home-resume-card { margin-top: 12px; padding: 10px 14px 6px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); }
+html:root[data-theme] .home-resume-card[hidden] { display: none; }
+html:root[data-theme] .home-resume-label { color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1.2 var(--mt-font-text); }
+html:root[data-theme] .home-resume-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 0; border: 0; background: transparent; color: var(--mt-ink); text-align: left; cursor: pointer; }
+html:root[data-theme] .home-resume-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--mt-radius-md); background: var(--mt-brand-soft); color: var(--mt-brand); font-size: 20px; }
+html:root[data-theme] .home-resume-text { display: grid; flex: 1; min-width: 0; }
+html:root[data-theme] .home-resume-text strong { font: 600 14px/1.25 var(--mt-font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root[data-theme] .home-resume-text small { color: var(--mt-ink-2); font-size: 12px; }
+html:root[data-theme] .home-onboarding-panel[hidden] { display: none !important; }
+@media (max-width: 640px) {
+  html:root[data-theme] .home-mini-metric { padding: 8px; font-size: 11px; }
+  html:root[data-theme] .home-mini-metric strong { font-size: 14px; }
+  html:root[data-theme] .home-next-btn { max-width: none; }
+}
+
+/* ===================== MATÉRIAS ENXUTA (estudo das telas) ===================== */
+html:root[data-theme] .curriculum-lean-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+html:root[data-theme] .curriculum-lean-title { margin: 0 0 4px; font: 700 var(--mt-title-sm)/1.2 var(--mt-font-display); color: var(--mt-ink); }
+html:root[data-theme] .curriculum-lean-sub { margin: 0; color: var(--mt-ink-2); font-size: var(--mt-text-sm); }
+html:root[data-theme] .curriculum-lean-hero .curriculum-hero-actions { display: flex; gap: 8px; align-items: center; }
+html:root[data-theme] .curriculum-tools-btn { display: inline-grid; place-items: center; flex: none; width: var(--mt-control-h); height: var(--mt-control-h); padding: 0; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md); background: var(--mt-surface); color: var(--mt-ink); cursor: pointer; }
+html:root[data-theme] .curriculum-tools-btn[aria-expanded="true"], html:root[data-theme] .curriculum-tools-btn:hover { border-color: var(--mt-brand); color: var(--mt-brand); }
+html:root[data-theme] #materialTagBar[hidden], html:root[data-theme] #curriculumHeaderBar[hidden] { display: none !important; }
+html:root[data-theme] .curriculum-lean-layout { display: grid; gap: 10px; }
+html:root[data-theme] .curriculum-period-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+html:root[data-theme] .curriculum-period-tabs::-webkit-scrollbar { display: none; }
+html:root[data-theme] .curriculum-period-tab { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-pill); background: var(--mt-surface); color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1 var(--mt-font-display); cursor: pointer; }
+html:root[data-theme] .curriculum-period-tab span { min-width: 20px; padding: 2px 6px; border-radius: var(--mt-radius-pill); background: var(--mt-surface-2); font-size: 11px; text-align: center; }
+html:root[data-theme] .curriculum-period-tab.is-on { border-color: var(--mt-brand); background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .curriculum-period-tab.is-on span { background: var(--mt-surface); color: inherit; }
+html:root[data-theme] .curriculum-lean-layout .curriculum-detail-main { padding: 4px 14px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); }
+html:root[data-theme] .curriculum-detail-meta { padding: 10px 0 4px; color: var(--mt-ink-2); font: 600 12px/1.2 var(--mt-font-text); }
+html:root[data-theme] .curriculum-lean-layout .curriculum-detail-subjects-list { display: block; }
+html:root[data-theme] .curriculum-lean-layout .subject-row.curriculum-subject { display: flex; flex-direction: row !important; flex-wrap: nowrap; align-items: center !important; justify-content: flex-start; gap: 10px; margin: 0; padding: 10px 0 !important; border: 0 !important; border-radius: 0; background: transparent !important; text-align: left; cursor: pointer; }
+html:root[data-theme] .curriculum-lean-layout .curriculum-subject + .curriculum-subject { border-top: 1px solid var(--mt-line) !important; }
+html:root[data-theme] .curriculum-subject-tile { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: var(--mt-radius-md); background: var(--mt-surface-2); color: var(--mt-ink-3); font-size: 19px; }
+html:root[data-theme] .curriculum-subject.has-materials .curriculum-subject-tile { background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .curriculum-subject-text { display: grid; flex: 1; min-width: 0; gap: 2px; }
+html:root[data-theme] .curriculum-subject-text strong { color: var(--mt-ink); font: 600 14px/1.25 var(--mt-font-display); overflow-wrap: anywhere; }
+html:root[data-theme] .curriculum-subject-text small { color: var(--mt-ink-2); font-size: 12px; }
+html:root[data-theme] .curriculum-subject-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+html:root[data-theme] .curriculum-subject-go { min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--mt-radius-sm); background: var(--mt-brand-soft); color: var(--mt-brand); font: 700 12.5px/1 var(--mt-font-display); cursor: pointer; }
+html:root[data-theme] .curriculum-subject-go:hover { background: var(--mt-brand); color: var(--mt-on-brand); }
+html:root[data-theme] .curriculum-subject-go.is-quiet { border: 1px solid var(--mt-line); background: var(--mt-surface); color: var(--mt-ink-2); }
+html:root[data-theme] .curriculum-subject-more { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--mt-radius-sm); background: transparent; color: var(--mt-ink-2); cursor: pointer; }
+html:root[data-theme] .curriculum-subject-more:hover, html:root[data-theme] .curriculum-subject-more[aria-expanded="true"] { background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .mt-pop-menu { position: fixed; z-index: 4000; display: flex; flex-direction: column; gap: 2px; min-width: 230px; max-width: min(320px, calc(100vw - 24px)); padding: 6px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); box-shadow: var(--mt-shadow-float); }
+html:root[data-theme] .mt-pop-menu__item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 8px 12px; border: 0; border-radius: var(--mt-radius-sm); background: transparent; color: var(--mt-ink); font: 500 13.5px/1.2 var(--mt-font-text); text-align: left; cursor: pointer; }
+html:root[data-theme] .mt-pop-menu__item .material-symbol-font { font-size: 20px; color: var(--mt-ink-2); }
+html:root[data-theme] .mt-pop-menu__item:hover, html:root[data-theme] .mt-pop-menu__item:focus-visible { background: var(--mt-brand-soft); outline: none; }
+html:root[data-theme] .mt-pop-menu__item.is-danger, html:root[data-theme] .mt-pop-menu__item.is-danger .material-symbol-font { color: var(--mt-bad); }
+html:root[data-theme] .mt-pop-menu__item.is-danger:hover { background: var(--mt-bad-soft); }
+html:root[data-theme] .mt-pop-menu__sep { height: 1px; margin: 4px 6px; background: var(--mt-line); }
+@media (max-width: 640px) {
+  html:root[data-theme] .curriculum-lean-hero .curriculum-hero-actions { width: 100%; }
+  html:root[data-theme] .curriculum-lean-hero .curriculum-hero-actions .mt-btn { flex: 1 1 auto; }
+}
+
+/* ===================== REVISÕES ENXUTA (estudo das telas) ===================== */
+html:root[data-theme] .sce-today-card { display: grid; gap: 6px; margin-bottom: 16px; padding: 16px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); }
+html:root[data-theme] .sce-today-label { color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1.2 var(--mt-font-text); }
+html:root[data-theme] .sce-today-title { margin: 0; color: var(--mt-ink); font: 700 clamp(22px, 3vw, 28px)/1.15 var(--mt-font-display); letter-spacing: -.02em; }
+html:root[data-theme] .sce-today-sub { margin: 0; color: var(--mt-ink-2); font-size: var(--mt-text-sm); }
+html:root[data-theme] .sce-today-sub:empty { display: none; }
+html:root[data-theme] .sce-today-btn { margin-top: 8px; justify-self: start; min-width: 220px; }
+html:root[data-theme] .sce-today-btn[hidden] { display: none; }
+html:root[data-theme] .sce-review-section.sce-days-section { margin: 0 0 16px; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; }
+html:root[data-theme] .sce-days-title { margin: 0 0 8px; color: var(--mt-ink-2); font: 600 var(--mt-text-sm)/1.2 var(--mt-font-text); }
+html:root[data-theme] .sce-review-bucket-grid.sce-days-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+html:root[data-theme] .sce-day { display: grid; justify-items: center; gap: 2px; padding: 8px 2px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md); background: var(--mt-surface); color: var(--mt-ink-2); cursor: pointer; font: 500 12px/1.2 var(--mt-font-text); }
+html:root[data-theme] .sce-day-count { color: var(--mt-ink); font: 700 18px/1.1 var(--mt-font-display); }
+html:root[data-theme] .sce-day.is-empty .sce-day-count { color: var(--mt-ink-3); }
+html:root[data-theme] .sce-day.is-today { border-color: var(--mt-brand); background: var(--mt-brand-soft); }
+html:root[data-theme] .sce-day.is-today .sce-day-count { color: var(--mt-brand); }
+html:root[data-theme] .sce-day:hover { border-color: var(--mt-brand); }
+html:root[data-theme] #timelineSchedule[hidden] { display: none !important; }
+html:root[data-theme] .exam-planner-heading { flex-direction: row !important; flex-wrap: wrap; align-items: center !important; text-align: left; gap: 4px 8px; }
+html:root[data-theme] .exam-planner-heading h3 { margin: 0; font: 700 16px/1.2 var(--mt-font-display); }
+html:root[data-theme] .exam-planner-heading > div { flex: 1; min-width: 0; }
+html:root[data-theme] .sce-help-btn { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--mt-radius-pill); background: transparent; color: var(--mt-ink-2); cursor: pointer; }
+html:root[data-theme] .sce-help-btn:hover { background: var(--mt-brand-soft); color: var(--mt-brand); }
+html:root[data-theme] .exam-plan-sync-status { flex-basis: 100%; color: var(--mt-ink-3); font-size: 12px; }
+@media (max-width: 640px) {
+  html:root[data-theme] .sce-today-btn { justify-self: stretch; }
+}
+
+/* ===================== TURMA ENXUTA (estudo das telas) ===================== */
+html:root[data-theme] .challenge-form-label { color: var(--mt-ink); font: 600 var(--mt-text-sm)/1.3 var(--mt-font-display); letter-spacing: 0; text-transform: none; }
+html:root[data-theme] .challenges-subnav-btn .material-symbol-font.icon { font-size: 19px; }
+
 /* ===================== COMPONENTES ===================== */
 
 .mt-eyebrow {

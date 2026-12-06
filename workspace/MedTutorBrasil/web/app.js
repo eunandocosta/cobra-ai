@@ -5903,20 +5903,18 @@
     function renderDailyGoalCard() {
       const card = document.getElementById('homeGoalCard');
       if (!card) return;
-      const { settings, done, due, goal, reached } = getDailyGoalStatus();
+      const { settings, done, goal, reached } = getDailyGoalStatus();
       const pct = Math.min(100, Math.round(done / goal * 100));
       const hint = [
-        reached ? '✅ Meta batida! O que vier agora é bônus.' : `Faltam ${goal - done}.`,
-        due ? `Você tem ${due} ${due === 1 ? 'revisão' : 'revisões'} para hoje.` : 'Nenhuma revisão vencida.',
-        settings.reminderEnabled ? `🔔 Lembrete às ${settings.reminderTime}.` : ''
+        reached ? 'Meta batida! O que vier agora é bônus.' : `Faltam ${goal - done}.`,
+        settings.reminderEnabled ? `Lembrete às ${settings.reminderTime}.` : ''
       ].filter(Boolean).join(' ');
       card.innerHTML = `<div class="home-goal-main">
-          <div class="home-goal-head"><span class="home-goal-kicker">🎯 Meta de hoje</span><button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()">Ajustar meta e lembrete</button></div>
+          <div class="home-goal-head"><span class="home-goal-kicker">Meta de hoje</span><button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()" title="Ajustar meta e lembrete" aria-label="Ajustar meta e lembrete"><span class="material-symbol-font" aria-hidden="true">more_horiz</span></button></div>
           <strong class="home-goal-count">${done} / ${goal} <small>questões e cards</small></strong>
           <div class="home-goal-track${reached ? ' is-reached' : ''}" role="progressbar" aria-label="Progresso da meta de hoje" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.min(done, goal)}"><i style="width:${pct}%"></i></div>
           <p class="home-goal-hint">${hint}</p>
-        </div>
-        <button type="button" class="btn-outline-action primary home-goal-start" onclick="startDailyGoalSession()">${due ? 'Fazer revisões de hoje' : 'Praticar no Quiz'}</button>`;
+        </div>`;
     }
 
     function startDailyGoalSession() {
@@ -6033,55 +6031,90 @@
     }
     setInterval(() => { try { checkStudyReminder(); } catch (error) {} }, 60_000);
 
-    function renderHomeView() {
-      const hour = new Date().getHours();
-      const greeting = hour < 12 ? 'Bom dia' : (hour < 18 ? 'Boa tarde' : 'Boa noite');
-      const greetingTimeEl = document.getElementById('homeGreetingTime');
-      if (greetingTimeEl) greetingTimeEl.textContent = greeting;
-
-      const name = (MedTutorAuthService?.userProfile?.nome) || (MedTutorAuthService?.currentUser?.displayName) || 'Estudante';
-      const nameEl = document.getElementById('homeGreetingName');
-      if (nameEl) nameEl.textContent = 'Dr(a). ' + name;
-
-      const period = (MedTutorAuthService?.userProfile?.periodo_atual) || 'Ciclo Básico';
-      const periodChip = document.getElementById('homeUserPeriodChip');
-      if (periodChip) periodChip.textContent = period;
-
+    // Hoje: uma frase sobre o que fazer agora e um botão "Continuar".
+    function getHomeNextStep() {
+      const materialsCount = Array.isArray(chatDriveMaterials) ? chatDriveMaterials.length : 0;
       const questions = (typeof getFilteredQuestions === 'function') ? getFilteredQuestions() : (sharedQuestionsBank || []);
       const queueCounts = (typeof getSrsQueueCounts === 'function') ? getSrsQueueCounts(questions) : null;
       const dueCount = queueCounts ? queueCounts.due : 0;
+      const subject = currentStudySubject && currentStudySubject !== 'all' ? currentStudySubject : '';
+      const mode = currentStudySubmode === 'quizzes' ? 'quizzes' : 'flashcards';
+      if (materialsCount === 0) {
+        return { kind: 'upload', dueCount, materialsCount, subject, mode, title: 'Envie sua primeira aula', sub: 'Ela vira questões e flashcards da sua matéria.', label: 'Enviar aula', icon: 'upload_file' };
+      }
+      if (dueCount > 0) {
+        return { kind: 'due', dueCount, materialsCount, subject, mode, title: `${dueCount} ${dueCount === 1 ? 'revisão vence' : 'revisões vencem'} hoje`, sub: subject ? `${subject} · cerca de ${Math.max(1, Math.round(dueCount * 0.5))} min` : '', label: 'Começar revisão', icon: 'play_arrow' };
+      }
+      return { kind: 'resume', dueCount, materialsCount, subject, mode, title: 'Nenhuma revisão vencida', sub: subject ? `Continue de onde parou: ${mode === 'quizzes' ? 'quiz' : 'flashcards'} de ${subject}` : 'Escolha uma matéria e pratique.', label: 'Continuar estudando', icon: 'play_arrow' };
+    }
+
+    function continueFromHome() {
+      const next = getHomeNextStep();
+      if (next.kind === 'upload') {
+        navigateTab('curriculum');
+        openGeneralUploadModal();
+      } else if (next.kind === 'due') {
+        navigateTab('flashcards');
+      } else {
+        navigateTab(next.mode, null, { preserveStudyContext: true });
+      }
+    }
+    window.continueFromHome = continueFromHome;
+
+    function renderHomeView() {
+      const next = getHomeNextStep();
+      const dateEl = document.getElementById('homeNextDate');
+      if (dateEl) {
+        const text = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+        dateEl.textContent = text.charAt(0).toUpperCase() + text.slice(1);
+      }
+      const titleEl = document.getElementById('homeNextTitle');
+      if (titleEl) titleEl.textContent = next.title;
+      const subEl = document.getElementById('homeNextSub');
+      if (subEl) { subEl.textContent = next.sub; subEl.hidden = !next.sub; }
+      const labelEl = document.getElementById('homeContinueLabel');
+      if (labelEl) labelEl.textContent = next.label;
+      const iconEl = document.querySelector('#homeContinueBtn .material-symbol-font');
+      if (iconEl) iconEl.textContent = next.icon;
+
       const dueEl = document.getElementById('homeMetricDueCount');
-      if (dueEl) dueEl.textContent = `${dueCount} ${dueCount === 1 ? 'card' : 'cards'}`;
+      if (dueEl) dueEl.textContent = String(next.dueCount);
       renderDailyGoalCard();
       checkStudyReminder();
 
       const lvlLabel = document.getElementById('gamificationLevelLabel')?.textContent || 'Nível 1';
-      const xpLabel = document.getElementById('gamificationXpLabel')?.textContent || '0 XP';
       const lvlEl = document.getElementById('homeMetricLevel');
-      if (lvlEl) lvlEl.textContent = `${lvlLabel} (${xpLabel})`;
+      if (lvlEl) lvlEl.textContent = lvlLabel.replace(/^Nível\s*/, '') || '1';
 
       const seconds = (typeof MedTutorStudyTimeTracker !== 'undefined' && MedTutorStudyTimeTracker.getTodaySeconds)
         ? MedTutorStudyTimeTracker.getTodaySeconds()
         : 0;
       const mins = Math.round(seconds / 60);
       const timeEl = document.getElementById('homeMetricTime');
-      if (timeEl) timeEl.textContent = mins > 0 ? `${mins} min` : 'Comece agora';
+      if (timeEl) timeEl.textContent = `${mins} min`;
 
-      const materialsCount = Array.isArray(chatDriveMaterials) ? chatDriveMaterials.length : 0;
-      const subEl = document.getElementById('homeMetricSubjects');
-      if (subEl) subEl.textContent = materialsCount > 0 ? `${materialsCount} ${materialsCount === 1 ? 'aula salva' : 'aulas salvas'}` : 'Adicionar aulas';
+      const subjectsEl = document.getElementById('homeMetricSubjects');
+      if (subjectsEl) subjectsEl.textContent = String(next.materialsCount);
 
-      const isDismissed = (() => {
-        try { return localStorage.getItem('medtutor_home_onboarding_dismissed') === 'true'; } catch (e) { return false; }
-      })();
-      const panel = document.getElementById('homeOnboardingPanel');
-      if (panel) {
-        if (materialsCount === 0 || !isDismissed) {
-          panel.style.display = 'block';
-        } else {
-          panel.style.display = 'none';
+      // "Onde você parou": a matéria e o modo da última sessão, quando há uma.
+      const resume = document.getElementById('homeResumeCard');
+      if (resume) {
+        const show = next.kind !== 'resume' && next.subject && next.materialsCount > 0;
+        resume.hidden = !show;
+        if (show) {
+          const isQuiz = next.mode === 'quizzes';
+          resume.innerHTML = `<div class="home-resume-label">Onde você parou</div>
+            <button type="button" class="home-resume-row" onclick="navigateTab('${isQuiz ? 'quizzes' : 'flashcards'}', null, { preserveStudyContext: true })">
+              <span class="home-resume-icon material-symbol-font" aria-hidden="true">${isQuiz ? 'quiz' : 'style'}</span>
+              <span class="home-resume-text"><strong>${isQuiz ? 'Quiz' : 'Flashcards'} · ${escapeHtml(next.subject)}</strong><small>Voltar para a mesma matéria</small></span>
+              <span class="material-symbol-font" aria-hidden="true">chevron_right</span>
+            </button>`;
         }
       }
+
+      // O guia de 3 passos só aparece para quem ainda não enviou nenhuma aula.
+      const panel = document.getElementById('homeOnboardingPanel');
+      if (panel) panel.style.display = next.materialsCount === 0 ? 'block' : 'none';
     }
     window.renderHomeView = renderHomeView;
 
@@ -17976,8 +18009,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const counts = window.MaterialTags.countByTag(MaterialTagStore.state, materials.map(item => item.id));
       if (selectedMaterialTagId && !tags.some(tag => tag.id === selectedMaterialTagId)) selectedMaterialTagId = '';
       bar.innerHTML = tags.length
-        ? `<span class="mt-tag-bar-label">🏷 Tags</span>${tags.map(tag => `<button type="button" class="mt-tag-chip${tag.id === selectedMaterialTagId ? ' is-on' : ''}" style="--tag:${tag.hex}" onclick="selectMaterialTag('${tag.id}')" aria-pressed="${tag.id === selectedMaterialTagId}"><i></i>${escapeHtml(tag.name)} · ${counts[tag.id] || 0}</button>`).join('')}`
-        : '<span class="mt-tag-bar-label">🏷 Tags: marque aulas pelo ✨ Buscar com IA ou pelo botão 🏷 de cada aula, e filtre aqui.</span>';
+        ? `<span class="mt-tag-bar-label">Tags</span>${tags.map(tag => `<button type="button" class="mt-tag-chip${tag.id === selectedMaterialTagId ? ' is-on' : ''}" style="--tag:${tag.hex}" onclick="selectMaterialTag('${tag.id}')" aria-pressed="${tag.id === selectedMaterialTagId}"><i></i>${escapeHtml(tag.name)} · ${counts[tag.id] || 0}</button>`).join('')}`
+        : '';
+      bar.hidden = !tags.length;
       if (!panel) return;
       const tag = tags.find(item => item.id === selectedMaterialTagId);
       if (!tag) { panel.innerHTML = ''; return; }
@@ -18652,9 +18686,10 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           const short = [counts[tag.id] ? `${counts[tag.id]}` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]}q` : ''].filter(Boolean).join(' + ');
           return `<button type="button" class="mt-tag-chip" data-tag-id="${tag.id}" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar ${parts.join(' e ')} com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${short}</button>`;
         }).join('');
-        html = `<span class="mt-tag-bar-label">🏷 Estudar por tag</span>${chips || '<span class="mt-tag-bar-label">(marque aulas com tags na tela Matérias ou no Buscar com IA)</span>'}
-          <button type="button" class="btn-outline-action study-group-search" onclick="openStudyAiSearch()">✨ Buscar com IA</button>
-          <button type="button" class="btn-outline-action study-group-recent${studyRecentOpen ? ' is-on' : ''}" aria-expanded="${studyRecentOpen}" onclick="toggleStudyRecentPanel()">🕘 Geradas recentemente</button>
+        // Sem grupo ativo, Estudar mostra as tags que já existem e "Geradas
+        // recentemente". "Buscar com IA" fica no Opções › Material e em Matérias.
+        html = `${chips ? `<span class="mt-tag-bar-label">Tags:</span>${chips}` : ''}
+          <button type="button" class="btn-outline-action study-group-recent${studyRecentOpen ? ' is-on' : ''}" aria-expanded="${studyRecentOpen}" onclick="toggleStudyRecentPanel()"><span class="material-symbol-font" aria-hidden="true">history</span>Geradas recentemente</button>
           ${studyRecentOpen ? renderStudyRecentPanel() : ''}`;
       }
       document.querySelectorAll('.unified-study-control-card').forEach(card => {
@@ -18666,6 +18701,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           if (anchorEl) anchorEl.before(bar); else card.appendChild(bar);
         }
         bar.classList.toggle('is-active', Boolean(group));
+        bar.hidden = !html;
         card.classList.toggle('has-study-group', Boolean(group));
         bar.innerHTML = html;
       });
@@ -22692,40 +22728,28 @@ Retorne EXCLUSIVAMENTE um JSON:
                 <span class="resource-badge-tag partner" title="Questão Curada da Instituição">
                   🏛️ Curadoria ${institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id))?.curatedInstitution ? `• ${escapeHtml(institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id)).curatedInstitution)}` : ''}
                 </span>
-              ` : `
-                <span class="resource-badge-tag public" title="Recurso com acesso para Público Geral">
-                  Público Geral
-                </span>
-              `}
-              <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); padding: 2px 6px; border-radius: 4px;">
+              ` : ''}
+              ${isRevealed ? `<span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); padding: 2px 6px; border-radius: 4px;">
                 ${styleLabel}
-              </span>
+              </span>` : ''}
               <span style="font-size: 10px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;">
                 ${diffLabel}
               </span>
               ${item.conceptName ? `<span class="concept-tag is-question" title="${escapeHtml(item.conceptBlock || '')}">🧩 ${escapeHtml(item.conceptName)}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
               ${item.externalEvidence ? `<span class="concept-tag is-external" title="${escapeHtml(item.complement?.reference || 'Questão criada a partir de artigo científico')}">🔬 Além da aula · ${escapeHtml(item.complement?.cite || 'artigo')}</span>` : ''}
-              ${['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
+              ${isRevealed && ['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px;">
                   ${{ base: 'Base', reconhecimento: 'Reconhecimento', tratamento: 'Tratamento' }[item.learningAxis || item.eixo_aprendizagem]}
                 </span>
               ` : ''}
-              ${(item.materialInspired || ['reaproveitada_da_fonte', 'inspirada_na_fonte'].includes(item.sourceQuestionOrigin || item.origem_pergunta)) ? `
+              ${isRevealed && (item.materialInspired || ['reaproveitada_da_fonte', 'inspirada_na_fonte'].includes(item.sourceQuestionOrigin || item.origem_pergunta)) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(183, 148, 246, 0.14); color: var(--purple-ink, #c4b5fd); border: 1px solid rgba(196, 181, 253, 0.35); padding: 2px 6px; border-radius: 4px;">✦ Inspiração do material</span>
-              ` : ''}
-              ${(item.generatorModel || item.generatorEngine) ? `
-                <span style="font-size: 10px; font-weight: 700; background: rgba(140, 158, 255, 0.15); color: var(--model-ink, #8c9eff); border: 1px solid rgba(140, 158, 255, 0.3); padding: 2px 6px; border-radius: 4px;">
-                  ✨ ${(item.generatorModel && item.generatorModel.includes('3.5-flash-lite')) ? 'Gemini 3.5 Flash-Lite' : (item.generatorEngine || 'Gemini 3.5 Flash-Lite')}
-                </span>
               ` : ''}
               ${item.requer_imagem || getStudySupportImage(item)?.imageUrl ? `
                 <span data-visual-badge-for="${escapeHtml(String(item.id || ''))}" style="display: ${getStudySupportImage(item)?.imageUrl ? 'inline-block' : 'none'}; font-size: 10px; font-weight: 700; background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.3); padding: 2px 6px; border-radius: 4px;">
                   📷 Análise Visual${item.pagina_origem_pdf ? ` (pág. ${item.pagina_origem_pdf})` : ''}
                 </span>
               ` : ''}
-              <span style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">
-                • #${qIdx + 1}
-              </span>
               <span class="mt-tag-pills" data-question-tags="${escapeHtml(String(item.id))}">${typeof renderQuestionTagPillsHtml === 'function' ? renderQuestionTagPillsHtml(item.id) : ''}</span>
             </div>
             <div class="quiz-card-actions">
@@ -22734,20 +22758,20 @@ Retorne EXCLUSIVAMENTE um JSON:
                   <span class="material-symbol-font" aria-hidden="true">rocket_launch</span>
                 </button>
               ` : ''}
+              <button type="button" class="quiz-ask-btn" onclick="openQuestionDiscussionById('${item.id}')" title="Perguntar ao tutor sobre esta questão" aria-label="Perguntar ao tutor sobre esta questão">
+                <span class="material-symbol-font" aria-hidden="true">chat</span><span class="quiz-ask-label">Perguntar</span>
+              </button>
               <button type="button" class="quiz-actions-toggle" aria-label="Mais ações da questão" aria-haspopup="true" aria-expanded="false" onclick="toggleQuizActionsMenu(this, event)">
-                <span class="material-symbol-font" aria-hidden="true">more_vert</span>
+                <span class="material-symbol-font" aria-hidden="true">more_horiz</span>
               </button>
               <div class="quiz-card-actions-menu">
-              <button class="btn-outline-action" style="padding: 2px 8px; font-size: 10px;" onclick="openQuestionDiscussionById('${item.id}')" title="Perguntar ao tutor sobre esta questão">
-                💬 Perguntar
-              </button>
               <button class="btn-outline-action star ${item.isStarred ? 'starred' : ''}" style="padding: 2px 8px; font-size: 10px;" onclick="toggleStarQuizItem('${item.id}')">
-                ${item.isStarred ? 'Favorito ⭐' : 'Favoritar'}
+                <span class="material-symbol-font" aria-hidden="true">star</span>${item.isStarred ? 'Favorita' : 'Favoritar'}
               </button>
-              <button type="button" class="btn-outline-action question-note-button" data-note-for="${escapeHtml(item.id)}" style="padding: 2px 8px; font-size: 10px;" onclick="editQuestionNote(${jsAttrArg(item.id)})" title="Escrever uma anotação pessoal nesta questão">${item.userNote ? '📝 Ver anotação' : '📝 Anotar'}</button>
-              <button type="button" class="btn-outline-action" style="padding: 2px 8px; font-size: 10px;" onclick="openQuestionTagModal([${jsAttrArg(item.id)}])" title="Marcar esta questão com uma tag para estudar depois junto com outras">🏷 Tag</button>
+              <button type="button" class="btn-outline-action question-note-button" data-note-for="${escapeHtml(item.id)}" style="padding: 2px 8px; font-size: 10px;" onclick="editQuestionNote(${jsAttrArg(item.id)})" title="Escrever uma anotação pessoal nesta questão"><span class="material-symbol-font" aria-hidden="true">edit_note</span>${item.userNote ? 'Ver anotação' : 'Anotar'}</button>
+              <button type="button" class="btn-outline-action" style="padding: 2px 8px; font-size: 10px;" onclick="openQuestionTagModal([${jsAttrArg(item.id)}])" title="Marcar esta questão com uma tag para estudar depois junto com outras"><span class="material-symbol-font" aria-hidden="true">sell</span>Tag</button>
               <button class="btn-outline-action danger" style="padding: 2px 8px; font-size: 10px;" onclick="deleteQuizItem('${item.id}')" title="Remove somente esta questão do banco compartilhado com os Flashcards">
-                🗑️ Excluir este quiz
+                <span class="material-symbol-font" aria-hidden="true">delete</span>Excluir esta questão
               </button>
               </div>
             </div>
@@ -28328,11 +28352,11 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
         scopeEl.textContent = slide ? `no slide: ${slide.length > 40 ? `${slide.slice(0, 40)}…` : slide}` : 'em toda a disciplina';
         scopeEl.title = slide || 'Escolha uma matéria específica/slide acima para filtrar só ela';
       }
-      const labels = { all: 'Todas', pending: '🎯 Só o que falta', not_mastered: '❌ Não dominadas', unanswered: '○ Não respondidas' };
+      const labels = { all: 'Todas', pending: 'Falta', not_mastered: 'Erradas', unanswered: 'Não respondidas' };
       buttons.forEach(button => {
         const mode = button.dataset.progressMode;
         const count = mode === 'all' ? pool.length : pool.filter(question => matchesQuizProgressFilter(question, mode)).length;
-        button.textContent = `${labels[mode] || mode} (${count})`;
+        button.textContent = `${labels[mode] || mode} ${count}`;
         button.classList.toggle('is-active', mode === quizProgressFilter);
       });
     }
@@ -32775,7 +32799,6 @@ ${rawText}`;
       }
 
       if (empty) empty.style.display = 'none';
-      if (headerBar) headerBar.style.display = 'flex';
       if (grid) {
         grid.style.display = 'block';
         grid.innerHTML = '';
@@ -32818,57 +32841,17 @@ ${rawText}`;
 
         const selectedCat = filtered.find(p => p.id === selectedCurriculumPeriodId) || filtered[0];
 
-        // 1. LATERAL MASTER (LISTA COMPACTA DE SEMESTRES E PERÍODOS)
-        let sidebarItemsHtml = filtered.map((cat) => {
-          const periodId = cat.id;
-          const isSelected = periodId === selectedCurriculumPeriodId;
+        // 1. ABAS DE PERÍODO (substituem a lista lateral e os filtros de ciclo)
+        const periodTabsHtml = filtered.map(cat => {
+          const periodId = String(cat.id);
+          const isSelected = periodId === String(selectedCurriculumPeriodId);
           const subjCount = (cat.subjects || []).length;
-          
-          let activeCountInPeriod = 0;
-          (cat.subjects || []).forEach(s => {
-            const sName = typeof s === 'string' ? s : s.name;
-            if (getDisciplineMaterialsCount(sName) > 0) activeCountInPeriod++;
-          });
-
-          let cycleColor = 'var(--neon)';
-          if (cat.cycle === 'clinico') cycleColor = 'var(--neon-green, #00ff66)';
-          else if (cat.cycle === 'internato') cycleColor = 'var(--warning, #ffaa00)';
-
-          const escapedPeriodId = periodId.replace(/'/g, "\\'");
-
-          return `
-            <div class="curriculum-sidebar-item ${isSelected ? 'active' : ''}" onclick="selectCurriculumPeriod('${escapedPeriodId}')" title="Ver disciplinas do ${cat.period}">
-              <div style="display: flex; flex-direction: column; gap: 2px;">
-                <span style="font-weight: 700; font-size: 13px; color: ${isSelected ? 'var(--neon)' : 'var(--text-primary)'};">
-                  ${activeCountInPeriod > 0 ? '🟢 ' : ''}${cat.period}
-                </span>
-                <span style="font-size: 10px; color: ${cycleColor}; font-weight: 600;">
-                  ${cat.cycleName || 'Obrigatória'}
-                </span>
-              </div>
-              <div style="display: flex; align-items: center; gap: 6px;">
-                <span style="font-size: 10.5px; background: rgba(255, 255, 255, 0.06); padding: 2px 7px; border-radius: 10px; color: var(--text-muted); font-weight: 600;">
-                  ${subjCount}
-                </span>
-              </div>
-            </div>
-          `;
+          return `<button type="button" class="curriculum-period-tab${isSelected ? ' is-on' : ''}" role="tab" aria-selected="${isSelected}" onclick="selectCurriculumPeriod('${periodId.replace(/'/g, "\\'")}')">${escapeHtml(cat.period || 'Período')}<span>${subjCount}</span></button>`;
         }).join('');
 
-        const sidebarHtml = `
-          <div class="curriculum-master-sidebar">
-            <div class="curriculum-sidebar-title">Semestres & Períodos</div>
-            ${sidebarItemsHtml}
-          </div>
-        `;
-
-        // 2. PAINEL PRINCIPAL DETAIL (MATÉRIAS E DADOS DO SEMESTRE SELECIONADO)
+        // 2. LISTA DE DISCIPLINAS DO PERÍODO: uma linha com "Estudar" e um ⋯
         let detailHtml = '';
         if (selectedCat) {
-          // O identificador usado no botão do painel de detalhes pertence ao
-          // período selecionado, não ao escopo do `.map()` da barra lateral.
-          // Declará-lo aqui evita interromper toda a inicialização da SPA.
-          const escapedSelectedPeriodId = String(selectedCat.id || selectedCat.period || '').replace(/'/g, "\\'");
           const catSubjCount = (selectedCat.subjects || []).length;
           let activeCountInPeriod = 0;
           (selectedCat.subjects || []).forEach(s => {
@@ -32876,88 +32859,37 @@ ${rawText}`;
             if (getDisciplineMaterialsCount(sName) > 0) activeCountInPeriod++;
           });
 
-          let cycleColor = 'var(--neon)';
-          let cycleBg = 'rgba(var(--accent-rgb, 0, 229, 255), 0.12)';
-          if (selectedCat.cycle === 'clinico') {
-            cycleColor = 'var(--neon-green, #00ff66)';
-            cycleBg = 'rgba(var(--accent-rgb, 0, 255, 102), 0.12)';
-          } else if (selectedCat.cycle === 'internato') {
-            cycleColor = 'var(--warning, #ffaa00)';
-            cycleBg = 'rgba(255, 170, 0, 0.14)';
-          }
-
           const subjectsCardsHtml = (selectedCat.subjects || []).map(s => {
             const sName = typeof s === 'string' ? s : s.name;
-            const escapedName = sName.replace(/'/g, "\\'");
+            const escapedName = sName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const matCount = getDisciplineMaterialsCount(sName);
             const hasMaterials = matCount > 0;
-            
             const matchedSubjectKey = findExactSubjectKey(sName, Object.keys(subjectGenerationStatus)) || sName;
+            const escapedKey = matchedSubjectKey.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const statusObj = subjectGenerationStatus[matchedSubjectKey];
             const isPending = hasMaterials && (!statusObj || statusObj.status === 'pending');
-
-            let rightTag = '';
-            if (hasMaterials) {
-              if (isPending) {
-                rightTag = `
-                  <span style="background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">⚡ ${matCount} ${matCount === 1 ? 'aula' : 'aulas'} • Pendente</span>
-                  <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="openAcademicReportForSubject('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Gerar Relatório Acadêmico Formal (Artigo & Prova)">📄 Relatório</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openDisciplineReviewModal('${escapedName}')" title="Usar texto/TXT/PDF como tema e complementar apenas com materiais pertinentes desta disciplina">📖 Gerar revisão</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openTopicReportModal('${escapedName}')" title="Escreva o que você precisa: o app acha as matérias desta disciplina que tratam disso e junta tudo em um relatório">🔎 Relatório por tema</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openAiMaterialSearchModal('${escapedName}')" title="Cole uma lista de temas (ex.: patologias): a IA lista as matérias desta disciplina que tratam de cada um e baixa os relatórios">✨ Buscar com IA</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="synchronizeSubjectQuestions('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Ler todos os arquivos enviados desta disciplina e criar os primeiros Quiz e Flashcards">🔄 Sincronizar Questões</button>
-                  <button class="btn-outline-action danger" style="padding: 4px 10px; font-size: 11px;" onclick="deleteSubjectAllMaterials('${escapedName}')" title="Excluir todas as aulas de ${escapedName}">🗑️ Excluir Aulas</button>
-                `;
-              } else {
-                rightTag = `
-                  <span style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.15); color: var(--neon, #00FF66); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.35); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap;">🟢 ${matCount} ${matCount === 1 ? 'aula' : 'aulas'}</span>
-                  <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="openAcademicReportForSubject('${matchedSubjectKey.replace(/'/g, "\\'")}')" title="Ver Relatório Acadêmico Formal (Artigo & Prova)">📄 Relatório</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openDisciplineReviewModal('${escapedName}')" title="Usar texto/TXT/PDF como tema e complementar apenas com materiais pertinentes desta disciplina">📖 Gerar revisão</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openTopicReportModal('${escapedName}')" title="Escreva o que você precisa: o app acha as matérias desta disciplina que tratam disso e junta tudo em um relatório">🔎 Relatório por tema</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openAiMaterialSearchModal('${escapedName}')" title="Cole uma lista de temas (ex.: patologias): a IA lista as matérias desta disciplina que tratam de cada um e baixa os relatórios">✨ Buscar com IA</button>
-                  <button class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="openSubjectInTab('${matchedSubjectKey.replace(/'/g, "\\'")}', 'quizzes')" title="Ver Quizzes desta disciplina">📝 Quizzes</button>
-                  <button class="btn-outline-action danger" style="padding: 4px 10px; font-size: 11px;" onclick="deleteSubjectAllMaterials('${escapedName}')" title="Excluir todas as aulas de ${escapedName}">🗑️ Excluir Aulas</button>
-                `;
-              }
-            } else {
-              rightTag = `
-                <span style="font-size: 11px; color: var(--text-muted); background: var(--bg-card); padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border);">ℹ️ Ementa</span>
-              `;
-            }
-
+            const lessons = `${matCount} ${matCount === 1 ? 'aula' : 'aulas'}`;
+            const sub = !hasMaterials ? 'Sem aulas ainda' : (isPending ? `${lessons} · questões ainda não criadas` : lessons);
+            const action = !hasMaterials
+              ? `<button type="button" class="curriculum-subject-go is-quiet" onclick="openGeneralUploadModal()">Enviar</button>`
+              : (isPending
+                ? `<button type="button" class="curriculum-subject-go" onclick="synchronizeSubjectQuestions('${escapedKey}')" title="Ler as aulas desta disciplina e criar os primeiros quizzes e flashcards">Criar questões</button>`
+                : `<button type="button" class="curriculum-subject-go" onclick="openSubjectInTab('${escapedKey}', 'quizzes')">Estudar</button>`);
+            const more = hasMaterials
+              ? `<button type="button" class="curriculum-subject-more" aria-label="Mais ações de ${escapeHtml(sName)}" aria-haspopup="menu" aria-expanded="false" onclick="openCurriculumSubjectMenu(event, '${escapedName}', '${escapedKey}', ${isPending})"><span class="material-symbol-font" aria-hidden="true">more_vert</span></button>`
+              : '';
             return `
-              <div class="subject-row" onclick="openSubjectDetailModal('${escapedName}')" style="${hasMaterials ? 'background: rgba(var(--accent-rgb, 0, 255, 102), 0.05); border-radius: 10px; padding: 12px 16px; border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.25);' : 'background: var(--bg-surface); border-radius: 10px; padding: 12px 16px; border: 1px solid var(--border);'} cursor: pointer;" title="Clique para ver matérias específicas e detalhes de ${escapedName}">
-                <div style="display: flex; align-items: center; gap: 10px; flex: 1 1 200px; min-width: 150px;">
-                  <span style="font-size: 13.5px; color: ${hasMaterials ? 'var(--neon, #00ff66)' : 'var(--text-primary)'}; font-weight: ${hasMaterials ? '700' : '600'}; line-height: 1.4; word-break: break-word;">
-                    ${hasMaterials ? '🟢 ' : '• '}${sName}
-                  </span>
-                </div>
-                <div class="subject-actions-box" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto;" onclick="event.stopPropagation()">
-                  ${rightTag}
-                </div>
+              <div class="subject-row curriculum-subject${hasMaterials ? ' has-materials' : ''}" onclick="openSubjectDetailModal('${escapedName}')" title="Ver aulas e detalhes de ${escapeHtml(sName)}">
+                <span class="curriculum-subject-tile material-symbol-font" aria-hidden="true">${hasMaterials ? 'menu_book' : 'school'}</span>
+                <span class="curriculum-subject-text"><strong>${escapeHtml(sName)}</strong><small>${sub}</small></span>
+                <span class="curriculum-subject-actions" onclick="event.stopPropagation()">${action}${more}</span>
               </div>
             `;
           }).join('');
 
           detailHtml = `
             <div class="curriculum-detail-main">
-              <div class="curriculum-detail-header">
-                <div>
-                  <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px;">
-                    <h3 style="margin: 0; font-size: 17px; font-weight: 700; color: var(--text-primary);">${selectedCat.period}</h3>
-                    <span style="background: ${cycleBg}; color: ${cycleColor}; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px;">
-                      ${selectedCat.cycleName || 'Obrigatória'}
-                    </span>
-                  </div>
-                  <div style="font-size: 12px; color: var(--text-muted); font-weight: 600;">
-                    ${catSubjCount} ${catSubjCount === 1 ? 'disciplina' : 'disciplinas'} neste período ${activeCountInPeriod > 0 ? `• <strong style="color: var(--neon, #00FF66);">${activeCountInPeriod} com aulas ativas</strong>` : ''}
-                  </div>
-                </div>
-                <button class="btn-outline-action primary" type="button" onclick="analyzeSemesterSubjectNames('${escapedSelectedPeriodId}')" title="Ler os materiais deste semestre no Firestore e sugerir a disciplina correta com base no conteúdo">
-                  ✨ Organizar matérias pelo conteúdo
-                </button>
-              </div>
-
+              <div class="curriculum-detail-meta">${catSubjCount} ${catSubjCount === 1 ? 'disciplina' : 'disciplinas'}${activeCountInPeriod > 0 ? ` · ${activeCountInPeriod} com aulas` : ''}</div>
               <div class="curriculum-detail-subjects-list">
                 ${subjectsCardsHtml}
               </div>
@@ -32966,11 +32898,93 @@ ${rawText}`;
         }
 
         const container = document.createElement('div');
-        container.className = 'curriculum-master-detail-layout';
-        container.innerHTML = sidebarHtml + detailHtml;
+        container.className = 'curriculum-lean-layout';
+        container.innerHTML = `<div class="curriculum-period-tabs" role="tablist" aria-label="Períodos">${periodTabsHtml}</div>` + detailHtml;
         grid.appendChild(container);
       }
     }
+
+    // Menu ⋯ simples, preso ao botão que o abriu. Fecha ao tocar fora, rolar ou Esc.
+    let mtPopMenuState = null;
+    function closeMtPopMenu() {
+      if (!mtPopMenuState) return;
+      const { menu, trigger, onDoc, onKey } = mtPopMenuState;
+      document.removeEventListener('pointerdown', onDoc, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', closeMtPopMenu, true);
+      window.removeEventListener('resize', closeMtPopMenu);
+      menu.remove();
+      trigger?.setAttribute('aria-expanded', 'false');
+      mtPopMenuState = null;
+    }
+    function openMtPopMenu(trigger, items) {
+      const wasSame = mtPopMenuState && mtPopMenuState.trigger === trigger;
+      closeMtPopMenu();
+      if (wasSame || !trigger) return;
+      const list = items.filter(Boolean);
+      const menu = document.createElement('div');
+      menu.className = 'mt-pop-menu';
+      menu.setAttribute('role', 'menu');
+      list.forEach(item => {
+        if (item.sep) { const sep = document.createElement('div'); sep.className = 'mt-pop-menu__sep'; sep.setAttribute('role', 'separator'); menu.appendChild(sep); return; }
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mt-pop-menu__item' + (item.danger ? ' is-danger' : '');
+        btn.setAttribute('role', 'menuitem');
+        btn.innerHTML = `<span class="material-symbol-font" aria-hidden="true">${item.icon}</span><span>${escapeHtml(item.label)}</span>`;
+        btn.addEventListener('click', () => { closeMtPopMenu(); item.run(); });
+        menu.appendChild(btn);
+      });
+      document.body.appendChild(menu);
+      const rect = trigger.getBoundingClientRect();
+      const w = menu.offsetWidth, h = menu.offsetHeight;
+      const left = Math.max(12, Math.min(rect.right - w, window.innerWidth - w - 12));
+      const top = rect.bottom + h + 8 <= window.innerHeight ? rect.bottom + 6 : Math.max(12, rect.top - h - 6);
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+      trigger.setAttribute('aria-expanded', 'true');
+      const onDoc = event => { if (!menu.contains(event.target) && !trigger.contains(event.target)) closeMtPopMenu(); };
+      const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); closeMtPopMenu(); trigger.focus(); } };
+      document.addEventListener('pointerdown', onDoc, true);
+      document.addEventListener('keydown', onKey, true);
+      window.addEventListener('scroll', closeMtPopMenu, true);
+      window.addEventListener('resize', closeMtPopMenu);
+      mtPopMenuState = { menu, trigger, onDoc, onKey };
+      menu.querySelector('button')?.focus({ preventScroll: true });
+    }
+    window.closeMtPopMenu = closeMtPopMenu;
+
+    // ⋯ de cada disciplina em Matérias. Excluir fica por último, em vermelho.
+    function openCurriculumSubjectMenu(event, subjectName, subjectKey, isPending) {
+      event?.stopPropagation();
+      openMtPopMenu(event?.currentTarget, [
+        { icon: 'description', label: 'Relatório', run: () => openAcademicReportForSubject(subjectKey) },
+        { icon: 'search', label: 'Relatório por tema', run: () => openTopicReportModal(subjectName) },
+        { icon: 'menu_book', label: 'Gerar revisão', run: () => openDisciplineReviewModal(subjectName) },
+        { icon: 'auto_awesome', label: 'Buscar com IA', run: () => openAiMaterialSearchModal(subjectName) },
+        isPending ? null : { icon: 'sync', label: 'Criar questões das aulas novas', run: () => synchronizeSubjectQuestions(subjectKey) },
+        { sep: true },
+        { icon: 'delete', label: 'Excluir aulas e perguntas', danger: true, run: () => deleteSubjectAllMaterials(subjectName) }
+      ]);
+    }
+    window.openCurriculumSubjectMenu = openCurriculumSubjectMenu;
+
+    // ⋯ ao lado de "Enviar aula": ferramentas da grade inteira.
+    function openCurriculumToolsMenu(event) {
+      event?.stopPropagation();
+      const hasGrid = Array.isArray(universityCurriculum) && universityCurriculum.length > 0;
+      const periodId = String(selectedCurriculumPeriodId || '');
+      openMtPopMenu(event?.currentTarget, [
+        { icon: 'description', label: 'Importar ementa', run: () => openSyllabusModal() },
+        hasGrid && periodId ? { icon: 'auto_awesome', label: 'Organizar matérias pelo conteúdo', run: () => analyzeSemesterSubjectNames(periodId) } : null,
+        hasGrid ? { icon: 'sync', label: 'Criar questões pendentes', run: () => synchronizePendingDisciplinesQuestions() } : null,
+        { icon: 'content_copy', label: 'Limpar cópias idênticas', run: () => removeExactMaterialDuplicates() },
+        isBetaDeveloperUser() ? { icon: 'cleaning_services', label: 'Excluir aulas vazias (admin)', run: () => removeEmptyMaterials() } : null,
+        hasGrid ? { sep: true } : null,
+        hasGrid ? { icon: 'delete', label: 'Limpar grade', danger: true, run: () => deleteCurriculum() } : null
+      ]);
+    }
+    window.openCurriculumToolsMenu = openCurriculumToolsMenu;
 
     // 9. SCE & WAZE DA MEDICINA (ROTEIRO DINÂMICO & RECÁLCULO)
     // O roteiro é sempre calculado da biblioteca real do estudante. Nunca use
@@ -33424,7 +33438,7 @@ ${rawText}`;
       const existing = getExamPlanForCurrentContext()?.materials || [];
       const materials = ExamStudyPlanner.mergeMaterialsById(existing, additions);
       const generateButton = document.getElementById('examPlanGenerateBtn');
-      if (generateButton) generateButton.textContent = existing.length ? '➕ Adicionar materiais à prova' : '🧭 Criar roteiro até a prova';
+      if (generateButton) generateButton.textContent = existing.length ? 'Adicionar materiais à prova' : 'Criar plano';
       if (count) count.textContent = `${materials.length} ${materials.length === 1 ? 'material previsto' : 'materiais previstos'}${existing.length ? ` · ${additions.length > existing.length ? `${additions.length - existing.length} novo(s)` : 'pode adicionar mais'}` : ''}`;
       if (list) list.textContent = materials.length
         ? materials.map(material => `${material.period ? `${material.period} · ` : ''}${material.subject}: ${material.name}`).join('  •  ')
@@ -33908,18 +33922,36 @@ ${rawText}`;
       const container = document.getElementById('sceReviewBuckets');
       if (!container) return;
       const buckets = getSceReviewBucketData();
-      container.innerHTML = sceReviewBucketDefinitions.map(definition => {
+
+      // Cartão "Hoje": quantas revisões, de quais matérias, e um botão só.
+      const today = buckets.today;
+      const todayCount = today.cards.length;
+      const todaySubjects = [...new Set(today.cards.map(card => card.subject))];
+      const overdue = today.cards.filter(card => card.overdue).length;
+      const titleEl = document.getElementById('sceTodayTitle');
+      const subEl = document.getElementById('sceTodaySub');
+      const startEl = document.getElementById('sceTodayStart');
+      if (titleEl) titleEl.textContent = todayCount ? `${todayCount} ${todayCount === 1 ? 'revisão' : 'revisões'}` : 'Nenhuma revisão para hoje';
+      if (subEl) {
+        const nextDay = sceReviewBucketDefinitions.slice(1).find(def => buckets[def.id].cards.length);
+        subEl.textContent = todayCount
+          ? [todaySubjects.slice(0, 2).join(' · ') + (todaySubjects.length > 2 ? ` · +${todaySubjects.length - 2}` : ''), overdue ? `${overdue} ${overdue === 1 ? 'atrasada' : 'atrasadas'}` : ''].filter(Boolean).join(' · ')
+          : (nextDay ? `Próximas: ${nextDay.label.toLowerCase()}, ${buckets[nextDay.id].cards.length}` : 'Responda flashcards para o MedTutor agendar as revisões.');
+      }
+      if (startEl) startEl.hidden = !todayCount;
+
+      // Faixa com os próximos 5 dias (hoje + 4).
+      const start = getStartOfDay();
+      container.innerHTML = sceReviewBucketDefinitions.slice(0, 5).map((definition, offset) => {
         const bucket = buckets[definition.id];
-        const subjectNames = [...new Set(bucket.cards.map(card => card.subject))];
-        const visibleSubjects = subjectNames.slice(0, 3).map(escapeHtmlText).join(' · ');
-        const remainingSubjects = Math.max(0, subjectNames.length - 3);
-        const overdueCount = bucket.cards.filter(card => card.overdue).length;
-        const isTodayWithOverdue = definition.id === 'today' && overdueCount > 0;
-        return `<button class="sce-review-bucket-button ${isTodayWithOverdue ? 'has-overdue' : ''}" type="button" data-sce-review-bucket="${definition.id}" aria-haspopup="dialog">
-          <span class="sce-review-bucket-top"><strong>${escapeHtmlText(definition.label)}</strong><span class="sce-review-bucket-count">${bucket.cards.length}</span></span>
-          <span class="sce-review-bucket-caption">${escapeHtmlText(definition.caption)}</span>
-          <span class="sce-review-bucket-subjects">${visibleSubjects || 'Nenhuma matéria'}${remainingSubjects ? ` · +${remainingSubjects}` : ''}</span>
-          ${overdueCount ? `<span class="sce-review-overdue-count">${overdueCount} vencido(s)</span>` : ''}
+        const date = new Date(start);
+        date.setDate(date.getDate() + offset);
+        const label = offset === 0 ? 'Hoje' : date.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+        const count = bucket.cards.length;
+        const subjects = [...new Set(bucket.cards.map(card => card.subject))];
+        return `<button class="sce-day${offset === 0 ? ' is-today' : ''}${count ? '' : ' is-empty'}" type="button" data-sce-review-bucket="${definition.id}" aria-haspopup="dialog" aria-label="${escapeHtmlText(definition.label)}: ${count} ${count === 1 ? 'revisão' : 'revisões'}" title="${escapeHtmlText(subjects.join(' · ') || 'Nenhuma revisão')}">
+          <span class="sce-day-label">${escapeHtmlText(label.charAt(0).toUpperCase() + label.slice(1))}</span>
+          <strong class="sce-day-count">${count}</strong>
         </button>`;
       }).join('');
       container.querySelectorAll('[data-sce-review-bucket]').forEach(button => {
@@ -39994,7 +40026,14 @@ function escapeHtmlText(str) {
         this.pruneOrphanedQuestions();
         this.populateSubjectSelects();
         this.fetchClassmates();
-        this.updateReceivedBadge();
+        const pendingReceived = this.updateReceivedBadge();
+
+        // Com desafio esperando resposta, Turma abre em Recebidos (até o
+        // aluno escolher outra aba por conta própria).
+        if (!this.userPickedSubtab && pendingReceived > 0 && this.currentSubtab !== 'received') {
+          this.switchSubtab('received');
+          return;
+        }
 
         if (this.currentSubtab === 'create') {
           this.loadEligibleQuestions();
@@ -40655,6 +40694,7 @@ function escapeHtmlText(str) {
         } else {
           badge.style.display = 'none';
         }
+        return c;
       },
 
       async startChallengeReview(challengeId) {
@@ -41063,7 +41103,7 @@ function escapeHtmlText(str) {
         const instTitle = document.getElementById('bankInstitutionTitle');
         const userSchool = currentProfile.faculdade || 'Universo';
         if (instTitle) {
-          instTitle.textContent = `🏛️ Banco Coletivo de Questões: ${userSchool}`;
+          instTitle.textContent = `Banco de questões: ${userSchool}`;
         }
 
         const institutionNormalized = userSchool.toLowerCase().replace(/[^a-z0-9]/g, '_');
@@ -41222,6 +41262,7 @@ function escapeHtmlText(str) {
 
     // Exportações globais para os manipuladores de evento do HTML
     function switchChallengeSubtab(tabName) {
+      MedTutorChallengesService.userPickedSubtab = true;
       MedTutorChallengesService.switchSubtab(tabName);
     }
     function selectClassmateEmail(email) {

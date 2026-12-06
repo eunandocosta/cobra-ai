@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=account_balance,account_circle,add,add_circle,analytics,arrow_back,arrow_forward,arrow_upward,article,assignment,attach_file,auto_awesome,balance,biotech,bolt,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,center_focus_strong,chat,chat_bubble,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_sync,compare_arrows,content_copy,dark_mode,delete,description,difference,edit,edit_note,emergency,emoji_events,error,event,event_repeat,expand_more,explore,favorite,flag,flip,folder,folder_copy,folder_open,format_list_numbered,genetics,gps_fixed,groups,help,hourglass_top,image,info,inventory_2,key,keyboard,library_books,light_mode,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_horiz,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,person_add,photo_camera,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,rocket_launch,save,school,science,search,settings,shield,shuffle,skip_next,slideshow,smart_toy,south_east,sports_martial_arts,square,star,stethoscope,style,support_agent,swap_horiz,sync,thumb_down,thumb_up,timer,today,touch_app,trending_flat,tune,upload_file,visibility,warning,waving_hand&display=block" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=account_balance,account_circle,add,add_circle,analytics,arrow_back,arrow_forward,arrow_upward,article,assignment,attach_file,auto_awesome,balance,biotech,bolt,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,center_focus_strong,chat,chat_bubble,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_sync,compare_arrows,content_copy,dark_mode,delete,description,difference,edit,edit_note,emergency,emoji_events,error,event,event_repeat,expand_more,explore,favorite,flag,flip,folder,folder_copy,folder_open,format_list_numbered,genetics,gps_fixed,groups,help,history,hourglass_top,image,info,inventory_2,key,keyboard,library_books,light_mode,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_horiz,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,person_add,photo_camera,play_arrow,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,rocket_launch,save,school,science,search,sell,settings,shield,shuffle,skip_next,slideshow,smart_toy,south_east,sports_martial_arts,square,star,stethoscope,style,support_agent,swap_horiz,sync,thumb_down,thumb_up,timer,today,touch_app,trending_flat,tune,upload_file,visibility,warning,waving_hand&display=block" rel="stylesheet">
   <link rel="stylesheet" href="/material-icons.css?v=20261005-material-symbols-v3">
   <!-- PDF.js e Supabase são carregados pelo app.js só quando um PDF é lido ou uma imagem guardada é usada. -->
   <!-- Firebase SDK v10 (Compat) para persistência em nuvem, Firestore, Storage e Auth -->
@@ -30,7 +30,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261206-troca-materia-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261206-telas-enxutas-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -268,61 +268,29 @@
         <section id="tab-home" class="tab-section active">
           <div class="home-hub-wrapper">
 
-            <!-- HERO DE BOAS-VINDAS & ACOLHIMENTO -->
-            <div class="home-hero-card">
-              <div class="home-hero-badge-row">
-                <span class="home-greeting-chip">
-                  <span class="home-pulse-dot"></span>
-                  <span><span id="homeGreetingTime">Bom dia</span>, futuro(a) médico(a)</span>
-                </span>
-                <span class="home-period-chip" id="homeUserPeriodChip">Ciclo Básico</span>
-              </div>
-
-              <h1 class="home-hero-title">
-                Olá, <span id="homeGreetingName">Dr(a). Estudante</span> 👋
-              </h1>
-              <p class="home-hero-subtitle">
-                O que você quer praticar hoje no MedTutor? Escolha um objetivo abaixo ou continue suas revisões programadas.
-              </p>
-
-              <!-- MÉTRICAS RÁPIDAS DO DIA -->
-              <div class="home-quick-metrics-grid">
-                <div class="home-metric-card" onclick="navigateTab('flashcards')" title="Ir para revisões de hoje">
-                  <div class="home-metric-icon due">📅</div>
-                  <div class="home-metric-info">
-                    <span class="home-metric-label">Revisões de Hoje</span>
-                    <strong class="home-metric-val" id="homeMetricDueCount">0 cards</strong>
-                  </div>
-                </div>
-
-                <div class="home-metric-card" onclick="openGamificationModal()" title="Ver nível e XP">
-                  <div class="home-metric-icon xp">⚡</div>
-                  <div class="home-metric-info">
-                    <span class="home-metric-label">Nível & Progresso</span>
-                    <strong class="home-metric-val" id="homeMetricLevel">Nível 1 (0 XP)</strong>
-                  </div>
-                </div>
-
-                <div class="home-metric-card" title="Tempo ativo de estudo acumulado hoje">
-                  <div class="home-metric-icon time">⏱️</div>
-                  <div class="home-metric-info">
-                    <span class="home-metric-label">Tempo Hoje</span>
-                    <strong class="home-metric-val" id="homeMetricTime">0 min</strong>
-                  </div>
-                </div>
-
-                <div class="home-metric-card" onclick="navigateTab('curriculum')" title="Ver disciplinas cadastradas">
-                  <div class="home-metric-icon subs">📚</div>
-                  <div class="home-metric-info">
-                    <span class="home-metric-label">Aulas & Grade</span>
-                    <strong class="home-metric-val" id="homeMetricSubjects">Disciplinas</strong>
-                  </div>
-                </div>
-              </div>
+            <!-- HOJE: a próxima coisa a fazer, com um botão só -->
+            <div class="home-next-card">
+              <div class="home-next-date" id="homeNextDate">Hoje</div>
+              <h1 class="home-next-title" id="homeNextTitle">Vamos estudar</h1>
+              <p class="home-next-sub" id="homeNextSub"></p>
+              <button type="button" class="mt-btn mt-btn--primary mt-btn--lg mt-btn--block home-next-btn" id="homeContinueBtn" onclick="continueFromHome()">
+                <span class="material-symbol-font" aria-hidden="true">play_arrow</span><span id="homeContinueLabel">Continuar</span>
+              </button>
             </div>
 
             <!-- META DIÁRIA E LEMBRETE -->
             <div class="home-goal-card" id="homeGoalCard"></div>
+
+            <!-- NÚMEROS DO DIA NUMA LINHA -->
+            <div class="home-mini-metrics" aria-label="Seus números de hoje">
+              <button type="button" class="home-mini-metric" onclick="navigateTab('flashcards')"><span>Revisões</span><strong id="homeMetricDueCount">0</strong></button>
+              <button type="button" class="home-mini-metric" onclick="openGamificationModal()"><span>Nível</span><strong id="homeMetricLevel">1</strong></button>
+              <div class="home-mini-metric"><span>Tempo</span><strong id="homeMetricTime">0 min</strong></div>
+              <button type="button" class="home-mini-metric" onclick="navigateTab('curriculum')"><span>Aulas</span><strong id="homeMetricSubjects">0</strong></button>
+            </div>
+
+            <!-- ONDE VOCÊ PAROU -->
+            <div class="home-resume-card" id="homeResumeCard" hidden></div>
 
             <!-- JORNADA DE PRIMEIRO ACESSO / ONBOARDING AMIGÁVEL -->
             <div class="home-onboarding-panel" id="homeOnboardingPanel">
@@ -367,150 +335,6 @@
                   </div>
                 </div>
               </div>
-            </div>
-
-            <!-- CARDS DE AÇÃO RÁPIDA: O QUE VOCÊ QUER FAZER HOJE? -->
-            <div class="home-actions-section">
-              <div class="home-section-title-row">
-                <h2 class="home-section-title">Escolha seu objetivo de estudo</h2>
-                <span class="home-section-badge">Atalhos principais</span>
-              </div>
-
-              <div class="home-action-cards-grid">
-                
-                <!-- Card 1: Estudo Ativo -->
-                <div class="home-hub-card featured" onclick="navigateTab('study')">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">🎯</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag">Recomendado</span>
-                      <span class="resource-access-tag public">Público Geral</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Estudar</h3>
-                  <p class="home-hub-card-desc">
-                    Revisão focada de Flashcards e Quizzes clínicos com respostas comentadas da sua faculdade.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Começar a estudar ➔</span>
-                  </div>
-                </div>
-
-                <!-- Card 2: Perguntas da Curadoria -->
-                <div class="home-hub-card curated" onclick="openCuratedStudyDeck()">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">🏛️</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag highlight">Exclusivo</span>
-                      <span class="resource-access-tag partner">Curadoria Instituição</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Perguntas da Curadoria</h3>
-                  <p class="home-hub-card-desc">
-                    Questões de alto rendimento selecionadas e validadas por Partners e professores da sua instituição.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Estudar Curadoria ➔</span>
-                  </div>
-                </div>
-
-                <!-- Card 3: Upload de Material -->
-                <div class="home-hub-card" onclick="openGeneralUploadModal()">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">📤</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag">Conteúdo</span>
-                      <span class="resource-access-tag public">Público Geral</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Adicionar Aulas</h3>
-                  <p class="home-hub-card-desc">
-                    Envie slides em PDF, resumos ou fotos de apostilas para gerar questões e cartões sob medida com IA.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Enviar Arquivos ➔</span>
-                  </div>
-                </div>
-
-                <!-- Card 4: Grade Curricular -->
-                <div class="home-hub-card" onclick="navigateTab('curriculum')">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">📚</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag">Grade</span>
-                      <span class="resource-access-tag public">Público Geral</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Grade Curricular</h3>
-                  <p class="home-hub-card-desc">
-                    Navegue pelas disciplinas do seu semestre, veja as matérias e organize suas ementas médicas.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Ver Disciplinas ➔</span>
-                  </div>
-                </div>
-
-                <!-- Card 5: SCE & Waze -->
-                <div class="home-hub-card" onclick="navigateTab('sce')">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">📈</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag">Retenção</span>
-                      <span class="resource-access-tag public">Público Geral</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Revisões</h3>
-                  <p class="home-hub-card-desc">
-                    Seu cronograma inteligente de repetições espaçadas, linha do tempo diária e métricas de retenção.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Abrir Cronograma ➔</span>
-                  </div>
-                </div>
-
-                <!-- Card 6: Desafios Clínicos -->
-                <div class="home-hub-card" onclick="navigateTab('challenges')">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">⚔️</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag">PvP & Ranking</span>
-                      <span class="resource-access-tag public">Público Geral</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Desafios Clínicos</h3>
-                  <p class="home-hub-card-desc">
-                    Duelos cronometrados contra colegas de faculdade ou contra o Residente Virtual IA.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Entrar na Arena ➔</span>
-                  </div>
-                </div>
-
-                <!-- Card 7: Imprimir Provas -->
-                <div class="home-hub-card" onclick="openQuizPrintModal()">
-                  <div class="home-hub-card-header">
-                    <span class="home-hub-card-icon">🖨️</span>
-                    <div style="display: flex; gap: 6px; align-items: center;">
-                      <span class="home-hub-card-tag">Papel & PDF</span>
-                      <span class="resource-access-tag public">Público Geral</span>
-                    </div>
-                  </div>
-                  <h3 class="home-hub-card-title">Imprimir Provas & Cadernos</h3>
-                  <p class="home-hub-card-desc">
-                    Gere provas impressas de múltipla escolha com gabarito ou cadernos discursivos com linhas pautadas.
-                  </p>
-                  <div class="home-hub-card-footer">
-                    <span class="home-hub-btn-label">Gerar Impressão ➔</span>
-                  </div>
-                </div>
-
-              </div>
-            </div>
-
-            <!-- AVISO DISCRETO: COMO VOLTAR A ESTA TELA -->
-            <div class="home-footer-hint">
-              <span class="hint-icon">💡</span>
-              <span>Dica: Para voltar a esta tela inicial a qualquer momento, clique no logotipo do <strong>MedTutor</strong> no canto superior da tela.</span>
             </div>
 
           </div>
@@ -707,13 +531,11 @@
                   🎯 <strong>Carregando...</strong>
                 </span>
                 <span class="study-cycle-pill" id="fcCycleBadge">Ciclo Básico</span>
-                <span class="resource-badge-tag public" id="fcAccessLevelTag" title="Acesso liberado para todos os estudantes">Público Geral</span>
+                <span hidden class="resource-badge-tag public" id="fcAccessLevelTag" title="Acesso liberado para todos os estudantes">Público Geral</span>
               </div>
 
               <div class="study-buttons-group">
-                <button class="btn-outline-action primary" onclick="openGenerateStudyModalForActiveSlide()" title="Gerar Flashcards e Quizzes sob demanda (1 a 30 questões)" style="font-weight: 700;">
-                  ⚡ Gerar Estudo
-                </button>
+                <!-- "Gerar Estudo" saiu daqui: a faixa de aula pendente já tem o botão, e "Gerar mais questões" fica em Opções › Material. -->
 
                 <div class="curated-study-menu-wrap">
                   <button class="btn-outline-action curated-study-toolbar-btn" id="fcCurationFilterBtn" onclick="toggleCuratedStudyMenu(event)" title="Abrir questões priorizadas para esta disciplina" style="display: none;">
@@ -752,7 +574,7 @@
                      ⋮ Opções ▾
                    </button>
                    <div class="dropdown-menu-list study-more-menu" role="menu" id="fcStudyMoreMenu" style="right: 0; left: auto; min-width: 220px;">
-                    <div class="study-menu-group-title">Material</div><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openFlashcardPrintModal()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">print</span><span class="study-menu-label">Imprimir flashcards</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openActiveReadingDoc()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">menu_book</span><span class="study-menu-label">Ler apostila dos slides</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="if (document.getElementById('fcChangeDisciplineBtn')?.disabled) { showToast('Nenhum material vinculado a esta disciplina para mover'); } else { openChangeMaterialDisciplineModal(); }"><span class="material-symbol-font study-menu-icon" aria-hidden="true">swap_horiz</span><span class="study-menu-label">Trocar disciplina</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="auditCurrentSubjectRedundancy()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">shield</span><span class="study-menu-label">Auditoria de redundância</span></button>
+                    <div class="study-menu-group-title">Material</div><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openStudyAiSearch()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">auto_awesome</span><span class="study-menu-label">Buscar com IA por temas</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openGenerateStudyModalForActiveSlide()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">auto_awesome</span><span class="study-menu-label">Gerar mais questões desta aula</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openFlashcardPrintModal()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">print</span><span class="study-menu-label">Imprimir flashcards</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openActiveReadingDoc()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">menu_book</span><span class="study-menu-label">Ler apostila dos slides</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="if (document.getElementById('fcChangeDisciplineBtn')?.disabled) { showToast('Nenhum material vinculado a esta disciplina para mover'); } else { openChangeMaterialDisciplineModal(); }"><span class="material-symbol-font study-menu-icon" aria-hidden="true">swap_horiz</span><span class="study-menu-label">Trocar disciplina</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="auditCurrentSubjectRedundancy()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">shield</span><span class="study-menu-label">Auditoria de redundância</span></button>
                     <div class="study-menu-divider" role="separator"></div>
                     <div class="study-menu-group-title">Excluir</div><button type="button" class="dropdown-item study-menu-item danger" role="menuitem" onclick="confirmDeleteCurrentCard()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">delete</span><span class="study-menu-label">Este flashcard</span></button><button type="button" class="dropdown-item study-menu-item danger" role="menuitem" onclick="deleteSubjectQuestions(currentStudySubject)" title="Apaga só as perguntas; aulas e slides ficam"><span class="material-symbol-font study-menu-icon" aria-hidden="true">delete</span><span class="study-menu-label">Quizzes e flashcards da matéria</span></button><div class="study-menu-divider" role="separator"></div><button type="button" class="dropdown-item study-menu-item danger" role="menuitem" onclick="deleteSubjectAllMaterials(currentStudySubject)" title="Apaga as aulas da matéria e as perguntas delas"><span class="material-symbol-font study-menu-icon" aria-hidden="true">delete</span><span class="study-menu-label">Aulas e perguntas da matéria</span></button><button type="button" class="dropdown-item study-menu-item danger" role="menuitem" onclick="deleteCurrentSubjectData()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">delete</span><span class="study-menu-label">Todos os dados da matéria</span></button>
                    </div>
@@ -968,13 +790,11 @@
                   🎯 <strong>Carregando...</strong>
                 </span>
                 <span class="study-cycle-pill" id="qzCycleBadge">Ciclo Básico</span>
-                <span class="resource-badge-tag public" id="qzAccessLevelTag" title="Acesso liberado para todos os estudantes">Público Geral</span>
+                <span hidden class="resource-badge-tag public" id="qzAccessLevelTag" title="Acesso liberado para todos os estudantes">Público Geral</span>
               </div>
 
               <div class="study-buttons-group">
-                <button class="btn-outline-action primary" onclick="openGenerateStudyModalForActiveSlide()" title="Gerar Flashcards e Quizzes sob demanda (1 a 30 questões)" style="font-weight: 700;">
-                  ⚡ Gerar Estudo
-                </button>
+                <!-- "Gerar Estudo" saiu daqui: a faixa de aula pendente já tem o botão, e "Gerar mais questões" fica em Opções › Material. -->
 
                 <div class="curated-study-menu-wrap">
                   <button class="btn-outline-action curated-study-toolbar-btn" id="qzCurationFilterBtn" onclick="toggleCuratedStudyMenu(event)" title="Abrir questões priorizadas para esta disciplina" style="display: none;">
@@ -1012,11 +832,10 @@
 
                 <!-- SÓ O QUE FALTA: não dominadas e não respondidas -->
                 <div id="qzProgressFilter" class="qz-progress-filter" role="group" aria-label="Quais questões responder">
-                  <span class="qz-progress-label">Responder:</span>
+                  <span class="qz-progress-label">Mostrar:</span>
                   <button type="button" class="qz-progress-chip is-active" data-progress-mode="all" aria-pressed="true" onclick="setQuizProgressFilter('all')">Todas</button>
-                  <button type="button" class="qz-progress-chip" data-progress-mode="pending" aria-pressed="false" onclick="setQuizProgressFilter('pending')" title="Não dominadas + não respondidas">🎯 Só o que falta</button>
-                  <button type="button" class="qz-progress-chip" data-progress-mode="not_mastered" aria-pressed="false" onclick="setQuizProgressFilter('not_mastered')" title="Respondidas, mas ainda não acertadas">❌ Não dominadas</button>
-                  <button type="button" class="qz-progress-chip" data-progress-mode="unanswered" aria-pressed="false" onclick="setQuizProgressFilter('unanswered')">○ Não respondidas</button>
+                  <button type="button" class="qz-progress-chip" data-progress-mode="pending" aria-pressed="false" onclick="setQuizProgressFilter('pending')" title="As que você ainda não acertou e as que ainda não respondeu">Falta</button>
+                  <button type="button" class="qz-progress-chip" data-progress-mode="not_mastered" aria-pressed="false" onclick="setQuizProgressFilter('not_mastered')" title="Respondidas, mas ainda não acertadas">Erradas</button>
                   <span class="qz-progress-scope" id="qzProgressScope">em toda a disciplina</span>
                 </div>
 
@@ -1035,9 +854,9 @@
                     ⋮ Opções ▾
                   </button>
                   <div class="dropdown-menu-list study-more-menu" role="menu" id="qzStudyMoreMenu" style="right: 0; left: auto; min-width: 230px;">
-                    <div class="study-menu-group-title">Praticar</div><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="startGlobalSubjectQuiz()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">casino</span><span class="study-menu-label">Banco global da matéria</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="toggleSuperQuestionsFilter('qz')"><span class="material-symbol-font study-menu-icon" aria-hidden="true">star</span><span class="study-menu-label">Super questões (★)</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="toggleMistakeNotebookFilter()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">cancel</span><span class="study-menu-label">Caderno de erros</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" id="btnQuizStartExam" onclick="setQuizStudyMode('exam')"><span class="material-symbol-font study-menu-icon" aria-hidden="true">timer</span><span class="study-menu-label">Simulado ENARE / prova</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openPvpChallengeModal()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">sports_martial_arts</span><span class="study-menu-label">Desafio PvP</span></button>
+                    <div class="study-menu-group-title">Praticar</div><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="startGlobalSubjectQuiz()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">casino</span><span class="study-menu-label">Banco global da matéria</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="toggleSuperQuestionsFilter('qz')"><span class="material-symbol-font study-menu-icon" aria-hidden="true">star</span><span class="study-menu-label">Super questões (★)</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="toggleMistakeNotebookFilter()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">cancel</span><span class="study-menu-label">Caderno de erros</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" id="btnQuizStartExam" onclick="setQuizStudyMode('exam')"><span class="material-symbol-font study-menu-icon" aria-hidden="true">timer</span><span class="study-menu-label">Simulado ENARE / prova</span></button>
                     <div class="study-menu-divider" role="separator"></div>
-                    <div class="study-menu-group-title">Material</div><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openQuizPrintModal()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">print</span><span class="study-menu-label">Imprimir quiz (prova/lista)</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openActiveReadingDoc()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">menu_book</span><span class="study-menu-label">Ler apostila dos slides</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="if (document.getElementById('qzChangeDisciplineBtn')?.disabled) { showToast('Nenhum material vinculado a esta disciplina para mover'); } else { openChangeMaterialDisciplineModal(); }"><span class="material-symbol-font study-menu-icon" aria-hidden="true">swap_horiz</span><span class="study-menu-label">Trocar disciplina</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="auditCurrentSubjectRedundancy()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">shield</span><span class="study-menu-label">Auditoria de redundância</span></button>
+                    <div class="study-menu-group-title">Material</div><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openStudyAiSearch()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">auto_awesome</span><span class="study-menu-label">Buscar com IA por temas</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openGenerateStudyModalForActiveSlide()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">auto_awesome</span><span class="study-menu-label">Gerar mais questões desta aula</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openQuizPrintModal()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">print</span><span class="study-menu-label">Imprimir quiz (prova/lista)</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="openActiveReadingDoc()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">menu_book</span><span class="study-menu-label">Ler apostila dos slides</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="if (document.getElementById('qzChangeDisciplineBtn')?.disabled) { showToast('Nenhum material vinculado a esta disciplina para mover'); } else { openChangeMaterialDisciplineModal(); }"><span class="material-symbol-font study-menu-icon" aria-hidden="true">swap_horiz</span><span class="study-menu-label">Trocar disciplina</span></button><button type="button" class="dropdown-item study-menu-item" role="menuitem" onclick="auditCurrentSubjectRedundancy()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">shield</span><span class="study-menu-label">Auditoria de redundância</span></button>
                     <div class="study-menu-divider" role="separator"></div>
                     <div class="study-menu-group-title">Excluir</div><button type="button" class="dropdown-item study-menu-item danger" role="menuitem" onclick="deleteSubjectQuestions(currentStudySubject)" title="Apaga só as perguntas; aulas e slides ficam"><span class="material-symbol-font study-menu-icon" aria-hidden="true">delete</span><span class="study-menu-label">Quizzes e flashcards da matéria</span></button><div class="study-menu-divider" role="separator"></div><button type="button" class="dropdown-item study-menu-item danger" role="menuitem" onclick="deleteSubjectAllMaterials(currentStudySubject)" title="Apaga as aulas da matéria e as perguntas delas"><span class="material-symbol-font study-menu-icon" aria-hidden="true">delete</span><span class="study-menu-label">Aulas e perguntas da matéria</span></button><button type="button" class="dropdown-item study-menu-item danger" role="menuitem" onclick="deleteCurrentSubjectData()"><span class="material-symbol-font study-menu-icon" aria-hidden="true">delete</span><span class="study-menu-label">Todos os dados da matéria</span></button>
                   </div>
@@ -1097,68 +916,27 @@
 
         <!-- 4. ABA MATÉRIAS CURRICULARES -->
         <section id="tab-curriculum" class="tab-section">
-          <div class="syllabus-hero">
+          <div class="syllabus-hero curriculum-lean-hero">
             <div>
-              <h2 style="font-size: 16px; font-weight: 700; margin-bottom: 4px;">Suas matérias</h2>
-              <p style="font-size: 13px; color: var(--text-secondary);">
-                Envie suas aulas aqui. Cada aula vai para a disciplina certa e vira questões e flashcards.
-              </p>
+              <h2 class="curriculum-lean-title">Suas matérias</h2>
+              <p class="curriculum-lean-sub">Cada aula enviada vai para a disciplina certa e vira questões e flashcards.</p>
             </div>
             <div class="curriculum-hero-actions">
               <button type="button" class="mt-btn mt-btn--primary" id="btnUniversalUpload" onclick="openGeneralUploadModal()">
                 <span class="material-symbol-font" aria-hidden="true">upload_file</span>Enviar aula
               </button>
-              <button type="button" class="mt-btn mt-btn--outline" onclick="openSyllabusModal()">
-                <span class="material-symbol-font" aria-hidden="true">description</span>Importar ementa
+              <button type="button" class="curriculum-tools-btn" id="btnCurriculumTools" onclick="openCurriculumToolsMenu(event)" aria-haspopup="menu" aria-expanded="false" aria-label="Ferramentas da grade" title="Importar ementa, organizar e limpar a grade">
+                <span class="material-symbol-font" aria-hidden="true">more_horiz</span>
               </button>
             </div>
           </div>
 
-          <!-- FILTROS POR CICLO MÉDICO -->
-          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 14px 0; align-items: center;">
-            <button class="btn-outline-action active" id="btnCycleAll" onclick="filterCurriculumCycle('all')" style="border-radius: 20px; font-size: 12px; padding: 6px 14px;">
-              📚 Todos os Ciclos (1º ao 12º)
-            </button>
-            <button class="btn-outline-action" id="btnCycleBasico" onclick="filterCurriculumCycle('Ciclo Básico')" style="border-radius: 20px; font-size: 12px; padding: 6px 14px;">
-              🧬 Ciclo Básico (1º ao 4º)
-            </button>
-            <button class="btn-outline-action" id="btnCycleClinico" onclick="filterCurriculumCycle('Ciclo Clínico')" style="border-radius: 20px; font-size: 12px; padding: 6px 14px;">
-              🩺 Ciclo Clínico (5º ao 8º)
-            </button>
-            <button class="btn-outline-action" id="btnCycleInternato" onclick="filterCurriculumCycle('Internato Médico')" style="border-radius: 20px; font-size: 12px; padding: 6px 14px;">
-              🏥 Internato (9º ao 12º)
-            </button>
-          </div>
-
-          <!-- TAGS DAS AULAS: filtro entre disciplinas -->
-          <div id="materialTagBar" class="mt-tag-bar" aria-label="Filtrar aulas por tag"></div>
+          <!-- TAGS DAS AULAS: filtro entre disciplinas (só aparece quando há tags) -->
+          <div id="materialTagBar" class="mt-tag-bar" aria-label="Filtrar aulas por tag" hidden></div>
           <div id="materialTagResults"></div>
 
-          <div id="curriculumHeaderBar" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; padding: 12px 16px; background: var(--bg-surface); border-radius: 14px; border: 1px solid var(--border-accent); flex-wrap: wrap; gap: 8px;">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <svg class="icon" style="color: var(--neon);" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-              <h3 style="font-size: 14px; margin: 0; font-weight: 700;">Grade da Faculdade (Ementa do Estudante)</h3>
-              <span class="disease-tag" id="curriculumBadgeLabel" style="background: rgba(var(--accent-rgb, 0, 255, 102), 0.1); color: var(--neon); font-size: 11px; font-weight: 700;">Ementa da Faculdade</span>
-            </div>
-            <div style="display: flex; gap: 8px; align-items: center;">
-              <button class="btn-outline-action primary" id="btnSyncPendingQuestions" onclick="synchronizePendingDisciplinesQuestions()" title="Criar questões para as disciplinas que já possuem materiais enviados, mas ainda não possuem Quiz ou Flashcards">
-                ✨ Sincronizar Questões Pendentes
-              </button>
-              <button class="btn-outline-action" onclick="removeExactMaterialDuplicates()" title="Compara o conteúdo integral e remove somente cópias idênticas, preservando materiais diferentes">
-                🔎 Limpar Cópias Idênticas
-              </button>
-              <button class="btn-outline-action danger" id="btnRemoveEmptyMaterials" hidden onclick="removeEmptyMaterials()" title="Somente desenvolvedor/admin: exclui materiais sem nenhum caractere de texto e sem figuras, após confirmação">
-                🗑️ Excluir Vazios (admin)
-              </button>
-              <button class="btn-outline-action" id="btnToggleAllCurriculum" onclick="toggleAllCurriculumPeriods()" title="Expandir ou recolher todas as listas de matérias">
-                ▼ Expandir Todas
-              </button>
-              <button class="btn-outline-action danger" onclick="deleteCurriculum()" title="Limpar grade da tela">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-                Limpar
-              </button>
-            </div>
-          </div>
+          <!-- Ferramentas da grade ficam no ⋯ ao lado de "Enviar aula". -->
+          <div id="curriculumHeaderBar" hidden></div>
 
           <div class="empty-state" id="curriculumEmptyState" style="display: none; padding: 40px 20px;">
             <div class="empty-state-icon">
@@ -1166,7 +944,7 @@
             </div>
             <h3 style="font-size: 18px; margin-bottom: 6px;">Nenhuma ementa cadastrada</h3>
             <p style="max-width: 560px; margin: 0 auto 16px auto; font-size: 13.5px; color: var(--text-secondary); line-height: 1.5;">
-              Toque em <strong>Importar ementa</strong>, acima, e cole o texto da grade curricular da sua faculdade para começar.
+              Toque no <strong>⋯</strong> ao lado de Enviar aula, escolha <strong>Importar ementa</strong> e cole o texto da grade curricular da sua faculdade para começar.
             </p>
           </div>
 
@@ -1176,38 +954,30 @@
         <!-- 5. ABA SCE & ROTEIRO DINÂMICO ("WAZE DA MEDICINA") -->
         <section id="tab-sce" class="tab-section">
           
-          <!-- BANNER WAZE DA MEDICINA -->
-          <div class="waze-banner">
-            <div class="waze-header">
-              <div class="waze-title">
-                <svg class="icon" style="color: var(--neon);" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
-                Roteiro Adaptativo de Estudos ("Waze da Medicina")
-              </div>
-              <div id="wazeStatusTag" class="waze-status-tag on-track">
-                <svg class="icon" style="width: 14px; height: 14px;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                <span id="wazeStatusLabel">Calculando rota…</span>
-              </div>
-            </div>
-
-            <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.5;">
-              O cronograma é recalculado dinamicamente conforme seus uploads e cumprimento das metas. Se imprevistos ocorrerem, o algoritmo redistribui os tópicos nos dias úteis seguintes sem sobrecarregar sua rotina.
-            </p>
-
-            <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
-              <button class="btn-outline-action primary" id="btnRecalculateRoute" onclick="triggerRecalculateRoute()">
-                <svg class="icon" id="recalcIcon" viewBox="0 0 24 24"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-                <span id="recalcBtnText">Recalcular Rota Agora</span>
-              </button>
-              <span style="font-size: 12px; color: var(--text-muted);" id="lastRecalcInfo">Última otimização: calculando…</span>
-            </div>
+          <!-- HOJE: o que revisar agora, com um botão só -->
+          <div class="sce-today-card">
+            <div class="sce-today-label">Hoje</div>
+            <h2 class="sce-today-title" id="sceTodayTitle">Nenhuma revisão para hoje</h2>
+            <p class="sce-today-sub" id="sceTodaySub"></p>
+            <button type="button" class="mt-btn mt-btn--primary mt-btn--lg sce-today-btn" id="sceTodayStart" onclick="openSceReviewModal('today')" hidden>
+              <span class="material-symbol-font" aria-hidden="true">play_arrow</span>Começar
+            </button>
           </div>
+
+          <!-- PRÓXIMOS DIAS: uma agenda só, com as revisões de cada dia -->
+          <section class="sce-review-section sce-days-section" aria-labelledby="sceReviewBucketsTitle">
+            <h3 class="sce-days-title" id="sceReviewBucketsTitle">Próximos dias</h3>
+            <div class="sce-review-bucket-grid sce-days-strip" id="sceReviewBuckets" aria-live="polite"></div>
+          </section>
 
           <section class="exam-planner-card" aria-labelledby="examPlannerTitle">
             <div class="exam-planner-heading">
               <div>
-                <h3 id="examPlannerTitle">📅 Planejamento para prova</h3>
-                <p>Escolha período, disciplina, data e tempo diário. Cada combinação de disciplina e data vira uma prova independente; adicionar materiais mantém os já selecionados. Os roteiros ficam sincronizados na nuvem até o fim do dia seguinte à prova.</p>
+                <h3 id="examPlannerTitle">Plano até a prova</h3>
               </div>
+              <button type="button" class="sce-help-btn" onclick="openHelpModal('Plano até a prova', 'Escolha a disciplina, a data da prova e quanto tempo você tem por dia. O MedTutor distribui os materiais até a prova e se ajusta sozinho: quando você estuda, adianta ou atrasa, as tarefas pendentes são redistribuídas nos dias seguintes sem sobrecarregar sua rotina. Cada disciplina com data vira uma prova separada.')" aria-label="Como funciona o plano até a prova" title="Como funciona">
+                <span class="material-symbol-font" aria-hidden="true">help</span>
+              </button>
               <span class="exam-plan-sync-status" id="examPlanSyncStatus" aria-live="polite">Salvo neste dispositivo</span>
             </div>
             <div class="exam-planner-controls">
@@ -1236,32 +1006,19 @@
                 <strong id="examPlanSelectedCount">Nenhum material selecionado</strong>
                 <div class="exam-plan-selected-list" id="examPlanSelectedList">Selecione os materiais navegando pela ementa.</div>
               </div>
-              <button class="btn-outline-action" type="button" onclick="openExamMaterialPicker()">📚 Selecionar materiais</button>
+              <button class="btn-outline-action" type="button" onclick="openExamMaterialPicker()">Selecionar materiais</button>
             </div>
             <div class="exam-planner-actions">
-              <button class="btn-outline-action primary" id="examPlanGenerateBtn" type="button" onclick="createExamStudyPlan()">🧭 Criar roteiro até a prova</button>
-              <button class="btn-outline-action" id="examPlanRecalculateBtn" type="button" onclick="recalculateExamStudyPlanNow()" style="display:none">🔄 Recalcular tarefas pendentes</button>
+              <button class="mt-btn mt-btn--soft" id="examPlanGenerateBtn" type="button" onclick="createExamStudyPlan()">Criar plano</button>
+              <button class="btn-outline-action" id="examPlanRecalculateBtn" type="button" onclick="recalculateExamStudyPlanNow()" style="display:none">Recalcular tarefas pendentes</button>
             </div>
             <div id="examPlanFeedback" class="exam-plan-feedback" role="status" aria-live="polite"></div>
             <div id="examPlanRoute" class="exam-plan-route"></div>
           </section>
 
-          <!-- CRONOGRAMA SEMANAL (TIMELINE) -->
-          <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
-            <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            Cronograma Dinâmico da Semana
-          </h3>
-          <div class="timeline-grid" id="timelineSchedule"></div>
-
-          <section class="sce-review-section" aria-labelledby="sceReviewBucketsTitle">
-            <div class="sce-review-section-heading">
-              <div>
-                <h3 id="sceReviewBucketsTitle">Flashcards por data de revisão</h3>
-                <p>Veja os cards previstos para cada dia. Revisões vencidas são incluídas em Hoje.</p>
-              </div>
-            </div>
-            <div class="sce-review-bucket-grid" id="sceReviewBuckets" aria-live="polite"></div>
-          </section>
+          <!-- O roteiro automático continua sendo calculado (abre flashcards pelo plano),
+               mas a agenda à vista é só a dos próximos dias, acima. -->
+          <div class="timeline-grid" id="timelineSchedule" hidden></div>
 
           <!-- DESEMPENHO POR TEMA E EVOLUÇÃO SEMANAL -->
           <div class="sce-chart-card">
@@ -1362,22 +1119,22 @@
           <!-- Top Sub-Navigation Bar -->
           <div class="challenges-subnav-bar">
             <div class="challenges-subnav-group">
-              <button class="challenges-subnav-btn active" id="subtabChallengeCreate" onclick="switchChallengeSubtab('create')">
-                <span class="icon">⚔️</span>
-                <span>Criar Desafio</span>
-              </button>
               <button class="challenges-subnav-btn" id="subtabChallengeReceived" onclick="switchChallengeSubtab('received')">
-                <span class="icon">📬</span>
-                <span>Desafios Recebidos</span>
+                <span class="material-symbol-font icon" aria-hidden="true">move_to_inbox</span>
+                <span>Recebidos</span>
                 <span class="subnav-badge" id="challengeReceivedBadge" style="display: none;">0</span>
               </button>
+              <button class="challenges-subnav-btn active" id="subtabChallengeCreate" onclick="switchChallengeSubtab('create')">
+                <span class="material-symbol-font icon" aria-hidden="true">sports_martial_arts</span>
+                <span>Criar desafio</span>
+              </button>
               <button class="challenges-subnav-btn" id="subtabChallengeSent" onclick="switchChallengeSubtab('sent')">
-                <span class="icon">📤</span>
-                <span>Desafios Enviados</span>
+                <span class="material-symbol-font icon" aria-hidden="true">outbox</span>
+                <span>Enviados</span>
               </button>
               <button class="challenges-subnav-btn" id="subtabChallengeBank" onclick="switchChallengeSubtab('bank')">
-                <span class="icon">🏛️</span>
-                <span>Banco da Faculdade</span>
+                <span class="material-symbol-font icon" aria-hidden="true">account_balance</span>
+                <span>Banco da faculdade</span>
               </button>
             </div>
             <button class="challenges-subnav-btn challenges-friends-btn" id="btnOpenClassmates" type="button" onclick="openClassmatesModal()" aria-controls="modalClassmates" title="Encontrar colegas e adicionar amigos">
@@ -1391,7 +1148,7 @@
           <div id="panelChallengeCreate" class="challenge-subpanel active">
             <div class="challenge-create-header">
               <div class="challenge-create-intro">
-                <h2>⚔️ Novo Desafio Clínico Entre Estudantes</h2>
+                <h2>Novo desafio</h2>
                 <p>Selecione perguntas que você já <strong>dominou e acertou em Flashcards</strong> para desafiar um colega de faculdade. O colega responderá e avaliará a pertinência da questão para a disciplina.</p>
               </div>
             </div>
@@ -1400,7 +1157,7 @@
             <div class="challenge-form-card">
               <div class="challenge-form-grid">
                 <div class="form-group">
-                  <label for="challengeTargetEmail" class="challenge-form-label">1. E-mail do Estudante Desafiado:</label>
+                  <label for="challengeTargetEmail" class="challenge-form-label">1. E-mail do colega</label>
                   <input type="email" id="challengeTargetEmail" class="chat-input challenge-input-field" placeholder="ex: colega@medicina.universo.br" autocomplete="off">
                   <div class="challenge-classmates-hint" id="challengeClassmateHintsContainer">
                     <span style="font-size: 11px; color: var(--text-muted);">Sugestões de colegas:</span>
@@ -1409,14 +1166,14 @@
                 </div>
 
                 <div class="form-group">
-                  <label for="challengeSubjectSelect" class="challenge-form-label">2. Disciplina da Ementa:</label>
+                  <label for="challengeSubjectSelect" class="challenge-form-label">2. Disciplina</label>
                   <select id="challengeSubjectSelect" class="study-nav-select challenge-select-field" onchange="handleChallengeSubjectChange()">
                     <!-- Populado dinamicamente -->
                   </select>
                 </div>
 
                 <div class="form-group">
-                  <label for="challengeTopicSelect" class="challenge-form-label">3. Matéria da Disciplina:</label>
+                  <label for="challengeTopicSelect" class="challenge-form-label">3. Matéria</label>
                   <select id="challengeTopicSelect" class="study-nav-select challenge-select-field" onchange="handleChallengeTopicChange()">
                     <option value="all">Todas as Matérias / Tópicos</option>
                   </select>
@@ -1428,7 +1185,7 @@
             <div class="challenge-questions-selection-card">
               <div class="selection-card-header">
                 <div>
-                  <h3 style="margin: 0; font-size: 14px; font-weight: 700;">4. Selecione as Questões para o Desafio (Máximo 10)</h3>
+                  <h3 style="margin: 0; font-size: 14px; font-weight: 700;">4. Questões do desafio (até 10)</h3>
                   <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 2px;">
                     ✅ Apenas questões <strong>respondidas corretamente por você em Flashcard</strong> estão disponíveis (limite de 10 por duelo).
                   </div>
@@ -1450,7 +1207,7 @@
                   <span id="challengeSelectedCounter">0 / 10</span> questões selecionadas para o duelo
                 </div>
                 <button class="btn-primary-action" id="btnSubmitSendChallenge" onclick="handleSendChallengeSubmit()">
-                  🚀 Enviar Desafio Clínico
+                  Enviar desafio
                 </button>
               </div>
             </div>
@@ -1460,10 +1217,10 @@
           <div id="panelChallengeReceived" class="challenge-subpanel" style="display: none;">
             <div class="challenge-panel-header">
               <div>
-                <h2>📬 Desafios Recebidos</h2>
+                <h2>Desafios recebidos</h2>
                 <p>Responda aos duelos enviados por seus colegas, revise os flashcards e avalie a pertinência de cada questão.</p>
               </div>
-              <button class="btn-outline-action" onclick="loadChallengesInbox()">🔄 Atualizar</button>
+              <button class="btn-outline-action" onclick="loadChallengesInbox()">Atualizar</button>
             </div>
             <div id="receivedChallengesList" class="challenges-cards-grid">
               <!-- Populado dinamicamente -->
@@ -1474,10 +1231,10 @@
           <div id="panelChallengeSent" class="challenge-subpanel" style="display: none;">
             <div class="challenge-panel-header">
               <div>
-                <h2>📤 Desafios Enviados</h2>
+                <h2>Desafios enviados</h2>
                 <p>Acompanhe o andamento dos desafios que você lançou e veja as avaliações dos seus colegas.</p>
               </div>
-              <button class="btn-outline-action" onclick="loadChallengesOutbox()">🔄 Atualizar</button>
+              <button class="btn-outline-action" onclick="loadChallengesOutbox()">Atualizar</button>
             </div>
             <div id="sentChallengesList" class="challenges-cards-grid">
               <!-- Populado dinamicamente -->
@@ -1488,14 +1245,14 @@
           <div id="panelChallengeBank" class="challenge-subpanel" style="display: none;">
             <div class="challenge-panel-header">
               <div>
-                <h2 id="bankInstitutionTitle">🏛️ Banco Coletivo de Questões da Faculdade</h2>
+                <h2 id="bankInstitutionTitle">Banco de questões da faculdade</h2>
                 <p>Questões validadas pelos estudantes da instituição com histórico de aprovação (👍) e ressalvas (👎).</p>
               </div>
               <div style="display: flex; gap: 8px; align-items: center;">
                 <select id="bankSubjectFilterSelect" class="study-nav-select challenge-select-field" onchange="renderCommunityQuestionsBank()">
                   <option value="all">Todas as Disciplinas</option>
                 </select>
-                <button class="btn-outline-action" onclick="loadCommunityQuestionsBank()">🔄 Recarregar</button>
+                <button class="btn-outline-action" onclick="loadCommunityQuestionsBank()">Recarregar</button>
               </div>
             </div>
 
@@ -3926,7 +3683,7 @@
 
           <!-- 2. Disciplina da Ementa -->
           <div class="form-group">
-            <label for="directChallengeDisciplineSelect" class="challenge-form-label">2. Disciplina da Ementa:</label>
+            <label for="directChallengeDisciplineSelect" class="challenge-form-label">2. Disciplina</label>
             <select id="directChallengeDisciplineSelect" class="study-nav-select challenge-select-field" onchange="handleDirectDisciplineChange()">
               <!-- Populado dinamicamente -->
             </select>
@@ -3934,7 +3691,7 @@
 
           <!-- 3. Matéria da Disciplina -->
           <div class="form-group">
-            <label for="directChallengeTopicSelect" class="challenge-form-label">3. Matéria da Disciplina:</label>
+            <label for="directChallengeTopicSelect" class="challenge-form-label">3. Matéria</label>
             <select id="directChallengeTopicSelect" class="study-nav-select challenge-select-field" onchange="handleDirectTopicChange()">
               <option value="all">Todas as Matérias / Conteúdos</option>
             </select>
@@ -3969,7 +3726,7 @@
           <span id="directChallengeSelectedCount">0 / 10</span> questões selecionadas
         </div>
         <button class="btn-primary-action" id="btnSubmitDirectChallenge" onclick="submitDirectChallenge()">
-          🚀 Enviar Desafio Clínico
+          Enviar desafio
         </button>
       </div>
     </div>
@@ -4377,13 +4134,13 @@
   <script defer src="/academic-report-renderer.js?v=20261129-erro-422-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
   <script defer src="/admin-image-repair.js?v=20261129-erro-422-v1"></script>
-  <script defer src="/topic-report-search.js?v=20261206-troca-materia-v1"></script>
-  <script defer src="/material-tags.js?v=20261206-troca-materia-v1"></script>
+  <script defer src="/topic-report-search.js?v=20261206-telas-enxutas-v1"></script>
+  <script defer src="/material-tags.js?v=20261206-telas-enxutas-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261203-poda-dias-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261206-troca-materia-v1"></script>
+  <script defer src="/app.min.js?v=20261206-telas-enxutas-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
