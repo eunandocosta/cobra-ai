@@ -66,7 +66,7 @@ for (const m of index.matchAll(/class="([^"]*)"/g)) {
   }
 }
 assert(!/^\s*(html|body|:root|\*|[a-z]+)\s*[,{]/m.test(components), 'componentes não devem estilizar elementos soltos (só classes mt-)');
-assert(index.includes('/design-system.css?v=20261206-virar-treino-v25') && sw.includes('/design-system.css?v=20261206-virar-treino-v25'), 'o arquivo novo entra no app e no cache do PWA');
+assert(index.includes('/design-system.css?v=20261206-virar-treino-v26') && sw.includes('/design-system.css?v=20261206-virar-treino-v26'), 'o arquivo novo entra no app e no cache do PWA');
 console.log('  [PASS] Arquivo carregado e classes mt- usadas existem');
 
 // --- etapa 2: as telas atuais usam a paleta nova pela ponte ---

@@ -9471,7 +9471,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
     }
     // Toast com ação "Desfazer" para exclusões que podem ser revertidas localmente.
     var appUndoToastTimer = null;
-    function showUndoToast(message, onUndo, durationMs = 6000) {
+    function showUndoToast(message, onUndo, durationMs = 6000, actionLabel = 'Desfazer') {
       let toast = document.getElementById('appUndoToast');
       if (!toast) {
         toast = document.createElement('div');
@@ -9484,6 +9484,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       clearTimeout(appUndoToastTimer);
       toast.querySelector('.app-undo-toast-message').textContent = message;
       const button = toast.querySelector('.app-undo-toast-button');
+      button.textContent = actionLabel;
       const hide = () => { clearTimeout(appUndoToastTimer); toast.classList.remove('visible'); button.onclick = null; };
       button.onclick = () => { hide(); onUndo(); };
       toast.classList.add('visible');
@@ -21815,7 +21816,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
       activeDerivedQuestionState = {
         item: item,
-        studentMistake: mistakeText
+        studentMistake: mistakeText,
+        origin: 'quiz'
       };
 
       refText.innerHTML = `
@@ -21828,6 +21830,62 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       addDerivedContextBox();
 
       modal.classList.add('active');
+    }
+
+    // A pergunta com contexto nasce no mesmo lugar da original: mesma aula, trecho,
+    // conceito, nível e eixo. Assim ela aparece nos mesmos filtros e grupos.
+    const DERIVED_INHERITED_FIELDS = [
+      'subject', 'disciplina', 'slideName', 'materialName', 'nome_material',
+      'materialId', 'material_id', 'sourceMaterialId', 'sourceType', 'sourceRange',
+      'difficultyLevel', 'nivel_dificuldade', 'learningFocus', 'learningAxis', 'cognitiveDomain',
+      'conceptId', 'conceptMapId', 'conceptName', 'conceptBlock'
+    ];
+    function inheritDerivedQuestionTraits(target, original) {
+      if (!target || !original) return target;
+      DERIVED_INHERITED_FIELDS.forEach(field => {
+        const value = original[field];
+        if (value === undefined || value === null || value === '') return;
+        target[field] = value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
+      });
+      target.derivedFrom = String(original.id || '');
+      return target;
+    }
+
+    async function copyQuestionTagsToDerived(originalId, newId) {
+      try {
+        if (!window.MaterialTags || typeof MaterialTagStore === 'undefined') return false;
+        await MaterialTagStore.load();
+        const state = MaterialTagStore.state;
+        const tags = window.MaterialTags.tagsOf(state, originalId, 'qassign').map(tag => tag.id);
+        if (!tags.length) return false;
+        const list = [...tags];
+        const next = { ...state, qassign: { ...(state.qassign || {}), [String(newId)]: list } };
+        await MaterialTagStore.save(next, { qassign: { [String(newId)]: list } });
+        materialTagsChanged();
+        return true;
+      } catch (error) {
+        console.warn('[Pergunta com contexto] Não foi possível copiar as tags:', error);
+        return false;
+      }
+    }
+
+    // Leva o aluno até a pergunta recém-criada, na mesma tela de onde ele a pediu.
+    function openDerivedQuestionInPlace(questionId, origin) {
+      const id = String(questionId);
+      if (origin === 'quiz') {
+        const deck = document.getElementById('quizDeck');
+        const boxes = deck ? Array.from(deck.querySelectorAll(':scope > .quiz-box')) : [];
+        const index = boxes.findIndex(box => box.id === `quizBox_${id}`);
+        if (index === -1) { showToast('A nova pergunta está no banco, mas fora do filtro atual do quiz.'); return; }
+        if (deck.classList.contains('quiz-carousel')) showQuizCarouselItem(index);
+        else boxes[index].scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      const list = getSrsFilteredList(getFilteredQuestions());
+      const index = list.findIndex(question => String(question?.id) === id);
+      if (index === -1) { showToast('A nova pergunta está no banco, mas fora da fila atual dos flashcards.'); return; }
+      currentCardIndex = index;
+      updateCardDisplay();
     }
 
     function openDerivedQuestionModalFromCurrentFlashcard() {
@@ -21849,6 +21907,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }
 
       openDerivedQuestionModal(item.id, isCorrect, null, mistakeInfo);
+      if (activeDerivedQuestionState?.item) activeDerivedQuestionState.origin = 'flashcard';
     }
 
     function addDerivedContextBox(initialText = '') {
@@ -21955,7 +22014,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     // Confere, normaliza e guarda no banco uma questão derivada (quiz + flashcard).
     // Usada pela janela "Nova pergunta com contexto" e pelo "Virar treino" do tutor.
-    function storeDerivedQuestion(newQuestionData, { subject = '', topic = '', contexts = [] } = {}) {
+    function storeDerivedQuestion(newQuestionData, { subject = '', topic = '', contexts = [], original = null } = {}) {
       if (newQuestionData && (typeof newQuestionData.question === 'string' || typeof newQuestionData.pergunta === 'string')) {
         const safeDerivedStem = removeUnsupportedVisualLocator(newQuestionData.question || newQuestionData.pergunta);
         const safeDerivedFront = removeUnsupportedVisualLocator(newQuestionData.flashcard?.front || safeDerivedStem || '');
@@ -22028,6 +22087,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }
       if (!newQuestionData.subject) newQuestionData.subject = subject;
       if (!newQuestionData.topic) newQuestionData.topic = topic;
+      if (original) inheritDerivedQuestionTraits(newQuestionData, original);
       if (!newQuestionData.quizStats) {
         newQuestionData.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
       }
@@ -22174,16 +22234,26 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       }
       if (derivedModal) delete derivedModal.dataset.busy;
 
-      const storedDerived = storeDerivedQuestion(newQuestionData, { subject, topic, contexts });
+      const storedDerived = storeDerivedQuestion(newQuestionData, { subject, topic, contexts, original: item });
       if (storedDerived) {
 
         if (typeof closeModals === 'function') closeModals();
-        if (typeof showToast === 'function') showToast('✨ Nova pergunta derivada gerada com sucesso e adicionada ao banco!');
+
+        // As tags da questão original passam para a nova: ela entra no mesmo grupo de estudo.
+        // Gravar a tag já reaplica o grupo ativo (materialTagsChanged), então a nova aparece nele.
+        const tagsCopied = await copyQuestionTagsToDerived(item.id, newQuestionData.id);
 
         if (typeof renderSharedStudyItems === 'function') renderSharedStudyItems();
         if (typeof updateCardDisplay === 'function') updateCardDisplay();
         if (typeof renderSceBars === 'function') renderSceBars();
         if (typeof updateSubjectFilterMenus === 'function') updateSubjectFilterMenus();
+
+        const newId = String(newQuestionData.id);
+        const origin = state.origin === 'quiz' ? 'quiz' : 'flashcard';
+        const message = tagsCopied
+          ? '✨ Nova pergunta criada na mesma aula e com as mesmas tags.'
+          : '✨ Nova pergunta criada na mesma aula.';
+        showUndoToast(message, () => openDerivedQuestionInPlace(newId, origin), 8000, 'Abrir');
       } else {
         const msg = backendErrorMessage ? `❌ Não foi possível gerar a pergunta derivada: ${backendErrorMessage}` : '❌ Não foi possível gerar a pergunta derivada. Tente novamente.';
         if (typeof showToast === 'function') showToast(msg);
@@ -43739,7 +43809,7 @@ function escapeHtmlText(str) {
       try {
         const data = await tutorPostJson('/api/quizzes/gerar-derivada', request);
         const raw = data && typeof data.question === 'object' ? data.question : data;
-        const stored = storeDerivedQuestion(raw, { subject: request.subject, topic: request.topic, contexts: request.contexts });
+        const stored = storeDerivedQuestion(raw, { subject: request.subject, topic: request.topic, contexts: request.contexts, original: state.item });
         if (!stored) throw new Error('A questão gerada não passou na checagem. Tente de novo.');
         stored.origin = 'tutor';
         if (state.item?.id) stored.derivedFromQuestionId = stored.derivedFromQuestionId || state.item.id;
