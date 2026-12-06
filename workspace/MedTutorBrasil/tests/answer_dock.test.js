@@ -42,7 +42,7 @@ vm.runInNewContext(`
 `, ui);
 const item = { id: 'q1' };
 const docked = ui.render(item, 'slot', { dock: { retry: true } });
-for (const piece of ['mt-answer-dock', 'study-written-input', 'study-written-result', 'retryQuizNow(', 'openQuestionDiscussionById(', 'navigateQuizCarousel(1)', 'Só salvar', 'não vale nota', 'mt-kbd']) {
+for (const piece of ['mt-answer-dock', 'study-written-input', 'study-written-result', 'retryQuizNow(', 'toggleQuizExplainPanel(', 'navigateQuizCarousel(1)', 'Só salvar', 'não vale nota', 'mt-kbd']) {
   assert(docked.includes(piece), `barra do quiz deve ter ${piece}`);
 }
 assert(!ui.render(item, 'slot', { dock: { retry: false } }).includes('retryQuizNow('), 'modo prova não mostra Refazer');
