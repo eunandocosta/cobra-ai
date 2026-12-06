@@ -1016,6 +1016,7 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(
 .study-group-filter{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex-basis:100%;padding-top:6px;border-top:1px solid var(--mt-line)}
 .study-group-filter-chip{padding:5px 10px;border:1px solid var(--mt-line);border-radius:999px;background:var(--mt-surface);color:var(--mt-ink);font-size:12px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .study-group-filter-chip small{opacity:.7}
+.study-group-filter-chip.is-loading{display:inline-flex;align-items:center;gap:6px;background:var(--mt-brand);border-color:var(--mt-brand);color:var(--mt-on-brand)}
 .study-group-bar .study-group-recent{padding:6px 12px;font-size:12px}
 .study-group-bar .study-group-recent.is-on{background:var(--mt-brand-soft);border-color:var(--mt-brand)}
 .study-recent-panel{display:flex;flex-direction:column;gap:6px;flex-basis:100%;padding-top:6px;border-top:1px solid var(--mt-line)}
