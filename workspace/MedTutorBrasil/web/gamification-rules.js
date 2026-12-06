@@ -5,7 +5,14 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function createMedTutorGamificationRules() {
   const FLASHCARD_XP = { easy: 8, medium: 10, hard: 12 };
   const QUIZ_XP = { easy: 2, medium: 3, hard: 4 };
-  const QUIZ_MISTAKE_PENALTY_XP = { easy: 1, medium: 2, hard: 3 };
+  // Errar não tira XP (2026-12-06): o erro só zera o combo.
+  const WRITING_XP = 3;
+  const WRITING_MIN_WORDS = 8;
+  const MISTAKE_WON_MULTIPLIER = 2;
+  // Resposta mais rápida que isso é chute ou pulo: não rende XP nem conta no combo.
+  const MIN_ANSWER_MS = 3000;
+  // Bônus pago só ao chegar no degrau do combo (e a cada 10 depois do 10).
+  const COMBO_MILESTONES = { 3: 2, 5: 4, 10: 8 };
   const DAILY_QUIZ_XP_MULTIPLIERS = [
     { questions: 80, multiplier: 2 },
     { questions: 40, multiplier: 1.5 },
@@ -15,8 +22,7 @@
   ];
   const OVERDUE_MULTIPLIER = 0.7;
   const DAILY_DECK_BONUS = { today: 8, overdue: 4 };
-  const DAILY_COMBO_BONUS_CAP = 20;
-  const MAX_COMBO_XP_PER_EVENT = 2;
+  const DAILY_COMBO_BONUS_CAP = 40;
   const COMBO_SESSION_GAP_MS = 30 * 60 * 1000;
   const MAX_STORED_DECKS = 20;
   const MAX_RECENT_EVENTS = 500;
@@ -29,8 +35,20 @@
     return 'easy';
   }
 
-  function baseXp({ kind, difficulty, reviewStatus = 'today' } = {}) {
+  function comboMilestoneBonus(combo) {
+    const value = Math.floor(Number(combo) || 0);
+    if (COMBO_MILESTONES[value]) return COMBO_MILESTONES[value];
+    return value > 10 && value % 10 === 0 ? COMBO_MILESTONES[10] : 0;
+  }
+
+  function countWords(text) {
+    return String(text || '').trim().split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word)).length;
+  }
+
+  function baseXp({ kind, difficulty, reviewStatus = 'today', sourceKind } = {}) {
     const level = normalizeDifficulty(difficulty);
+    if (kind === 'writing') return WRITING_XP;
+    if (kind === 'mistake-won') return baseXp({ kind: sourceKind === 'flashcard' ? 'flashcard' : 'quiz', difficulty }) * MISTAKE_WON_MULTIPLIER;
     if (kind === 'flashcard') {
       const base = FLASHCARD_XP[level];
       return reviewStatus === 'overdue' ? Math.round(base * OVERDUE_MULTIPLIER) : base;
@@ -155,28 +173,35 @@
       state.quizQuestionsDay = dateKey;
       state.quizQuestionsAnsweredToday = 0;
     }
-    if (event.kind === 'quiz') state.quizQuestionsAnsweredToday += 1;
+    const isQuizLike = event.kind === 'quiz' || (event.kind === 'mistake-won' && event.sourceKind !== 'flashcard');
+    if (isQuizLike) state.quizQuestionsAnsweredToday += 1;
     if (state.comboBonusDay !== dateKey) {
       state.comboBonusDay = dateKey;
       state.comboBonusAwardedToday = 0;
     }
 
-    const isIncorrectQuiz = event.kind === 'quiz' && event.outcome === 'incorrect';
+    const isWriting = event.kind === 'writing';
+    const isIncorrect = !isWriting && event.outcome === 'incorrect';
+    const isFast = !isWriting && !isIncorrect && event.fast === true;
     const lastActivityAt = Number(state.lastActivityAt) || 0;
-    state.combo = isIncorrectQuiz ? 0 : (lastActivityAt && state.lastActivityDay === dateKey && now - lastActivityAt <= COMBO_SESSION_GAP_MS
-      ? state.combo + 1
-      : 1);
-    state.lastActivityAt = now;
-    state.lastActivityDay = dateKey;
+    // Escrever não mexe no combo; resposta rápida demais também não.
+    if (!isWriting && !isFast) {
+      state.combo = isIncorrect ? 0 : (lastActivityAt && state.lastActivityDay === dateKey && now - lastActivityAt <= COMBO_SESSION_GAP_MS
+        ? state.combo + 1
+        : 1);
+      state.lastActivityAt = now;
+      state.lastActivityDay = dateKey;
+    }
 
-    const base = isIncorrectQuiz ? 0 : baseXp(event);
-    const comboTarget = isIncorrectQuiz ? 0 : (state.combo >= 5 ? 2 : (state.combo >= 3 ? 1 : 0));
-    const comboBonus = Math.min(comboTarget, MAX_COMBO_XP_PER_EVENT, DAILY_COMBO_BONUS_CAP - state.comboBonusAwardedToday);
+    const earnsXp = !isIncorrect && !isFast;
+    const base = earnsXp ? baseXp(event) : 0;
+    const comboTarget = earnsXp && !isWriting ? comboMilestoneBonus(state.combo) : 0;
+    const comboBonus = Math.max(0, Math.min(comboTarget, DAILY_COMBO_BONUS_CAP - state.comboBonusAwardedToday));
     state.comboBonusAwardedToday += comboBonus;
 
     let deckBonus = 0;
     let deckCompleted = false;
-    if (event.kind === 'flashcard' && event.deck?.subjectKey && event.deck?.bucket && event.deck?.cardId) {
+    if (earnsXp && event.kind === 'flashcard' && event.deck?.subjectKey && event.deck?.bucket && event.deck?.cardId) {
       const deckKey = `${dateKey}:${event.deck.subjectKey}:${event.deck.bucket}`;
       let deck = state.dailyDecks[deckKey];
       if (!deck) {
@@ -199,13 +224,10 @@
       state.dailyDecks = pruneDailyDecks(state.dailyDecks);
     }
 
-    const penaltyXp = isIncorrectQuiz
-      ? Math.min(state.totalXp, QUIZ_MISTAKE_PENALTY_XP[normalizeDifficulty(event.difficulty)])
-      : 0;
-    const xpMultiplier = event.kind === 'quiz' && !isIncorrectQuiz
+    const xpMultiplier = isQuizLike && earnsXp
       ? getDailyQuizXpMultiplier(state.quizQuestionsAnsweredToday)
       : 1;
-    const earnedXp = isIncorrectQuiz ? -penaltyXp : Math.round((base + comboBonus + deckBonus) * xpMultiplier);
+    const earnedXp = earnsXp ? Math.round((base + comboBonus + deckBonus) * xpMultiplier) : 0;
     const previousLevel = getLevel(state.totalXp).level;
     state.totalXp += earnedXp;
     const currentLevel = getLevel(state.totalXp).level;
@@ -222,6 +244,10 @@
         xpMultiplier,
         quizQuestionsAnsweredToday: state.quizQuestionsAnsweredToday,
         earnedXp,
+        kind: String(event.kind || ''),
+        outcome: isWriting ? 'writing' : (isIncorrect ? 'incorrect' : 'correct'),
+        fast: isFast,
+        mistakeWon: event.kind === 'mistake-won',
         combo: state.combo,
         deckCompleted,
         level: currentLevel,
@@ -235,8 +261,14 @@
     QUIZ_XP,
     DAILY_QUIZ_XP_MULTIPLIERS,
     DAILY_DECK_BONUS,
-    QUIZ_MISTAKE_PENALTY_XP,
     DAILY_COMBO_BONUS_CAP,
+    COMBO_MILESTONES,
+    WRITING_XP,
+    WRITING_MIN_WORDS,
+    MISTAKE_WON_MULTIPLIER,
+    MIN_ANSWER_MS,
+    comboMilestoneBonus,
+    countWords,
     xpRequiredForNextLevel,
     baseXp,
     getDailyQuizXpMultiplier,
