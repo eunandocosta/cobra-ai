@@ -4219,6 +4219,7 @@
           return;
         }
         if (award.mistakeWon) showMistakeWonBanner(award);
+        if (award.kind !== 'writing') showComboEdgeFire(award.combo);
         const strip = findVisibleComboStrip();
         if (anchor?.isConnected && anchor.getClientRects().length) {
           showFloatingXp(anchor, award, strip);
@@ -6296,6 +6297,106 @@
           parts = [];
           canvas.width = canvas.height = 0; // libera a memória do desenho
           canvas.remove();
+          onDone?.();
+        }
+      };
+      requestAnimationFrame(step);
+    }
+
+    // Fogo nas bordas no combo: 3 (laranja), 5 (vermelho) e 10 (azul); depois, a
+    // animação do 10 volta em 20, 30... (pedido do Fernando, 2026-12-06).
+    function comboEdgeFireLevel(combo) {
+      const n = Math.floor(Number(combo) || 0);
+      if (n >= 10) return n % 10 === 0 ? 1 : 0;
+      // Só nos degraus 3 e 5 antes do 10 (pedido do Fernando).
+      return n === 5 ? .75 : n === 3 ? .45 : 0;
+    }
+    function showComboEdgeFire(combo) {
+      const level = comboEdgeFireLevel(combo);
+      if (!level || document.getElementById('goalFireOverlay')) return;
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      document.getElementById('comboEdgeFire')?.remove();
+      const layer = document.createElement('div');
+      layer.id = 'comboEdgeFire';
+      layer.className = `combo-edge-fire${level >= 1 ? ' is-peak' : ''}`;
+      layer.setAttribute('aria-hidden', 'true');
+      const canvas = document.createElement('canvas');
+      canvas.className = 'goal-fire-canvas';
+      layer.appendChild(canvas);
+      if (level >= 1) {
+        const title = document.createElement('div');
+        title.className = 'combo-edge-fire-title';
+        title.innerHTML = `${renderComboFlameHtml(combo, { tier: 3 })}<strong>${Number(combo)} seguidas!</strong>`;
+        layer.appendChild(title);
+      }
+      document.body.appendChild(layer);
+      runComboEdgeFireCanvas(canvas, level, () => layer.remove());
+    }
+    function runComboEdgeFireCanvas(canvas, level, onDone) {
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width = window.innerWidth;
+      const H = canvas.height = window.innerHeight;
+      // Em tela grande as chamas crescem junto (no PC o 10 ficava modesto).
+      const SC = Math.min(3, Math.max(1, W / 390));
+      const peak = level >= 1;
+      const boost = peak ? 1 + (SC - 1) * .45 : 1;
+      const duration = peak ? 2.4 : 1 + .8 * level;
+      // Laranja no começo, vermelho a partir do 6, azul no 10.
+      const palette = level >= 1
+        ? [[160, 240, 255], [90, 170, 255], [109, 75, 255], [60, 20, 160]]
+        : level >= .5 ? [[255, 190, 90], [245, 90, 20], [200, 30, 10], [110, 10, 5]]
+          : [[255, 214, 110], [255, 150, 30], [235, 70, 10], [150, 20, 5]];
+      const MAX_PARTICLES = 650;
+      let parts = [];
+      const started = performance.now();
+      const color = k => {
+        const i = Math.min(palette.length - 1.001, k * (palette.length - 1));
+        const a = palette[Math.floor(i)], b = palette[Math.ceil(i)], f = i - Math.floor(i);
+        return a.map((v, j) => Math.round(v + (b[j] - v) * f));
+      };
+      const spawn = (x, y, o) => {
+        if (parts.length >= MAX_PARTICLES) return;
+        parts.push({ x, y, vx: (Math.random() - .5) * .6, vy: -o.speed * (.6 + Math.random() * .8), r: o.size * (.6 + Math.random() * .7), life: 0, max: o.life * (.7 + Math.random() * .6), ember: o.ember });
+      };
+      const step = now => {
+        const e = (now - started) / 1000;
+        const f = Math.min(1, e / .25) * Math.max(0, Math.min(1, (duration - .6 - e) / .5));
+        const k = level * f;
+        if (k > 0) {
+          for (let i = 0; i < (10 + W / 90) * k * (peak ? 1.6 : 1); i++) spawn(Math.random() * W, H + 4, { size: (16 + 16 * level) * boost * (peak ? 1.35 : 1), speed: (2 + 2.4 * level) * boost * (peak ? 1.5 : 1), life: (40 + 30 * level) * (peak ? 1.3 : 1) });
+          for (let i = 0; i < 5 * k * (peak ? SC * 1.5 : 1); i++) {
+            const y = H - Math.random() * H * (peak ? 1 : .35 + .6 * level);
+            spawn(-4 + Math.random() * 8, y, { size: (14 + 8 * level) * boost * (peak ? 1.4 : 1), speed: 1.4, life: 36 });
+            spawn(W - 4 + Math.random() * 8, y, { size: (14 + 8 * level) * boost * (peak ? 1.4 : 1), speed: 1.4, life: 36 });
+          }
+          const embers = peak ? 3 * k * SC : (Math.random() < .25 * k ? 1 : 0);
+          for (let i = 0; i < embers; i++) spawn(Math.random() * W, H - Math.random() * H * (peak ? .5 : 0), { ember: true, speed: 3.5, life: 90, size: 2 });
+        }
+        ctx.clearRect(0, 0, W, H);
+        ctx.globalCompositeOperation = 'lighter';
+        parts = parts.filter(p => p.life < p.max);
+        for (const p of parts) {
+          p.life++;
+          const q = p.life / p.max;
+          p.x += p.vx + Math.sin((p.life + p.y) * .08) * .4;
+          p.y += p.vy;
+          p.vy *= p.ember ? .99 : .985;
+          const r = p.ember ? 2.2 * (1 - q) + .6 : p.r * (1 - q * .75);
+          const [R, G, B] = color(q);
+          const alpha = (1 - q) * (p.ember ? 1 : .26);
+          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+          g.addColorStop(0, `rgba(${R},${G},${B},${alpha})`);
+          g.addColorStop(1, `rgba(${R},${G},${B},0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, 7);
+          ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        if (e < duration && canvas.isConnected) requestAnimationFrame(step);
+        else {
+          parts = [];
+          canvas.width = canvas.height = 0; // libera a memória do desenho
           onDone?.();
         }
       };
