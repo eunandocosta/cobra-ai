@@ -1086,7 +1086,7 @@
         const quickSelect = document.getElementById('userRoleQuickSelect');
         if (quickSelect) quickSelect.value = role;
         // Meus PDFs e "Salvar em Meus PDFs" do relatório: só admin por enquanto.
-        ['navLinkPdfs', 'btnOpenMyPdfs', 'btnSaveReportPdf'].forEach(id => {
+        ['navLinkPdfs', 'btnOpenMyPdfs', 'btnSaveReportPdf', 'btnSaveReportPdfBar'].forEach(id => {
           const element = document.getElementById(id);
           if (!element) return;
           element.hidden = role !== 'admin';
@@ -6672,7 +6672,7 @@
       toast.className = 'goal-stamp-toast';
       toast.setAttribute('role', 'status');
       toast.innerHTML = `<span class="goal-stamp-toast-seal" aria-hidden="true"><span class="material-symbol-font">local_fire_department</span><span class="goal-stamp-ok"><span class="material-symbol-font">check</span></span></span>
-        <span class="goal-stamp-toast-copy"><strong>${escapeHtml(goalStampTitle())}</strong><small>${status.done} de ${status.goal} questões · ${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'}</small></span>`;
+        <span class="goal-stamp-toast-copy"><strong>${escapeHtml(goalStampTitle())}</strong><small>${status.done} de ${status.goal} questões · ${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'} · +${MedTutorGamificationRules.GOAL_DAY_XP || 20} XP</small></span>`;
       document.body.appendChild(toast);
       requestAnimationFrame(() => toast.classList.add('is-on'));
       setTimeout(() => { toast.classList.remove('is-on'); setTimeout(() => toast.remove(), 400); }, 4500);
@@ -7128,7 +7128,7 @@
         ${reduceMotion ? '' : '<canvas class="goal-fire-canvas" aria-hidden="true"></canvas>'}
         <div class="goal-fire-title" aria-hidden="true">
           <span class="goal-fire-seal"><span class="material-symbol-font">local_fire_department</span><span class="goal-stamp-ok"><span class="material-symbol-font">check</span></span><b>Hoje</b></span>
-          <strong>${escapeHtml(goalStampTitle(todayKey))}</strong><span>${status.done} de ${status.goal} questões · ${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'}</span></div>
+          <strong>${escapeHtml(goalStampTitle(todayKey))}</strong><span>${status.done} de ${status.goal} questões · ${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'} · +${MedTutorGamificationRules.GOAL_DAY_XP || 20} XP</span></div>
         <div class="goal-fire-card" role="dialog" aria-modal="true" aria-labelledby="goalFireCardTitle" hidden>
           <div class="goal-stamp-week goal-fire-week" aria-label="Semana: dias com a meta batida">${renderGoalStampTiles(goalStampWeek(info, todayKey), { done: status.done, goal: status.goal, animateStamp: true })}</div>
           <h3 id="goalFireCardTitle">Meta feita${streakDays > 1 ? `. ${streakDays} dias seguidos!` : '!'}</h3>
@@ -20560,21 +20560,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
     }
 
+    // Tema da leitura do Tratado: o modo leitura (reader-mode.js) cuida das cores.
     function toggleReaderTheme() {
-      const content = document.getElementById('readerModalContent');
-      const btn = document.getElementById('btnToggleReaderTheme');
-      if (!content) return;
-      if (content.classList.contains('academic-theme-dark')) {
-        content.classList.remove('academic-theme-dark');
-        content.style.background = '#ffffff';
-        content.style.color = '#111827';
-        if (btn) btn.textContent = '📄 Papel A4';
-      } else {
-        content.classList.add('academic-theme-dark');
-        content.style.background = 'var(--bg-surface)';
-        content.style.color = 'var(--text-primary)';
-        if (btn) btn.textContent = '🌙 Escuro';
-      }
+      if (window.MedTutorReader) window.MedTutorReader.toggleTheme();
     }
 
     function selectTdahQuizOption(el, isCorrect, explanation) {
@@ -24518,6 +24506,11 @@ Retorne EXCLUSIVAMENTE um JSON:
       item.quizStats.medal = next;
       const after = Number(next?.lv) || 0;
       if (after > before) setTimeout(() => showMedalUp(item, after), 450);
+      // Prata +5 XP e ouro +15 XP (uma vez por questão e medalha).
+      const medalXp = MedTutorGamificationRules.MEDAL_XP?.[after] || 0;
+      if (after > before && medalXp && typeof MedTutorGamification !== 'undefined') {
+        MedTutorGamification.award({ eventId: `medal:${encodeURIComponent(String(item.id)).slice(0, 150)}:${after}`, kind: 'medal', medal: after, questionId: String(item.id) }, { quiet: true }).catch(() => null);
+      }
       return after > before ? after : 0;
     }
     function renderMedalIconHtml(level, { size = '' } = {}) {
@@ -24547,7 +24540,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       pop.id = 'qmMedalPop';
       pop.className = `qm-medal-pop is-lv-${level}`;
       pop.setAttribute('role', 'status');
-      pop.innerHTML = `${renderMedalIconHtml(level, { size: 'lg' })}<span><strong>${MedTutorGamificationRules.MEDAL_NAMES[level]}!</strong><small>${medalUpHint(level)}</small></span>`;
+      const medalXp = MedTutorGamificationRules.MEDAL_XP?.[level] || 0;
+      pop.innerHTML = `${renderMedalIconHtml(level, { size: 'lg' })}<span><strong>${MedTutorGamificationRules.MEDAL_NAMES[level]}!${medalXp ? ` +${medalXp} XP` : ''}</strong><small>${medalUpHint(level)}</small></span>`;
       document.body.appendChild(pop);
       const rect = anchor?.getBoundingClientRect?.();
       if (rect && rect.width && rect.bottom > 0 && rect.top < window.innerHeight) {
@@ -25822,12 +25816,13 @@ Retorne EXCLUSIVAMENTE um JSON:
     }
 
     function updateSaveReportPdfButton() {
-      const button = document.getElementById('btnSaveReportPdf');
-      if (!button) return;
       const saved = activeAcademicReportData && savedReportPdfs.has(activeAcademicReportData);
-      button.disabled = reportPdfSaving || !!saved;
-      const label = button.querySelector('.btn-save-report-pdf-label');
-      if (label) label.textContent = reportPdfSaving ? 'Salvando…' : (saved ? 'Salvo em Meus PDFs' : 'Salvar em Meus PDFs');
+      document.querySelectorAll('.js-save-report-pdf').forEach(button => {
+        button.disabled = reportPdfSaving || !!saved;
+        const label = button.querySelector('.btn-save-report-pdf-label');
+        const short = button.id === 'btnSaveReportPdfBar';
+        if (label) label.textContent = reportPdfSaving ? 'Salvando…' : (saved ? (short ? 'Salvo' : 'Salvo em Meus PDFs') : (short ? 'Salvar PDF' : 'Salvar em Meus PDFs'));
+      });
     }
 
     async function saveActiveReportToMyPdfs() {
@@ -41940,11 +41935,8 @@ ${textSample}
     }
 
     function changeReaderFontSize(delta) {
-      currentReaderFontSize = Math.min(24, Math.max(11, currentReaderFontSize + delta));
-      const content = document.getElementById('readerModalContent');
-      if (content) {
-        content.style.fontSize = currentReaderFontSize + 'px';
-      }
+      // O tamanho do texto do Tratado fica no modo leitura (reader-mode.js).
+      if (window.MedTutorReader) window.MedTutorReader.changeFont(delta);
     }
 
     function copyReaderModalText() {

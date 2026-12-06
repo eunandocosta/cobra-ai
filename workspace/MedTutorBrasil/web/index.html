@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=ac_unit,account_balance,account_circle,add,add_circle,analytics,arrow_back,arrow_forward,arrow_upward,article,assignment,attach_file,auto_awesome,balance,biotech,bolt,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,center_focus_strong,chat,chat_bubble,check,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_off,cloud_sync,cloud_upload,compare_arrows,content_copy,dark_mode,delete,description,difference,edit,edit_note,emergency,emoji_events,error,event,event_repeat,expand_more,explore,fact_check,favorite,fit_width,fitness_center,flag,flip,folder,folder_copy,folder_open,format_list_numbered,genetics,gps_fixed,groups,help,history,hourglass_top,image,info,inventory_2,key,keyboard,library_books,light_mode,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_horiz,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,person_add,photo_camera,picture_as_pdf,play_arrow,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,remove,replay,right_panel_open,rocket_launch,save,school,science,search,sell,settings,shield,shuffle,skip_next,slideshow,smart_toy,south_east,sports_martial_arts,square,star,stethoscope,style,support_agent,swap_horiz,sync,task_alt,thumb_down,thumb_up,timer,today,touch_app,trending_flat,tune,undo,upload_file,view_list,visibility,warning,waving_hand,zoom_in,zoom_out&display=block" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=ac_unit,account_balance,account_circle,add,add_circle,analytics,arrow_back,arrow_forward,arrow_upward,article,assignment,attach_file,auto_awesome,balance,biotech,bolt,bookmarks,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,center_focus_strong,chat,chat_bubble,check,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_off,cloud_sync,cloud_upload,compare_arrows,content_copy,dark_mode,delete,description,difference,download,edit,edit_note,emergency,emoji_events,error,event,event_repeat,expand_more,explore,fact_check,favorite,fit_width,fitness_center,flag,flip,folder,folder_copy,folder_open,format_list_numbered,format_underlined,genetics,gps_fixed,groups,help,history,hourglass_top,image,info,ink_highlighter,inventory_2,key,keyboard,library_books,light_mode,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_horiz,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,person_add,photo_camera,picture_as_pdf,play_arrow,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,remove,replay,right_panel_open,rocket_launch,save,school,science,search,sell,settings,shield,shuffle,skip_next,slideshow,smart_toy,south_east,sports_martial_arts,square,star,stethoscope,style,support_agent,swap_horiz,sync,task_alt,text_fields,thumb_down,thumb_up,timer,toc,today,touch_app,trending_flat,tune,undo,upload_file,view_list,visibility,warning,waving_hand,zoom_in,zoom_out&display=block" rel="stylesheet">
   <link rel="stylesheet" href="/material-icons.css?v=20261005-material-symbols-v3">
   <!-- PDF.js e Supabase são carregados pelo app.js só quando um PDF é lido ou uma imagem guardada é usada. -->
   <!-- Firebase SDK v10 (Compat) para persistência em nuvem, Firestore, Storage e Auth -->
@@ -31,6 +31,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261206-acerto-local-v1">
   <link rel="stylesheet" href="/design-system.css?v=20261206-avisos-v1">
+  <link rel="stylesheet" href="/reader-mode.css?v=20261206-modo-leitura-v4">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -212,7 +213,7 @@
                 <span class="material-symbol-font icon" aria-hidden="true">person</span>
                 <span>Editar perfil médico</span>
               </button>
-              <button class="user-dropdown-item" type="button" onclick="openMyPdfs()" id="btnOpenMyPdfs" hidden>
+              <button class="user-dropdown-item" type="button" onclick="openMyPdfs()" id="btnOpenMyPdfs" hidden style="display: none;">
                 <span class="material-symbol-font icon" aria-hidden="true">picture_as_pdf</span>
                 <span>Meus PDFs</span>
               </button>
@@ -1648,32 +1649,69 @@
   <!-- =========================================================
        MODAL DE LEITURA FOCADA (CLEAN READER MODE)
        ========================================================= -->
-  <div class="modal-overlay mt-sheet" id="readerModal" onclick="closeModals(event)">
-    <div class="modal-window mt-sheet__win mt-sheet__flow mt-sheet__win--reader" onclick="event.stopPropagation()">
-      <div class="modal-head" style="border-bottom: 1px solid var(--border); padding-bottom: 12px;">
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <span class="mt-icontile" aria-hidden="true"><span class="material-symbol-font " aria-hidden="true">menu_book</span></span>
-          <div>
-            <h2 id="readerModalTitle" style="font-size: 16px; margin: 0;">Tratado Acadêmico de Medicina</h2>
-            <span id="readerModalSubtitle" style="font-size: 11px; color: var(--text-secondary);">Documento Formal de Estudo • Diretrizes SUS / CFM</span>
-          </div>
+  <div class="modal-overlay rd-overlay" id="readerModal" onclick="closeModals(event)">
+    <div class="modal-window rd-win" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="readerModalTitle">
+      <header class="rd-top">
+        <button type="button" class="rd-btn rd-btn--icon" onclick="closeModals()" aria-label="Fechar o Tratado"><span class="material-symbol-font" aria-hidden="true">close</span></button>
+        <button type="button" class="rd-btn rd-btn--icon rd-only-narrow" data-rd-action="toc" aria-label="Sumário"><span class="material-symbol-font" aria-hidden="true">toc</span></button>
+        <div class="rd-top__title">
+          <h2 id="readerModalTitle">Tratado Acadêmico de Medicina</h2>
+          <span id="readerModalSubtitle">Documento Formal de Estudo • Diretrizes SUS / CFM</span>
         </div>
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <button class="btn-outline-action" id="btnToggleReaderTheme" style="padding: 4px 10px; font-size: 12px;" onclick="toggleReaderTheme()" title="Alternar entre visualização Papel Editorial A4 e Dark"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">description</span> Papel A4</button>
-          <button class="btn-outline-action" style="padding: 4px 10px; font-size: 12px;" onclick="changeReaderFontSize(-1)" title="Diminuir fonte">A-</button>
-          <button class="btn-outline-action" style="padding: 4px 10px; font-size: 12px;" onclick="changeReaderFontSize(1)" title="Aumentar fonte">A+</button>
-          <button class="btn-outline-action" style="padding: 4px 10px; font-size: 12px;" onclick="printAcademicReport()" title="Imprimir ou Salvar como PDF em formato A4"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">print</span> PDF / Imprimir</button>
-          <button class="btn-outline-action primary" id="btnSaveReportPdf" type="button" hidden style="display: none; padding: 4px 12px; font-size: 12px;" onclick="saveActiveReportToMyPdfs()" title="Salvar este relatório como PDF em Meus PDFs"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">picture_as_pdf</span> <span class="btn-save-report-pdf-label">Salvar em Meus PDFs</span></button>
-          <button class="btn-outline-action" style="padding: 4px 10px; font-size: 12px;" onclick="downloadActiveReportAsWord()" title="Exportar para Microsoft Word (.doc)"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">move_to_inbox</span> Word (.doc)</button>
-          <button class="btn-outline-action primary" style="padding: 4px 12px; font-size: 12px;" onclick="copyReaderModalText()"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">assignment</span> Copiar</button>
-          <button class="btn-close-modal" onclick="closeModals()">
-            <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
+        <div class="rd-tools">
+          <button type="button" class="rd-btn" data-rd-action="aa" aria-haspopup="true" aria-expanded="false" title="Tamanho do texto e tema"><span class="material-symbol-font" aria-hidden="true">text_fields</span>Aa</button>
+          <button type="button" class="rd-btn" data-rd-action="mark" aria-pressed="false" title="Modo marca-texto: o trecho selecionado já fica marcado"><span class="material-symbol-font" aria-hidden="true">ink_highlighter</span>Marcar</button>
+          <button type="button" class="rd-btn rd-only-mid" data-rd-action="marks" title="Suas marcações"><span class="material-symbol-font" aria-hidden="true">bookmarks</span>Marcações <b class="rd-count" data-rd-marks-count></b></button>
+          <button type="button" class="rd-btn rd-btn--icon" id="btnToggleReaderTheme" onclick="toggleReaderTheme()" aria-label="Alternar leitura clara ou escura" title="Leitura clara ou escura"><span class="material-symbol-font" aria-hidden="true">dark_mode</span></button>
+          <button type="button" class="rd-btn js-save-report-pdf" id="btnSaveReportPdf" hidden style="display: none;" onclick="saveActiveReportToMyPdfs()" title="Salvar este relatório como PDF em Meus PDFs"><span class="material-symbol-font" aria-hidden="true">picture_as_pdf</span><span class="btn-save-report-pdf-label">Salvar em Meus PDFs</span></button>
+          <button type="button" class="rd-btn" data-rd-action="export" aria-haspopup="true" aria-expanded="false"><span class="material-symbol-font" aria-hidden="true">download</span>Exportar</button>
+        </div>
+      </header>
+      <div class="rd-progress" aria-hidden="true"><i id="rdProgress"></i></div>
+      <div class="rd-body">
+        <nav class="rd-toc" id="rdToc" aria-label="Sumário do Tratado">
+          <p class="rd-side-title">Sumário</p>
+          <div class="rd-toc__list"></div>
+        </nav>
+        <div class="rd-scroll" id="rdScroll">
+          <article id="readerModalContent" class="rd-content">
+            <!-- Conteúdo dinâmico da leitura -->
+          </article>
+        </div>
+        <aside class="rd-marks" id="rdMarks" aria-label="Suas marcações">
+          <p class="rd-side-title">Suas marcações <b class="rd-count" data-rd-marks-count></b></p>
+          <div id="rdMarksList"></div>
+        </aside>
+        <button type="button" class="rd-scrim" data-rd-action="scrim" aria-label="Fechar painel"></button>
+      </div>
+      <nav class="rd-bar" aria-label="Ferramentas de leitura">
+        <button type="button" data-rd-action="toc"><span class="material-symbol-font" aria-hidden="true">toc</span>Sumário</button>
+        <button type="button" data-rd-action="aa" aria-haspopup="true" aria-expanded="false"><span class="material-symbol-font" aria-hidden="true">text_fields</span>Aa</button>
+        <button type="button" data-rd-action="mark" aria-pressed="false"><span class="material-symbol-font" aria-hidden="true">ink_highlighter</span>Marcar</button>
+        <button type="button" data-rd-action="marks"><span class="material-symbol-font" aria-hidden="true">bookmarks</span>Marcações<b class="rd-count" data-rd-marks-count></b></button>
+        <button type="button" class="js-save-report-pdf" id="btnSaveReportPdfBar" hidden style="display: none;" onclick="saveActiveReportToMyPdfs()"><span class="material-symbol-font" aria-hidden="true">picture_as_pdf</span><span class="btn-save-report-pdf-label">Salvar PDF</span></button>
+        <button type="button" data-rd-action="export" aria-haspopup="true" aria-expanded="false"><span class="material-symbol-font" aria-hidden="true">download</span>Exportar</button>
+      </nav>
+      <div class="rd-menu" id="rdMenuAa" hidden>
+        <p class="rd-menu__label">Tamanho do texto</p>
+        <div class="rd-menu__row">
+          <button type="button" class="rd-btn rd-btn--icon" data-rd-action="font-down" aria-label="Diminuir o texto"><span class="material-symbol-font" aria-hidden="true">remove</span></button>
+          <output id="rdFontValue">18</output>
+          <button type="button" class="rd-btn rd-btn--icon" data-rd-action="font-up" aria-label="Aumentar o texto"><span class="material-symbol-font" aria-hidden="true">add</span></button>
+        </div>
+        <p class="rd-menu__label">Leitura</p>
+        <div class="rd-menu__seg">
+          <button type="button" data-rd-theme-choice="light" aria-pressed="false">Clara</button>
+          <button type="button" data-rd-theme-choice="dark" aria-pressed="false">Escura</button>
+          <button type="button" data-rd-theme-choice="auto" aria-pressed="true">Igual ao app</button>
         </div>
       </div>
-      <div id="readerModalContent" style="flex: 1; overflow-y: auto; padding: 0; font-size: 11pt; line-height: 1.5; font-family: Arial, 'Helvetica Neue', Helvetica, sans-serif; background: #ffffff; color: #111827; border-radius: 0 0 12px 12px;">
-        <!-- Conteúdo dinâmico da leitura -->
+      <div class="rd-menu" id="rdMenuExport" hidden>
+        <button type="button" class="rd-menu__item" data-rd-export="pdf"><span class="material-symbol-font" aria-hidden="true">print</span>PDF ou imprimir</button>
+        <button type="button" class="rd-menu__item" data-rd-export="word"><span class="material-symbol-font" aria-hidden="true">description</span>Word (.doc)</button>
+        <button type="button" class="rd-menu__item" data-rd-export="copy"><span class="material-symbol-font" aria-hidden="true">content_copy</span>Copiar o texto</button>
       </div>
+      <div class="rd-pop" id="rdPop" role="toolbar" aria-label="Marcar trecho" hidden></div>
     </div>
   </div>
 
@@ -4013,12 +4051,15 @@
           <div class="gamification-level-details"><strong id="gamificationModalLevel">Nível 1</strong><span id="gamificationModalXp">0 XP total</span><div class="gamification-progress-track"><span class="gamification-progress-fill" id="gamificationModalProgressFill"></span></div><small id="gamificationModalNextLevel">150 XP para o próximo nível</small><small class="gamification-study-time">Tempo ativo registrado: <strong id="gamificationModalStudyTime">0 min</strong></small></div>
         </div>
         <div class="gamification-rules-grid">
-          <article><h3>Flashcards</h3><p>No dia: fácil <b>8 XP</b> · intermediário <b>10 XP</b> · difícil <b>12 XP</b>.</p><p>Atrasados: <b>6 / 7 / 8 XP</b>, respectivamente. Cartões estudados antes da data recebem o valor-base, sem bônus de deck.</p></article>
-          <article><h3>Quiz</h3><p>Fácil <b>2 XP</b> · Intermediário <b>3 XP</b> · Difícil <b>4 XP</b></p><p>Errar não remove XP. Cada questão pontua no máximo uma vez por dia. Resposta em menos de 3 segundos não pontua.</p></article>
+          <article><h3>Flashcards</h3><p>No dia: fácil <b>4 XP</b> · intermediário <b>5 XP</b> · difícil <b>6 XP</b>.</p><p>Atrasados: <b>3 / 4 / 4 XP</b>, respectivamente. Cartões estudados antes da data recebem o valor-base, sem bônus de deck.</p></article>
+          <article><h3>Quiz</h3><p>Fácil <b>5 XP</b> · Intermediário <b>7 XP</b> · Difícil <b>10 XP</b></p><p>Errar não remove XP. Cada questão pontua no máximo uma vez por dia. Resposta em menos de 3 segundos não pontua.</p></article>
           <article><h3>Deck completo</h3><p>Concluir os flashcards previstos da disciplina: <b>+8 XP</b> no dia ou <b>+4 XP</b> se atrasados.</p><p>Bônus único por disciplina, fila e dia.</p></article>
           <article><h3>Combo de acertos</h3><p>Acertos seguidos (até 30 minutos entre eles): <b>+2 XP</b> no 3º, <b>+4 XP</b> no 5º e <b>+8 XP</b> no 10º e a cada 10 depois.</p><p>Um erro só zera o combo. Bônus de combo limitado a 40 XP por dia.</p></article>
           <article><h3>Erro vencido</h3><p>Acertar uma questão do Caderno de Erros depois dos 2 minutos vale <b>XP dobrado</b>.</p><p>Um por erro: errar de propósito não compensa.</p></article>
-          <article><h3>Fixe com suas palavras</h3><p>Escrever a explicação com <b>8 palavras ou mais</b> vale <b>+3 XP</b>, sem nota.</p><p>Uma vez por questão por dia.</p></article>
+          <article><h3>Fixe com suas palavras</h3><p>Escrever a explicação com <b>8 palavras ou mais</b> vale <b>+5 XP</b>, sem nota.</p><p>Uma vez por questão por dia.</p></article>
+          <article><h3>Medalhas da questão</h3><p>Prata (acertar de novo no dia seguinte): <b>+5 XP</b>. Ouro (acertar de novo 7 dias depois): <b>+15 XP</b>.</p><p>Uma vez por questão e medalha. O bronze não dá XP extra.</p></article>
+          <article><h3>Meta do dia</h3><p>Bater a meta de questões do dia vale <b>+20 XP</b>.</p><p>Uma vez por dia.</p></article>
+          <article><h3>Desafio da Turma</h3><p>Turma bateu a meta da semana: <b>+100 XP</b> para quem fez 50 XP ou mais na tag.</p><p>Não bateu, mas participou com 50 XP ou mais: <b>+30 XP</b>.</p></article>
         </div>
         <p class="gamification-level-note">O primeiro nível exige 80 XP; a meta de cada nível seguinte aumenta 5 XP em relação ao anterior. XP mede prática, não substitui maestria nem retenção. O tempo considera atividade nas áreas de estudo com a página visível e interação recente; pode ser menor que o tempo real de leitura passiva.</p>
       </section>
@@ -4085,10 +4126,11 @@
   <script defer src="/topic-report-search.js?v=20261206-painel-fecha-v1"></script>
   <script defer src="/material-tags.js?v=20261206-painel-fecha-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
-  <script defer src="/gamification-rules.js?v=20261206-meus-pdfs-v1"></script>
+  <script defer src="/gamification-rules.js?v=20261206-xp-regra-v1"></script>
   <script defer src="/gamification-frames.js?v=20261206-molduras-nuvem-v1"></script>
   <script defer src="/material-icons.js?v=20261206-tela-nivel-v1"></script>
-  <script defer src="/app.min.js?v=20261206-meus-pdfs-v1"></script>
+  <script defer src="/app.min.js?v=20261206-meus-pdfs-v2"></script>
+  <script defer src="/reader-mode.js?v=20261206-modo-leitura-v4"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {

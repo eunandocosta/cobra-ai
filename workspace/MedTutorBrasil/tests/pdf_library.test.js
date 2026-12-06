@@ -198,8 +198,9 @@ const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
     assert(new RegExp(`icon_names=[^"]*\\b${icon}\\b`).test(index), `ícone ${icon} no subconjunto da fonte`);
   }
   assert.match(index, /id="tab-pdfs"/, 'tela própria do repositório de PDFs');
-  assert.match(index, /id="navLinkPdfs" hidden/, 'item do menu começa escondido (só admin)');
+  assert.match(index, /id="navLinkPdfs" hidden style="display: none;"/, 'item do menu começa escondido (só admin)');
   assert.match(index, /id="btnSaveReportPdf"[^>]*onclick="saveActiveReportToMyPdfs\(\)"/, 'botão no relatório');
+  assert.match(index, /id="btnSaveReportPdfBar"[^>]*onclick="saveActiveReportToMyPdfs\(\)"/, 'botão também na barra do celular');
   assert(/if \(tabId === 'pdfs' && !isMyPdfsAllowed\(\)\) tabId = 'home'/.test(app), 'quem não é admin não entra na tela');
   assert(/function closeModals\(\) \{\s*\n\s*if \(guardUnsavedReportClose\(\)\) return;/.test(app), 'aviso ao fechar o relatório sem salvar');
   assert(/Fechar sem salvar/.test(app));
