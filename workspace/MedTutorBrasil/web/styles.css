@@ -13451,17 +13451,6 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
 .concept-coverage-bar i.has-trophy-2{box-shadow:inset 0 -3px 0 #AEB8C4}
 .concept-coverage-bar i.has-trophy-3{box-shadow:inset 0 -3px 0 #E3A81A}
 @media (prefers-reduced-motion: reduce){.qm-medal-pop,.qm-medal-pop .qm-medal{animation:none!important}}
-/* Fogo nas bordas no combo (cresce até o 10; volta em 20, 30...). */
-.combo-edge-fire{position:fixed;inset:0;z-index:9400;pointer-events:none;display:grid;place-items:center}
-.combo-edge-fire-title{position:relative;display:flex;flex-direction:column;align-items:center;color:#fff;font-family:var(--mt-font-display,'Sora',sans-serif);text-shadow:0 2px 18px rgba(80,60,255,.9),0 0 4px rgba(0,0,0,.45);animation:comboEdgeTitle 1.9s cubic-bezier(.2,.9,.3,1.3) both}
-.combo-edge-fire::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 100%,rgba(40,20,140,.45),rgba(11,19,32,0) 70%);opacity:0}
-.combo-edge-fire.is-peak::before{animation:comboEdgeDim 2.4s ease both}
-@keyframes comboEdgeDim{0%,100%{opacity:0}20%,70%{opacity:1}}
-.combo-edge-fire-title .xp-flame,.combo-edge-fire-title .xp-flame.is-tier-3{width:clamp(96px,10vw,150px);height:clamp(120px,12.5vw,188px)}
-.combo-edge-fire-title .xp-flame .xp-flame-num{font-size:clamp(38px,4vw,58px);margin-top:clamp(36px,3.8vw,56px)}
-.combo-edge-fire-title strong{font-size:clamp(30px,5vw,68px);font-weight:800}
-@keyframes comboEdgeTitle{0%{transform:scale(.5);opacity:0}25%{transform:scale(1.08);opacity:1}75%{transform:scale(1);opacity:1}100%{transform:scale(.96);opacity:0}}
-
 /* Subiu de nível (2026-12-06): estrela no anel de XP + ondas de luz (animação 3). */
 .lvx-overlay { position: fixed; inset: 0; z-index: 100600; display: none; place-items: center; overflow: hidden; color: #fff; font-family: Inter, system-ui, sans-serif; }
 .lvx-overlay.active { display: grid; }
@@ -13526,6 +13515,51 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
   .lvx-overlay.active .lvx-wave, .lvx-overlay.active .lvx-sparks i { display: none; }
 }
 
+/* Nível de ouro (a cada 5) e coroa de louros (a cada 10), 2026-12-06: G2 e L2. */
+.lvx-wreath { display: none; }
+.lvx-overlay.lvx-laurel .lvx-wreath { display: inline; }
+.lvx-overlay.lvx-gold #lvxRing stop:first-child { stop-color: #FFF3B0; }
+.lvx-overlay.lvx-gold #lvxRing stop:last-child { stop-color: #F5A300; }
+.lvx-overlay.lvx-gold .lvx-rays { stroke: #FFE7A0; }
+.lvx-overlay.lvx-gold .lvx-star { fill: #FFD54A; }
+.lvx-overlay.lvx-gold .level-up-emblem svg { filter: drop-shadow(0 0 18px rgba(255,210,90,.95)) drop-shadow(0 0 44px rgba(255,160,0,.7)); }
+.lvx-overlay.lvx-gold .lvx-wave { border-color: rgba(255,228,150,.95); box-shadow: 0 0 30px rgba(255,190,60,.85); }
+.lvx-overlay.lvx-gold .lvx-sparks i { background: #FFE7A0; box-shadow: 0 0 8px #FFB300; }
+.lvx-overlay.lvx-gold .lvx-title { text-shadow: 0 4px 30px rgba(255,170,0,.85); }
+.lvx-overlay.lvx-gold .lvx-kicker { color: #FFE3A0; }
+.lvx-overlay.lvx-gold .lvx-bar span { background: linear-gradient(90deg, #FFE7A0, #F5A300); }
+.lvx-overlay.lvx-gold .lvx-sub, .lvx-overlay.lvx-gold .lvx-next, .lvx-overlay.lvx-gold .lvx-chips span { color: #F3E2C0; }
+.lvx-overlay.lvx-gold .lvx-continue:focus-visible { outline-color: #FFD54A; }
+.lvx-overlay.lvx-gold .lvx-fire { display: none; }
+/* G2: noite com chuva de ouro */
+.lvx-overlay.lvx-gold .lvx-dim { background: radial-gradient(ellipse at 50% 20%, rgba(255,200,80,.35), rgba(4,10,32,.98) 62%); }
+/* L2: púrpura com chuva de ouro */
+.lvx-overlay.lvx-laurel .lvx-dim { background: radial-gradient(ellipse at 50% 30%, rgba(170,80,255,.55), rgba(20,6,40,.97) 65%); }
+.lvx-overlay.lvx-laurel .lvx-rays { display: none; }
+.lvx-overlay.lvx-laurel .level-up-emblem, .lvx-overlay.lvx-laurel .level-up-emblem svg { width: 210px; height: 210px; }
+.lvx-overlay.lvx-laurel .level-up-emblem { margin-bottom: 6px; }
+.lvx-rain { position: absolute; inset: 0; z-index: 1; display: none; overflow: hidden; pointer-events: none; }
+.lvx-overlay.lvx-gold .lvx-rain { display: block; }
+.lvx-rain i { position: absolute; top: -20px; left: var(--x); width: var(--w, 6px); height: var(--h, 10px); border-radius: 2px; background: linear-gradient(#FFF3B0, #F5A300); box-shadow: 0 0 8px rgba(255,190,60,.8); opacity: 0; }
+.lvx-overlay.active .lvx-rain i { animation: lvxGoldFall var(--t, 3.4s) linear var(--d) infinite; }
+@keyframes lvxGoldFall { 0% { opacity: 0; transform: translateY(0) rotate(0); } 10% { opacity: 1; } 100% { opacity: .2; transform: translateY(110vh) rotate(var(--r, 540deg)); } }
+.lvx-leaf { fill: url(#lvxLeaf); opacity: 0; transform-box: fill-box; transform-origin: center; }
+.lvx-overlay.active .lvx-leaf { animation: lvxLeafIn .35s cubic-bezier(.2,.9,.3,1.5) var(--d) forwards; }
+@keyframes lvxLeafIn { 0% { opacity: 0; transform: scale(.2); } 100% { opacity: 1; transform: scale(1); } }
+.lvx-stem { fill: none; stroke: #E8B43A; stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 240; stroke-dashoffset: 240; }
+.lvx-overlay.active .lvx-stem { animation: lvxStem .9s ease .9s forwards; }
+@keyframes lvxStem { to { stroke-dashoffset: 0; } }
+.lvx-ribbon { opacity: 0; }
+.lvx-overlay.active .lvx-ribbon { animation: lvxFadeIn .4s ease 1.9s forwards; }
+@media (max-width: 640px) { .lvx-overlay.lvx-laurel .level-up-emblem, .lvx-overlay.lvx-laurel .level-up-emblem svg { width: 180px; height: 180px; } }
+@media (prefers-reduced-motion: reduce) { .lvx-overlay.active .lvx-rain { display: none; } .lvx-leaf, .lvx-ribbon { opacity: 1; } .lvx-stem { stroke-dashoffset: 0; } }
+
+/* Explosão na alternativa a cada acerto (opção A, 2026-12-06). */
+.answer-burst-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 9400; pointer-events: none; }
+.answer-burst-title.is-tier-1 { text-shadow: 0 0 30px #FF9A1A, 0 4px 0 #B4500A; }
+.answer-burst-title.is-tier-2 { text-shadow: 0 0 30px #FF3B1A, 0 4px 0 #9E1A0A; }
+.answer-burst-title { position: fixed; left: 50%; top: 40%; z-index: 9401; pointer-events: none; white-space: nowrap; color: #fff; font: 800 clamp(40px, 7vw, 84px) Sora, Inter, sans-serif; text-shadow: 0 0 30px #6D4BFF, 0 4px 0 #3B2AA8; transform: translate(-50%, -50%); animation: answerBurstTitle 1.6s cubic-bezier(.2,.9,.3,1.4) forwards; }
+@keyframes answerBurstTitle { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.4); } 25% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); } 70% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -70%) scale(.9); } }
 /* Moldura legível na Coleção: desenho maior, iniciais escuras e a equipada
    marcada por borda + etiqueta (o fundo azul deixava o FC branco sobre branco). */
 .gamification-frame-option { min-height: 150px; }

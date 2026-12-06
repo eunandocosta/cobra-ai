@@ -8,6 +8,7 @@ const web = path.join(__dirname, '..', 'web');
 const app = fs.readFileSync(path.join(web, 'app.js'), 'utf8');
 const index = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
 const cssAll = fs.readFileSync(path.join(web, 'styles.css'), 'utf8');
+const rules = require(path.join(web, 'gamification-rules.js'));
 
 // Erro: nada de som de erro nem de cartão "XP perdido".
 assert.ok(!app.includes('incorrect.wav'), 'errar não toca som');
@@ -16,7 +17,7 @@ assert.ok(app.includes("const soundType = award.levelUp ? 'levelUp' : (gained ? 
 assert.ok(app.includes("if (!gained) return;"));
 
 // Som do acerto sobe de tom com o combo.
-assert.ok(app.includes('audio.preservesPitch = false') && app.includes('[1, 1.06, 1.12, 1.19][comboStep]'));
+assert.ok(app.includes('audio.preservesPitch = false') && app.includes('const COMBO_SOUND_STEPS = [0, 2, 4, 5, 7, 8, 9, 10, 11, 12];'));
 
 // Menos de 3 s: marca quando a questão/cartão aparece e confere na resposta.
 assert.ok(app.includes("markStudyItemShown(current.id.slice('quizBox_'.length))"), 'quiz marca a hora em que a questão aparece');
@@ -86,9 +87,20 @@ assert.ok(app.includes('data-medal-for=') && app.includes('renderFlashcardMedalH
 assert.ok(app.includes('MedTutorGamificationRules.conceptTrophyLevel(') && app.includes('qm-trophy-row'), 'conceito ganha troféu');
 for (const selector of ['.qm-medal', '.qm-medal-pop', '.qm-trophy', '.qm-badge']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
 console.log('✅ Medalhas e troféus na interface validados.');
-// Fogo nas bordas no combo: cresce até o 10 e volta a cada 10 (2026-12-06).
-assert.ok(app.includes('function showComboEdgeFire(') && app.includes("showComboEdgeFire(award.combo)"), 'acerto seguido acende fogo nas bordas');
-assert.ok(app.includes('if (n >= 10) return n % 10 === 0 ? 1 : 0;') && app.includes("return n === 5 ? .75 : n === 3 ? .45 : 0;"), 'fogo só em 3, 5, 10 e depois a cada 10');
-assert.ok(app.includes('const MAX_PARTICLES = 650;'), 'fogo do combo limitado');
-assert.ok(cssAll.includes('.combo-edge-fire{') && cssAll.includes('pointer-events:none'), 'fogo do combo não bloqueia cliques');
-console.log('✅ Fogo nas bordas do combo validado.');
+// Explosão na alternativa a cada acerto (opção A, 2026-12-06), sem mexer a caixa.
+assert.ok(app.includes('function showAnswerBurst(') && app.includes("showAnswerBurst(anchor, award.combo)"), 'cada acerto solta uma explosão na alternativa');
+assert.ok(!app.includes('showComboEdgeFire('), 'o fogo nas bordas do 3/5/10 foi substituído');
+assert.ok(app.includes('return n === 3 || n === 5 || (n >= 10 && n % 5 === 0);') && app.includes('if (isComboHighlight(n))') && app.includes('seguidas!`'), '"N seguidas!" no 3, 5, 10 e depois a cada 5');
+assert.ok(app.includes('fx.parts.length < 700'), 'partículas limitadas');
+assert.ok(!/answer-burst[^{]*\{[^}]*shake/.test(cssAll) && cssAll.includes('.answer-burst-canvas') && /\.answer-burst-canvas \{[^}]*pointer-events: none/.test(cssAll), 'a explosão não bloqueia cliques nem mexe a caixa');
+assert.ok(app.includes('function comboSoundRate(') && app.includes('comboSoundRate(award.combo)'), 'cada acerto seguido sobe uma nota');
+console.log('✅ Explosão a cada acerto validada.');
+// Nível de ouro (G2) a cada 5 e coroa de louros (L2) a cada 10.
+assert.strictEqual(rules.levelUpTier(5), 'gold');
+assert.strictEqual(rules.levelUpTier(25), 'gold');
+assert.strictEqual(rules.levelUpTier(10), 'laurel');
+assert.strictEqual(rules.levelUpTier(30), 'laurel');
+assert.strictEqual(rules.levelUpTier(21), 'normal');
+assert.strictEqual(rules.levelUpTier(1), 'normal');
+assert.ok(app.includes("modal.classList.toggle('lvx-laurel', tier === 'laurel')") && cssAll.includes('.lvx-overlay.lvx-laurel .lvx-wreath { display: inline; }'), 'coroa de louros só aparece no nível múltiplo de 10');
+console.log('✅ Níveis especiais validados.');
