@@ -6662,7 +6662,7 @@
       toast.className = 'goal-stamp-toast';
       toast.setAttribute('role', 'status');
       toast.innerHTML = `<span class="goal-stamp-toast-seal" aria-hidden="true"><span class="material-symbol-font">local_fire_department</span><span class="goal-stamp-ok"><span class="material-symbol-font">check</span></span></span>
-        <span class="goal-stamp-toast-copy"><strong>${escapeHtml(goalStampTitle())}</strong><small>${status.done} de ${status.goal} questões · ${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'}</small></span>`;
+        <span class="goal-stamp-toast-copy"><strong>${escapeHtml(goalStampTitle())}</strong><small>${status.done} de ${status.goal} questões · ${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'} · +${MedTutorGamificationRules.GOAL_DAY_XP || 20} XP</small></span>`;
       document.body.appendChild(toast);
       requestAnimationFrame(() => toast.classList.add('is-on'));
       setTimeout(() => { toast.classList.remove('is-on'); setTimeout(() => toast.remove(), 400); }, 4500);
@@ -7118,7 +7118,7 @@
         ${reduceMotion ? '' : '<canvas class="goal-fire-canvas" aria-hidden="true"></canvas>'}
         <div class="goal-fire-title" aria-hidden="true">
           <span class="goal-fire-seal"><span class="material-symbol-font">local_fire_department</span><span class="goal-stamp-ok"><span class="material-symbol-font">check</span></span><b>Hoje</b></span>
-          <strong>${escapeHtml(goalStampTitle(todayKey))}</strong><span>${status.done} de ${status.goal} questões · ${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'}</span></div>
+          <strong>${escapeHtml(goalStampTitle(todayKey))}</strong><span>${status.done} de ${status.goal} questões · ${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'} · +${MedTutorGamificationRules.GOAL_DAY_XP || 20} XP</span></div>
         <div class="goal-fire-card" role="dialog" aria-modal="true" aria-labelledby="goalFireCardTitle" hidden>
           <div class="goal-stamp-week goal-fire-week" aria-label="Semana: dias com a meta batida">${renderGoalStampTiles(goalStampWeek(info, todayKey), { done: status.done, goal: status.goal, animateStamp: true })}</div>
           <h3 id="goalFireCardTitle">Meta feita${streakDays > 1 ? `. ${streakDays} dias seguidos!` : '!'}</h3>
@@ -24503,6 +24503,11 @@ Retorne EXCLUSIVAMENTE um JSON:
       item.quizStats.medal = next;
       const after = Number(next?.lv) || 0;
       if (after > before) setTimeout(() => showMedalUp(item, after), 450);
+      // Prata +5 XP e ouro +15 XP (uma vez por questão e medalha).
+      const medalXp = MedTutorGamificationRules.MEDAL_XP?.[after] || 0;
+      if (after > before && medalXp && typeof MedTutorGamification !== 'undefined') {
+        MedTutorGamification.award({ eventId: `medal:${encodeURIComponent(String(item.id)).slice(0, 150)}:${after}`, kind: 'medal', medal: after, questionId: String(item.id) }, { quiet: true }).catch(() => null);
+      }
       return after > before ? after : 0;
     }
     function renderMedalIconHtml(level, { size = '' } = {}) {
@@ -24532,7 +24537,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       pop.id = 'qmMedalPop';
       pop.className = `qm-medal-pop is-lv-${level}`;
       pop.setAttribute('role', 'status');
-      pop.innerHTML = `${renderMedalIconHtml(level, { size: 'lg' })}<span><strong>${MedTutorGamificationRules.MEDAL_NAMES[level]}!</strong><small>${medalUpHint(level)}</small></span>`;
+      const medalXp = MedTutorGamificationRules.MEDAL_XP?.[level] || 0;
+      pop.innerHTML = `${renderMedalIconHtml(level, { size: 'lg' })}<span><strong>${MedTutorGamificationRules.MEDAL_NAMES[level]}!${medalXp ? ` +${medalXp} XP` : ''}</strong><small>${medalUpHint(level)}</small></span>`;
       document.body.appendChild(pop);
       const rect = anchor?.getBoundingClientRect?.();
       if (rect && rect.width && rect.bottom > 0 && rect.top < window.innerHeight) {
