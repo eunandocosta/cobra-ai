@@ -55,12 +55,22 @@ for (const piece of ['fcFocusBar', 'fcFocusMenu', 'Trocar baralho ou fila', 'Eli
 }
 assert(app.includes("document.documentElement.classList.add('fc-focus')"), 'quem sai do foco volta a ele ao reabrir os flashcards');
 const evalCard = extract('renderFlashcardEvaluationCard');
-for (const piece of ['fc-eval-ring', 'Acertou:', 'Faltou:', 'Resposta de referência', 'Ver explicação completa', 'data-material-converted']) {
+for (const piece of ['fc-eval-ring', 'Acertou:', 'Faltou:', 'Resposta de referência', 'data-material-converted', 'O que faltou', "'Referência'", "'Explicação'", "'Reescrever'", 'data-notebook-compact']) {
   assert(evalCard.includes(piece), `correção mostra ${piece}`);
 }
+// Correção em abas: uma aba aberta por vez; aviso do caderno vira etiqueta com "Não concordo".
+assert(!evalCard.includes('Ver explicação completa'), 'a explicação fica na aba, não num bloco recolhido');
+assert(extract('selectFlashcardEvalTab').includes('panel.hidden = panel.dataset.fcEvalPanel !== key'), 'trocar de aba mostra só o painel escolhido');
+assert(extract('renderFlashcardNotebookChip').includes('Não concordo'), 'a etiqueta do caderno mantém o Não concordo');
+assert(extract('refreshFlashcardNotebookSlot').includes('renderFlashcardNotebookChip'), 'desfazer o erro atualiza a etiqueta');
+// Curadoria no menu ⋯ do modo foco, só para quem pode curar.
+assert(app.includes("<div data-focus-curate-item></div>") && app.includes("action === 'curate') toggleCurrentCardCuration()"), 'menu ⋯ envia para a curadoria');
+assert(extract('renderFlashcardCurateMenuItem').includes('isCuratorUser()') && extract('renderFlashcardCurateMenuItem').includes('Enviar para curadoria'), 'item de curadoria só para curadores');
+// Fora do modo foco não há card: só as filas e o botão de entrar no foco.
+assert(css.includes('html:not(.fc-focus) #flashcardDeck > :is(#flashcardBox,.study-review-actions,#fcAnswerDock,.xp-combo-strip){display:none !important}'), 'fora do foco o card some');
 assert(css.includes('html.fc-focus #tab-flashcards.active #flashcardDeck:not([style*="none"]){position:fixed;inset:0'), 'o card ocupa a tela toda');
 assert(css.includes('html:not(.fc-focus) .mt-focus-only{display:none !important}'), 'fora do foco a tela antiga não muda');
-for (const icon of ['more_horiz', 'center_focus_strong', 'keyboard', 'add_circle']) {
+for (const icon of ['more_horiz', 'center_focus_strong', 'keyboard', 'add_circle', 'fact_check', 'task_alt', 'replay', 'undo', 'rocket_launch']) {
   assert(new RegExp(`icon_names=[^"]*\\b${icon}\\b`).test(index), `ícone ${icon} no subconjunto da fonte`);
 }
 console.log('✅ Modo foco do flashcard ok');
