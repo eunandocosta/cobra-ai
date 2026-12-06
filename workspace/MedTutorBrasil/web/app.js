@@ -18280,6 +18280,21 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     // Trocar a matéria dentro do grupo: mesmo carregamento da tag (chip gira,
     // esqueleto) e só redesenha o estudo; os seletores de disciplina não mudam.
+    var studyGroupFilterOpen = false;
+    function toggleStudyGroupFilterList(event) {
+      if (event) event.stopPropagation();
+      studyGroupFilterOpen = !studyGroupFilterOpen;
+      renderStudyGroupBars();
+    }
+    // Toque fora do menu de matérias fecha o menu.
+    if (typeof document !== 'undefined') {
+      document.addEventListener('click', event => {
+        if (!studyGroupFilterOpen || event.target.closest?.('.study-group-menu-wrap')) return;
+        studyGroupFilterOpen = false;
+        renderStudyGroupBars();
+      });
+    }
+
     function toggleStudyGroupBucket(key) {
       if (!studyMaterialGroup || studyGroupLoading) return;
       studyGroupLoading = true;
@@ -18378,6 +18393,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     function clearStudyMaterialGroup({ render = true } = {}) {
       if (!studyMaterialGroup) return;
       studyMaterialGroup = null;
+      studyGroupFilterOpen = false;
       currentCardIndex = 0;
       quizCarouselIndex = 0;
       if (render) {
@@ -18678,22 +18694,34 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const pill = group.kind === 'tag'
           ? `<span class="mt-tag-pill" style="--tag:${group.hex}">${escapeHtml(group.label)}</span>`
           : `<strong>✨ ${escapeHtml(group.label)}</strong>`;
-        const scope = [group.materialIds.length ? `${group.materialIds.length} aula(s) de ${group.subjects.length} disciplina(s)` : '', group.questionCount ? `${group.questionCount} questão(ões) marcada(s)` : ''].filter(Boolean).join(' + ');
-        html = `<span class="study-group-active">${pill}<span>${scope || 'Grupo'} · ${total} no estudo</span></span>
-          <button type="button" class="btn-outline-action study-group-exit" onclick="clearStudyMaterialGroup()">Sair do grupo</button>`;
+        const exit = `<button type="button" class="btn-outline-action study-group-exit" onclick="clearStudyMaterialGroup()">Sair do grupo</button>`;
+        html = `<span class="study-group-active">${pill}<span>${total} ${total === 1 ? 'questão' : 'questões'}</span></span>`;
         const originalIds = new Set(sharedQuestionsBank.map(item => item?.id).filter(Boolean));
         const inGroup = sharedQuestionsBank.filter(item => !(item?.reinforcementOf && originalIds.has(item.reinforcementOf)) && group.matches(item));
         const buckets = listStudyGroupBuckets(inGroup);
         if (buckets.length > 1) {
+          // Uma linha só: "Todas", as primeiras matérias em chips curtos e um
+          // menu com a lista inteira (flutua por cima, não empurra a tela).
           const only = group.only instanceof Set ? group.only : new Set();
           const manySubjects = new Set(buckets.map(bucket => bucket.subject)).size > 1;
-          const chip = (key, text, on) => `<button type="button" class="study-group-filter-chip${on ? ' is-on' : ''}" data-bucket="${escapeHtml(key)}" aria-pressed="${on}" onclick="toggleStudyGroupBucket(${escapeHtml(JSON.stringify(key))})">${text}</button>`;
+          const press = key => `data-bucket="${escapeHtml(key)}" onclick="toggleStudyGroupBucket(${escapeHtml(JSON.stringify(key))})"`;
+          const chip = (key, text, on, title = '') => `<button type="button" class="study-group-filter-chip${on ? ' is-on' : ''}" ${press(key)} aria-pressed="${on}"${title ? ` title="${escapeHtml(title)}"` : ''}>${text}</button>`;
+          const visible = [...buckets.filter(bucket => only.has(bucket.key)), ...buckets.filter(bucket => !only.has(bucket.key))].slice(0, 4);
+          const menuLabel = only.size ? `${only.size} de ${buckets.length} matérias` : `Todas as matérias (${buckets.length})`;
+          const menu = studyGroupFilterOpen ? `<div class="study-group-menu" role="menu" aria-label="Matérias do grupo">
+              <label class="study-group-menu-item is-all"><input type="checkbox" ${only.size ? '' : 'checked'} ${press('__todas__')}><strong>Todas</strong><small>${inGroup.length}</small></label>
+              ${buckets.map(bucket => `<label class="study-group-menu-item"><input type="checkbox" ${only.has(bucket.key) ? 'checked' : ''} ${press(bucket.key)}><span>${manySubjects && bucket.subject ? `<small>${escapeHtml(bucket.subject)} ›</small> ` : ''}${escapeHtml(bucket.label)}</span><small>${bucket.count}</small></label>`).join('')}
+            </div>` : '';
           html += `<div class="study-group-filter" role="group" aria-label="Filtrar por matéria">
-            <span class="mt-tag-bar-label">Matérias:</span>
-            ${chip('__todas__', `Todas · ${inGroup.length}`, !only.size)}
-            ${buckets.map(bucket => chip(bucket.key, `${manySubjects && bucket.subject ? `<small>${escapeHtml(bucket.subject)} ›</small> ` : ''}${escapeHtml(bucket.label)} · ${bucket.count}`, only.has(bucket.key))).join('')}
+            ${chip('__todas__', 'Todas', !only.size)}
+            <div class="study-group-chip-strip">${visible.map(bucket => chip(bucket.key, `${escapeHtml(bucket.label)} · ${bucket.count}`, only.has(bucket.key), bucket.label)).join('')}</div>
+            <span class="study-group-menu-wrap">
+              <button type="button" class="study-group-menu-toggle${studyGroupFilterOpen ? ' is-open' : ''}" aria-expanded="${studyGroupFilterOpen}" onclick="toggleStudyGroupFilterList(event)">${menuLabel} <span aria-hidden="true">▾</span></button>
+              ${menu}
+            </span>
           </div>`;
         }
+        html += exit;
       } else {
         const chips = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]).map(tag => {
           const parts = [counts[tag.id] ? `${counts[tag.id]} aula(s)` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]} questão(ões)` : ''].filter(Boolean);
@@ -18725,6 +18753,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.clearStudyMaterialGroup = clearStudyMaterialGroup;
     window.toggleStudyTagGroup = toggleStudyTagGroup;
     window.toggleStudyGroupBucket = toggleStudyGroupBucket;
+    window.toggleStudyGroupFilterList = toggleStudyGroupFilterList;
     window.toggleStudyRecentPanel = toggleStudyRecentPanel;
     window.studyRecentBatch = studyRecentBatch;
     window.tagRecentBatch = tagRecentBatch;
