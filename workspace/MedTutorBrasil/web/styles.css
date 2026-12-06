@@ -13528,6 +13528,8 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
 
 /* Explosão na alternativa a cada acerto (opção A, 2026-12-06). */
 .answer-burst-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 9400; pointer-events: none; }
+.answer-burst-title.is-tier-1 { text-shadow: 0 0 30px #FF9A1A, 0 4px 0 #B4500A; }
+.answer-burst-title.is-tier-2 { text-shadow: 0 0 30px #FF3B1A, 0 4px 0 #9E1A0A; }
 .answer-burst-title { position: fixed; left: 50%; top: 40%; z-index: 9401; pointer-events: none; white-space: nowrap; color: #fff; font: 800 clamp(40px, 7vw, 84px) Sora, Inter, sans-serif; text-shadow: 0 0 30px #6D4BFF, 0 4px 0 #3B2AA8; transform: translate(-50%, -50%); animation: answerBurstTitle 1.6s cubic-bezier(.2,.9,.3,1.4) forwards; }
 @keyframes answerBurstTitle { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.4); } 25% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); } 70% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -70%) scale(.9); } }
 /* Moldura legível na Coleção: desenho maior, iniciais escuras e a equipada

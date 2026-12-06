@@ -81,7 +81,7 @@ console.log('✅ Medalhas e troféus na interface validados.');
 // Explosão na alternativa a cada acerto (opção A, 2026-12-06), sem mexer a caixa.
 assert.ok(app.includes('function showAnswerBurst(') && app.includes("showAnswerBurst(anchor, award.combo)"), 'cada acerto solta uma explosão na alternativa');
 assert.ok(!app.includes('showComboEdgeFire('), 'o fogo nas bordas do 3/5/10 foi substituído');
-assert.ok(app.includes('if (n >= 10 && n % 10 === 0)') && app.includes('seguidas!`'), 'no 10 e a cada 10 vem a explosão azul com o título');
+assert.ok(app.includes('return n === 3 || n === 5 || (n >= 10 && n % 5 === 0);') && app.includes('if (isComboHighlight(n))') && app.includes('seguidas!`'), '"N seguidas!" no 3, 5, 10 e depois a cada 5');
 assert.ok(app.includes('fx.parts.length < 700'), 'partículas limitadas');
 assert.ok(!/answer-burst[^{]*\{[^}]*shake/.test(cssAll) && cssAll.includes('.answer-burst-canvas') && /\.answer-burst-canvas \{[^}]*pointer-events: none/.test(cssAll), 'a explosão não bloqueia cliques nem mexe a caixa');
 assert.ok(app.includes('function comboSoundRate(') && app.includes('comboSoundRate(award.combo)'), 'cada acerto seguido sobe uma nota');

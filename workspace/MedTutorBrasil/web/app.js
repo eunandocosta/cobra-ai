@@ -6400,11 +6400,16 @@
 
     // Explosão na alternativa a cada acerto (opção A, Fernando, 2026-12-06):
     // estrelas e faíscas saem da resposta certa e crescem com o combo; a cor muda
-    // no 3 e no 5, e no 10 (e a cada 10) vem a explosão azul com "N seguidas!".
+    // no 3 e no 5, e o destaque "N seguidas!" vem no 3, 5, 10 e a cada 5 depois.
     const COMBO_SOUND_STEPS = [0, 2, 4, 5, 7, 8, 9, 10, 11, 12];
     function comboSoundRate(combo) {
       const n = Math.max(1, Math.floor(Number(combo) || 1));
       return Math.pow(2, COMBO_SOUND_STEPS[Math.min(n, 10) - 1] / 12);
+    }
+    // Destaque "N seguidas!" no 3, no 5, no 10 e depois a cada 5 (Fernando, 2026-12-06).
+    function isComboHighlight(combo) {
+      const n = Math.floor(Number(combo) || 0);
+      return n === 3 || n === 5 || (n >= 10 && n % 5 === 0);
     }
     function answerBurstColors(combo) {
       const n = Number(combo) || 0;
@@ -6504,13 +6509,14 @@
       pushAnswerBurst(fx, x, y, n, 22 + step * 9, 3 + step * .45);
       fx.rings.push({ x, y, r0: 10, r1: 90 + step * 22, t: 0, dur: .6, c: colors[1], w: 6 });
       if (n >= 5) fx.rings.push({ x, y, r0: 10, r1: 160 + step * 30, t: -.12, dur: .8, c: colors[2], w: 4 });
-      if (n >= 10 && n % 10 === 0) {
-        pushAnswerBurst(fx, W / 2, H * .4, n, 260, 9);
-        fx.rings.push({ x: W / 2, y: H * .4, r0: 20, r1: Math.max(W, H), t: 0, dur: 1.1, c: '#7FE7FF', w: 10 });
+      if (isComboHighlight(n)) {
+        const big = n >= 10;
+        pushAnswerBurst(fx, W / 2, H * .4, n, big ? 260 : n >= 5 ? 180 : 120, big ? 9 : 7);
+        fx.rings.push({ x: W / 2, y: H * .4, r0: 20, r1: Math.max(W, H) * (big ? 1 : .7), t: 0, dur: 1.1, c: colors[big ? 3 : 1], w: 10 });
         document.getElementById('answerBurstTitle')?.remove();
         const title = document.createElement('div');
         title.id = 'answerBurstTitle';
-        title.className = 'answer-burst-title';
+        title.className = `answer-burst-title is-tier-${n >= 10 ? 3 : n >= 5 ? 2 : 1}`;
         title.setAttribute('aria-hidden', 'true');
         title.textContent = `${n} seguidas!`;
         document.body.appendChild(title);
