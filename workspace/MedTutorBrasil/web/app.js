@@ -30,6 +30,8 @@
     let supabaseStorageUnavailableReason = '';
     const firestoreSyncIssueCooldowns = new Map();
     let disciplineQuestionBankCache = {};
+    // Estilo "Como meu professor": perfil de redação extraído de uma prova enviada, por disciplina.
+    let professorStyleProfileCache = {};
 
     // Quando o portão por cupom estiver ativo, as chamadas ao backend levam o
     // token Firebase da sessão atual. Nenhum dado de credencial Admin chega ao browser.
@@ -2400,6 +2402,46 @@
           console.info(`[Banco didático] ${Object.keys(profiles).length} perfil(is) de disciplina salvo(s) no Firestore.`);
         } catch (error) {
           console.warn('[Banco didático] Não foi possível salvar os perfis de questões:', error);
+        }
+      },
+
+      // O perfil de estilo mora no mesmo documento da disciplina (perfis_didaticos),
+      // num campo à parte: ele descreve a forma das questões, não o conteúdo delas.
+      async getProfessorStyleProfile(subjectName) {
+        const id = getDisciplineQuestionBankId(subjectName);
+        if (!Object.keys(professorStyleProfileCache).length) {
+          try { professorStyleProfileCache = JSON.parse(localStorage.getItem('medtutor_professor_style_v1') || '{}') || {}; } catch (e) {}
+        }
+        if (professorStyleProfileCache[id]) return professorStyleProfileCache[id];
+        const uid = this.getUserId();
+        if (!this.hasAuthenticatedCloudSession(uid)) return null;
+        try {
+          const snapshot = await firestoreDb.collection('users').doc(uid).collection('perfis_didaticos').doc(id).get();
+          const profile = snapshot.exists ? (snapshot.data() || {}).perfil_estilo : null;
+          if (profile) {
+            professorStyleProfileCache[id] = profile;
+            try { localStorage.setItem('medtutor_professor_style_v1', JSON.stringify(professorStyleProfileCache)); } catch (e) {}
+          }
+          return profile || null;
+        } catch (error) {
+          console.warn('[Estilo do professor] Perfil remoto indisponível:', error);
+          return null;
+        }
+      },
+
+      async saveProfessorStyleProfile(subjectName, profile) {
+        const id = getDisciplineQuestionBankId(subjectName);
+        professorStyleProfileCache[id] = profile;
+        try { localStorage.setItem('medtutor_professor_style_v1', JSON.stringify(professorStyleProfileCache)); } catch (e) {}
+        const uid = this.getUserId();
+        if (!this.hasAuthenticatedCloudSession(uid)) return false;
+        try {
+          await firestoreDb.collection('users').doc(uid).collection('perfis_didaticos').doc(id)
+            .set({ disciplina: resolveCanonicalCurriculumSubjectName(subjectName), perfil_estilo: profile, atualizadoEm: new Date().toISOString() }, { merge: true });
+          return true;
+        } catch (error) {
+          console.warn('[Estilo do professor] Não foi possível salvar o perfil:', error);
+          return false;
         }
       },
 
@@ -12418,7 +12460,8 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
             targetSubject: metadata.subjectName || '',
             quantidade: count,
             difficulty: requestedDifficulty,
-            examStyle: ['enare', 'enamed'].includes(config.examStyle) ? config.examStyle : 'bloom',
+            examStyle: ['enare', 'enamed', 'professor'].includes(config.examStyle) ? config.examStyle : 'bloom',
+            ...(config.examStyle === 'professor' && config.professorStyleProfile ? { professorStyleProfile: config.professorStyleProfile } : {}),
             validateWithEvidence: isBetaEvidenceRequested(),
             previousQuestions,
             previousQuestionAnswers,
@@ -20846,6 +20889,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const style = document.getElementById('generateStudyExamStyleSelect')?.value || 'bloom';
       const difficulty = document.getElementById('generateStudyDifficultySelect')?.value || 'balanced';
       const clinical = style === 'enare' || style === 'enamed';
+      refreshProfessorStyleBox();
+      if (style === 'professor') {
+        note.innerHTML = '🧑‍🏫 <strong>Estilo da prova do professor (Gemini 3.5 Flash-Lite):</strong> enunciado longo com achados, pergunta de interpretação e alternativas no formato da prova que você enviou. O conteúdo continua vindo só da aula.';
+        return;
+      }
       const advanced = difficulty === 'avancado' || difficulty === 'super_dificil';
       let text = '🛡️ <strong>Motor de questões (Gemini 3.5 Flash-Lite):</strong> ancoragem estrita no material do professor, com custo baixo por questão.';
       if (clinical && advanced) {
@@ -20857,6 +20905,116 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }
       note.innerHTML = text;
     }
+
+    // ===== Estilo "Como meu professor" =====
+    // A prova enviada vira um perfil de redação por disciplina. Se o PDF for
+    // escaneado (sem texto), as páginas vão como imagem para a leitura.
+    let professorStyleProfileLoading = false;
+
+    function describeProfessorStyleProfile(profile) {
+      if (!profile) return 'Nenhuma prova enviada ainda.';
+      const partes = [`${profile.numero_alternativas || 4} alternativas`];
+      if (profile.caracteres_enunciado) partes.push(`enunciado de ~${profile.caracteres_enunciado} caracteres`);
+      if (Array.isArray(profile.tipos_de_distrator) && profile.tipos_de_distrator.length) partes.push(`${profile.tipos_de_distrator.length} pegadinhas mapeadas`);
+      const data = profile.atualizadoEm ? new Date(profile.atualizadoEm).toLocaleDateString('pt-BR') : '';
+      return `✅ Estilo lido${data ? ` em ${data}` : ''}: ${partes.join(' • ')}. Enviar outra prova substitui este perfil.`;
+    }
+
+    async function refreshProfessorStyleBox() {
+      const box = document.getElementById('generateStudyProfessorStyleBox');
+      const statusEl = document.getElementById('generateStudyProfessorStyleStatus');
+      if (!box) return;
+      const selected = document.getElementById('generateStudyExamStyleSelect')?.value || 'bloom';
+      box.style.display = selected === 'professor' ? 'block' : 'none';
+      if (selected !== 'professor' || !statusEl || professorStyleProfileLoading) return;
+      const subject = pendingGenerateStudyContext?.subjectName || currentStudySubject || '';
+      const profile = await MedTutorFirebaseService.getProfessorStyleProfile(subject);
+      statusEl.textContent = describeProfessorStyleProfile(profile);
+    }
+
+    async function professorExamPartsFromFiles(files) {
+      let text = '';
+      const images = [];
+      for (const file of files.slice(0, 6)) {
+        if (/^image\//i.test(file.type)) {
+          images.push(await fileToInlineImage(file));
+          continue;
+        }
+        const extracted = await extractTextFromFile(file);
+        if (extracted && extracted.trim().length >= 400) {
+          text += `${text ? '\n\n' : ''}${extracted.trim()}`;
+          continue;
+        }
+        // PDF escaneado (foto da prova): cada página vira imagem para a leitura.
+        const pages = await pdfPagesToInlineImages(file, 8 - images.length);
+        pages.forEach(page => images.push(page));
+      }
+      return { text, images: images.slice(0, 8) };
+    }
+
+    function fileToInlineImage(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve({ mimeType: file.type || 'image/jpeg', data: String(reader.result || '').replace(/^data:[^;]+;base64,/, '') });
+        reader.onerror = () => reject(new Error('Não foi possível ler a imagem enviada.'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function pdfPagesToInlineImages(file, maxPages = 8) {
+      if (typeof file.arrayBuffer !== 'function') return [];
+      await ensurePdfJsLoaded();
+      if (!window.pdfjsLib) return [];
+      if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+      const buffer = await file.arrayBuffer();
+      const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
+      const total = Math.min(pdf.numPages || 1, Math.max(1, maxPages));
+      const pages = [];
+      for (let pageNumber = 1; pageNumber <= total; pageNumber += 1) {
+        const page = await pdf.getPage(pageNumber);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = Math.min(2, 1400 / Math.max(baseViewport.width, baseViewport.height));
+        const viewport = page.getViewport({ scale });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        pages.push({ mimeType: 'image/jpeg', data: canvas.toDataURL('image/jpeg', 0.72).replace(/^data:[^;]+;base64,/, '') });
+      }
+      return pages;
+    }
+
+    async function handleProfessorExamUpload(input) {
+      const files = Array.from(input?.files || []);
+      input.value = '';
+      if (!files.length) return;
+      const statusEl = document.getElementById('generateStudyProfessorStyleStatus');
+      const subject = pendingGenerateStudyContext?.subjectName || currentStudySubject || '';
+      professorStyleProfileLoading = true;
+      if (statusEl) statusEl.textContent = '⏳ Lendo a prova e descrevendo o estilo...';
+      try {
+        const { text, images } = await professorExamPartsFromFiles(files);
+        if (!text && !images.length) throw new Error('Não deu para ler este arquivo. Tente um PDF ou uma foto nítida da prova.');
+        const response = await fetch('/api/quizzes/perfil-professor', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subject, examText: text, images })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.profile) throw new Error(data.error || 'Não foi possível ler o estilo desta prova.');
+        await MedTutorFirebaseService.saveProfessorStyleProfile(subject, data.profile);
+        if (statusEl) statusEl.textContent = describeProfessorStyleProfile(data.profile);
+        if (typeof showToast === 'function') showToast('🧑‍🏫 Estilo da prova salvo para esta disciplina.');
+      } catch (error) {
+        console.error('[Estilo do professor] Falha ao ler a prova:', error);
+        if (statusEl) statusEl.textContent = `⚠️ ${error.message || 'Não foi possível ler esta prova.'}`;
+      } finally {
+        professorStyleProfileLoading = false;
+      }
+    }
+    window.handleProfessorExamUpload = handleProfessorExamUpload;
 
     function setGenerateStudyCount(n) {
       const inputEl = document.getElementById('generateStudyQuestionsCountInput');
@@ -21142,7 +21300,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         ? '<span>☁️ Fonte obrigatória do relatório: Cloud Firestore (<code>materiais_estudo</code>)</span>'
         : '<span>☁️ Fonte Obrigatória e Exclusiva: Cloud Firestore (<code>materiais_estudo</code>)</span>';
       if (configEl) {
-        const styleMap = { bloom: 'Acadêmico (Bloom)', enare: 'FGV / ENARE', enamed: 'ENAMED / DCNs' };
+        const styleMap = { bloom: 'Acadêmico (Bloom)', enare: 'FGV / ENARE', enamed: 'ENAMED / DCNs', professor: 'Como meu professor' };
         const diffMap = { balanced: 'Balanceado', iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' };
         configEl.textContent = isReportValidation
           ? '📄 Relatório acadêmico • conteúdo auditável'
@@ -21527,7 +21685,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
     window.startMaterialRename = startMaterialRename;
 
-    function confirmGenerateStudyCount() {
+    async function confirmGenerateStudyCount() {
       const inputEl = document.getElementById('generateStudyQuestionsCountInput');
       const countValue = inputEl ? Number(inputEl.value) : 5;
       if (!Number.isSafeInteger(countValue) || countValue < 1) {
@@ -21547,10 +21705,22 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         : '';
 
       const { materialName, subjectName } = pendingGenerateStudyContext || {};
+
+      // Estilo do professor: sem a prova lida não há o que imitar.
+      let professorStyleProfile = null;
+      if (examStyle === 'professor') {
+        professorStyleProfile = await MedTutorFirebaseService.getProfessorStyleProfile(subjectName || currentStudySubject || '');
+        if (!professorStyleProfile) {
+          const statusEl = document.getElementById('generateStudyProfessorStyleStatus');
+          if (statusEl) statusEl.textContent = '⚠️ Envie uma prova desta disciplina antes de usar este estilo.';
+          await refreshProfessorStyleBox();
+          return;
+        }
+      }
       closeModals();
 
       // Transição direta e obrigatória para a tela de validação do texto original do Firestore
-      openMaterialTextValidationModal(materialName, subjectName, count, { examStyle, difficulty, generationMode, customInstructions });
+      openMaterialTextValidationModal(materialName, subjectName, count, { examStyle, difficulty, generationMode, customInstructions, professorStyleProfile });
     }
 
     function renderSharedStudyItems() {
@@ -24007,7 +24177,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         const correctIndex = resolveQuizCorrectIndex(item);
         const isCuratedForInstitution = isInstitutionCuratedQuestion(item.id);
 
-        const styleLabel = item.examStyle === 'enare' ? 'ENARE / FGV' : (item.examStyle === 'enamed' ? 'ENAMED / MEC' : 'Taxonomia Bloom');
+        const styleLabel = item.examStyle === 'enare' ? 'ENARE / FGV' : (item.examStyle === 'enamed' ? 'ENAMED / MEC' : (item.examStyle === 'professor' ? 'Estilo do professor' : 'Taxonomia Bloom'));
         const diffLabel = getFlashcardDifficultyLabel(item);
 
         const tutorChoice = quizTutorChoices[item.id];
@@ -25436,7 +25606,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       questions.forEach((item, index) => {
         const qNum = String(index + 1).padStart(2, '0');
         const areaLabel = item.areaLabel || (item.area === 'clinica' ? 'Clínica Médica' : (item.area || 'Clínica Médica'));
-        const styleLabel = item.examStyle === 'enare' ? 'ENARE / FGV' : (item.examStyle === 'enamed' ? 'ENAMED' : 'Avaliação Médica');
+        const styleLabel = item.examStyle === 'enare' ? 'ENARE / FGV' : (item.examStyle === 'enamed' ? 'ENAMED' : (item.examStyle === 'professor' ? 'Estilo do professor' : 'Avaliação Médica'));
         const diffLabel = (typeof getFlashcardDifficultyLabel === 'function') ? getFlashcardDifficultyLabel(item) : 'Intermediário';
 
         html += `
