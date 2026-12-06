@@ -46,4 +46,13 @@ assert(/^Ontem /.test(ctx.when(now - 26 * 60 * min, now)));
 
 assert(/question\.origin = 'busca-ia'/.test(app), 'próximas geradas pelo Buscar com IA ficam marcadas');
 assert(/Geradas recentemente/.test(app) && /tagRecentBatch\(/.test(app) && /studyRecentBatch\(/.test(app));
+// Tag automática na geração pelo Buscar com IA.
+const def = new Function(`${extract('defaultAiStudyTagName')}; return defaultAiStudyTagName;`)();
+assert.strictEqual(def(new Date(2026, 11, 5, 21, 0)), 'Busca 05/12');
+assert(def(new Date(2026, 0, 9)).length <= 12, 'cabe no limite de 12 caracteres');
+const tagFn = extract('tagGeneratedQuestions');
+assert(/setTagOnItems\(state, created\.tagId, questionIds, true, 'qassign'\)/.test(tagFn), 'tag vai nas questões novas');
+assert(/if \(!name \|\| !questionIds\.length\) return ''/.test(tagFn), 'nome apagado = sem tag');
+const index = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
+assert(/id="aiMaterialStudyTag"[^>]*maxlength="12"/.test(index) && /clearAiMaterialStudyTag\(\)/.test(index), 'campo de tag com opção de tirar');
 console.log('recent_generation: ok');
