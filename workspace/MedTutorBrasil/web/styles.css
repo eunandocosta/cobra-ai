@@ -13357,6 +13357,48 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
 .gamification-reward-copy strong,:root[data-theme="light"] .gamification-reward-copy strong{color:#FF9A3C}
 .gamification-reward-timer{background:rgba(255,154,60,.3)}
 
+/* Medalha por questão e troféu do conceito (2026-12-06). Só CSS: SVG no app vira ícone. */
+.qm-medal{--m1:#F2B07A;--m2:#C07A3E;--m3:#7A4320;position:relative;display:inline-block;flex:none;width:18px;height:24px;vertical-align:middle}
+.qm-medal.is-lv-2{--m1:#F4F7FA;--m2:#AEB8C4;--m3:#6B7785}
+.qm-medal.is-lv-3{--m1:#FFF1A8;--m2:#E3A81A;--m3:#9A6400}
+.qm-medal-ribbon{position:absolute;left:50%;top:0;width:58%;height:48%;transform:translateX(-50%);background:linear-gradient(90deg,#07289B 50%,#3B5BDB 50%);clip-path:polygon(0 0,100% 0,82% 100%,18% 100%)}
+.qm-medal-disc{position:absolute;left:0;right:0;bottom:0;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 32% 28%,var(--m1),var(--m2) 55%,var(--m3));box-shadow:inset 0 0 0 1.5px var(--m3),inset 0 0 0 3px rgba(255,255,255,.35)}
+.qm-medal-disc::after{content:'★';position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,255,255,.9);font-size:55%;line-height:1;text-shadow:0 1px 1px rgba(0,0,0,.25)}
+.qm-medal.is-sm{width:13px;height:17px}
+.qm-medal.is-lg{width:40px;height:52px}
+.qm-badge{display:inline-flex;align-items:center;gap:5px;padding:2px 9px 2px 6px;border-radius:99px;font-size:11px;font-weight:800;letter-spacing:.02em;border:1px solid rgba(192,122,62,.5);color:#E9B27F;background:rgba(192,122,62,.12)}
+.qm-badge.is-lv-2{border-color:rgba(174,184,196,.6);color:#D5DCE4;background:rgba(174,184,196,.12)}
+.qm-badge.is-lv-3{border-color:rgba(227,168,26,.6);color:#F5C842;background:rgba(227,168,26,.13)}
+:root[data-theme="light"] .qm-badge{color:#8A4B1F;background:#FBEBDD}
+:root[data-theme="light"] .qm-badge.is-lv-2{color:#4B5563;background:#EEF1F5}
+:root[data-theme="light"] .qm-badge.is-lv-3{color:#8A5A00;background:#FFF4CC}
+.qm-badge-slot:empty,#fcMedalBadge:empty{display:none}
+#fcMedalBadge{display:inline-flex;margin-left:6px;vertical-align:middle}
+.qm-medal-pop{position:fixed;z-index:9300;display:flex;align-items:center;gap:12px;padding:10px 16px 10px 12px;border-radius:16px;background:#06223A;color:#fff;border:1px solid rgba(255,255,255,.14);box-shadow:0 16px 40px rgba(6,34,58,.4);pointer-events:none;animation:qmPopIn .5s cubic-bezier(.2,.9,.3,1.4) both}
+.qm-medal-pop.is-floating{left:50%;top:84px;transform:translateX(-50%)}
+.qm-medal-pop strong{display:block;font-family:var(--mt-font-display,'Sora',sans-serif);font-size:18px;font-weight:800}
+.qm-medal-pop small{display:block;font-size:12px;opacity:.82;margin-top:2px}
+.qm-medal-pop.is-lv-1 strong{color:#F2B07A}.qm-medal-pop.is-lv-2 strong{color:#DCE3EA}.qm-medal-pop.is-lv-3 strong{color:#FFD54A}
+.qm-medal-pop .qm-medal{animation:qmMedalSwing 1.1s ease-out .2s both;transform-origin:50% 0}
+.qm-medal-pop.is-leaving{opacity:0;transition:opacity .35s}
+@keyframes qmPopIn{0%{opacity:0;translate:0 10px;scale:.85}100%{opacity:1;translate:0 0;scale:1}}
+@keyframes qmMedalSwing{0%{rotate:-25deg}35%{rotate:16deg}65%{rotate:-8deg}100%{rotate:0deg}}
+.qm-trophy{--m1:#F2B07A;--m2:#C07A3E;--m3:#7A4320;position:relative;display:inline-block;flex:none;width:18px;height:20px;vertical-align:middle}
+.qm-trophy.is-lv-2{--m1:#F4F7FA;--m2:#AEB8C4;--m3:#6B7785}
+.qm-trophy.is-lv-3{--m1:#FFF1A8;--m2:#E3A81A;--m3:#9A6400}
+.qm-trophy.is-lv-0{--m1:#E2E8F0;--m2:#CBD5E1;--m3:#94A3B8;opacity:.8}
+.qm-trophy-cup{position:absolute;left:18%;right:18%;top:0;height:55%;border-radius:2px 2px 50% 50%/2px 2px 70% 70%;background:linear-gradient(135deg,var(--m1),var(--m2) 55%,var(--m3));box-shadow:-4px 1px 0 -2px var(--m2),4px 1px 0 -2px var(--m2)}
+.qm-trophy-stem{position:absolute;left:44%;right:44%;top:52%;height:20%;background:var(--m2)}
+.qm-trophy-base{position:absolute;left:24%;right:24%;bottom:0;height:24%;border-radius:2px;background:linear-gradient(var(--m2),var(--m3))}
+.qm-trophy.is-lg{width:34px;height:38px}
+.qm-trophy-row{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0 2px;font-size:12px;font-weight:700}
+.qm-trophy-count{display:inline-flex;align-items:center;gap:6px}
+.qm-trophy-count b{font-family:var(--mt-font-display,'Sora',sans-serif);font-size:14px}
+.qm-trophy-count.is-empty{font-weight:600;opacity:.75}
+.concept-coverage-bar i.has-trophy-1{box-shadow:inset 0 -3px 0 #C07A3E}
+.concept-coverage-bar i.has-trophy-2{box-shadow:inset 0 -3px 0 #AEB8C4}
+.concept-coverage-bar i.has-trophy-3{box-shadow:inset 0 -3px 0 #E3A81A}
+@media (prefers-reduced-motion: reduce){.qm-medal-pop,.qm-medal-pop .qm-medal{animation:none!important}}
 /* Fogo nas bordas no combo (cresce até o 10; volta em 20, 30...). */
 .combo-edge-fire{position:fixed;inset:0;z-index:9400;pointer-events:none;display:grid;place-items:center}
 .combo-edge-fire-title{position:relative;display:flex;flex-direction:column;align-items:center;color:#fff;font-family:var(--mt-font-display,'Sora',sans-serif);text-shadow:0 2px 18px rgba(80,60,255,.9),0 0 4px rgba(0,0,0,.45);animation:comboEdgeTitle 1.9s cubic-bezier(.2,.9,.3,1.3) both}

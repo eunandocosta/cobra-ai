@@ -70,6 +70,13 @@ assert.ok(app.includes('combo >= 2 || Boolean(gain)'), 'faixa aparece ao ganhar 
 for (const selector of ['.xp-combo-gain', '.xp-combo-strip.is-xp-landed', '.xp-float.is-flying']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
 console.log('✅ Card de XP na faixa do combo validado.');
 
+// Medalhas por questão e troféu do conceito (2026-12-06).
+assert.ok(app.includes('recordQuestionMedal(item, isCorrect, now);') && app.includes('if (Number(rating) >= 2) recordQuestionMedal(item, true);'), 'quiz e flashcard dão medalha');
+assert.ok(app.includes('getMistakeRetryRemainingMs(item) > 0) return 0;'), 'acerto de treino (menos de 2 min do erro) não dá medalha');
+assert.ok(app.includes('data-medal-for=') && app.includes('renderFlashcardMedalHolder(item)'), 'medalha aparece no cartão da questão e do flashcard');
+assert.ok(app.includes('MedTutorGamificationRules.conceptTrophyLevel(') && app.includes('qm-trophy-row'), 'conceito ganha troféu');
+for (const selector of ['.qm-medal', '.qm-medal-pop', '.qm-trophy', '.qm-badge']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
+console.log('✅ Medalhas e troféus na interface validados.');
 // Fogo nas bordas no combo: cresce até o 10 e volta a cada 10 (2026-12-06).
 assert.ok(app.includes('function showComboEdgeFire(') && app.includes("showComboEdgeFire(award.combo)"), 'acerto seguido acende fogo nas bordas');
 assert.ok(app.includes('if (n >= 10) return n % 10 === 0 ? 1 : 0;') && app.includes("return n === 5 ? .75 : n === 3 ? .45 : 0;"), 'fogo só em 3, 5, 10 e depois a cada 10');

@@ -228,6 +228,30 @@
       return list;
     }
 
+    // Ao enviar um PDF, cada página vira uma foto em base64 (~180 KB) para achar as
+    // figuras. Depois que a foto sobe para a nuvem, a cópia em base64 não serve mais
+    // (a tela usa imageUrl), mas ficava na aula: na memória e no IndexedDB. Com dezenas
+    // de aulas isso passava de 200 MB e o Safari recarregava a página. Solta essas
+    // cópias ao ler e ao gravar as aulas; imagens sem link na nuvem ficam como estão.
+    function dropUploadedImageCopies(list) {
+      if (!Array.isArray(list)) return 0;
+      let dropped = 0;
+      list.forEach(material => {
+        if (!material || typeof material !== 'object') return;
+        ['clinicalImages', 'figuras_clinicas'].forEach(field => {
+          const images = material[field];
+          if (!Array.isArray(images)) return;
+          images.forEach(image => {
+            if (!image || typeof image !== 'object' || typeof image.src !== 'string' || !image.src.startsWith('data:')) return;
+            if (!/^https?:\/\//i.test(String(image.imageUrl || image.thumbnailUrl || ''))) return;
+            delete image.src;
+            dropped += 1;
+          });
+        });
+      });
+      return dropped;
+    }
+
     const MedTutorLocalDB = {
       dbName: 'MedTutorLocalStore_v1',
       version: 1,
@@ -267,6 +291,7 @@
             const req = tx.objectStore(storeName).get(key);
             req.onsuccess = () => {
               const data = req.result ? req.result.data : null;
+              if (storeName === 'materials') dropUploadedImageCopies(data);
               resolve(storeName === 'materials' ? unpackMaterialTextAliases(data) : data);
             };
             req.onerror = () => resolve(null);
@@ -282,6 +307,7 @@
         return new Promise((resolve) => {
           try {
             const tx = db.transaction(storeName, 'readwrite');
+            if (storeName === 'materials') dropUploadedImageCopies(data);
             const stored = storeName === 'materials' ? packMaterialTextAliases(data) : data;
             const req = tx.objectStore(storeName).put({ id: key, data: stored, updatedAt: Date.now() });
             req.onsuccess = () => resolve(true);
@@ -314,7 +340,7 @@
           try {
             const tx = db.transaction(storeName, 'readonly');
             const req = tx.objectStore(storeName).getAll();
-            req.onsuccess = () => resolve(req.result ? req.result.map(r => storeName === 'materials' ? unpackMaterialTextAliases(r.data) : r.data) : []);
+            req.onsuccess = () => resolve(req.result ? req.result.map(r => { if (storeName === 'materials') dropUploadedImageCopies(r.data); return storeName === 'materials' ? unpackMaterialTextAliases(r.data) : r.data; }) : []);
             req.onerror = () => resolve([]);
           } catch (e) {
             resolve([]);
@@ -9024,8 +9050,10 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
           item?.sourceImageId === image.id ||
           (Number.isFinite(Number(item?.sourcePage)) && Number(item.sourcePage) === Number(image.page))
         ) || null;
+        // Sem a cópia em base64 (src): a página já está na nuvem em imageUrl.
+        const { src: _uploadedCopy, ...imageWithoutCopy } = image;
         uploadedImages.push({
-          ...image,
+          ...imageWithoutCopy,
           imageUrl: url,
           thumbnailUrl: url,
           title: association?.title || image.title,
@@ -9630,7 +9658,21 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       // (modelos, status de acesso, anúncios). Elas só mostram o cartão se
       // demorarem e não exibem "concluída" ao terminar; falhas continuam visíveis.
       isQuiet(url, method) {
+        if (this.hasOwnWait(url)) return true;
         return method === 'GET' && !Object.prototype.hasOwnProperty.call(this.routeLabels, url.pathname);
+      },
+
+      // Rotas cuja espera já aparece no lugar do clique (cartão, etapas ou
+      // cartão de progresso). Nelas este aviso só aparece se der erro.
+      ownWaitPrefixes: [
+        '/api/tutor/', '/api/chat/', '/api/quizzes/gerar', '/api/quizzes/flashcards/corrigir',
+        '/api/quizzes/conferir-escrita', '/api/quizzes/explicar', '/api/quizzes/mapa-conceitos',
+        '/api/quizzes/recomendacao', '/api/quizzes/curadoria', '/api/relatorios/', '/api/imagens/buscar',
+        '/api/imagens/ilustrar', '/api/imagens/tarja-resposta', '/api/access/'
+      ],
+
+      hasOwnWait(url) {
+        return this.ownWaitPrefixes.some(prefix => url.pathname.startsWith(prefix));
       },
 
       render({ state = 'working', title, message, showSupport = false }) {
@@ -9660,6 +9702,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         this.last = { requestId, route, endpoint: url.pathname, method, status: 'em andamento', at: new Date().toISOString(), error: '' };
         const showWorking = () => this.render({ state: 'working', title: route, message: `Solicitação ${requestId} em andamento.` });
         window.clearTimeout(this.quietTimer);
+        if (this.hasOwnWait(url)) return requestId;
         if (this.isQuiet(url, method)) this.quietTimer = window.setTimeout(() => { if (this.active > 0) showWorking(); }, 800);
         else showWorking();
         return requestId;
@@ -9720,6 +9763,11 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
 
       fail(requestId, url, method, error) {
         this.active = Math.max(0, this.active - 1);
+        // O aluno parou a espera (ex.: "Parar" no tutor): não é falha de conexão.
+        if (error?.name === 'AbortError') {
+          if (this.active === 0) { window.clearTimeout(this.quietTimer); this.dismiss(); }
+          return;
+        }
         this.last = {
           requestId,
           route: this.describePath(url.pathname),
@@ -9786,6 +9834,119 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         fallback.remove();
         showToast('✅ Relatório técnico copiado. Envie-o para o suporte do MedTutor.');
       }
+    }
+
+
+    // =========================================================================
+    // Esperas visíveis (estudo de 2026-12-06): toda ação que chama a IA mostra
+    // a espera no lugar do clique. A = cartão com linhas pulsando onde a
+    // resposta vai aparecer; B = etapas reais (tutor); C = cartão de progresso
+    // que não trava a tela (geração e relatórios). O M do logo desenha o ECG.
+    // =========================================================================
+    const MT_WAIT_ECG = '<svg data-material-converted="1" class="mt-wait-ecg ecg-trace" viewBox="0 0 24 24" aria-hidden="true"><path class="ecg-trace-base" d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/><path class="ecg-trace-line" pathLength="1" d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/></svg>';
+    let mtWaitTicker = null;
+
+    function mtWaitFormatSeconds(ms) {
+      const seconds = Math.max(0, Math.floor(ms / 1000));
+      if (seconds < 60) return `${seconds} s`;
+      const minutes = Math.floor(seconds / 60);
+      return `${minutes} min ${String(seconds % 60).padStart(2, '0')} s`;
+    }
+
+    // Um relógio só para todas as esperas da tela; para sozinho quando não há nenhuma.
+    function mtWaitStartTicker() {
+      if (mtWaitTicker) return;
+      mtWaitTicker = window.setInterval(() => {
+        const clocks = document.querySelectorAll('[data-mt-wait-since]');
+        if (!clocks.length) { window.clearInterval(mtWaitTicker); mtWaitTicker = null; return; }
+        const now = Date.now();
+        clocks.forEach(clock => { clock.textContent = mtWaitFormatSeconds(now - Number(clock.dataset.mtWaitSince || now)); });
+      }, 1000);
+    }
+
+    // A: cartão no lugar da resposta. steps (opcional) vira a lista da opção B.
+    function mtWaitHtml({ title = 'Carregando', hint = '', steps = null, lines = 3, since = Date.now() } = {}) {
+      mtWaitStartTicker();
+      const stepList = Array.isArray(steps) && steps.length
+        ? `<ol class="mt-wait-steps">${steps.map(step => `<li class="is-${escapeHtml(step.state || 'todo')}"><span class="mt-wait-dot" aria-hidden="true">${step.state === 'done' ? '✓' : ''}</span>${escapeHtml(step.label || '')}</li>`).join('')}</ol>`
+        : '';
+      const skeleton = lines > 0 ? `<div class="mt-wait-skel" aria-hidden="true">${'<i></i>'.repeat(Math.min(4, lines))}</div>` : '';
+      return `<div class="mt-wait" role="status" aria-live="polite">
+        <div class="mt-wait-head">${MT_WAIT_ECG}<span class="mt-wait-title">${escapeHtml(title)}</span><span class="mt-wait-time" data-mt-wait-since="${Number(since) || Date.now()}">${mtWaitFormatSeconds(Date.now() - since)}</span></div>
+        ${stepList}${skeleton}${hint ? `<div class="mt-wait-hint">${escapeHtml(hint)}</div>` : ''}
+      </div>`;
+    }
+
+    // Botão que disparou a espera: vira um círculo girando (com texto, se couber).
+    function mtWaitButton(button, label = '') {
+      if (!button) return;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      const iconOnly = button.classList.contains('mt-dock-send');
+      button.innerHTML = `<span class="mt-wait-ring" aria-hidden="true"></span>${iconOnly ? `<span class="sr-only">${escapeHtml(label)}</span>` : `<span>${escapeHtml(label)}</span>`}`;
+      button.closest('.mt-answer-dock')?.classList.add('is-waiting');
+    }
+
+    function mtWaitButtonDone(button) {
+      if (!button) return;
+      button.removeAttribute('aria-busy');
+      button.closest('.mt-answer-dock')?.classList.remove('is-waiting');
+    }
+
+    // C: cartão de progresso no canto. Não escurece nem trava a tela; "Esconder"
+    // recolhe numa pílula no topo e um toque nela devolve o cartão.
+    let mtProgressHidden = false;
+
+    function mtProgressEnsure() {
+      let card = document.getElementById('studyGenerationOverlay');
+      if (card) return card;
+      card = document.createElement('div');
+      card.id = 'studyGenerationOverlay';
+      card.className = 'mt-progress-card';
+      card.setAttribute('role', 'status');
+      card.setAttribute('aria-live', 'polite');
+      card.innerHTML = `
+        <div class="mt-progress-head"><span class="mt-progress-mark">${MT_WAIT_ECG}</span><div class="mt-progress-text"><strong id="studyGenerationTitle">Preparando…</strong><span id="studyGenerationDetail"></span></div><button type="button" class="mt-progress-hide" data-progress-hide aria-label="Esconder o progresso" title="Esconder"><span class="material-symbol-font" aria-hidden="true">expand_more</span></button></div>
+        <div class="mt-progress-bar"><i id="studyGenerationProgressBar"></i></div>
+        <div class="mt-progress-meta"><span id="studyGenerationCount"></span><span id="studyGenerationElapsed">0 s</span></div>
+        <div class="mt-progress-actions" id="studyGenerationActions" hidden><button id="studyGenerationActionPrimary" type="button" class="mt-progress-btn is-primary"></button><button id="studyGenerationActionSecondary" type="button" class="mt-progress-btn"></button></div>`;
+      card.querySelector('[data-progress-hide]').addEventListener('click', () => mtProgressSetHidden(true));
+      document.body.appendChild(card);
+      let pill = document.getElementById('mtProgressPill');
+      if (!pill) {
+        pill = document.createElement('button');
+        pill.type = 'button';
+        pill.id = 'mtProgressPill';
+        pill.className = 'mt-progress-pill';
+        pill.hidden = true;
+        pill.innerHTML = '<span class="mt-wait-ring" aria-hidden="true"></span><span id="mtProgressPillText">Gerando…</span>';
+        pill.addEventListener('click', () => mtProgressSetHidden(false));
+        document.body.appendChild(pill);
+      }
+      return card;
+    }
+
+    function mtProgressSetHidden(hidden) {
+      mtProgressHidden = Boolean(hidden);
+      const card = document.getElementById('studyGenerationOverlay');
+      const pill = document.getElementById('mtProgressPill');
+      if (card) card.classList.toggle('is-hidden', mtProgressHidden);
+      if (pill) pill.hidden = !mtProgressHidden || !card;
+    }
+
+    function mtProgressRemove() {
+      document.getElementById('studyGenerationOverlay')?.remove();
+      const pill = document.getElementById('mtProgressPill');
+      if (pill) pill.hidden = true;
+      mtProgressHidden = false;
+    }
+
+    // Agora a tela não trava durante a geração: impede começar outra por cima.
+    function mtLongTaskBusy() {
+      if (!document.getElementById('studyGenerationOverlay')) return false;
+      mtProgressSetHidden(false);
+      showToast('Espere a geração em andamento terminar. O progresso está no canto da tela.');
+      return true;
     }
 
     function installRequestFeedbackMonitor() {
@@ -11753,24 +11914,22 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         }
       }
       if (state.batchDone) state = { ...state, done: true };
-      let overlay = document.getElementById('studyGenerationOverlay');
       if (state.done) {
-        if (overlay) overlay.remove();
+        mtProgressRemove();
         if (studyProcessingTimer) window.clearInterval(studyProcessingTimer);
         studyProcessingTimer = null;
         studyProcessingStartedAt = 0;
         return;
       }
-      if (!overlay) {
+      // Cartão de progresso no canto (opção C): o aluno segue estudando enquanto gera.
+      if (!document.getElementById('studyGenerationOverlay')) {
         studyProcessingStartedAt = Date.now();
-        overlay = document.createElement('div');
-        overlay.id = 'studyGenerationOverlay';
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:var(--notice-overlay, rgba(4,12,24,.72));backdrop-filter:blur(4px);';
-        overlay.innerHTML = `<div role="status" aria-live="polite" style="width:min(420px,calc(100vw - 40px));padding:26px;border:1px solid var(--notice-border, rgba(var(--accent-rgb,0,229,255),.38));border-radius:16px;background:var(--notice-bg, #101b2d);color:var(--notice-ink, #f4f8ff);box-shadow:var(--notice-shadow, 0 20px 70px rgba(0,0,0,.4));text-align:center;"><div class="loader-spinner" style="width:36px;height:36px;margin:0 auto 16px;border:3px solid var(--notice-spinner-track, rgba(255,255,255,.22));border-top-color:var(--cyan-ink, #00e5ff);border-radius:50%;animation:spin .8s linear infinite;"></div><strong id="studyGenerationTitle">Preparando…</strong><p id="studyGenerationDetail" style="margin:9px 0 8px;color:var(--notice-muted, #b8c6dc);font-size:13px;"></p><small id="studyGenerationElapsed" style="display:block;margin-bottom:14px;color:var(--notice-faint, #8292aa);font-size:11px;">Tempo decorrido: 0 s</small><div style="height:7px;background:var(--notice-track, #26354d);border-radius:8px;overflow:hidden;"><div id="studyGenerationProgressBar" style="height:100%;width:0;background:var(--notice-bar, linear-gradient(90deg,#00e5ff,#00ff9d));transition:width .25s ease;"></div></div><div id="studyGenerationActions" style="display:none;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:16px;"><button id="studyGenerationActionPrimary" type="button" style="padding:9px 14px;border:1px solid var(--cyan-ink, #00e5ff);border-radius:8px;background:var(--notice-btn-bg, #10283a);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button><button id="studyGenerationActionSecondary" type="button" style="padding:9px 14px;border:1px solid var(--notice-btn2-border, #52657a);border-radius:8px;background:var(--notice-btn2-bg, #172131);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button></div></div>`;
-        document.body.appendChild(overlay);
+        mtProgressEnsure();
+        mtProgressSetHidden(mtProgressHidden);
+        if (studyProcessingTimer) window.clearInterval(studyProcessingTimer);
         studyProcessingTimer = window.setInterval(() => {
           const elapsed = document.getElementById('studyGenerationElapsed');
-          if (elapsed && studyProcessingStartedAt) elapsed.textContent = `Tempo decorrido: ${Math.max(1, Math.floor((Date.now() - studyProcessingStartedAt) / 1000))} s`;
+          if (elapsed && studyProcessingStartedAt) elapsed.textContent = mtWaitFormatSeconds(Date.now() - studyProcessingStartedAt);
         }, 1000);
       }
       const total = Math.max(1, state.total || 1);
@@ -11778,10 +11937,17 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       const title = document.getElementById('studyGenerationTitle');
       const detail = document.getElementById('studyGenerationDetail');
       const bar = document.getElementById('studyGenerationProgressBar');
+      const count = document.getElementById('studyGenerationCount');
       const actions = document.getElementById('studyGenerationActions');
-      if (title) title.textContent = state.title || `Gerando questão ${current} de ${total}`;
+      const titleText = state.title || `Gerando questão ${current} de ${total}`;
+      if (title) title.textContent = titleText;
       if (detail) detail.textContent = state.detail || 'Planejando, redigindo e comparando com as questões anteriores.';
-      if (bar) bar.style.width = `${Math.round((current / total) * 100)}%`;
+      if (bar) bar.style.width = `${Math.max(4, Math.round((current / total) * 100))}%`;
+      if (count) count.textContent = total > 1 ? `${current} de ${total}` : '';
+      const pillText = document.getElementById('mtProgressPillText');
+      if (pillText) pillText.textContent = total > 1 ? `${current}/${total}` : 'Em andamento';
+      const pill = document.getElementById('mtProgressPill');
+      if (pill) pill.setAttribute('aria-label', `${titleText}. Toque para ver o progresso.`);
       const buttons = [
         document.getElementById('studyGenerationActionPrimary'),
         document.getElementById('studyGenerationActionSecondary')
@@ -11790,11 +11956,13 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       buttons.forEach((button, index) => {
         const action = visibleActions[index];
         if (!button) return;
-        button.style.display = action ? 'inline-flex' : 'none';
+        button.hidden = !action;
         button.textContent = action?.label || '';
         button.onclick = action?.onClick || null;
       });
-      if (actions) actions.style.display = visibleActions.length ? 'flex' : 'none';
+      if (actions) actions.hidden = !visibleActions.length;
+      // Uma pergunta (ex.: continuar sem limite) não pode ficar escondida na pílula.
+      if (visibleActions.length && !batch) mtProgressSetHidden(false);
     }
 
     function buildQuestionContext(materialText, evidence) {
@@ -12617,7 +12785,8 @@ ${cleanText}
         const list = byConcept.get(concept.id) || [];
         const status = list.some(item => isInMistakeNotebook(item)) ? 'bad'
           : list.some(item => item.quizStats?.lastStatus === 'correct' || (item.quizStats?.correct || 0) > 0) ? 'ok' : 'todo';
-        return { ...concept, status };
+        const trophy = typeof MedTutorGamificationRules !== 'undefined' && typeof getQuestionMedalLevel === 'function' ? MedTutorGamificationRules.conceptTrophyLevel(list.map(getQuestionMedalLevel)) : 0;
+        return { ...concept, status, trophy };
       });
     }
 
@@ -12633,9 +12802,15 @@ ${cleanText}
       const done = coverage.filter(concept => concept.status === 'ok').length;
       const bad = coverage.filter(concept => concept.status === 'bad').length;
       const label = { ok: 'acertou', bad: 'no Caderno de Erros', todo: 'falta' };
+      const trophyNames = ['', 'troféu de bronze', 'troféu de prata', 'troféu de ouro'];
+      const trophies = [3, 2, 1].map(level => ({ level, count: coverage.filter(concept => concept.trophy === level).length })).filter(entry => entry.count);
+      const trophyRow = `<div class="qm-trophy-row">${trophies.length
+        ? trophies.map(entry => `<span class="qm-trophy-count">${renderTrophyIconHtml(entry.level)}<b>${entry.count}</b> ${['', 'bronze', 'prata', 'ouro'][entry.level]}</span>`).join('')
+        : `<span class="qm-trophy-count is-empty">${renderTrophyIconHtml(0)}Acerte todas as questões de um conceito para o troféu de bronze</span>`}</div>`;
       return `<div class="concept-coverage" data-concept-map="${escapeHtml(mapId)}">
         <div class="concept-coverage-head"><strong>Cobertura${record?.map?.theme ? `: ${escapeHtml(record.map.theme)}` : ''}</strong><span>${done} de ${coverage.length} conceitos${bad ? ` · ${bad} para revisar` : ''}</span></div>
-        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}" title="${escapeHtml(concept.name)}: ${label[concept.status]}"></i>`).join('')}</div>
+        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}${concept.trophy ? ` has-trophy-${concept.trophy}` : ''}" title="${escapeHtml(concept.name)}: ${label[concept.status]}${concept.trophy ? ` · ${trophyNames[concept.trophy]}` : ''}"></i>`).join('')}</div>
+        ${trophyRow}
         <div class="concept-coverage-foot">
           <span class="concept-coverage-legend"><span class="is-ok">acertou</span><span class="is-bad">Caderno de Erros</span><span class="is-todo">falta</span></span>
           <span class="concept-coverage-actions">
@@ -17243,6 +17418,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     async function openAcademicReportForSubject(subjectName) {
+      if (mtLongTaskBusy()) return;
       const targetSubject = subjectName || currentStudySubject;
       const mats = (typeof getMaterialsForSubject === 'function') ? getMaterialsForSubject(targetSubject) : [];
       if (!mats.length) {
@@ -17667,7 +17843,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }));
 
       if (button) { button.disabled = true; button.textContent = '⏳ Gerando revisão…'; }
-      if (statusEl) statusEl.textContent = `⏳ Analisando ${materials.length} documento(s) da disciplina e preparando uma revisão ancorada no texto escolhido…`;
+      if (statusEl) statusEl.innerHTML = mtWaitHtml({ title: 'Gerando a revisão da disciplina', hint: `Lendo ${materials.length} documento(s) e preparando uma revisão ancorada no texto escolhido. Costuma levar de 30 s a 2 min.`, lines: 2 });
       console.info('[Revisão MedTutor] Solicitação de geração', {
         disciplina: subject,
         arquivoBase: sourceName,
@@ -17911,7 +18087,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         .filter(material => material && material.passages.length);
       if (!selected.length) { updateTopicReportSelectionSummary(); return; }
       if (button) { button.disabled = true; button.textContent = '⏳ Gerando relatório…'; }
-      if (statusEl) statusEl.textContent = `⏳ Lendo os trechos de ${selected.length} matéria(s) e montando o relatório. Pode levar alguns minutos.`;
+      if (statusEl) statusEl.innerHTML = mtWaitHtml({ title: 'Montando o relatório', hint: `Lendo os trechos de ${selected.length} matéria(s). Pode levar alguns minutos.`, lines: 2 });
       try {
         const response = await fetch('/api/relatorios/consulta', {
           method: 'POST',
@@ -18251,6 +18427,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     async function downloadAiMaterialReports(mode) {
+      if (mtLongTaskBusy()) return;
       const { subject, result, reportStatus } = aiMaterialSearchContext;
       if (!result || aiMaterialDownloadRunning) return;
       const ids = mode === 'all' ? result.materials.map(item => String(item.id)) : [...getAiMaterialSelection()];
@@ -18987,6 +19164,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     async function generateAiMaterialStudy() {
+      if (mtLongTaskBusy()) return;
       const { subject, result, materials, items, expansions } = aiMaterialSearchContext;
       if (!result || aiMaterialDownloadRunning) return;
       const ids = [...getAiMaterialSelection()];
@@ -20798,6 +20976,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     async function executeValidatedGeneration() {
       if (!pendingValidatedStudyContext) return;
+      if (mtLongTaskBusy()) return;
       const textareaEl = document.getElementById('validateModalTextarea');
       const validatedText = (textareaEl ? textareaEl.value : '').trim();
 
@@ -21522,6 +21701,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (difficultyBadge) {
         difficultyBadge.style.display = 'inline-block';
         difficultyBadge.textContent = getFlashcardDifficultyLabel(item);
+        document.getElementById('fcMedalBadge')?.remove();
+        difficultyBadge.insertAdjacentHTML('afterend', renderFlashcardMedalHolder(item));
       }
       if (learningAxisBadge) {
         const axisLabels = { base: 'Base', reconhecimento: 'Reconhecimento', tratamento: 'Tratamento' };
@@ -22064,7 +22245,10 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (typeof showToast === 'function') showToast('⚠️ Pergunta de referência não encontrada.');
         return;
       }
-      if (button) { button.disabled = true; button.innerHTML = '⏳ Desenvolvendo...'; }
+      if (button) mtWaitButton(button, 'Desenvolvendo…');
+      textarea.readOnly = true;
+      textarea.insertAdjacentHTML('afterend', mtWaitHtml({ title: 'Desenvolvendo o contexto', hint: 'Transformando sua ideia num caso clínico. Costuma levar de 8 a 20 segundos.', lines: 2 }));
+      const waitCard = textarea.nextElementSibling;
       try {
         const response = await fetch('/api/quizzes/gerar-derivada', {
           method: 'POST',
@@ -22095,7 +22279,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         console.warn('[Pergunta com contexto] Não foi possível desenvolver o contexto:', error);
         if (typeof showToast === 'function') showToast(`⚠️ Não foi possível desenvolver: ${error.message || 'erro desconhecido'}`);
       } finally {
-        if (button) { button.disabled = false; button.innerHTML = '✨ Desenvolver'; }
+        if (waitCard?.classList.contains('mt-wait')) waitCard.remove();
+        textarea.readOnly = false;
+        if (button) { mtWaitButtonDone(button); button.disabled = false; button.innerHTML = '✨ Desenvolver'; }
       }
     }
 
@@ -22229,8 +22415,20 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const derivedModal = document.getElementById('derivedQuestionModal');
       if (derivedModal) derivedModal.dataset.busy = 'true';
       if (btnSubmit) {
-        btnSubmit.disabled = true;
-        btnSubmit.innerHTML = '⏳ Gerando Pergunta com Novo Contexto...';
+        mtWaitButton(btnSubmit, 'Gerando a pergunta…');
+        const footer = btnSubmit.parentElement;
+        if (footer && !footer.previousElementSibling?.classList.contains('mt-wait')) {
+          footer.insertAdjacentHTML('beforebegin', mtWaitHtml({
+            title: 'Gerando a pergunta com o novo contexto',
+            steps: [
+              { label: 'Lendo a pergunta original e a explicação', state: 'done' },
+              { label: `Escrevendo ${contexts.length > 1 ? `${contexts.length} variantes` : 'a nova pergunta'}`, state: 'now' },
+              { label: 'Conferindo alternativas e resposta', state: 'todo' }
+            ],
+            lines: 0,
+            hint: 'Costuma levar de 10 a 30 segundos. Deixe esta janela aberta.'
+          }));
+        }
       }
 
       const originalQuestion = item.vignette || item.question || item.pergunta || item.flashcard?.front || '';
@@ -22330,6 +22528,9 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       }
 
       if (btnSubmit) {
+        mtWaitButtonDone(btnSubmit);
+        const waitCard = btnSubmit.parentElement?.previousElementSibling;
+        if (waitCard?.classList.contains('mt-wait')) waitCard.remove();
         btnSubmit.disabled = false;
         btnSubmit.innerHTML = '⚡ Gerar Pergunta com Novo Contexto';
       }
@@ -22656,13 +22857,10 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
 
       const evalBtn = document.getElementById(options.buttonId || 'btnEvaluateAnswer');
       const feedbackBanner = document.getElementById(options.feedbackId || 'aiEvaluationFeedback');
-      if (evalBtn) {
-        evalBtn.disabled = true;
-        evalBtn.innerHTML = '⏳ Corrigindo...';
-      }
+      if (evalBtn) mtWaitButton(evalBtn, 'Corrigindo…');
       if (feedbackBanner) {
         feedbackBanner.style.display = 'block';
-        feedbackBanner.innerHTML = '<div style="display: flex; align-items: center; gap: 8px;"><span class="spinner" style="width: 14px; height: 14px; border: 2px solid var(--neon); border-top-color: transparent; border-radius: 50%; display: inline-block; animation: spin 0.8s linear infinite;"></span><em>🩺 MedCopilot AI: Corrigindo resposta...</em></div>';
+        feedbackBanner.innerHTML = mtWaitHtml({ title: 'Corrigindo sua resposta', hint: 'Comparando com a resposta da aula. Costuma levar de 5 a 10 segundos.' });
       }
 
       const questionText = item.flashcard?.front || item.question || '';
@@ -22772,6 +22970,7 @@ Retorne EXCLUSIVAMENTE um JSON:
             feedbackBanner.innerHTML = '<div role="status"><strong>Não foi possível avaliar com segurança.</strong> A correção por IA está indisponível e a verificação local não reconhece sinônimos ou respostas alternativas. Sua resposta não foi marcada como errada nem pontuada; tente novamente quando a IA estiver disponível.</div>';
           }
           if (evalBtn?.isConnected) {
+            mtWaitButtonDone(evalBtn);
             evalBtn.disabled = false;
             evalBtn.innerHTML = '<span>✨ Corrigir com IA</span>';
           }
@@ -22841,7 +23040,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const isActiveSceCard = options.inSceDeck
         ? sameCard(sceReviewState?.cards[sceReviewState.index]?.question)
         : sameCard(getSrsFilteredList(getFilteredQuestions())[currentCardIndex]);
-      if (!isActiveSceCard && feedbackBanner?.querySelector('.spinner')) {
+      if (!isActiveSceCard && feedbackBanner?.querySelector('.spinner, .mt-wait')) {
         // O card mudou: o aviso de "Corrigindo..." não pode ficar girando sobre outro card.
         feedbackBanner.style.display = 'none';
         feedbackBanner.innerHTML = '';
@@ -22862,6 +23061,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
 
       if (evalBtn?.isConnected) {
+        mtWaitButtonDone(evalBtn);
         evalBtn.disabled = false;
         evalBtn.innerHTML = '<span>✨ Corrigir com IA</span>';
         // Se o aluno já está em outro card do Caderno de Erros, mantém a trava dele.
@@ -23262,6 +23462,78 @@ Retorne EXCLUSIVAMENTE um JSON:
       const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const history = Array.isArray(item.quizStats.history) ? item.quizStats.history : [];
       item.quizStats.history = history.concat([{ d: day, ok: Boolean(isCorrect) }]).slice(-20);
+      if (typeof recordQuestionMedal === 'function') recordQuestionMedal(item, isCorrect, now);
+    }
+
+    // ---- Medalhas por questão e troféu do conceito (2026-12-06) ----------
+    // Bronze no 1º acerto, prata ao acertar de novo 1 dia depois, ouro 7 dias
+    // depois da prata. Fica em quizStats.medal (sobe junto para a nuvem); o
+    // histórico curto preenche medalhas de questões antigas.
+    function getQuestionMedalLevel(item) {
+      const stored = Number(item?.quizStats?.medal?.lv) || 0;
+      const fromHistory = MedTutorGamificationRules.medalFromHistory(item?.quizStats?.history)?.lv || 0;
+      return Math.max(stored, fromHistory);
+    }
+    function recordQuestionMedal(item, isCorrect, now = new Date()) {
+      if (!item || !isCorrect) return 0;
+      // Acerto com o gabarito fresco (menos de 2 min do erro) é treino: não vale medalha.
+      if (typeof getMistakeRetryRemainingMs === 'function' && getMistakeRetryRemainingMs(item) > 0) return 0;
+      if (!item.quizStats) item.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
+      const before = getQuestionMedalLevel(item);
+      const current = item.quizStats.medal || (before ? { lv: before, at: MedTutorGamificationRules.medalFromHistory(item.quizStats.history)?.at } : null);
+      const next = MedTutorGamificationRules.nextQuestionMedal(current, localDayKey(now), true);
+      item.quizStats.medal = next;
+      const after = Number(next?.lv) || 0;
+      if (after > before) setTimeout(() => showMedalUp(item, after), 450);
+      return after > before ? after : 0;
+    }
+    function renderMedalIconHtml(level, { size = '' } = {}) {
+      if (!level) return '';
+      return `<span class="qm-medal is-lv-${level}${size ? ` is-${size}` : ''}" aria-hidden="true"><i class="qm-medal-ribbon"></i><i class="qm-medal-disc"></i></span>`;
+    }
+    function renderQuestionMedalBadge(item) {
+      const level = getQuestionMedalLevel(item);
+      if (!level) return '';
+      const name = MedTutorGamificationRules.MEDAL_NAMES[level];
+      return `<span class="qm-badge is-lv-${level}" title="Medalha ${name} nesta questão">${renderMedalIconHtml(level, { size: 'sm' })}${name}</span>`;
+    }
+    function renderTrophyIconHtml(level, { size = '' } = {}) {
+      return `<span class="qm-trophy is-lv-${level}${size ? ` is-${size}` : ''}" aria-hidden="true"><i class="qm-trophy-cup"></i><i class="qm-trophy-stem"></i><i class="qm-trophy-base"></i></span>`;
+    }
+    function medalUpHint(level) {
+      if (level === 1) return 'Acerte de novo amanhã para a prata.';
+      if (level === 2) return 'Acerte de novo daqui a 7 dias para o ouro.';
+      return 'Está na memória de longo prazo.';
+    }
+    function showMedalUp(item, level) {
+      if (!MedTutorGamificationPreferences.enabled('alerts')) return;
+      document.getElementById('qmMedalPop')?.remove();
+      const safeId = window.CSS?.escape ? CSS.escape(String(item?.id || '')) : String(item?.id || '');
+      const anchor = document.querySelector(`[id^="opt_${safeId}_"].correct`) || document.querySelector('#flashcardBox:not([hidden])') || document.querySelector('#quizDeck');
+      const pop = document.createElement('div');
+      pop.id = 'qmMedalPop';
+      pop.className = `qm-medal-pop is-lv-${level}`;
+      pop.setAttribute('role', 'status');
+      pop.innerHTML = `${renderMedalIconHtml(level, { size: 'lg' })}<span><strong>${MedTutorGamificationRules.MEDAL_NAMES[level]}!</strong><small>${medalUpHint(level)}</small></span>`;
+      document.body.appendChild(pop);
+      const rect = anchor?.getBoundingClientRect?.();
+      if (rect && rect.width && rect.bottom > 0 && rect.top < window.innerHeight) {
+        const width = pop.offsetWidth;
+        pop.style.left = `${Math.round(Math.max(12, Math.min(window.innerWidth - width - 12, rect.right - width - 8)))}px`;
+        pop.style.top = `${Math.round(Math.max(72, Math.min(window.innerHeight - pop.offsetHeight - 12, rect.bottom + 8)))}px`;
+      } else pop.classList.add('is-floating');
+      setTimeout(() => pop.classList.add('is-leaving'), 3200);
+      setTimeout(() => pop.remove(), 3600);
+      refreshVisibleMedalBadges(item);
+    }
+    function refreshVisibleMedalBadges(item) {
+      const holder = document.getElementById('fcMedalBadge');
+      if (holder && String(holder.dataset.itemId) === String(item?.id)) holder.outerHTML = renderFlashcardMedalHolder(item);
+      const quizHolder = document.querySelector(`[data-medal-for="${window.CSS?.escape ? CSS.escape(String(item?.id || '')) : item?.id}"]`);
+      if (quizHolder) quizHolder.innerHTML = renderQuestionMedalBadge(item);
+    }
+    function renderFlashcardMedalHolder(item) {
+      return `<span id="fcMedalBadge" data-item-id="${escapeHtml(String(item?.id || ''))}">${renderQuestionMedalBadge(item)}</span>`;
     }
 
     function renderActiveQuizSetBanner(setItems) {
@@ -23370,6 +23642,10 @@ Retorne EXCLUSIVAMENTE um JSON:
         const quizBox = document.createElement('div');
         quizBox.className = 'quiz-box';
         quizBox.id = `quizBox_${item.id}`;
+        quizDeck.appendChild(quizBox);
+        // A caixa entra vazia e só é montada quando a questão aparece (ou é vizinha
+        // da atual). Montar centenas de questões de uma vez pesava na memória do Safari.
+        quizBox.__mtBuildQuiz = () => {
 
         const areaClass = item.area || 'clinica';
         const areaLabel = item.areaLabel || 'Clínica Médica';
@@ -23392,6 +23668,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           <div class="quiz-card-topbar">
             <div class="quiz-card-metadata">
               <span class="area-badge area-${areaClass}">${areaLabel}</span>
+              <span class="qm-badge-slot" data-medal-for="${escapeHtml(String(item.id))}">${renderQuestionMedalBadge(item)}</span>
               ${isCuratedForInstitution ? `
                 <span class="resource-badge-tag partner" title="Questão Curada da Instituição">
                   🏛️ Curadoria ${institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id))?.curatedInstitution ? `• ${escapeHtml(institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id)).curatedInstitution)}` : ''}
@@ -23484,19 +23761,19 @@ Retorne EXCLUSIVAMENTE um JSON:
 
           <div class="ai-feedback-banner" id="quizFeedback_${item.id}" style="${isRevealed && hasChoice ? 'display: block;' : 'display: none;'} margin-top: 14px;"></div>
         `;
-        quizDeck.appendChild(quizBox);
 
         // Se estiver em modo revelado e com escolha feita, monta o feedback imediatamente
         if (isRevealed && hasChoice) {
           renderQuizFeedbackHtml(item, currentChoice === correctIndex, currentChoice);
         }
+        };
       });
       setupQuizCarousel(quizDeck, list);
     }
 
     // Quiz em carrossel: uma questão por vez, com setas, contador, teclado
-    // (← →) e gesto de deslizar. Todas continuam no DOM, para que resposta,
-    // feedback, curadoria e impressão sigam funcionando como antes.
+    // (← →) e gesto de deslizar. Todas as caixas ficam no DOM (com o id de sempre),
+    // mas o conteúdo só é montado quando a questão aparece (hydrateQuizBox).
     var quizCarouselIndex = 0;
     var quizCarouselSignature = '';
     var quizCarouselTouchStart = null;
@@ -23523,10 +23800,16 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
       updateQuizNavStuck();
     }
+    function hydrateQuizBox(box) {
+      const build = box?.__mtBuildQuiz;
+      if (typeof build !== 'function') return;
+      delete box.__mtBuildQuiz;
+      build();
+    }
     function setupQuizCarousel(deck, list) {
       const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
       deck.classList.toggle('quiz-carousel', boxes.length > 1);
-      if (boxes.length <= 1) return;
+      if (boxes.length <= 1) { boxes.forEach(hydrateQuizBox); return; }
       const signature = [typeof currentStudySubject !== 'undefined' ? currentStudySubject : '', quizStudyMode, list.length, list[0]?.id, list[list.length - 1]?.id].join('|');
       if (signature !== quizCarouselSignature) {
         quizCarouselSignature = signature;
@@ -23568,6 +23851,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
       if (!boxes.length) return;
       quizCarouselIndex = Math.max(0, Math.min(index, boxes.length - 1));
+      // Monta a atual e as vizinhas (a próxima já fica pronta para o clique).
+      [quizCarouselIndex, quizCarouselIndex + 1, quizCarouselIndex - 1].forEach(i => { if (boxes[i]) hydrateQuizBox(boxes[i]); });
       if (quizExplainPanelState?.id && boxes[quizCarouselIndex]?.id !== `quizBox_${quizExplainPanelState.id}`) closeQuizExplainPanel();
       boxes.forEach((box, boxIndex) => {
         const active = boxIndex === quizCarouselIndex;
@@ -23990,7 +24275,10 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
       const buttons = slot.querySelectorAll('.study-written-actions button, .mt-dock-send');
       buttons.forEach(button => { button.disabled = true; });
-      if (result) result.innerHTML = '<em>Conferindo…</em>';
+      const dockSend = slot.querySelector('.mt-dock-send');
+      const dockSendHtml = dockSend?.innerHTML || '';
+      if (dockSend) mtWaitButton(dockSend, 'Conferindo…');
+      if (result) result.innerHTML = mtWaitHtml({ title: 'Conferindo sua explicação', hint: 'Vendo se a ideia central está na sua escrita. Costuma levar de 5 a 10 segundos.', lines: 2 });
       try {
         const correctIndex = resolveQuizCorrectIndex(item);
         const response = await fetch('/api/quizzes/conferir-escrita', {
@@ -24017,6 +24305,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         saveSharedQuestionsBank();
         if (result) result.innerHTML = '<div class="study-written-ok">Não deu para conferir agora, mas sua escrita foi salva.</div>';
       } finally {
+        if (dockSend) { mtWaitButtonDone(dockSend); dockSend.innerHTML = dockSendHtml; }
         buttons.forEach(button => { button.disabled = false; });
       }
       awardWritingXp(item, text, input, result);
@@ -24061,7 +24350,18 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (!item || studyExplainInFlight.has(String(itemId))) return;
       studyExplainInFlight.add(String(itemId));
       const buttons = [...document.querySelectorAll('[data-explain-for]')].filter(button => button.dataset.explainFor === String(itemId));
-      buttons.forEach(button => { button.disabled = true; button.textContent = '⏳ Explicando…'; });
+      buttons.forEach(button => {
+        mtWaitButton(button, 'Explicando…');
+        const box = button.closest('.study-explain-upgrade');
+        if (box && !box.nextElementSibling?.classList.contains('mt-wait')) {
+          box.insertAdjacentHTML('afterend', mtWaitHtml({ title: 'Escrevendo a explicação completa', hint: 'Lendo o trecho da aula e cada alternativa. Costuma levar de 10 a 20 segundos.' }));
+        }
+      });
+      const clearWaitCards = () => buttons.forEach(button => {
+        mtWaitButtonDone(button);
+        const next = button.closest('.study-explain-upgrade')?.nextElementSibling;
+        if (next?.classList.contains('mt-wait')) next.remove();
+      });
       try {
         const correctIndex = resolveQuizCorrectIndex(item);
         const response = await fetch('/api/quizzes/explicar', {
@@ -24079,11 +24379,13 @@ Retorne EXCLUSIVAMENTE um JSON:
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
         applyExplanationToItem(item, data);
         saveSharedQuestionsBank();
+        clearWaitCards();
         rerenderStudyExplanation(item);
         showToast('✨ Explicação atualizada.');
       } catch (error) {
         console.warn('[Explicação] Falha ao explicar:', error);
         showToast('Não foi possível explicar agora. Tente de novo em instantes.');
+        clearWaitCards();
         buttons.forEach(button => { button.disabled = false; button.textContent = '✨ Explicar melhor'; });
       } finally {
         studyExplainInFlight.delete(String(itemId));
@@ -26052,7 +26354,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const btn = document.getElementById('materialSelectionDeleteBtn');
       if (btn) {
         btn.disabled = count === 0;
-        btn.textContent = `🗑️ Excluir ${count}`;
+        btn.textContent = `Excluir ${count}`;
       }
       const all = document.getElementById('materialSelectionAll');
       const boxes = document.querySelectorAll('#modalSubjectMaterialsList .material-select-box');
@@ -28720,6 +29022,7 @@ DIRETRIZES CIRÚRGICAS:
     }
 
     async function generateImportedMaterialReports(materialIds) {
+      if (mtLongTaskBusy()) return;
       const uniqueIds = [...new Set((materialIds || []).filter(Boolean))];
       if (!uniqueIds.length) return;
       showToast(`📄 Gerando ${uniqueIds.length} relatório${uniqueIds.length > 1 ? 's' : ''}, um por material...`, 3000);
@@ -32296,12 +32599,12 @@ ${rawText}`;
         ? `Data de criação do arquivo original${fileOrigin ? ` (${fileOrigin})` : ''}`
         : 'O arquivo não trazia data de criação';
       const fileLabel = fileDate
-        ? `📅 Aula de <b style="color: var(--text-secondary);">${fileDate}</b>`
-        : '📅 Aula sem data';
+        ? `Aula de <b style="color: var(--text-secondary);">${fileDate}</b>`
+        : 'Aula sem data';
       const uploadLabel = uploadDate
-        ? `<span title="Quando você enviou o arquivo ao MedTutor">⬆️ Enviado em <b style="color: var(--text-secondary);">${uploadDate}</b></span>`
+        ? `<span title="Quando você enviou o arquivo ao MedTutor">Enviado em <b style="color: var(--text-secondary);">${uploadDate}</b></span>`
         : '';
-      return `<div class="material-card-dates" style="display: flex; gap: 4px 12px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-muted); margin-top: 3px;">
+      return `<div class="material-card-dates" style="display: flex; gap: 4px 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-muted); margin-top: 3px;">
         <span title="${escapeHtml(fileTitle)}">${fileLabel}</span>
         ${uploadLabel}
       </div>`;
@@ -33410,61 +33713,61 @@ ${rawText}`;
       }
 
       const titleEl = document.getElementById('modalSubjectDetailTitle');
-      const periodEl = document.getElementById('modalSubjectPeriodBadge');
-      const cycleEl = document.getElementById('modalSubjectCycleBadge');
-      const matBadge = document.getElementById('modalSubjectMaterialsBadge');
+      const eyebrowEl = document.getElementById('modalSubjectEyebrow');
+      const summaryEl = document.getElementById('modalSubjectSummary');
+      const kpisEl = document.getElementById('modalSubjectKpis');
       const descText = document.getElementById('modalSubjectDescText');
       const topicsList = document.getElementById('modalSubjectTopicsList');
-      const fcBtn = document.getElementById('modalSubjectFlashcardsBtn');
-      const qzBtn = document.getElementById('modalSubjectQuizzesBtn');
 
+      const periodLabel = foundPeriod || (foundObj && foundObj.period) || '';
       if (titleEl) titleEl.textContent = subjectName;
-      if (periodEl) periodEl.textContent = foundPeriod || (foundObj && foundObj.period) || 'Matéria Curricular';
-      if (cycleEl) cycleEl.textContent = foundCycleName || (foundObj && foundObj.cycleName) || 'Ciclo da Graduação';
+      if (eyebrowEl) eyebrowEl.textContent = periodLabel ? `Disciplina · ${periodLabel}` : 'Disciplina';
 
-      const matCount = getDisciplineMaterialsCount(subjectName);
-      if (matBadge) {
-        matBadge.textContent = matCount > 0 ? `🟢 ${matCount} ${matCount === 1 ? 'Aula Ativa' : 'Aulas Ativas'}` : 'Nenhuma aula anexada';
-        matBadge.style.color = matCount > 0 ? 'var(--neon, #00ff66)' : 'var(--text-secondary)';
+      const materials = getMaterialsForSubject(subjectName);
+      const matCount = materials.length || getDisciplineMaterialsCount(subjectName);
+      const questionCounts = countSubjectQuestionsByMaterial(subjectName, materials);
+      const withoutQuestions = materials.filter(m => !questionCounts.byMaterial.get(String(m.id || m.name))).length;
+      const plural = (n, one, many) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
+
+      if (summaryEl) {
+        summaryEl.textContent = [periodLabel, plural(matCount, 'aula', 'aulas'), plural(questionCounts.total, 'questão', 'questões')]
+          .filter(Boolean).join(' · ');
       }
+      if (kpisEl) {
+        kpisEl.innerHTML = [
+          [matCount, matCount === 1 ? 'aula' : 'aulas'],
+          [questionCounts.total, questionCounts.total === 1 ? 'questão' : 'questões'],
+          [withoutQuestions, withoutQuestions === 1 ? 'aula sem questões' : 'aulas sem questões']
+        ].map(([n, label]) => `<div class="subj-kpi"><b>${Number(n).toLocaleString('pt-BR')}</b><small>${label}</small></div>`).join('');
+      }
+      const tabCount = document.getElementById('modalSubjectTabCount');
+      if (tabCount) tabCount.textContent = matCount ? String(matCount) : '';
+      const listCount = document.getElementById('modalSubjectMaterialsCount');
+      if (listCount) listCount.textContent = matCount ? `· ${matCount}` : '';
 
-      const desc = (foundObj && foundObj.description) ? foundObj.description : 'Ementa e conteúdo programático da disciplina a serem desenvolvidos nas aulas.';
-      if (descText) descText.textContent = desc;
+      const desc = (foundObj && foundObj.description) ? foundObj.description : '';
+      if (descText) {
+        descText.textContent = desc || 'A ementa desta disciplina ainda não foi importada. Em Matérias, toque no ⋯ e escolha Importar ementa.';
+        descText.classList.toggle('is-empty', !desc);
+      }
 
       const topics = (foundObj && Array.isArray(foundObj.topics) && foundObj.topics.length > 0)
         ? foundObj.topics
         : [];
       if (topicsList) {
-        topicsList.innerHTML = '';
-        if (topics.length > 0) {
-          topics.forEach(t => {
-            const chip = document.createElement('span');
-            chip.style.cssText = 'font-size: 10px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); color: var(--neon); padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.2);';
-            chip.textContent = t;
-            topicsList.appendChild(chip);
-          });
-        } else {
-          topicsList.innerHTML = '<span style="font-size: 11px; color: var(--text-muted);">Nenhum tópico individual cadastrado.</span>';
-        }
+        topicsList.innerHTML = topics.length
+          ? topics.map(t => `<span class="mt-chip mt-chip--quiet">${escapeHtml(t)}</span>`).join('')
+          : '<p class="subj-muted">Nenhum tópico mapeado ainda.</p>';
       }
 
-      // Renderiza as Matérias Específicas / Slides vinculados com o Botão Único de Geração
-      const materialsContainer = document.getElementById('modalSubjectMaterialsContainer');
+      // Aulas da disciplina: uma linha por aula, ações extras no menu ⋯
       const materialsList = document.getElementById('modalSubjectMaterialsList');
-      const materials = getMaterialsForSubject(subjectName);
+      const materialsEmpty = document.getElementById('modalSubjectMaterialsEmpty');
+      subjectDetailMaterialsCache = { subject: subjectName, materials, counts: questionCounts.byMaterial };
 
-      if (materialsContainer && materialsList) {
+      if (materialsList) {
         if (materials.length > 0) {
-          materialsContainer.style.display = 'block';
-
-          const isAiSequenced = materials.some(m => m.aiSequenced === true);
-          const headerStatusBadge = document.getElementById('modalSubjectLearningOrderBadge');
-          if (headerStatusBadge) {
-            headerStatusBadge.innerHTML = isAiSequenced
-              ? '✨ Motor IA Free Tier Ativo (Gemini 2.5 Flash)'
-              : '⚡ Motor Local Free Tier (Custo Zero)';
-          }
-
+          if (materialsEmpty) materialsEmpty.hidden = true;
           const selection = subjectMaterialSelection && isSameCurriculumSubject(subjectMaterialSelection.subject, subjectName)
             ? subjectMaterialSelection : null;
           if (!selection) subjectMaterialSelection = null;
@@ -33473,130 +33776,174 @@ ${rawText}`;
             [...selection.ids].forEach(id => { if (!visibleIds.has(id)) selection.ids.delete(id); });
           }
           const selectionBar = selection ? `
-            <div class="material-selection-bar" style="position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid rgba(255, 82, 82, 0.45); border-radius: 10px; background: var(--bg-surface);">
-              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; cursor: pointer;">
-                <input type="checkbox" id="materialSelectionAll" onchange="selectAllSubjectMaterials(this.checked)" style="width: 18px; height: 18px;"> Todas
-              </label>
-              <span id="materialSelectionCount" style="font-size: 12px; color: var(--text-secondary); flex: 1 1 auto;">${selection.ids.size} aula(s) selecionada(s)</span>
-              <button type="button" class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="cancelSubjectMaterialSelection()">Cancelar</button>
-              <button type="button" id="materialSelectionDeleteBtn" class="btn-outline-action danger" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="deleteSelectedSubjectMaterials()" ${selection.ids.size ? '' : 'disabled'}>🗑️ Excluir ${selection.ids.size}</button>
+            <div class="material-selection-bar subj-selection">
+              <label><input type="checkbox" id="materialSelectionAll" onchange="selectAllSubjectMaterials(this.checked)"> Todas</label>
+              <span id="materialSelectionCount">${selection.ids.size} aula(s) selecionada(s)</span>
+              <button type="button" class="mt-btn mt-btn--outline" onclick="cancelSubjectMaterialSelection()">Cancelar</button>
+              <button type="button" id="materialSelectionDeleteBtn" class="mt-btn subj-btn-danger" onclick="deleteSelectedSubjectMaterials()" ${selection.ids.size ? '' : 'disabled'}>Excluir ${selection.ids.size}</button>
             </div>` : '';
           materialsList.innerHTML = selectionBar + materials.map((m, idx) => {
             const step = m.learningOrder || (idx + 1);
             const total = materials.length;
-            const icon = m.pedagogicalIcon || '📄';
-            const phase = m.pedagogicalPhaseName || 'Conteúdo Programático';
+            const phase = m.pedagogicalPhaseName || '';
             const rationale = m.pedagogicalRationale || 'Etapa sequencial do roteiro de estudo';
             const contentDescription = getMaterialContentDescription(m);
             const isQO = m.materialType === 'questions_only';
             const safeMatId = (m.id || m.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            const safeSubj = subjectName.replace(/'/g, "\\'");
-            const safeName = m.name.replace(/'/g, "\\'");
-            const borderStyle = isQO
-              ? 'border: 1px solid rgba(255, 230, 0, 0.35);'
-              : 'border: 1px solid var(--border);';
+            const safeSubj = subjectName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const safeName = m.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const selectionKey = String(m.id || m.name);
+            const qCount = questionCounts.byMaterial.get(selectionKey) || 0;
             const selectionBox = selection
-              ? `<input type="checkbox" class="material-select-box" data-material-id="${escapeHtml(selectionKey)}" ${selection.ids.has(selectionKey) ? 'checked' : ''} onchange="toggleSubjectMaterialSelection(this.dataset.materialId, this.checked)" aria-label="Selecionar ${escapeHtml(m.name)}" style="width: 20px; height: 20px; flex-shrink: 0; cursor: pointer;">`
+              ? `<input type="checkbox" class="material-select-box" data-material-id="${escapeHtml(selectionKey)}" ${selection.ids.has(selectionKey) ? 'checked' : ''} onchange="toggleSubjectMaterialSelection(this.dataset.materialId, this.checked)" aria-label="Selecionar ${escapeHtml(m.name)}">`
               : '';
+            const pcMeta = [isQO ? 'Banco de questões' : phase, m.sizeStr].filter(Boolean).map(v => escapeHtml(v)).join(' · ') || 'Aula';
+            const phoneMeta = [qCount ? plural(qCount, 'questão', 'questões') : 'Sem questões ainda', m.sizeStr].filter(Boolean).map(v => escapeHtml(v)).join(' · ');
+            const status = qCount
+              ? `<span class="mt-chip mt-chip--ok mt-only-pc">${plural(qCount, 'questão', 'questões')}</span>`
+              : `<span class="mt-chip mt-chip--quiet mt-only-pc">Sem questões</span><button type="button" class="mt-chip mt-chip--quiet subj-create mt-only-phone" onclick="closeModals(); openGenerateStudyModal('${safeName}', '${safeSubj}')">Criar</button>`;
+            const mainAction = qCount
+              ? `<button type="button" class="mt-btn mt-btn--soft" onclick="closeModals(); openSubjectInTab('${safeSubj}', 'quizzes'); handleSlideSelectChange('${safeName}')"><span class="material-symbol-font" aria-hidden="true">play_arrow</span> Estudar aula</button>`
+              : `<button type="button" class="mt-btn mt-btn--soft" onclick="closeModals(); openGenerateStudyModal('${safeName}', '${safeSubj}')"><span class="material-symbol-font" aria-hidden="true">auto_awesome</span> Criar questões</button>`;
             return `
-            <div class="learning-step-card ${isQO ? 'questions-only-item' : ''}" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: var(--bg-surface); ${borderStyle} border-radius: 10px; gap: 10px; flex-wrap: wrap; transition: all 0.2s ease;">
-              <div style="display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 150px;">
+            <div class="learning-step-card subj-aula${isQO ? ' questions-only-item' : ''}">
+              <div class="subj-aula__top">
                 ${selectionBox}
-                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 8px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); color: var(--neon); font-weight: 800; font-size: 13px; flex-shrink: 0;" title="Etapa ${step} de ${total} na sequência pedagógica">
-                  ${step}
-                </div>
-                <div style="flex: 1; min-width: 0;">
-                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 2px;">
-                    <span style="font-size: 10px; background: rgba(255, 255, 255, 0.06); color: var(--neon); padding: 1px 6px; border-radius: 4px; font-weight: 700;">${icon} ${phase}</span>
-                    <span style="font-size: 10px; color: var(--text-muted);">Passo ${step} de ${total}</span>
-                    ${isQO ? `<span class="questions-only-tag">📋 Banco de Questões</span>` : ''}
-                  </div>
-                  <div style="font-size: 12.5px; font-weight: 700; color: var(--text-primary); word-break: break-word;">
-                    <span
-                      class="material-name-editable"
-                      title="Clique para renomear"
-                      onclick="event.stopPropagation(); startMaterialRename('${safeMatId}', this)"
-                    >${escapeHtml(m.name)}</span>
-                  </div>
-                  <div style="font-size: 10.5px; color: var(--text-secondary); margin-top: 1px;" title="${escapeHtml(rationale)}">
-                    ${escapeHtml(contentDescription)} ${m.sizeStr ? '• ' + m.sizeStr : ''}
-                  </div>
+                <span class="subj-aula__num" title="Etapa ${step} de ${total} na ordem de estudo">${step}</span>
+                <div class="subj-aula__text">
+                  <strong class="material-name-editable" data-material-name-for="${escapeHtml(selectionKey)}" title="Clique para renomear" onclick="event.stopPropagation(); startMaterialRename('${safeMatId}', this)">${escapeHtml(m.name)}</strong>
+                  <small class="mt-only-pc" title="${escapeHtml(rationale)}">${pcMeta}</small>
+                  ${contentDescription ? `<small class="subj-aula__desc mt-only-pc" title="${escapeHtml(contentDescription)}">${escapeHtml(contentDescription)}</small>` : ''}
+                  <small class="mt-only-phone">${phoneMeta}</small>
                   ${renderMaterialCardDates(m)}
-                  <span class="mt-tag-pills" data-material-tags="${escapeHtml(String(m.id || m.name))}">${typeof renderMaterialTagPillsHtml === 'function' ? renderMaterialTagPillsHtml(m.id || m.name) : ''}</span>
+                  <span class="mt-tag-pills" data-material-tags="${escapeHtml(selectionKey)}">${typeof renderMaterialTagPillsHtml === 'function' ? renderMaterialTagPillsHtml(m.id || m.name) : ''}</span>
                 </div>
+                ${status}
+                <button type="button" class="subj-aula__more" aria-label="Mais ações de ${escapeHtml(m.name)}" aria-haspopup="menu" aria-expanded="false" onclick="event.stopPropagation(); openSubjectMaterialMenu(this, ${idx})"><span class="material-symbol-font" aria-hidden="true">more_vert</span></button>
               </div>
-              <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                <!-- BOTÃO DE RELATÓRIO ACADÊMICO FORMAL (ARTIGO & PROVA) -->
-                <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="closeModals(); openAcademicReportForMaterial('${safeMatId}', '${safeSubj}', '${safeName}')" title="Gerar e Ler Relatório exclusivo deste arquivo">
-                  📄 Relatório Acadêmico
-                </button>
-                ${MedTutorAuthService?.adminMenuIsAdmin === true && typeof window.adminImageRepairPendingCount === 'function' && window.adminImageRepairPendingCount(m) > 0 ? `
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px; border-color: var(--neon); color: var(--neon);" onclick="window.runAdminImageRepairForMaterial && window.runAdminImageRepairForMaterial('${safeMatId}')" title="Somente admin: gera a descrição das figuras deste material que ainda não têm">
-                  🛠️ Descrever figuras <span style="font-size: 9px; opacity: .8;">ADM</span>
-                </button>` : ''}
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openGenerateStudyModal('${safeName}', '${safeSubj}')" title="Gerar Quiz e Flashcard direcionados deste slide">
-                  ⚡ Quizzes &amp; Cards
-                </button>
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openSubjectInTab('${safeSubj}', 'quizzes'); handleSlideSelectChange('${safeName}')" title="Ver Quizzes deste slide">
-                  📝 Quiz
-                </button>
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openSubjectInTab('${safeSubj}', 'flashcards'); handleSlideSelectChange('${safeName}')" title="Ver Flashcards deste slide">
-                  🗂️ Card
-                </button>
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="openMaterialTagModal(['${safeMatId}'])" title="Marcar esta aula com uma tag (nome e cor que você escolhe)">
-                  + Tag
-                </button>
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openChangeMaterialDisciplineModal('${safeName}', '${safeSubj}')" title="Mover este slide para outra disciplina da grade">
-                  🔄 Mover
-                </button>
-                <button class="btn-outline-action danger" style="padding: 4px 8px; font-size: 11px;" onclick="startSubjectMaterialSelection('${safeMatId}', '${safeSubj}')" title="Selecionar aulas para excluir">
-                  🗑️ Excluir
-                </button>
+              <div class="subj-aula__acts mt-only-pc">
+                ${mainAction}
+                <button type="button" class="mt-btn mt-btn--outline" onclick="closeModals(); openAcademicReportForMaterial('${safeMatId}', '${safeSubj}', '${safeName}')"><span class="material-symbol-font" aria-hidden="true">description</span> Relatório</button>
               </div>
             </div>
             `;
           }).join('');
           if (selection) updateSubjectMaterialSelectionBar();
         } else {
-          materialsContainer.style.display = 'none';
+          materialsList.innerHTML = '';
+          if (materialsEmpty) materialsEmpty.hidden = false;
         }
       }
 
-      if (fcBtn) {
-        if (matCount > 0) {
-          fcBtn.style.display = 'inline-flex';
-          fcBtn.onclick = () => { closeModals(); openSubjectInTab(subjectName, 'flashcards'); };
-        } else {
-          fcBtn.style.display = 'none';
-        }
-      }
-
-      if (qzBtn) {
-        if (matCount > 0) {
-          qzBtn.style.display = 'inline-flex';
-          qzBtn.onclick = () => { closeModals(); openSubjectInTab(subjectName, 'quizzes'); };
-        } else {
-          qzBtn.style.display = 'none';
-        }
-      }
+      document.querySelectorAll('#subjectDetailModal [data-subj-study]').forEach(btn => {
+        btn.style.display = matCount > 0 ? '' : 'none';
+        btn.onclick = () => { closeModals(); openSubjectInTab(subjectName, btn.dataset.subjStudy); };
+      });
 
       const delAllBtn = document.getElementById('modalSubjectDeleteAllBtn');
       if (delAllBtn) {
-        delAllBtn.style.display = (matCount > 0) ? 'inline-flex' : 'none';
+        delAllBtn.style.display = (matCount > 0) ? '' : 'none';
         delAllBtn.onclick = () => deleteSubjectAllMaterials(subjectName);
       }
       const reviewNamesBtn = document.getElementById('modalSubjectReviewNamesBtn');
       if (reviewNamesBtn) reviewNamesBtn.style.display = (matCount > 0 && isBetaDeveloperUser()) ? 'inline-flex' : 'none';
       const delAllHeaderBtn = document.getElementById('modalSubjectDeleteAllHeaderBtn');
       if (delAllHeaderBtn) {
-        delAllHeaderBtn.style.display = (matCount > 0) ? 'inline-flex' : 'none';
+        delAllHeaderBtn.style.display = (matCount > 0) ? '' : 'none';
         delAllHeaderBtn.onclick = () => deleteSubjectAllMaterials(subjectName);
       }
 
       const modal = document.getElementById('subjectDetailModal');
-      if (modal) modal.classList.add('active');
+      if (modal) {
+        if (!modal.classList.contains('active')) setSubjectDetailTab('aulas');
+        modal.classList.add('active');
+      }
     }
+
+    // Janela da Disciplina: dados das aulas abertas (para o menu ⋯ de cada uma)
+    let subjectDetailMaterialsCache = { subject: '', materials: [], counts: new Map() };
+
+    // Conta as questões de cada aula da disciplina numa passada só pelo banco.
+    function countSubjectQuestionsByMaterial(subjectName, materials) {
+      const byMaterial = new Map();
+      const byId = new Map();
+      const byName = new Map();
+      (materials || []).forEach(m => {
+        const key = String(m.id || m.name);
+        byMaterial.set(key, 0);
+        if (m.id) byId.set(String(m.id), key);
+        [m.name, m.originalFileName, m.id].forEach(v => { if (v) byName.set(normalizeStudyComparisonText(v), key); });
+      });
+      let total = 0;
+      (sharedQuestionsBank || []).forEach(q => {
+        if (!isSameCurriculumSubject(q.subject || q.disciplina, subjectName)) return;
+        total++;
+        const ids = [q.materialId, q.material_id, q.sourceMaterialId].filter(Boolean).map(String);
+        let key = ids.map(id => byId.get(id)).find(Boolean);
+        if (!key) {
+          const slide = normalizeStudyComparisonText(q.slideName || q.materialName || '');
+          if (slide) key = byName.get(slide);
+        }
+        if (key) byMaterial.set(key, byMaterial.get(key) + 1);
+      });
+      return { total, byMaterial };
+    }
+
+    function setSubjectDetailTab(tab) {
+      const modal = document.getElementById('subjectDetailModal');
+      if (!modal) return;
+      modal.querySelectorAll('[data-subj-tab]').forEach(btn => {
+        const on = btn.dataset.subjTab === tab;
+        btn.classList.toggle('is-on', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      modal.querySelectorAll('[data-subj-panel]').forEach(panel => panel.classList.toggle('is-on', panel.dataset.subjPanel === tab));
+      const body = modal.querySelector('.mt-sheet__body');
+      if (body) body.scrollTop = 0;
+    }
+
+    function openSubjectMaterialMenu(trigger, idx) {
+      const { subject, materials, counts } = subjectDetailMaterialsCache;
+      const m = materials[idx];
+      if (!m) return;
+      const id = String(m.id || m.name);
+      const qCount = counts.get(id) || 0;
+      const isAdminRepair = MedTutorAuthService?.adminMenuIsAdmin === true && typeof window.adminImageRepairPendingCount === 'function' && window.adminImageRepairPendingCount(m) > 0;
+      openMtPopMenu(trigger, [
+        qCount && { icon: 'play_arrow', label: 'Estudar esta aula', run: () => { closeModals(); openSubjectInTab(subject, 'quizzes'); handleSlideSelectChange(m.name); } },
+        qCount && { icon: 'style', label: 'Flashcards desta aula', run: () => { closeModals(); openSubjectInTab(subject, 'flashcards'); handleSlideSelectChange(m.name); } },
+        { icon: 'auto_awesome', label: qCount ? 'Gerar mais questões' : 'Criar questões', run: () => { closeModals(); openGenerateStudyModal(m.name, subject); } },
+        { icon: 'description', label: 'Relatório da aula', run: () => { closeModals(); openAcademicReportForMaterial(m.id || m.name, subject, m.name); } },
+        { icon: 'edit', label: 'Renomear', run: () => {
+          const nameEl = [...document.querySelectorAll('#modalSubjectMaterialsList [data-material-name-for]')].find(el => el.dataset.materialNameFor === id);
+          if (nameEl) startMaterialRename(m.id || m.name, nameEl);
+        } },
+        { icon: 'sell', label: 'Tag', run: () => openMaterialTagModal([m.id || m.name]) },
+        { icon: 'swap_horiz', label: 'Mover para outra disciplina', run: () => { closeModals(); openChangeMaterialDisciplineModal(m.name, subject); } },
+        isAdminRepair && { icon: 'image', label: 'Descrever figuras (admin)', run: () => window.runAdminImageRepairForMaterial && window.runAdminImageRepairForMaterial(m.id || m.name) },
+        { sep: true },
+        { icon: 'delete', label: 'Excluir aulas…', danger: true, run: () => startSubjectMaterialSelection(m.id || m.name, subject) }
+      ]);
+    }
+
+    function openSubjectOrderMenu(trigger) {
+      const canReviewNames = getDisciplineMaterialsCount(currentDetailedSubjectName) > 0 && isBetaDeveloperUser();
+      openMtPopMenu(trigger, [
+        { icon: 'auto_awesome', label: 'Reordenar com IA', run: () => reoptimizeCurrentSubjectWithAiFreeTier('cronologica') },
+        { icon: 'format_list_numbered', label: 'Só a ordem pedagógica', run: () => reoptimizeCurrentSubjectWithAiFreeTier('pedagogica') },
+        canReviewNames && { icon: 'edit', label: 'Revisar nomes (admin)', run: () => reviewSubjectMaterialNamesWithAi() }
+      ]);
+    }
+    window.setSubjectDetailTab = setSubjectDetailTab;
+    window.openSubjectMaterialMenu = openSubjectMaterialMenu;
+    window.openSubjectOrderMenu = openSubjectOrderMenu;
+    // Janelas novas (mt-sheet) fecham com Esc, como as demais janelas do visual novo.
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (!document.querySelector('.modal-overlay.mt-sheet.active')) return;
+      if (document.activeElement?.classList?.contains('material-name-input')) return;
+      closeModals();
+    });
 
     function renderCurriculumGrid() {
       const empty = document.getElementById('curriculumEmptyState');
@@ -34944,6 +35291,7 @@ ${rawText}`;
         gamificationEvent = makeMistakeWonEvent(item, 'flashcard');
       }
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
+      if (Number(rating) >= 2) recordQuestionMedal(item, true);
       const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');
       saveSharedQuestionsBank();
       if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
@@ -41639,13 +41987,10 @@ function escapeHtmlText(str) {
           return;
         }
 
-        if (button) {
-          button.disabled = true;
-          button.innerHTML = '⏳ Corrigindo com IA...';
-        }
+        if (button) mtWaitButton(button, 'Corrigindo…');
         if (feedback) {
           feedback.classList.add('visible');
-          feedback.innerHTML = '🩺 Corrigindo sua resposta com o mesmo motor dos flashcards...';
+          feedback.innerHTML = mtWaitHtml({ title: 'Corrigindo sua resposta', hint: 'Comparando com o gabarito do desafio. Costuma levar de 5 a 10 segundos.' });
         }
 
         let evaluation = null;
@@ -41681,8 +42026,9 @@ function escapeHtmlText(str) {
           result.innerHTML = `🩺 ${summary}`;
           result.classList.add('visible');
         }
+        if (feedback) { feedback.innerHTML = ''; feedback.classList.remove('visible'); }
         if (input) input.disabled = true;
-        if (button) button.style.display = 'none';
+        if (button) { mtWaitButtonDone(button); button.style.display = 'none'; }
         this.revealAnswer();
       },
 
@@ -43808,7 +44154,7 @@ function escapeHtmlText(str) {
             <div class="mt-tutor-mode" data-tutor-mode hidden></div>
             <div class="mt-dock-field">
               <textarea rows="1" data-tutor-input aria-label="Sua dúvida" placeholder="Escreva sua dúvida…" oninput="autoSizeAnswerDockInput(this)" onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing){event.preventDefault(); submitTutorMessage();}"></textarea>
-              <button type="button" class="mt-dock-send" data-tutor-send onclick="submitTutorMessage()" aria-label="Enviar"><span class="material-symbol-font" aria-hidden="true">arrow_upward</span></button>
+              <button type="button" class="mt-dock-send" data-tutor-send onclick="tutorSendOrStop()" aria-label="Enviar"><span class="material-symbol-font" aria-hidden="true">arrow_upward</span></button>
             </div>
           </footer>
         </div>`;
@@ -43842,7 +44188,17 @@ function escapeHtmlText(str) {
         mode.hidden = true;
         input.placeholder = 'Escreva sua dúvida…';
       }
-      panel.querySelector('[data-tutor-send]').disabled = tutorState.busy;
+      const send = panel.querySelector('[data-tutor-send]');
+      const showStop = Boolean(tutorState.busy);
+      if (send.classList.contains('is-stop') !== showStop) {
+        send.classList.toggle('is-stop', showStop);
+        send.setAttribute('aria-label', showStop ? 'Parar a resposta' : 'Enviar');
+        send.title = showStop ? 'Parar' : '';
+        send.innerHTML = showStop
+          ? '<span class="mt-tutor-stop-icon" aria-hidden="true"></span><span>Parar</span>'
+          : '<span class="material-symbol-font" aria-hidden="true">arrow_upward</span>';
+      }
+      send.disabled = false;
       body.scrollTop = body.scrollHeight;
     }
 
@@ -43857,7 +44213,8 @@ function escapeHtmlText(str) {
 
     function tutorRenderMessage(message) {
       if (message.role === 'me') return `<div class="mt-tutor-me">${escapeHtml(message.text)}</div>`;
-      if (message.role === 'loading') return `<div class="mt-tutor-loading"><span class="loader-spinner"></span>${escapeHtml(message.text || 'Pensando…')}</div>`;
+      if (message.role === 'loading') return `<div class="mt-tutor-loading">${mtWaitHtml({ title: message.title || 'Tutor pensando', steps: message.steps, lines: 2, since: message.since || Date.now() })}</div>`;
+      if (message.role === 'stopped') return `<div class="mt-tutor-err is-soft"><span class="material-symbol-font" aria-hidden="true">info</span>${escapeHtml(message.text)}</div>`;
       if (message.role === 'error') return `<div class="mt-tutor-err"><span class="material-symbol-font" aria-hidden="true">error</span>${escapeHtml(message.text)}</div>`;
       if (message.role === 'check') {
         const c = message.data;
@@ -43993,11 +44350,42 @@ function escapeHtmlText(str) {
       document.querySelector('#tutorPanel [data-tutor-input]')?.focus();
     }
 
-    async function tutorPostJson(url, body) {
-      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    async function tutorPostJson(url, body, signal) {
+      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       return data;
+    }
+
+    // Etapas reais da resposta do tutor (opção B do estudo de carregamento):
+    // índice da aula → busca do trecho → resposta. Cada etapa marca ✓ ao terminar.
+    function tutorLoadingSteps(state, phase) {
+      if (state.pendingTest || phase === 'check') {
+        return { title: 'Conferindo sua resposta', steps: [
+          { label: 'Li sua resposta', state: 'done' },
+          { label: 'Comparando com os trechos da aula', state: 'now' }
+        ] };
+      }
+      const lesson = state.material ? (state.material.name || state.material.nome || 'sua aula') : '';
+      const searchLabel = !lesson
+        ? 'Sem aula ligada: buscando em artigos'
+        : phase === 'articles' ? 'A aula não fala disso: buscando em artigos' : `Procurando em ${lesson}`;
+      return { title: 'Tutor pensando', steps: [
+        { label: 'Entendi sua pergunta', state: 'done' },
+        { label: searchLabel, state: phase === 'search' ? 'now' : 'done' },
+        { label: 'Escrevendo a resposta', state: phase === 'search' ? 'todo' : 'now' }
+      ] };
+    }
+
+    // O botão de enviar vira "Parar" enquanto o tutor responde.
+    function tutorSendOrStop() {
+      if (tutorState.busy) stopTutorMessage();
+      else submitTutorMessage();
+    }
+
+    function stopTutorMessage() {
+      const controller = tutorState.abort;
+      if (controller) controller.abort();
     }
 
     async function submitTutorMessage() {
@@ -44010,18 +44398,26 @@ function escapeHtmlText(str) {
       autoSizeAnswerDockInput(input);
       state.messages.push({ role: 'me', text });
       state.busy = true;
-      const loading = { role: 'loading', text: state.pendingTest ? 'Conferindo…' : 'Buscando na sua aula…' };
+      state.abort = typeof AbortController === 'function' ? new AbortController() : null;
+      const signal = state.abort?.signal;
+      const loading = { role: 'loading', since: Date.now(), ...tutorLoadingSteps(state, state.pendingTest ? 'check' : 'search') };
       state.messages.push(loading);
       tutorRender();
+      const setPhase = phase => {
+        Object.assign(loading, tutorLoadingSteps(state, phase));
+        if (tutorState === state) tutorRender();
+      };
+      const stopped = () => Boolean(signal?.aborted);
       const done = () => {
         state.messages = state.messages.filter(message => message !== loading);
         state.busy = false;
+        state.abort = null;
         if (tutorState === state) tutorRender();
       };
       try {
         if (state.pendingTest) {
           const test = state.pendingTest;
-          const data = await tutorPostJson('/api/tutor/conferir', { teste: test.question, resposta: text, trechos: test.trechos, referencia: test.reference });
+          const data = await tutorPostJson('/api/tutor/conferir', { teste: test.question, resposta: text, trechos: test.trechos, referencia: test.reference }, signal);
           tutorRecordCost('Tutor: conferir teste rápido', data.usage);
           state.pendingTest = null;
           state.messages.push({ role: 'check', data, test, answer: text });
@@ -44036,22 +44432,22 @@ function escapeHtmlText(str) {
         let foraDaAula = true;
         if (state.material) {
           if (!state.index) state.index = await tutorEnsureIndex(state.material);
+          if (stopped()) throw new DOMException('Parado', 'AbortError');
           if (state.index) {
-            const query = await tutorPostJson('/api/tutor/consulta', { text: `${text} ${state.item?.topic || ''}`.trim() });
+            const query = await tutorPostJson('/api/tutor/consulta', { text: `${text} ${state.item?.topic || ''}`.trim() }, signal);
             tutorRecordCost('Tutor: buscar na aula', query.usage);
             const ranked = tutorRankChunks(state.index, tutorDecodeVector(query.vec));
             foraDaAula = !ranked.length || ranked[0].score < TUTOR_MIN_SCORE;
-            trechos = foraDaAula ? [] : ranked.map(({ id, text: chunk }) => ({ id, text: tutorStripNonText(chunk).trim() }));
+            trechos = foraDaAula ? [] : ranked.map(({ id, text: chunk }) => ({ id, text: chunk }));
           }
         }
-        if (foraDaAula) loading.text = 'A aula não fala disso. Buscando em artigos…';
-        tutorRender();
+        setPhase(foraDaAula && state.material ? 'articles' : 'write');
         const data = await tutorPostJson('/api/tutor/responder', {
           question: text,
           trechos,
           foraDaAula,
           context: { ...tutorItemContext(state.item), summary: state.summary }
-        });
+        }, signal);
         tutorRecordCost('Tutor: responder', data.usage);
         state.messages.push({ role: 'tutor', data, trechos });
         state.summary = `${state.summary} Aluno perguntou: "${text.slice(0, 140)}".`.slice(-600);
@@ -44060,6 +44456,11 @@ function escapeHtmlText(str) {
         }
         done();
       } catch (error) {
+        if (stopped() || error?.name === 'AbortError') {
+          state.messages.push({ role: 'stopped', text: 'Você parou a resposta. Pode perguntar de novo quando quiser.' });
+          done();
+          return;
+        }
         console.warn('[Tutor] Falha:', error);
         state.messages.push({ role: 'error', text: `O tutor não conseguiu responder agora. ${error.message || ''}`.trim() });
         done();
@@ -44073,5 +44474,5 @@ function escapeHtmlText(str) {
     });
 
     if (typeof window !== 'undefined') {
-      Object.assign(window, { openTutorPanel, closeTutorPanel, submitTutorMessage, askTutorSuggestion, skipTutorQuickTest, toggleTutorSource, turnTutorMistakeIntoPractice, trainTutorPractice, openQuestionDiscussion });
+      Object.assign(window, { openTutorPanel, closeTutorPanel, submitTutorMessage, tutorSendOrStop, stopTutorMessage, askTutorSuggestion, skipTutorQuickTest, toggleTutorSource, turnTutorMistakeIntoPractice, trainTutorPractice, openQuestionDiscussion });
     }

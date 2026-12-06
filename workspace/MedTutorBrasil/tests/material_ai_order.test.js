@@ -26,7 +26,7 @@ assert(/orderMode === 'pedagogica'\s*\?\s*copy\.slice\(\)\.sort\(comparePedagogi
 assert(/if \(aiA && aiB && aiA\.step !== aiB\.step\) return aiA\.step - aiB\.step;/.test(app), 'ordem salva da IA vale sobre a heurística');
 assert(/async saveMaterialsAiOrder\(/.test(app) && /\{ ordem_ia: material\.ordem_ia/.test(app), 'ordem salva no Firestore sem reenviar o texto');
 assert(/reoptimizeCurrentSubjectWithAiFreeTier\('cronologica'\)/.test(html), 'botão Reordenar c/ IA usa data primeiro');
-assert(/reoptimizeCurrentSubjectWithAiFreeTier\('pedagogica'\)[\s\S]{0,200}Só ordem pedagógica \(IA\)/.test(html), 'botão só ordem pedagógica');
+assert(/reoptimizeCurrentSubjectWithAiFreeTier\('pedagogica'\)[\s\S]{0,200}Só a ordem pedagógica/.test(html), 'botão só ordem pedagógica');
 console.log('  [PASS] Botões de ordenação com IA ligados ao novo fluxo');
 
 // Revisão dos nomes das aulas (somente desenvolvedor/admin).
@@ -93,9 +93,9 @@ console.log('  [PASS] Botões de ordenação com IA ligados ao novo fluxo');
   console.log('  [PASS] Exclusão de aula imediata, sem salvamento completo');
 }
 
-// Excluir várias aulas: o botão Excluir liga a seleção com a aula marcada.
+// Excluir várias aulas: o item Excluir do menu ⋯ liga a seleção com a aula marcada.
 {
-  assert(/onclick="startSubjectMaterialSelection\('\$\{safeMatId\}', '\$\{safeSubj\}'\)"/.test(app), 'Excluir no modal abre a seleção');
+  assert(/label: 'Excluir aulas…', danger: true, run: \(\) => startSubjectMaterialSelection\(m\.id \|\| m\.name, subject\)/.test(app), 'Excluir no menu ⋯ da aula abre a seleção');
   assert(/subjectMaterialSelection = \{ subject: [^}]*ids: new Set\(\[String\(materialId\)\]\) \}/.test(app), 'a aula clicada já vem marcada');
   assert(/class="material-select-box"/.test(app) && /id="materialSelectionDeleteBtn"/.test(app), 'mostra caixas de seleção e o botão de excluir selecionadas');
   assert(/deleteMaterialsFromSubject\(\[\.\.\.subjectMaterialSelection\.ids\], subjectMaterialSelection\.subject\)/.test(app), 'exclui todas as selecionadas juntas');
