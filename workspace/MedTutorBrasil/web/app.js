@@ -228,6 +228,30 @@
       return list;
     }
 
+    // Ao enviar um PDF, cada página vira uma foto em base64 (~180 KB) para achar as
+    // figuras. Depois que a foto sobe para a nuvem, a cópia em base64 não serve mais
+    // (a tela usa imageUrl), mas ficava na aula: na memória e no IndexedDB. Com dezenas
+    // de aulas isso passava de 200 MB e o Safari recarregava a página. Solta essas
+    // cópias ao ler e ao gravar as aulas; imagens sem link na nuvem ficam como estão.
+    function dropUploadedImageCopies(list) {
+      if (!Array.isArray(list)) return 0;
+      let dropped = 0;
+      list.forEach(material => {
+        if (!material || typeof material !== 'object') return;
+        ['clinicalImages', 'figuras_clinicas'].forEach(field => {
+          const images = material[field];
+          if (!Array.isArray(images)) return;
+          images.forEach(image => {
+            if (!image || typeof image !== 'object' || typeof image.src !== 'string' || !image.src.startsWith('data:')) return;
+            if (!/^https?:\/\//i.test(String(image.imageUrl || image.thumbnailUrl || ''))) return;
+            delete image.src;
+            dropped += 1;
+          });
+        });
+      });
+      return dropped;
+    }
+
     const MedTutorLocalDB = {
       dbName: 'MedTutorLocalStore_v1',
       version: 1,
@@ -267,6 +291,7 @@
             const req = tx.objectStore(storeName).get(key);
             req.onsuccess = () => {
               const data = req.result ? req.result.data : null;
+              if (storeName === 'materials') dropUploadedImageCopies(data);
               resolve(storeName === 'materials' ? unpackMaterialTextAliases(data) : data);
             };
             req.onerror = () => resolve(null);
@@ -282,6 +307,7 @@
         return new Promise((resolve) => {
           try {
             const tx = db.transaction(storeName, 'readwrite');
+            if (storeName === 'materials') dropUploadedImageCopies(data);
             const stored = storeName === 'materials' ? packMaterialTextAliases(data) : data;
             const req = tx.objectStore(storeName).put({ id: key, data: stored, updatedAt: Date.now() });
             req.onsuccess = () => resolve(true);
@@ -314,7 +340,7 @@
           try {
             const tx = db.transaction(storeName, 'readonly');
             const req = tx.objectStore(storeName).getAll();
-            req.onsuccess = () => resolve(req.result ? req.result.map(r => storeName === 'materials' ? unpackMaterialTextAliases(r.data) : r.data) : []);
+            req.onsuccess = () => resolve(req.result ? req.result.map(r => { if (storeName === 'materials') dropUploadedImageCopies(r.data); return storeName === 'materials' ? unpackMaterialTextAliases(r.data) : r.data; }) : []);
             req.onerror = () => resolve([]);
           } catch (e) {
             resolve([]);
@@ -9024,8 +9050,10 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
           item?.sourceImageId === image.id ||
           (Number.isFinite(Number(item?.sourcePage)) && Number(item.sourcePage) === Number(image.page))
         ) || null;
+        // Sem a cópia em base64 (src): a página já está na nuvem em imageUrl.
+        const { src: _uploadedCopy, ...imageWithoutCopy } = image;
         uploadedImages.push({
-          ...image,
+          ...imageWithoutCopy,
           imageUrl: url,
           thumbnailUrl: url,
           title: association?.title || image.title,
@@ -23443,6 +23471,10 @@ Retorne EXCLUSIVAMENTE um JSON:
         const quizBox = document.createElement('div');
         quizBox.className = 'quiz-box';
         quizBox.id = `quizBox_${item.id}`;
+        quizDeck.appendChild(quizBox);
+        // A caixa entra vazia e só é montada quando a questão aparece (ou é vizinha
+        // da atual). Montar centenas de questões de uma vez pesava na memória do Safari.
+        quizBox.__mtBuildQuiz = () => {
 
         const areaClass = item.area || 'clinica';
         const areaLabel = item.areaLabel || 'Clínica Médica';
@@ -23558,19 +23590,19 @@ Retorne EXCLUSIVAMENTE um JSON:
 
           <div class="ai-feedback-banner" id="quizFeedback_${item.id}" style="${isRevealed && hasChoice ? 'display: block;' : 'display: none;'} margin-top: 14px;"></div>
         `;
-        quizDeck.appendChild(quizBox);
 
         // Se estiver em modo revelado e com escolha feita, monta o feedback imediatamente
         if (isRevealed && hasChoice) {
           renderQuizFeedbackHtml(item, currentChoice === correctIndex, currentChoice);
         }
+        };
       });
       setupQuizCarousel(quizDeck, list);
     }
 
     // Quiz em carrossel: uma questão por vez, com setas, contador, teclado
-    // (← →) e gesto de deslizar. Todas continuam no DOM, para que resposta,
-    // feedback, curadoria e impressão sigam funcionando como antes.
+    // (← →) e gesto de deslizar. Todas as caixas ficam no DOM (com o id de sempre),
+    // mas o conteúdo só é montado quando a questão aparece (hydrateQuizBox).
     var quizCarouselIndex = 0;
     var quizCarouselSignature = '';
     var quizCarouselTouchStart = null;
@@ -23597,10 +23629,16 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
       updateQuizNavStuck();
     }
+    function hydrateQuizBox(box) {
+      const build = box?.__mtBuildQuiz;
+      if (typeof build !== 'function') return;
+      delete box.__mtBuildQuiz;
+      build();
+    }
     function setupQuizCarousel(deck, list) {
       const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
       deck.classList.toggle('quiz-carousel', boxes.length > 1);
-      if (boxes.length <= 1) return;
+      if (boxes.length <= 1) { boxes.forEach(hydrateQuizBox); return; }
       const signature = [typeof currentStudySubject !== 'undefined' ? currentStudySubject : '', quizStudyMode, list.length, list[0]?.id, list[list.length - 1]?.id].join('|');
       if (signature !== quizCarouselSignature) {
         quizCarouselSignature = signature;
@@ -23642,6 +23680,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
       if (!boxes.length) return;
       quizCarouselIndex = Math.max(0, Math.min(index, boxes.length - 1));
+      // Monta a atual e as vizinhas (a próxima já fica pronta para o clique).
+      [quizCarouselIndex, quizCarouselIndex + 1, quizCarouselIndex - 1].forEach(i => { if (boxes[i]) hydrateQuizBox(boxes[i]); });
       if (quizExplainPanelState?.id && boxes[quizCarouselIndex]?.id !== `quizBox_${quizExplainPanelState.id}`) closeQuizExplainPanel();
       boxes.forEach((box, boxIndex) => {
         const active = boxIndex === quizCarouselIndex;
