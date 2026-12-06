@@ -234,6 +234,48 @@
     return list.length ? Math.min(...list) : 0;
   }
 
+  // Junta dois retratos do mesmo progresso (2026-12-06). O XP na nuvem só
+  // cresce, então um aparelho com mais XP do que ela guarda ganhos que nunca
+  // chegaram lá: fica sempre o maior valor, nunca o do aparelho atrasado.
+  // Usa máximo (e não soma) para ser idempotente: rodar de novo não duplica.
+  function mergeStates(base, other) {
+    const a = normalizeState(base);
+    const b = normalizeState(other);
+    const newer = (Number(b.lastActivityAt) || 0) > (Number(a.lastActivityAt) || 0) ? b : a;
+    const sessions = { ...a.studySessionProgress };
+    Object.entries(b.studySessionProgress).forEach(([id, entry]) => {
+      const current = sessions[id];
+      if (!current || entry.seconds > current.seconds) sessions[id] = entry;
+    });
+    const eventIds = [...new Set([...a.recentEventIds, ...b.recentEventIds])].slice(-MAX_RECENT_EVENTS);
+    return normalizeState({
+      ...a,
+      combo: newer.combo,
+      lastActivityAt: newer.lastActivityAt,
+      lastActivityDay: newer.lastActivityDay,
+      comboBonusDay: newer.comboBonusDay,
+      comboBonusAwardedToday: newer.comboBonusAwardedToday,
+      quizQuestionsDay: newer.quizQuestionsDay,
+      quizQuestionsAnsweredToday: newer.quizQuestionsAnsweredToday,
+      dailyDecks: { ...a.dailyDecks, ...b.dailyDecks },
+      totalXp: Math.max(a.totalXp, b.totalXp),
+      totalStudySeconds: Math.max(a.totalStudySeconds, b.totalStudySeconds),
+      studySessionProgress: sessions,
+      recentEventIds: eventIds,
+      goalDays: [...a.goalDays, ...b.goalDays]
+    });
+  }
+
+  // O aparelho tem algo que a nuvem não tem? (XP, tempo ou dia de meta)
+  function hasProgressBeyond(local, remote) {
+    const l = normalizeState(local);
+    const r = normalizeState(remote);
+    const remoteDays = new Set(r.goalDays);
+    return l.totalXp > r.totalXp
+      || l.totalStudySeconds > r.totalStudySeconds
+      || l.goalDays.some(day => !remoteDays.has(day));
+  }
+
   function xpRequiredForNextLevel(level) {
     const currentLevel = Math.max(1, Math.floor(Number(level) || 1));
     return 80 + (currentLevel - 1) * 5;
@@ -380,6 +422,8 @@
     getDailyQuizXpMultiplier,
     createInitialState,
     normalizeState,
+    mergeStates,
+    hasProgressBeyond,
     applyStudyTimeProgress,
     getLevel,
     applyEvent

@@ -1771,6 +1771,22 @@
         }));
       },
 
+      // Leva para a nuvem o que só este aparelho tem (XP, tempo, dias de meta),
+      // sempre pelo maior valor. Só grava quando o aparelho está à frente.
+      async commitGamificationMerge(uid, localState) {
+        if (!this.hasAuthenticatedCloudSession(uid)) throw new Error('Sessão em nuvem indisponível.');
+        const profileRef = firestoreDb.collection('users').doc(uid);
+        return this.queueGamificationWrite(() => firestoreDb.runTransaction(async transaction => {
+          const snapshot = await transaction.get(profileRef);
+          if (!snapshot.exists) throw new Error('Perfil em nuvem não encontrado para salvar o progresso.');
+          const remoteState = MedTutorGamificationRules.normalizeState(snapshot.data()?.gamification);
+          if (!MedTutorGamificationRules.hasProgressBeyond(localState, remoteState)) return { state: remoteState, changed: false };
+          const merged = MedTutorGamificationRules.mergeStates(remoteState, localState);
+          transaction.update(profileRef, { gamification: merged });
+          return { state: merged, changed: true };
+        }));
+      },
+
       async commitStudyTime(uid, sessionId, cumulativeSeconds) {
         if (!this.hasAuthenticatedCloudSession(uid)) throw new Error('Sessão em nuvem indisponível.');
         const profileRef = firestoreDb.collection('users').doc(uid);
@@ -3908,7 +3924,7 @@
         this.lastCloudSyncAt = Date.now();
         this.syncPromise = MedTutorFirebaseService.commitStudyTime(session.uid, session.id, session.cumulativeSeconds)
           .then(result => {
-            MedTutorGamification.state = MedTutorGamificationRules.normalizeState(result.state);
+            MedTutorGamification.state = MedTutorGamificationRules.mergeStates(result.state, MedTutorGamification.state);
             MedTutorGamification.saveLocalState();
             MedTutorGamification.render();
           })
@@ -3942,11 +3958,14 @@
         activityEvents.forEach(type => window.addEventListener(type, () => this.markActive(), { passive: true }));
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'hidden') this.flush({ force: true });
-          else this.markActive();
+          else {
+            this.markActive();
+            MedTutorGamification.refreshFromCloudIfStale();
+          }
         });
         window.addEventListener('pagehide', () => this.flush({ force: true }));
         window.addEventListener('focus', () => this.markActive());
-        window.addEventListener('online', () => this.flush({ force: true }));
+        window.addEventListener('online', () => { MedTutorGamification.refreshFromCloudIfStale(0); this.flush({ force: true }); });
         this.intervalId = setInterval(() => this.tick(), this.tickMs);
       }
     };
@@ -4069,27 +4088,60 @@
 
       writePending(pending, uid = this.uid) {
         try {
-          if (pending.length) localStorage.setItem(this.pendingKey(uid), JSON.stringify(pending.slice(-300)));
+          if (pending.length) localStorage.setItem(this.pendingKey(uid), JSON.stringify(pending.slice(-1500)));
           else localStorage.removeItem(this.pendingKey(uid));
         } catch (error) {}
       },
 
-      async hydrate(uid = 'local') {
-        this.uid = uid || 'local';
-        this.state = this.readLocalState(this.uid);
+      // Antes (até 2026-12-06) o progresso da nuvem substituía o do aparelho ao
+      // entrar: o XP que não tinha chegado à nuvem sumia e o aparelho que ficou
+      // para trás "voltava" o nível do outro. Agora os dois se juntam.
+      hydrate(uid = 'local') {
+        const task = this.queue.then(() => this.processHydrate(uid));
+        this.queue = task.catch(() => null);
+        return task;
+      },
+
+      async processHydrate(uid = 'local') {
+        const nextUid = uid || 'local';
+        const sameUser = nextUid === this.uid;
+        this.uid = nextUid;
+        const stored = this.readLocalState(this.uid);
+        this.state = sameUser ? MedTutorGamificationRules.mergeStates(stored, this.state) : stored;
+        this.saveLocalState();
         this.render();
         MedTutorStudyTimeTracker.loadSession(this.uid);
         if (this.uid === 'local' || !MedTutorFirebaseService.hasAuthenticatedCloudSession(this.uid)) return;
         try {
-          const remote = await MedTutorFirebaseService.loadGamificationProgress(this.uid);
-          if (remote) this.state = MedTutorGamificationRules.normalizeState(remote);
-          this.saveLocalState();
-          this.render();
-          await this.syncPending();
+          await this.reconcileWithCloud();
           MedTutorStudyTimeTracker.flush({ force: true });
         } catch (error) {
           console.info('[Gamificação] Progresso local mantido até a sincronização em nuvem ficar disponível.');
         }
+      },
+
+      // 1) envia os eventos que ficaram na fila (soma, sem duplicar: cada
+      // evento tem id); 2) se ainda assim o aparelho tiver mais que a nuvem,
+      // leva o maior valor para lá; 3) mostra o que estiver na nuvem.
+      async reconcileWithCloud() {
+        this.lastCloudCheckAt = Date.now();
+        if (!await this.syncPending()) return false;
+        const result = await MedTutorFirebaseService.commitGamificationMerge(this.uid, this.state);
+        const previousState = MedTutorGamificationRules.normalizeState(this.state);
+        this.state = MedTutorGamificationRules.mergeStates(result.state, this.state);
+        this.saveLocalState();
+        this.render({ transitionFromState: previousState });
+        return true;
+      },
+
+      // Voltar para a aba depois de estudar no outro aparelho traz o nível de lá.
+      refreshFromCloudIfStale(minIntervalMs = 60000) {
+        if (this.uid === 'local' || !MedTutorFirebaseService.hasAuthenticatedCloudSession(this.uid)) return null;
+        if (Date.now() - (this.lastCloudCheckAt || 0) < minIntervalMs) return null;
+        this.lastCloudCheckAt = Date.now();
+        const task = this.queue.then(() => this.reconcileWithCloud());
+        this.queue = task.catch(() => null);
+        return task;
       },
 
       async syncPending() {
@@ -4100,7 +4152,7 @@
         for (const event of pending) {
           try {
             const result = await MedTutorFirebaseService.commitGamificationEvent(this.uid, event);
-            this.state = MedTutorGamificationRules.normalizeState(result.state);
+            this.state = MedTutorGamificationRules.mergeStates(result.state, this.state);
           } catch (error) {
             remaining.push(event, ...pending.slice(pending.indexOf(event) + 1));
             break;
@@ -4135,8 +4187,15 @@
           }
         } else {
           result = MedTutorGamificationRules.applyEvent(this.state, normalized, normalized.createdAt);
+          // Logado, mas a nuvem ainda não confirmou a sessão (abrindo o app,
+          // conferindo o acesso): o evento entra na fila em vez de ficar só aqui.
+          if (this.uid !== 'local' && !result.duplicate) {
+            const pending = this.readPending();
+            if (!pending.some(item => item.eventId === normalized.eventId)) pending.push(normalized);
+            this.writePending(pending);
+          }
         }
-        this.state = MedTutorGamificationRules.normalizeState(result.state);
+        this.state = MedTutorGamificationRules.mergeStates(result.state, this.state);
         this.saveLocalState();
         recordFrameCatalogActiveDay(normalized.dayKey);
         this.render({ transitionFromState: previousState });
