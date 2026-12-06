@@ -73,6 +73,19 @@ console.log('🧪 Iniciando testes do chat tutor...');
   assert(app.includes('TUTOR_OUT_OF_LECTURE') || app.includes('0.62'), 'limiar para buscar fora da aula');
   console.log('  [PASS] Painel ligado aos botões da questão');
 
+  // Virar treino: o pedido leva o ponto errado e a resposta do aluno.
+  const fnBody = name => { const i = app.indexOf(`function ${name}(`); let d = 0; for (let j = app.indexOf('{', i + app.slice(i).search(/\)\s*\{/)); j < app.length; j++) { if (app[j] === '{') d++; if (app[j] === '}' && --d === 0) return app.slice(i, j + 1); } };
+  const vm = require('vm');
+  const sandbox = {};
+  vm.runInNewContext(`${fnBody('tutorPracticeRequest')}; this.f = tutorPracticeRequest;`, sandbox);
+  const req = sandbox.f({ question: 'Mulher com bolhas flácidas', subject: 'Imunologia', topic: 'Pênfigo' }, { data: { ponto_que_errou: 'Tipo II é antígeno fixo', retorno: 'r' }, test: { question: 'O que diferencia II de III?', reference: 'IgG contra desmogleína' }, answer: 'imunocomplexo' });
+  assert(req.contexts[0].includes('Tipo II é antígeno fixo'), 'contexto leva o ponto errado');
+  assert.strictEqual(req.studentMistake, 'imunocomplexo', 'leva a resposta errada do aluno');
+  assert.strictEqual(req.originalQuestion, 'Mulher com bolhas flácidas');
+  assert(app.includes("tutorPostJson('/api/quizzes/gerar-derivada'") && app.includes('storeDerivedQuestion(raw'), 'usa a geração de questão derivada e guarda no banco');
+  assert(/const storedDerived = storeDerivedQuestion\(newQuestionData/.test(app), 'janela de pergunta com contexto usa a mesma função');
+  console.log('  [PASS] Virar treino transforma o erro em caso clínico + flashcard');
+
   // CSS do tutor fica fora de qualquer @media aberto por engano (senão some no celular).
   const css = fs.readFileSync(path.join(root, 'web', 'design-system.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const before = css.slice(0, css.indexOf('.mt-tutor{'));

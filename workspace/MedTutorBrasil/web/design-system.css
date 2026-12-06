@@ -1321,6 +1321,15 @@ html:root .mt-tutor-src[aria-expanded="true"]{border-color:var(--mt-brand);color
   .mt-tutor-grab{display:none}
   body.mt-tutor-open .main-viewport{padding-right:420px}
 }
+/* Virar treino: o erro do teste rápido vira caso clínico + flashcard */
+.mt-tutor-train{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px dashed var(--mt-brand);border-radius:var(--mt-radius-md);background:var(--mt-surface)}
+.mt-tutor-train h4{display:flex;align-items:center;gap:6px;margin:0;font:700 var(--mt-text-xs)/1.2 var(--mt-font-display);letter-spacing:.06em;text-transform:uppercase;color:var(--mt-brand)}
+.mt-tutor-train h4 .material-symbol-font{font-size:16px}
+.mt-tutor-train.is-done{border-style:solid;border-color:var(--mt-ok);background:var(--mt-ok-soft)}
+.mt-tutor-train.is-done h4{color:var(--mt-ok)}
+.mt-tutor-err-inline{color:var(--mt-bad)}
+html:root .mt-tutor-train-btn{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:6px 14px;border:0;border-radius:var(--mt-radius-md);background:var(--mt-brand);color:var(--mt-on-brand);font:600 var(--mt-text-sm) var(--mt-font-display);cursor:pointer}
+.mt-tutor-train-btn .material-symbol-font{font-size:18px}
 
 /* Espaço livre embaixo do cartão da questão e do flashcard (respiro ao rolar até o fim). */
 #tab-quizzes #quizDeck,#tab-flashcards #flashcardDeck{padding-bottom:clamp(40px,8vh,80px)}
