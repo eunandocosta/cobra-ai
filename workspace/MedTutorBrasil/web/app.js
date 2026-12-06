@@ -39846,7 +39846,14 @@ function escapeHtmlText(str) {
         this.pruneOrphanedQuestions();
         this.populateSubjectSelects();
         this.fetchClassmates();
-        this.updateReceivedBadge();
+        const pendingReceived = this.updateReceivedBadge();
+
+        // Com desafio esperando resposta, Turma abre em Recebidos (até o
+        // aluno escolher outra aba por conta própria).
+        if (!this.userPickedSubtab && pendingReceived > 0 && this.currentSubtab !== 'received') {
+          this.switchSubtab('received');
+          return;
+        }
 
         if (this.currentSubtab === 'create') {
           this.loadEligibleQuestions();
@@ -40507,6 +40514,7 @@ function escapeHtmlText(str) {
         } else {
           badge.style.display = 'none';
         }
+        return c;
       },
 
       async startChallengeReview(challengeId) {
@@ -40915,7 +40923,7 @@ function escapeHtmlText(str) {
         const instTitle = document.getElementById('bankInstitutionTitle');
         const userSchool = currentProfile.faculdade || 'Universo';
         if (instTitle) {
-          instTitle.textContent = `🏛️ Banco Coletivo de Questões: ${userSchool}`;
+          instTitle.textContent = `Banco de questões: ${userSchool}`;
         }
 
         const institutionNormalized = userSchool.toLowerCase().replace(/[^a-z0-9]/g, '_');
@@ -41074,6 +41082,7 @@ function escapeHtmlText(str) {
 
     // Exportações globais para os manipuladores de evento do HTML
     function switchChallengeSubtab(tabName) {
+      MedTutorChallengesService.userPickedSubtab = true;
       MedTutorChallengesService.switchSubtab(tabName);
     }
     function selectClassmateEmail(email) {

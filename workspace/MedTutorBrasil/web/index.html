@@ -30,7 +30,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261206-sem-barra-modo-v2">
+  <link rel="stylesheet" href="/design-system.css?v=20261206-telas-enxutas-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -1119,22 +1119,22 @@
           <!-- Top Sub-Navigation Bar -->
           <div class="challenges-subnav-bar">
             <div class="challenges-subnav-group">
-              <button class="challenges-subnav-btn active" id="subtabChallengeCreate" onclick="switchChallengeSubtab('create')">
-                <span class="icon">⚔️</span>
-                <span>Criar Desafio</span>
-              </button>
               <button class="challenges-subnav-btn" id="subtabChallengeReceived" onclick="switchChallengeSubtab('received')">
-                <span class="icon">📬</span>
-                <span>Desafios Recebidos</span>
+                <span class="material-symbol-font icon" aria-hidden="true">move_to_inbox</span>
+                <span>Recebidos</span>
                 <span class="subnav-badge" id="challengeReceivedBadge" style="display: none;">0</span>
               </button>
+              <button class="challenges-subnav-btn active" id="subtabChallengeCreate" onclick="switchChallengeSubtab('create')">
+                <span class="material-symbol-font icon" aria-hidden="true">sports_martial_arts</span>
+                <span>Criar desafio</span>
+              </button>
               <button class="challenges-subnav-btn" id="subtabChallengeSent" onclick="switchChallengeSubtab('sent')">
-                <span class="icon">📤</span>
-                <span>Desafios Enviados</span>
+                <span class="material-symbol-font icon" aria-hidden="true">outbox</span>
+                <span>Enviados</span>
               </button>
               <button class="challenges-subnav-btn" id="subtabChallengeBank" onclick="switchChallengeSubtab('bank')">
-                <span class="icon">🏛️</span>
-                <span>Banco da Faculdade</span>
+                <span class="material-symbol-font icon" aria-hidden="true">account_balance</span>
+                <span>Banco da faculdade</span>
               </button>
             </div>
             <button class="challenges-subnav-btn challenges-friends-btn" id="btnOpenClassmates" type="button" onclick="openClassmatesModal()" aria-controls="modalClassmates" title="Encontrar colegas e adicionar amigos">
@@ -1148,7 +1148,7 @@
           <div id="panelChallengeCreate" class="challenge-subpanel active">
             <div class="challenge-create-header">
               <div class="challenge-create-intro">
-                <h2>⚔️ Novo Desafio Clínico Entre Estudantes</h2>
+                <h2>Novo desafio</h2>
                 <p>Selecione perguntas que você já <strong>dominou e acertou em Flashcards</strong> para desafiar um colega de faculdade. O colega responderá e avaliará a pertinência da questão para a disciplina.</p>
               </div>
             </div>
@@ -1157,7 +1157,7 @@
             <div class="challenge-form-card">
               <div class="challenge-form-grid">
                 <div class="form-group">
-                  <label for="challengeTargetEmail" class="challenge-form-label">1. E-mail do Estudante Desafiado:</label>
+                  <label for="challengeTargetEmail" class="challenge-form-label">1. E-mail do colega</label>
                   <input type="email" id="challengeTargetEmail" class="chat-input challenge-input-field" placeholder="ex: colega@medicina.universo.br" autocomplete="off">
                   <div class="challenge-classmates-hint" id="challengeClassmateHintsContainer">
                     <span style="font-size: 11px; color: var(--text-muted);">Sugestões de colegas:</span>
@@ -1166,14 +1166,14 @@
                 </div>
 
                 <div class="form-group">
-                  <label for="challengeSubjectSelect" class="challenge-form-label">2. Disciplina da Ementa:</label>
+                  <label for="challengeSubjectSelect" class="challenge-form-label">2. Disciplina</label>
                   <select id="challengeSubjectSelect" class="study-nav-select challenge-select-field" onchange="handleChallengeSubjectChange()">
                     <!-- Populado dinamicamente -->
                   </select>
                 </div>
 
                 <div class="form-group">
-                  <label for="challengeTopicSelect" class="challenge-form-label">3. Matéria da Disciplina:</label>
+                  <label for="challengeTopicSelect" class="challenge-form-label">3. Matéria</label>
                   <select id="challengeTopicSelect" class="study-nav-select challenge-select-field" onchange="handleChallengeTopicChange()">
                     <option value="all">Todas as Matérias / Tópicos</option>
                   </select>
@@ -1185,7 +1185,7 @@
             <div class="challenge-questions-selection-card">
               <div class="selection-card-header">
                 <div>
-                  <h3 style="margin: 0; font-size: 14px; font-weight: 700;">4. Selecione as Questões para o Desafio (Máximo 10)</h3>
+                  <h3 style="margin: 0; font-size: 14px; font-weight: 700;">4. Questões do desafio (até 10)</h3>
                   <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 2px;">
                     ✅ Apenas questões <strong>respondidas corretamente por você em Flashcard</strong> estão disponíveis (limite de 10 por duelo).
                   </div>
@@ -1207,7 +1207,7 @@
                   <span id="challengeSelectedCounter">0 / 10</span> questões selecionadas para o duelo
                 </div>
                 <button class="btn-primary-action" id="btnSubmitSendChallenge" onclick="handleSendChallengeSubmit()">
-                  🚀 Enviar Desafio Clínico
+                  Enviar desafio
                 </button>
               </div>
             </div>
@@ -1217,10 +1217,10 @@
           <div id="panelChallengeReceived" class="challenge-subpanel" style="display: none;">
             <div class="challenge-panel-header">
               <div>
-                <h2>📬 Desafios Recebidos</h2>
+                <h2>Desafios recebidos</h2>
                 <p>Responda aos duelos enviados por seus colegas, revise os flashcards e avalie a pertinência de cada questão.</p>
               </div>
-              <button class="btn-outline-action" onclick="loadChallengesInbox()">🔄 Atualizar</button>
+              <button class="btn-outline-action" onclick="loadChallengesInbox()">Atualizar</button>
             </div>
             <div id="receivedChallengesList" class="challenges-cards-grid">
               <!-- Populado dinamicamente -->
@@ -1231,10 +1231,10 @@
           <div id="panelChallengeSent" class="challenge-subpanel" style="display: none;">
             <div class="challenge-panel-header">
               <div>
-                <h2>📤 Desafios Enviados</h2>
+                <h2>Desafios enviados</h2>
                 <p>Acompanhe o andamento dos desafios que você lançou e veja as avaliações dos seus colegas.</p>
               </div>
-              <button class="btn-outline-action" onclick="loadChallengesOutbox()">🔄 Atualizar</button>
+              <button class="btn-outline-action" onclick="loadChallengesOutbox()">Atualizar</button>
             </div>
             <div id="sentChallengesList" class="challenges-cards-grid">
               <!-- Populado dinamicamente -->
@@ -1245,14 +1245,14 @@
           <div id="panelChallengeBank" class="challenge-subpanel" style="display: none;">
             <div class="challenge-panel-header">
               <div>
-                <h2 id="bankInstitutionTitle">🏛️ Banco Coletivo de Questões da Faculdade</h2>
+                <h2 id="bankInstitutionTitle">Banco de questões da faculdade</h2>
                 <p>Questões validadas pelos estudantes da instituição com histórico de aprovação (👍) e ressalvas (👎).</p>
               </div>
               <div style="display: flex; gap: 8px; align-items: center;">
                 <select id="bankSubjectFilterSelect" class="study-nav-select challenge-select-field" onchange="renderCommunityQuestionsBank()">
                   <option value="all">Todas as Disciplinas</option>
                 </select>
-                <button class="btn-outline-action" onclick="loadCommunityQuestionsBank()">🔄 Recarregar</button>
+                <button class="btn-outline-action" onclick="loadCommunityQuestionsBank()">Recarregar</button>
               </div>
             </div>
 
@@ -3679,7 +3679,7 @@
 
           <!-- 2. Disciplina da Ementa -->
           <div class="form-group">
-            <label for="directChallengeDisciplineSelect" class="challenge-form-label">2. Disciplina da Ementa:</label>
+            <label for="directChallengeDisciplineSelect" class="challenge-form-label">2. Disciplina</label>
             <select id="directChallengeDisciplineSelect" class="study-nav-select challenge-select-field" onchange="handleDirectDisciplineChange()">
               <!-- Populado dinamicamente -->
             </select>
@@ -3687,7 +3687,7 @@
 
           <!-- 3. Matéria da Disciplina -->
           <div class="form-group">
-            <label for="directChallengeTopicSelect" class="challenge-form-label">3. Matéria da Disciplina:</label>
+            <label for="directChallengeTopicSelect" class="challenge-form-label">3. Matéria</label>
             <select id="directChallengeTopicSelect" class="study-nav-select challenge-select-field" onchange="handleDirectTopicChange()">
               <option value="all">Todas as Matérias / Conteúdos</option>
             </select>
@@ -3722,7 +3722,7 @@
           <span id="directChallengeSelectedCount">0 / 10</span> questões selecionadas
         </div>
         <button class="btn-primary-action" id="btnSubmitDirectChallenge" onclick="submitDirectChallenge()">
-          🚀 Enviar Desafio Clínico
+          Enviar desafio
         </button>
       </div>
     </div>
@@ -4130,13 +4130,13 @@
   <script defer src="/academic-report-renderer.js?v=20261129-erro-422-v1"></script>
   <!-- TEMPORÁRIO: remover junto com web/admin-image-repair.js após o reparo único. -->
   <script defer src="/admin-image-repair.js?v=20261129-erro-422-v1"></script>
-  <script defer src="/topic-report-search.js?v=20261206-sem-barra-modo-v2"></script>
-  <script defer src="/material-tags.js?v=20261206-sem-barra-modo-v2"></script>
+  <script defer src="/topic-report-search.js?v=20261206-telas-enxutas-v1"></script>
+  <script defer src="/material-tags.js?v=20261206-telas-enxutas-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
   <script defer src="/gamification-rules.js?v=20261203-poda-dias-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261206-sem-barra-modo-v2"></script>
+  <script defer src="/app.min.js?v=20261206-telas-enxutas-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {

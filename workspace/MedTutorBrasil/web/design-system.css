@@ -408,6 +408,10 @@ html:root[data-theme] .exam-plan-sync-status { flex-basis: 100%; color: var(--mt
   html:root[data-theme] .sce-today-btn { justify-self: stretch; }
 }
 
+/* ===================== TURMA ENXUTA (estudo das telas) ===================== */
+html:root[data-theme] .challenge-form-label { color: var(--mt-ink); font: 600 var(--mt-text-sm)/1.3 var(--mt-font-display); letter-spacing: 0; text-transform: none; }
+html:root[data-theme] .challenges-subnav-btn .material-symbol-font.icon { font-size: 19px; }
+
 /* ===================== COMPONENTES ===================== */
 
 .mt-eyebrow {
