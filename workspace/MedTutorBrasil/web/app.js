@@ -4612,34 +4612,51 @@
       const course = [profile.faculdade, profile.periodo_atual].filter(Boolean).join(' · ') || 'Medicina';
       return { profile, name, initials: initials.toUpperCase(), course };
     }
-    function getGamificationFrameCounts() {
-      const counts = Array(12).fill(0);
-      const seen = new Set();
-      const curriculum = typeof getOfficialCurriculumDisciplineList === 'function' ? getOfficialCurriculumDisciplineList() : [];
+    // Período (1 a 12) de uma questão: pelo campo de período, pelo nome da
+    // disciplina ou pela ementa.
+    function laurelPeriodOfQuestion(question) {
       const numberFromLabel = value => {
         const label = String(value || '');
         if (!/(per[ií]odo|semestre|fase|termo|etapa)/i.test(label)) return 0;
         const number = Number(label.match(/(?:^|\D)(1[0-2]|[1-9])(?:\D|$)/)?.[1] || 0);
         return number >= 1 && number <= 12 ? number : 0;
       };
+      let period = numberFromLabel(question?.period || question?.periodo || question?.semester || question?.fullPeriod);
+      if (!period) period = numberFromLabel(question?.subject || question?.disciplina);
+      const subject = question?.subject || question?.disciplina;
+      if (!period && subject) {
+        const curriculum = typeof getOfficialCurriculumDisciplineList === 'function' ? getOfficialCurriculumDisciplineList() : [];
+        const match = curriculum.find(item => typeof isSameCurriculumSubject === 'function'
+          ? isSameCurriculumSubject(item.name, subject)
+          : String(item.name).trim().toLowerCase() === String(subject).trim().toLowerCase());
+        period = numberFromLabel(match?.period || match?.fullPeriod);
+      }
+      return period;
+    }
+    function isCuratedForLaurel(question) {
+      return Boolean(question?.curated) || (typeof isInstitutionCuratedQuestion === 'function' && isInstitutionCuratedQuestion(question?.id));
+    }
+    // Louros: só questões da curadoria contam. Junta o que ficou gravado no
+    // progresso das molduras (respostas da curadoria por período) com as
+    // questões da curadoria que estão no banco local.
+    function getGamificationFrameCounts() {
+      const sets = Array.from({ length: 12 }, () => new Set());
+      const stored = typeof MedTutorFrameCatalog !== 'undefined' ? readFrameCatalogProgress().laurelIds || {} : {};
+      Object.entries(stored).forEach(([period, ids]) => (ids || []).forEach(id => sets[Number(period) - 1]?.add(String(id))));
       (Array.isArray(sharedQuestionsBank) ? sharedQuestionsBank : []).forEach(question => {
-        if (!question || !question.id || seen.has(String(question.id))) return;
-        const stats = question.quizStats || {};
-        const answered = Number(stats.attempts) > 0 || stats.answered === true || (stats.lastStatus && stats.lastStatus !== 'unanswered');
-        if (!answered) return;
-        seen.add(String(question.id));
-        let period = numberFromLabel(question.period || question.periodo || question.semester || question.fullPeriod);
-        if (!period) period = numberFromLabel(question.subject || question.disciplina);
-        if (!period && (question.subject || question.disciplina)) {
-          const subject = question.subject || question.disciplina;
-          const match = curriculum.find(item => typeof isSameCurriculumSubject === 'function'
-            ? isSameCurriculumSubject(item.name, subject)
-            : String(item.name).trim().toLowerCase() === String(subject).trim().toLowerCase());
-          period = numberFromLabel(match?.period || match?.fullPeriod);
-        }
-        if (period) counts[period - 1] += 1;
+        if (!question?.id || !isCuratedForLaurel(question) || !MedTutorFrameCatalog.isAnsweredForLaurel(question)) return;
+        const period = laurelPeriodOfQuestion(question);
+        if (period) sets[period - 1].add(String(question.id));
       });
-      return counts;
+      return sets.map(set => set.size);
+    }
+    function recordLaurelCuratedAnswer(item) {
+      if (typeof MedTutorFrameCatalog === 'undefined' || !item?.id || !isCuratedForLaurel(item)) return;
+      const period = laurelPeriodOfQuestion(item);
+      if (!period) return;
+      writeFrameCatalogProgress(MedTutorFrameCatalog.recordLaurelAnswer(readFrameCatalogProgress(), { questionId: item.id, period }));
+      gamificationFrameCountsCache = null;
+      return true;
     }
     function gamificationFrameRequirement(frameId, counts, studySeconds) {
       if (typeof MedTutorFrameCatalog !== 'undefined' && MedTutorFrameCatalog.isCatalogFrame(frameId)) {
@@ -4651,14 +4668,9 @@
         requirement: 'Acumule 1 hora de prática ativa nas áreas de estudo. O tempo é registrado com a página visível e interação recente.'
       };
       const period = Number(String(frameId).match(/^laurel-(\d{1,2})$/)?.[1] || 0);
-      if (!period || period > 12) return { unlocked: false, requirement: 'Esta moldura ainda não está disponível.' };
-      const missingPeriod = counts.findIndex((count, index) => index < period && count < 50) + 1;
-      return {
-        unlocked: missingPeriod === 0,
-        requirement: missingPeriod
-          ? `Responda 50 questões em cada período, em ordem. Primeiro conclua 50 do ${missingPeriod}º período; há ${counts[missingPeriod - 1]} de 50.`
-          : `Responda pelo menos 50 questões únicas em cada período do 1º ao ${period}º. A sequência é obrigatória.`
-      };
+      // Louro já conquistado (inclusive pela regra antiga) continua liberado.
+      const alreadyUnlocked = (readFrameCatalogProgress().legacySeen || []).includes(String(frameId));
+      return MedTutorFrameCatalog.laurelRequirement(period, counts, { alreadyUnlocked });
     }
     function buildGamificationFrameSvg(frameId) {
       if (typeof MedTutorFrameCatalog !== 'undefined' && MedTutorFrameCatalog.isCatalogFrame(frameId)) return MedTutorFrameCatalog.buildSvg(frameId);
@@ -4891,7 +4903,7 @@
     }
     function frameUnlockReason(frame) {
       const rule = frame?.rule;
-      if (frame?.type === 'laurel') return `Por responder 50 questões em cada período até o ${frame.period}º.`;
+      if (frame?.type === 'laurel') return `Por responder 50 questões da curadoria do ${frame.period}º período.`;
       if (frame?.type === 'neon') return 'Por acumular 1 hora de prática ativa.';
       if (!rule) return '';
       const n = Number(rule.min).toLocaleString('pt-BR');
@@ -4998,6 +5010,7 @@
         dayKey: getLocalDateKey()
       });
       writeFrameCatalogProgress(progress);
+      recordLaurelCuratedAnswer(item);
       syncFrameCatalogUnlocks();
     }
     function recordFrameCatalogActiveDay(dayKey) {
@@ -35431,6 +35444,7 @@ ${rawText}`;
       }
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
       if (Number(rating) >= 2) recordQuestionMedal(item, true);
+      if (recordLaurelCuratedAnswer(item)) syncFrameCatalogUnlocks();
       const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');
       saveSharedQuestionsBank();
       if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
