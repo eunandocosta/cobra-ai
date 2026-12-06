@@ -73,6 +73,19 @@ console.log('🧪 Iniciando testes do chat tutor...');
   assert(app.includes('TUTOR_OUT_OF_LECTURE') || app.includes('0.62'), 'limiar para buscar fora da aula');
   console.log('  [PASS] Painel ligado aos botões da questão');
 
+  // Virar treino: o pedido leva o ponto errado e a resposta do aluno.
+  const fnBody = name => { const i = app.indexOf(`function ${name}(`); let d = 0; for (let j = app.indexOf('{', i + app.slice(i).search(/\)\s*\{/)); j < app.length; j++) { if (app[j] === '{') d++; if (app[j] === '}' && --d === 0) return app.slice(i, j + 1); } };
+  const vm = require('vm');
+  const sandbox = {};
+  vm.runInNewContext(`${fnBody('tutorPracticeRequest')}; this.f = tutorPracticeRequest;`, sandbox);
+  const req = sandbox.f({ question: 'Mulher com bolhas flácidas', subject: 'Imunologia', topic: 'Pênfigo' }, { data: { ponto_que_errou: 'Tipo II é antígeno fixo', retorno: 'r' }, test: { question: 'O que diferencia II de III?', reference: 'IgG contra desmogleína' }, answer: 'imunocomplexo' });
+  assert(req.contexts[0].includes('Tipo II é antígeno fixo'), 'contexto leva o ponto errado');
+  assert.strictEqual(req.studentMistake, 'imunocomplexo', 'leva a resposta errada do aluno');
+  assert.strictEqual(req.originalQuestion, 'Mulher com bolhas flácidas');
+  assert(app.includes("tutorPostJson('/api/quizzes/gerar-derivada'") && app.includes('storeDerivedQuestion(raw'), 'usa a geração de questão derivada e guarda no banco');
+  assert(/const storedDerived = storeDerivedQuestion\(newQuestionData/.test(app), 'janela de pergunta com contexto usa a mesma função');
+  console.log('  [PASS] Virar treino transforma o erro em caso clínico + flashcard');
+
   // CSS do tutor fica fora de qualquer @media aberto por engano (senão some no celular).
   const css = fs.readFileSync(path.join(root, 'web', 'design-system.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const before = css.slice(0, css.indexOf('.mt-tutor{'));
@@ -88,6 +101,22 @@ console.log('🧪 Iniciando testes do chat tutor...');
   assert(appSrc.includes('data-text="${escapeHtml(s.text)}"') && appSrc.includes('button.dataset.text'), 'sugestão envia só o texto, sem o nome do ícone');
   assert(appSrc.includes('escapeHtml(tutorStripNonText(excerpt.text).trim())'), 'trecho mostrado sem figura nem link');
   console.log('  [PASS] Tutor tira figuras e links com token e não vaza o nome do ícone');
+
+  // A resposta se adapta à pergunta: resposta direta primeiro, blocos só quando ajudam.
+  const svc = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'tutor', 'tutor.service.js'), 'utf8');
+  assert(svc.includes("resposta: { type: T.STRING") && svc.includes("'definicao', 'porque', 'clinica', 'comparacao'"), 'schema com tipo e resposta direta');
+  const appSrc2 = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  assert(appSrc2.includes('mt-tutor-blk is-answer'), 'resposta direta aparece antes dos blocos');
+  assert(/function openQuizExplainPanel[\s\S]{0,200}closeTutorPanel\(\)/.test(appSrc2) && /async function openTutorPanel[\s\S]{0,200}closeQuizExplainPanel\(\)/.test(appSrc2), 'um painel lateral por vez');
+  console.log('  [PASS] Tutor responde direto e não abre junto com a explicação completa');
+
+  // No computador o tutor abre por cima, com a tela escurecida (como a Explicação completa).
+  const dsTutor = fs.readFileSync(path.join(__dirname, '..', 'web', 'design-system.css'), 'utf8');
+  assert(!dsTutor.includes('body.mt-tutor-open .main-viewport{padding-right'), 'tutor não empurra mais o conteúdo');
+  // A tecla E abre a Explicação completa quando não há alternativa E a marcar.
+  const appSrc3 = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  assert(appSrc3.includes("if (key !== 'e') return;"), 'E segue para a Explicação completa');
+  console.log('  [PASS] Tutor sobreposto e atalho E');
 
   console.log('\n🎉 Testes do chat tutor concluídos!');
 })().catch(error => { console.error(error); process.exit(1); });

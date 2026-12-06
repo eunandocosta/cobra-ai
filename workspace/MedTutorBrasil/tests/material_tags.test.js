@@ -75,7 +75,7 @@ assert(/<script defer src="\/material-tags\.js\?v=[^"]+"><\/script>[\s\S]*app\.m
 assert(sw.includes("'/material-tags.js?v="), 'material-tags no cache do PWA');
 assert(app.includes("collection('users').doc(uid).set({ material_tags: patch }, { merge: true })"), 'salva só o que mudou na conta');
 assert(app.includes("group: 'Tags'"), 'tags aparecem na busca do topo');
-assert(app.includes("openMaterialTagModal(['${safeMatId}'])"), 'botão de tag no card da aula');
+assert(app.includes("{ icon: 'sell', label: 'Tag', run: () => openMaterialTagModal([m.id || m.name]) }"), 'Tag no menu ⋯ de cada aula da disciplina');
 assert(app.includes('data-material-tags="${escapeHtml(String(item.id))}"'), 'tags nas linhas do Buscar com IA');
 
 console.log('material_tags.test.js OK');

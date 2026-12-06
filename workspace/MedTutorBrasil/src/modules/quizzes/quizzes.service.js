@@ -327,6 +327,33 @@ function stripEditorialLabel(value) {
   return String(value || '').replace(EDITORIAL_LABEL, '').trim();
 }
 
+// O caso clínico (vignette) e o enunciado (question) são mostrados um embaixo do outro.
+// Se o enunciado já conta o caso, o bloco do caso vira uma cópia quase igual logo acima
+// dele. Mede quantas palavras do caso reaparecem no enunciado: metade ou mais = repetido.
+function vignetteWords(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter(word => word.length >= 4);
+}
+
+function isVignetteRepeatedInQuestion(vignette, question) {
+  const caseWords = [...new Set(vignetteWords(vignette))];
+  if (caseWords.length === 0) return false;
+  const questionWords = new Set(vignetteWords(question));
+  const repeated = caseWords.filter(word => questionWords.has(word)).length;
+  return repeated / caseWords.length >= 0.5;
+}
+
+// Caso clínico que só repete o enunciado é descartado: o enunciado já é autossuficiente.
+function vignetteUnlessRepeated(vignette, question) {
+  const clean = String(vignette || '').trim();
+  if (!clean) return '';
+  return isVignetteRepeatedInQuestion(clean, question) ? '' : clean;
+}
+
 // O mesmo enunciado é usado no Quiz (com opções) e no Flashcard (sem opções).
 // Remove instruções que só fazem sentido em múltipla escolha antes de persistir.
 function sanitizeSharedQuestionStem(value) {
@@ -833,11 +860,11 @@ const derivedQuestionSchema = {
   properties: {
     question: {
       type: SchemaType.STRING,
-      description: "Enunciado da nova questão autossuficiente e inédita incorporando os novos contextos clínicos"
+      description: "Enunciado da nova questão autossuficiente e inédita: o caso clínico (paciente, quadro e achados, incorporando os novos contextos) seguido da pergunta"
     },
     vignette: {
       type: SchemaType.STRING,
-      description: "Vinheta clínica concisa do caso integrando os novos contextos clínicos"
+      description: "Normalmente vazio (\"\"): o caso já está no enunciado. Use só para dados complementares que NÃO estão no enunciado (ex.: resultados de exames). É mostrado logo acima do enunciado, então nunca repita o caso."
     },
     quizOptions: {
       type: SchemaType.ARRAY,
@@ -2333,7 +2360,7 @@ Retorne ESTRITAMENTE um JSON estruturado com o seguinte esquema:
         if (!isSharedQuestionStemValid(sharedStem)) return null;
         return {
           source: isReused ? 'reused' : 'generated_from_text',
-          vignette: item.vignette || '',
+          vignette: vignetteUnlessRepeated(item.vignette, sharedStem),
           question: sharedStem,
           options: opts,
           correctIndex: cIdx,
@@ -2408,7 +2435,7 @@ NOVOS CONTEXTOS CLÍNICOS E VARIANTES ADICIONADOS PELO ESTUDANTE:
 ${validContexts.map((ctx, idx) => `[Novo Contexto #${idx + 1}]: ${ctx}`).join('\n')}
 
 DIRETRIZES DE ESCRITA:
-1. Formule uma vinheta clínica realista integrando os novos contextos trazidos pelo aluno com o mecanismo fisiopatológico de base.
+1. Formule uma vinheta clínica realista integrando os novos contextos trazidos pelo aluno com o mecanismo fisiopatológico de base. Escreva o caso completo e a pergunta no campo "question". O campo "vignette" aparece logo acima do enunciado: deixe vazio, ou use só para dados complementares que não estão no enunciado. Nunca repita o caso nos dois campos.
 2. Crie 4 alternativas de múltipla escolha (sem prefixar 'A)', 'B)', etc.) com distratores plausíveis e APENAS 1 alternativa correta.
 3. Elabore a justificativa com: por que a resposta correta está certa, análise dos distratores e uma pérola clínica ("take-home message").
 4. Elabore o título e o formato de Flashcard para revisão espaçada.
@@ -2538,7 +2565,7 @@ Retorne EXCLUSIVAMENTE um objeto JSON estruturado conforme o esquema solicitado.
       flashcardTitle: parsed.flashcardTitle || topic || 'Pergunta Derivada',
       question: parsed.question || 'Qual a conduta adequada perante os novos achados clínicos?',
       pergunta: parsed.question || 'Qual a conduta adequada perante os novos achados clínicos?',
-      vignette: parsed.vignette || '',
+      vignette: vignetteUnlessRepeated(parsed.vignette, parsed.question),
       quizOptions: cleanOptions,
       alternativas: cleanOptions,
       options: cleanOptions,
@@ -2598,3 +2625,5 @@ module.exports.filterStyleBankByMaterial = filterStyleBankByMaterial;
 module.exports.stripAdministrativeHeaderFields = stripAdministrativeHeaderFields;
 module.exports.isAnamnesisSimulationScript = isAnamnesisSimulationScript;
 module.exports.quizModelsFor = quizModelsFor;
+module.exports.isVignetteRepeatedInQuestion = isVignetteRepeatedInQuestion;
+module.exports.vignetteUnlessRepeated = vignetteUnlessRepeated;

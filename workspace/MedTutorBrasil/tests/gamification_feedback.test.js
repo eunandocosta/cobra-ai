@@ -8,6 +8,7 @@ const web = path.join(__dirname, '..', 'web');
 const app = fs.readFileSync(path.join(web, 'app.js'), 'utf8');
 const index = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
 const cssAll = fs.readFileSync(path.join(web, 'styles.css'), 'utf8');
+const rules = require(path.join(web, 'gamification-rules.js'));
 
 // Erro: nada de som de erro nem de cartão "XP perdido".
 assert.ok(!app.includes('incorrect.wav'), 'errar não toca som');
@@ -16,7 +17,7 @@ assert.ok(app.includes("const soundType = award.levelUp ? 'levelUp' : (gained ? 
 assert.ok(app.includes("if (!gained) return;"));
 
 // Som do acerto sobe de tom com o combo.
-assert.ok(app.includes('audio.preservesPitch = false') && app.includes('[1, 1.06, 1.12, 1.19][comboStep]'));
+assert.ok(app.includes('audio.preservesPitch = false') && app.includes('const COMBO_SOUND_STEPS = [0, 2, 4, 5, 7, 8, 9, 10, 11, 12];'));
 
 // Menos de 3 s: marca quando a questão/cartão aparece e confere na resposta.
 assert.ok(app.includes("markStudyItemShown(current.id.slice('quizBox_'.length))"), 'quiz marca a hora em que a questão aparece');
@@ -54,7 +55,7 @@ console.log('✅ Estímulos de XP: acerto, combo com fogo, Erro vencido e escrit
 // Hoje: meta dentro do Continuar, sequência com fogo e fogo enchendo a tela (2026-12-06).
 assert.ok(index.includes('id="homeContinueGoal"') && index.includes('class="home-streak" id="homeGoalCard"'), 'meta no botão e sequência no cartão Hoje');
 assert.ok(app.includes('MedTutorGamificationRules.computeGoalStreak(') && app.includes("kind: 'goal-day'"), 'sequência usa os dias de meta salvos no progresso');
-assert.ok(app.includes("'dias'} de meta no total"), 'quando a sequência quebra, mostra o total e nunca "você perdeu"');
+assert.ok(app.includes("'dias'} de meta</span>"), 'quando a sequência quebra, mostra o total e nunca "você perdeu"');
 assert.ok(!/perdeu (a|sua) sequ/i.test(app));
 assert.ok(app.includes("new Audio('/assets/audio/gamification/goal-fire.mp3')") && fs.existsSync(path.join(web, 'assets/audio/gamification/goal-fire.mp3')), 'som de brasa existe e só carrega perto da meta');
 assert.ok(fs.statSync(path.join(web, 'assets/audio/gamification/goal-fire.mp3')).size < 80_000, 'som de brasa leve');
@@ -63,6 +64,21 @@ assert.ok(app.includes('Encerrar por hoje') && app.includes("prefers-reduced-mot
 for (const selector of ['.goal-fire-overlay', '.home-streak-day.is-protected', '#homeContinueBtn.is-goal-reached']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
 console.log('✅ Hoje: meta no Continuar, sequência com fogo e fogo na tela validados.');
 
+// Carimbo do dia (2026-12-06): a meta é de questões, não de dias; semana em 7 blocos e congelamentos à vista.
+assert.ok(app.includes('`Meta do dia: ${goal} questões`') && !app.includes('Bata a meta de ${goal} para acender o fogo'), 'o cartão diz que a meta é de questões');
+assert.ok(app.includes('function renderGoalStampTiles(') && app.includes('goal-stamp-tile is-stamp') && app.includes('goal-stamp-fill'), 'bloco de hoje enche e vira carimbo');
+assert.ok(app.includes('info.protectorsLeft') && app.includes("'congelamento' : 'congelamentos'"), 'mostra quantos congelamentos restam');
+assert.ok(app.includes('GOAL_STAMP_SEEN_KEY'), 'o carimbo anima só uma vez por dia');
+for (const selector of ['.goal-stamp-tile.is-stamping', '@keyframes goalStampIn', '.goal-stamp-chip.is-ice', '.goal-stamp-tile.is-protected']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
+assert.ok(/icon_names=[^"]*\bac_unit\b/.test(index) && /icon_names=[^"]*\bcheck\b/.test(index), 'ícones do carimbo e do congelamento na fonte');
+console.log('✅ Carimbo do dia e congelamentos validados.');
+
+// Carimbo em qualquer tela (2026-12-06): a celebração da meta mostra o carimbo; sem avisos, um carimbo pequeno no topo.
+assert.ok(app.includes('class="goal-fire-seal"') && app.includes('goal-stamp-week goal-fire-week'), 'celebração mostra o carimbo e a semana em blocos');
+assert.ok(app.includes('function showGoalStampToast(') && app.includes('showGoalStampToast(status, info)'), 'sem avisos em tela cheia, o carimbo aparece pequeno no topo');
+for (const selector of ['@keyframes goalSealSlam', '.goal-stamp-toast.is-on', '.goal-fire-week']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
+console.log('✅ Carimbo em qualquer tela validado.');
+
 // Card de XP opção A (2026-12-06): XP entra na faixa do combo, sem cobrir a questão.
 assert.ok(app.includes('class="xp-combo-level"') && app.includes('class="xp-combo-bar"'), 'faixa do combo mostra XP e barra de nível');
 assert.ok(app.includes('function findVisibleComboStrip(') && app.includes('showFloatingXp(anchor, award, strip)'), 'o +XP voa até a faixa do combo');
@@ -70,9 +86,27 @@ assert.ok(app.includes('combo >= 2 || Boolean(gain)'), 'faixa aparece ao ganhar 
 for (const selector of ['.xp-combo-gain', '.xp-combo-strip.is-xp-landed', '.xp-float.is-flying']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
 console.log('✅ Card de XP na faixa do combo validado.');
 
-// Fogo nas bordas no combo: cresce até o 10 e volta a cada 10 (2026-12-06).
-assert.ok(app.includes('function showComboEdgeFire(') && app.includes("showComboEdgeFire(award.combo)"), 'acerto seguido acende fogo nas bordas');
-assert.ok(app.includes('if (n >= 10) return n % 10 === 0 ? 1 : 0;') && app.includes("return n === 5 ? .75 : n === 3 ? .45 : 0;"), 'fogo só em 3, 5, 10 e depois a cada 10');
-assert.ok(app.includes('const MAX_PARTICLES = 650;'), 'fogo do combo limitado');
-assert.ok(cssAll.includes('.combo-edge-fire{') && cssAll.includes('pointer-events:none'), 'fogo do combo não bloqueia cliques');
-console.log('✅ Fogo nas bordas do combo validado.');
+// Medalhas por questão e troféu do conceito (2026-12-06).
+assert.ok(app.includes('recordQuestionMedal(item, isCorrect, now);') && app.includes('if (Number(rating) >= 2) recordQuestionMedal(item, true);'), 'quiz e flashcard dão medalha');
+assert.ok(app.includes('getMistakeRetryRemainingMs(item) > 0) return 0;'), 'acerto de treino (menos de 2 min do erro) não dá medalha');
+assert.ok(app.includes('data-medal-for=') && app.includes('renderFlashcardMedalHolder(item)'), 'medalha aparece no cartão da questão e do flashcard');
+assert.ok(app.includes('MedTutorGamificationRules.conceptTrophyLevel(') && app.includes('qm-trophy-row'), 'conceito ganha troféu');
+for (const selector of ['.qm-medal', '.qm-medal-pop', '.qm-trophy', '.qm-badge']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
+console.log('✅ Medalhas e troféus na interface validados.');
+// Explosão na alternativa a cada acerto (opção A, 2026-12-06), sem mexer a caixa.
+assert.ok(app.includes('function showAnswerBurst(') && app.includes("showAnswerBurst(anchor, award.combo)"), 'cada acerto solta uma explosão na alternativa');
+assert.ok(!app.includes('showComboEdgeFire('), 'o fogo nas bordas do 3/5/10 foi substituído');
+assert.ok(app.includes('return n === 3 || n === 5 || (n >= 10 && n % 5 === 0);') && app.includes('if (isComboHighlight(n))') && app.includes('seguidas!`'), '"N seguidas!" no 3, 5, 10 e depois a cada 5');
+assert.ok(app.includes('fx.parts.length < 700'), 'partículas limitadas');
+assert.ok(!/answer-burst[^{]*\{[^}]*shake/.test(cssAll) && cssAll.includes('.answer-burst-canvas') && /\.answer-burst-canvas \{[^}]*pointer-events: none/.test(cssAll), 'a explosão não bloqueia cliques nem mexe a caixa');
+assert.ok(app.includes('function comboSoundRate(') && app.includes('comboSoundRate(award.combo)'), 'cada acerto seguido sobe uma nota');
+console.log('✅ Explosão a cada acerto validada.');
+// Nível de ouro (G2) a cada 5 e coroa de louros (L2) a cada 10.
+assert.strictEqual(rules.levelUpTier(5), 'gold');
+assert.strictEqual(rules.levelUpTier(25), 'gold');
+assert.strictEqual(rules.levelUpTier(10), 'laurel');
+assert.strictEqual(rules.levelUpTier(30), 'laurel');
+assert.strictEqual(rules.levelUpTier(21), 'normal');
+assert.strictEqual(rules.levelUpTier(1), 'normal');
+assert.ok(app.includes("modal.classList.toggle('lvx-laurel', tier === 'laurel')") && cssAll.includes('.lvx-overlay.lvx-laurel .lvx-wreath { display: inline; }'), 'coroa de louros só aparece no nível múltiplo de 10');
+console.log('✅ Níveis especiais validados.');
