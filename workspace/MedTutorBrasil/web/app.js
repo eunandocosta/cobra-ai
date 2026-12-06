@@ -4232,12 +4232,31 @@
       },
 
       award(event, { quiet = false, anchor = null } = {}) {
-        const task = this.queue.then(() => this.processAward(event, quiet, anchor));
+        // Efeito e som saem já no clique, com o XP previsto pelas mesmas regras;
+        // a nuvem continua sendo a contagem oficial (processAward abaixo).
+        const instant = quiet ? null : this.showInstantReward(event, anchor);
+        const task = this.queue.then(() => this.processAward(event, quiet, anchor, instant));
         this.queue = task.catch(() => null);
         return task;
       },
 
-      async processAward(event, quiet, anchor = null) {
+      showInstantReward(event, anchor) {
+        if (!anchor || !event?.eventId || this.state.recentEventIds.includes(event.eventId)) return null;
+        try {
+          // Cópia dos baralhos do dia: a prévia não pode marcar bônus no estado real.
+          const draft = { ...this.state, dailyDecks: JSON.parse(JSON.stringify(this.state.dailyDecks || {})) };
+          const preview = MedTutorGamificationRules.applyEvent(draft, { ...event, dayKey: event.dayKey || getLocalDateKey() }, Date.now());
+          const award = preview?.award;
+          if (preview?.duplicate || !award || !(Number(award.earnedXp) > 0) || award.levelUp) return null;
+          const fx = MedTutorGamificationPreferences.enabled('alerts') ? showAnswerHit(anchor, award) : false;
+          MedTutorGamificationPreferences.play('correct', { rate: comboSoundRate(award.combo) }).catch(() => false);
+          return { fx, sound: true };
+        } catch (error) {
+          return null;
+        }
+      },
+
+      async processAward(event, quiet, anchor = null, instant = null) {
         const normalized = { ...event, dayKey: event.dayKey || getLocalDateKey(), createdAt: Number(event.createdAt) || Date.now() };
         if (!normalized.eventId || this.state.recentEventIds.includes(normalized.eventId)) return null;
         const previousState = MedTutorGamificationRules.normalizeState(this.state);
@@ -4266,7 +4285,8 @@
         this.saveLocalState();
         recordFrameCatalogActiveDay(normalized.dayKey);
         this.render({ transitionFromState: previousState });
-        if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp, { anchor });
+        if (!result.duplicate && typeof MedTutorTurma !== 'undefined') MedTutorTurma.recordAward(normalized, result.award);
+        if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp, { anchor, instant });
         return result;
       },
 
@@ -4302,18 +4322,21 @@
         renderComboStrips(this.state);
       },
 
-      showReward(award, event, previousTotalXp = this.state.totalXp - (Number(award?.earnedXp) || 0), { anchor = null } = {}) {
+      showReward(award, event, previousTotalXp = this.state.totalXp - (Number(award?.earnedXp) || 0), { anchor = null, instant = null } = {}) {
         if (!award) return;
         // Errar não tira XP nem toca som: a tela fica neutra e o combo zera.
         const gained = Number(award.earnedXp) > 0;
         if (award.fast) showFastAnswerHint();
         if (award.combo !== undefined) renderComboStrips(this.state, { milestone: award.comboBonus > 0, gain: gained ? award : null, previousTotalXp });
         const soundType = award.levelUp ? 'levelUp' : (gained ? 'correct' : null);
-        // Cada acerto seguido sobe uma nota (até uma oitava no 10º).
-        const playSound = () => { if (soundType) MedTutorGamificationPreferences.play(soundType, { rate: soundType === 'correct' ? comboSoundRate(award.combo) : 1 }).catch(() => false); };
+        // Cada acerto seguido sobe uma nota (até uma oitava no 10º). Se o som
+        // do acerto já tocou no clique, não repete.
+        const playSound = () => {
+          if (!soundType || (soundType === 'correct' && instant?.sound)) return;
+          MedTutorGamificationPreferences.play(soundType, { rate: soundType === 'correct' ? comboSoundRate(award.combo) : 1 }).catch(() => false);
+        };
         if (award.levelUp) {
           document.getElementById('gamificationRewardCard')?.remove();
-          if (award.mistakeWon && MedTutorGamificationPreferences.enabled('alerts')) showMistakeWonBanner(award);
           showLevelUpModal(award, previousTotalXp);
           // Dispara no mesmo ciclo visual, depois de ativar o modal.
           playSound();
@@ -4326,15 +4349,12 @@
           playSound();
           return;
         }
-        if (award.mistakeWon) showMistakeWonBanner(award);
-        if (award.kind !== 'writing') showAnswerBurst(anchor, award.combo);
-        const strip = findVisibleComboStrip();
-        if (anchor?.isConnected && anchor.getClientRects().length) {
-          showFloatingXp(anchor, award, strip);
+        // O efeito já saiu no clique; senão, sai agora no lugar da resposta.
+        if (instant?.fx || (anchor && showAnswerHit(anchor, award))) {
           playSound();
           return;
         }
-        if (strip) {
+        if (findVisibleComboStrip()) {
           // O XP já entrou na faixa do combo: nada por cima da questão.
           playSound();
           return;
@@ -4480,65 +4500,12 @@
       live.textContent = award.mistakeWon ? `Erro vencido! Você ganhou ${award.earnedXp} XP, o dobro.` : `Você ganhou ${award.earnedXp} XP.`;
     }
 
-    // "+7 XP" sobe da própria alternativa certa (ou do botão usado).
     function findVisibleComboStrip() {
       return Array.from(document.querySelectorAll('[data-combo-strip]')).find(strip => {
         if (strip.hidden || !strip.getClientRects().length) return false;
         const rect = strip.getBoundingClientRect();
         return rect.bottom > 0 && rect.top < window.innerHeight;
       }) || null;
-    }
-
-    function showFloatingXp(anchor, award, strip = null) {
-      const rect = anchor.getBoundingClientRect();
-      const float = document.createElement('div');
-      float.className = `xp-float${award.mistakeWon ? ' is-double' : ''}${award.comboBonus > 0 ? ' is-combo' : ''}`;
-      float.setAttribute('aria-hidden', 'true');
-      float.innerHTML = `<strong>+${Number(award.earnedXp).toLocaleString('pt-BR')} XP</strong>${award.comboBonus > 0 ? `<small>combo ${award.combo}</small>` : ''}`;
-      float.style.left = `${Math.round(Math.min(window.innerWidth - 16, Math.max(16, rect.right - 18)))}px`;
-      float.style.top = `${Math.round(Math.max(70, rect.top + 4))}px`;
-      document.body.appendChild(float);
-      const target = strip?.querySelector('.xp-combo-gain') || strip?.querySelector('.xp-combo-level');
-      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (target && !reduced && typeof float.animate === 'function') {
-        // Sobe da resposta e voa até a faixa do combo, onde o XP fica.
-        const end = target.getBoundingClientRect();
-        const dx = Math.round(end.left + end.width - parseFloat(float.style.left));
-        const dy = Math.round(end.top + end.height / 2 - parseFloat(float.style.top));
-        float.classList.add('is-flying');
-        strip.classList.add('is-awaiting-xp');
-        const flight = float.animate([
-          { transform: 'translate(-100%,-50%) scale(.7)', opacity: 0 },
-          { transform: 'translate(-100%,-110%) scale(1.1)', opacity: 1, offset: 0.28 },
-          { transform: `translate(calc(-100% + ${dx}px), calc(-50% + ${dy}px)) scale(.6)`, opacity: 0.2 }
-        ], { duration: 900, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
-        flight.onfinish = () => {
-          float.remove();
-          strip.classList.remove('is-awaiting-xp');
-          strip.classList.remove('is-xp-landed');
-          void strip.offsetWidth;
-          strip.classList.add('is-xp-landed');
-        };
-        setTimeout(() => { float.remove(); strip.classList.remove('is-awaiting-xp'); }, 1400);
-        return;
-      }
-      setTimeout(() => float.remove(), 1500);
-    }
-
-    function showMistakeWonBanner(award) {
-      document.getElementById('xpMistakeWon')?.remove();
-      const banner = document.createElement('div');
-      banner.id = 'xpMistakeWon';
-      banner.className = 'xp-mistake-won';
-      banner.setAttribute('aria-hidden', 'true');
-      banner.innerHTML = `<span class="xp-mistake-won-spark s1">✦</span><span class="xp-mistake-won-spark s2">✦</span><span class="xp-mistake-won-spark s3">✦</span><span class="xp-mistake-won-spark s4">✦</span>
-        <span class="material-symbol-font xp-mistake-won-icon">military_tech</span>
-        <strong>Erro vencido!</strong>
-        <small>Saiu do Caderno de Erros</small>
-        <em>+${Number(award.earnedXp).toLocaleString('pt-BR')} XP · ×2</em>`;
-      document.body.appendChild(banner);
-      setTimeout(() => banner.classList.add('is-leaving'), 2100);
-      setTimeout(() => banner.remove(), 2500);
     }
 
     function ensureAppNotificationStack() {
@@ -5373,6 +5340,7 @@
       return {
         eventId: makeGamificationEventId('mistake-won', `${item.id}@${wrongAt}`),
         kind: 'mistake-won',
+        questionId: String(item.id),
         sourceKind: sourceKind === 'flashcard' ? 'flashcard' : 'quiz',
         outcome: 'correct',
         difficulty: item.difficultyLevel || item.nivel_dificuldade || item.cognitiveLevel || getFlashcardDifficultyLabel(item)
@@ -5384,6 +5352,7 @@
       const event = mistakeWon ? makeMistakeWonEvent(item, 'quiz') : {
         eventId: makeGamificationEventId('quiz', item.id),
         kind: 'quiz',
+        questionId: String(item.id),
         ...(outcome ? { outcome } : {}),
         difficulty: item.difficultyLevel || item.nivel_dificuldade || item.cognitiveLevel || getFlashcardDifficultyLabel(item)
       };
@@ -5429,6 +5398,7 @@
         eventId: makeGamificationEventId('flashcard', item.id, dayKey),
         dayKey,
         kind: 'flashcard',
+        questionId: String(item.id),
         outcome: 'correct',
         difficulty: item.difficultyLevel || item.nivel_dificuldade || item.cognitiveLevel || getFlashcardDifficultyLabel(item),
         reviewStatus: bucket === 'overdue' ? 'overdue' : 'today',
@@ -6464,6 +6434,7 @@
         </div>
         <div class="goal-stamp-week" aria-label="Semana: dias com a meta batida">${renderGoalStampTiles(week, { done, goal, animateStamp })}</div>`;
       renderHomeGoalButton({ done, goal, reached });
+      if (typeof renderTurmaHomeLine === 'function') renderTurmaHomeLine();
     }
 
     // A meta do dia mora dentro do botão Continuar.
@@ -6573,118 +6544,103 @@
       const n = Math.floor(Number(combo) || 0);
       return n === 3 || n === 5 || (n >= 10 && n % 5 === 0);
     }
-    function answerBurstColors(combo) {
-      const n = Number(combo) || 0;
-      if (n >= 10) return ['#3BC8FF', '#6D4BFF', '#00A3FF', '#9B7BFF'];
-      if (n >= 5) return ['#FF7A1A', '#E8361C', '#FF3B6B', '#FFB020'];
-      if (n >= 3) return ['#FFB020', '#FF7A1A', '#F59E0B'];
-      return ['#F5B400', '#16A34A', '#22C55E', '#F59E0B'];
+    // Acerto no lugar do clique (Fernando, 2026-12-06): uma camada criada uma
+    // vez (brilho, 2 anéis, 28 partículas e o selo "+XP"), posicionada no ponto
+    // do clique e animada só com transform/opacity. Nada cobre o resto da tela
+    // e nada mede o layout quando há um clique recente.
+    const ANSWER_HIT_PARTS = 28;
+    const ANSWER_HIT_COLORS = {
+      't1': ['#16A34A', '#22C55E', '#F5B400', '#FF5FA2', '#3BC8FF'],
+      't2': ['#FF7A1A', '#FFB020', '#16A34A', '#FF5FA2', '#3BC8FF'],
+      't3': ['#E8361C', '#FF7A1A', '#FFB020', '#FF3B6B', '#8B5CF6'],
+      't4': ['#2F6BFF', '#3BC8FF', '#8B5CF6', '#FFB020', '#FF5FA2'],
+      gold: ['#E7B84A', '#B7791F', '#FFD166', '#16A34A', '#FF7A1A']
+    };
+    const answerHitFx = { root: null, parts: [], value: null, tag: null, flip: false, timer: 0, pointer: null };
+    if (typeof document !== 'undefined') {
+      // Guarda só o último ponto tocado: o efeito nasce ali, sem ler o layout.
+      document.addEventListener('pointerdown', event => {
+        answerHitFx.pointer = { x: event.clientX, y: event.clientY, at: Date.now() };
+      }, { capture: true, passive: true });
     }
-    const answerBurstFx = { canvas: null, ctx: null, parts: [], rings: [], running: false, dpr: 1 };
-    function ensureAnswerBurstCanvas() {
-      let canvas = answerBurstFx.canvas;
-      if (!canvas || !canvas.isConnected) {
-        canvas = document.createElement('canvas');
-        canvas.className = 'answer-burst-canvas';
-        canvas.setAttribute('aria-hidden', 'true');
-        document.body.appendChild(canvas);
-        answerBurstFx.canvas = canvas;
-        answerBurstFx.ctx = canvas.getContext('2d');
-      }
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const W = window.innerWidth, H = window.innerHeight;
-      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-        canvas.width = Math.round(W * dpr);
-        canvas.height = Math.round(H * dpr);
-      }
-      answerBurstFx.dpr = dpr;
-      return answerBurstFx;
+    function ensureAnswerHitFx() {
+      if (answerHitFx.root?.isConnected) return answerHitFx;
+      if (typeof document === 'undefined' || !document.body) return null;
+      const root = document.createElement('div');
+      root.className = 'xp-hit';
+      root.setAttribute('aria-hidden', 'true');
+      root.innerHTML = '<i class="xp-hit-glow"></i><i class="xp-hit-ring"></i><i class="xp-hit-ring is-second"></i><span class="xp-hit-parts"></span><span class="xp-hit-chip"><span class="xp-hit-value"></span><em></em></span>';
+      const host = root.querySelector('.xp-hit-parts');
+      answerHitFx.parts = Array.from({ length: ANSWER_HIT_PARTS }, (_, index) => {
+        const part = document.createElement('i');
+        part.className = `xp-hit-p${index % 3 === 0 ? ' is-star' : index % 3 === 1 ? ' is-confetti' : ''}`;
+        host.appendChild(part);
+        return part;
+      });
+      answerHitFx.value = root.querySelector('.xp-hit-value');
+      answerHitFx.tag = root.querySelector('.xp-hit-chip em');
+      document.body.appendChild(root);
+      answerHitFx.root = root;
+      return answerHitFx;
     }
-    function pushAnswerBurst(fx, x, y, combo, count, speed) {
-      const colors = answerBurstColors(combo);
-      for (let i = 0; i < count && fx.parts.length < 700; i++) {
-        const a = Math.random() * Math.PI * 2, v = speed * (.35 + Math.random());
-        fx.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5, life: 1, dec: .012 + Math.random() * .018, r: 3 + Math.random() * 4, c: colors[i % colors.length], star: i % 3 === 0 });
-      }
+    // Monta a camada com o app parado, para o 1º acerto não pagar a criação.
+    if (typeof window !== 'undefined') {
+      const prepareAnswerHit = () => (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(() => ensureAnswerHitFx());
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepareAnswerHit, { once: true });
+      else prepareAnswerHit();
     }
-    function drawAnswerBurstStar(ctx, x, y, r, rot, color) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(rot);
-      ctx.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const a = i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * .45 : r;
-        ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      }
-      ctx.closePath();
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.restore();
+    function answerHitPoint(anchor) {
+      const pointer = answerHitFx.pointer;
+      if (pointer && Date.now() - pointer.at < 1200) return pointer;
+      if (!anchor?.isConnected || !anchor.getClientRects().length) return null;
+      const rect = anchor.getBoundingClientRect();
+      return { x: rect.left + Math.min(rect.width / 2, 160), y: rect.top + rect.height / 2 };
     }
-    function runAnswerBurst() {
-      const fx = answerBurstFx;
-      if (fx.running) return;
-      fx.running = true;
-      const step = () => {
-        const { ctx, canvas, dpr } = fx;
-        if (!canvas?.isConnected) { fx.running = false; fx.parts = []; fx.rings = []; return; }
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        fx.parts = fx.parts.filter(p => (p.life -= p.dec) > 0);
-        for (const p of fx.parts) {
-          p.x += p.vx; p.y += p.vy; p.vy += .12;
-          ctx.globalAlpha = Math.min(1, p.life * 1.4);
-          if (p.star) drawAnswerBurstStar(ctx, p.x, p.y, p.r * 1.6, p.life * 4, p.c);
-          else { ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (.4 + p.life * .6), 0, 7); ctx.fill(); }
-        }
-        fx.rings = fx.rings.filter(r => (r.t += 1 / 60) < r.dur);
-        for (const r of fx.rings) {
-          if (r.t < 0) continue;
-          const k = r.t / r.dur;
-          ctx.globalAlpha = 1 - k;
-          ctx.strokeStyle = r.c;
-          ctx.lineWidth = r.w * (1 - k) + 1;
-          ctx.beginPath();
-          ctx.arc(r.x, r.y, r.r0 + (r.r1 - r.r0) * (1 - Math.pow(1 - k, 3)), 0, 7);
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-        if (fx.parts.length || fx.rings.length) requestAnimationFrame(step);
-        else {
-          fx.running = false;
-          canvas.width = canvas.height = 0; // libera a memória do desenho
-        }
-      };
-      requestAnimationFrame(step);
-    }
-    function showAnswerBurst(anchor, combo) {
-      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-      if (document.getElementById('goalFireOverlay')) return;
-      const n = Math.max(1, Math.floor(Number(combo) || 1));
-      const fx = ensureAnswerBurstCanvas();
-      const W = window.innerWidth, H = window.innerHeight;
-      const rect = anchor?.isConnected && anchor.getClientRects().length ? anchor.getBoundingClientRect() : null;
-      const x = rect ? rect.left + rect.width / 2 : W / 2;
-      const y = rect ? rect.top + rect.height / 2 : H * .45;
-      const step = Math.min(n, 10);
-      const colors = answerBurstColors(n);
-      pushAnswerBurst(fx, x, y, n, 22 + step * 9, 3 + step * .45);
-      fx.rings.push({ x, y, r0: 10, r1: 90 + step * 22, t: 0, dur: .6, c: colors[1], w: 6 });
-      if (n >= 5) fx.rings.push({ x, y, r0: 10, r1: 160 + step * 30, t: -.12, dur: .8, c: colors[2], w: 4 });
-      if (isComboHighlight(n)) {
-        const big = n >= 10;
-        pushAnswerBurst(fx, W / 2, H * .4, n, big ? 260 : n >= 5 ? 180 : 120, big ? 9 : 7);
-        fx.rings.push({ x: W / 2, y: H * .4, r0: 20, r1: Math.max(W, H) * (big ? 1 : .7), t: 0, dur: 1.1, c: colors[big ? 3 : 1], w: 10 });
-        document.getElementById('answerBurstTitle')?.remove();
-        const title = document.createElement('div');
-        title.id = 'answerBurstTitle';
-        title.className = `answer-burst-title is-tier-${n >= 10 ? 3 : n >= 5 ? 2 : 1}`;
-        title.setAttribute('aria-hidden', 'true');
-        title.textContent = `${n} seguidas!`;
-        document.body.appendChild(title);
-        setTimeout(() => title.remove(), 1700);
+    function showAnswerHit(anchor, award) {
+      if (document.getElementById('goalFireOverlay')) return false;
+      const point = answerHitPoint(anchor);
+      const fx = point && ensureAnswerHitFx();
+      if (!fx) return false;
+      const combo = Math.max(1, Math.floor(Number(award?.combo) || 1));
+      const won = Boolean(award?.mistakeWon);
+      const highlight = award?.kind !== 'writing' && isComboHighlight(combo);
+      const big = highlight || won;
+      const tier = won ? 'gold' : combo >= 10 ? 't4' : combo >= 5 ? 't3' : combo >= 3 ? 't2' : 't1';
+      const palette = ANSWER_HIT_COLORS[tier];
+      const count = big ? ANSWER_HIT_PARTS : 18;
+      const reach = big ? 150 : 105;
+      fx.parts.forEach((part, index) => {
+        if (index >= count) { part.style.cssText = 'display:none'; return; }
+        const angle = (index / count) * Math.PI * 2 + Math.random() * 0.4;
+        const distance = reach * (0.45 + Math.random() * 0.6);
+        part.style.cssText = `--x:${Math.round(Math.cos(angle) * distance)}px;--y:${Math.round(Math.sin(angle) * distance * 0.8 - 20)}px;--g:${Math.round(30 + Math.random() * 40)}px;--r:${Math.round(Math.random() * 540 - 270)}deg;--t:${(0.75 + Math.random() * 0.4).toFixed(2)}s;--pc:${palette[index % palette.length]}`;
+      });
+      fx.value.textContent = `+${Number(award.earnedXp).toLocaleString('pt-BR')} XP${won ? ' ×2' : ''}`;
+      fx.tag.textContent = won ? 'Erro vencido!' : highlight ? `🔥 ${combo} seguidas!` : '';
+      // O selo nunca sai da tela: largura estimada pelo texto, sem medir.
+      const half = (fx.value.textContent.length + fx.tag.textContent.length) * (big ? 7.6 : 6.6) + (fx.tag.textContent ? 40 : 16);
+      const width = window.innerWidth;
+      const shift = Math.min(0, width - 8 - half - point.x) + Math.max(0, 8 + half - point.x);
+      fx.flip = !fx.flip;
+      fx.root.className = `xp-hit is-on is-${tier} ${fx.flip ? 'is-a' : 'is-b'}${big ? ' is-big' : ''}`;
+      fx.root.style.cssText = `transform:translate3d(${Math.round(point.x)}px,${Math.round(point.y)}px,0);--rs:${big ? 1.9 : 1.3};--cx:${Math.round(shift)}px`;
+      if (anchor?.classList && award?.kind !== 'writing') {
+        anchor.classList.remove('xp-hit-pop');
+        requestAnimationFrame(() => anchor.classList.add('xp-hit-pop'));
       }
-      runAnswerBurst();
+      clearTimeout(fx.timer);
+      fx.timer = setTimeout(() => {
+        fx.root.className = 'xp-hit';
+        anchor?.classList?.remove('xp-hit-pop');
+      }, 1400);
+      return true;
+    }
+    // Faz fn depois que a tela pintar o clique (o efeito sai antes do trabalho pesado).
+    function runAfterNextPaint(fn) {
+      let done = false;
+      const run = () => { if (!done) { done = true; fn(); } };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(run, 0));
+      setTimeout(run, 150);
     }
 
     // Semana com o dia de hoje já carimbado (mesma regra do cartão da Home).
@@ -6711,6 +6667,436 @@
       requestAnimationFrame(() => toast.classList.add('is-on'));
       setTimeout(() => { toast.classList.remove('is-on'); setTimeout(() => toast.remove(), 400); }, 4500);
     }
+
+    // ===============================================================
+    // Desafio semanal da Turma por tag (Fernando, 2026-12-06)
+    // Estado em users/{uid}.turma (legível por quem está logado): tags em que
+    // a pessoa entrou e o XP/acertos da semana em cada uma. Amigos vêm de
+    // users/{uid}/colegas. Cada aparelho calcula o grupo e dá o próprio bônus.
+    // ===============================================================
+    const MedTutorTurma = {
+      state: null,
+      friends: [],
+      friendsLoadedAt: 0,
+      friendsTask: null,
+      saveTimer: null,
+      selectedTag: '',
+      tagMatcherCache: { source: null, map: null },
+      storageKey() { return `medtutor_turma_v1_${MedTutorGamification.uid || 'local'}`; },
+      rules() { return MedTutorGamificationRules; },
+      week() { return this.rules().turmaWeekKey(new Date()); },
+      load() {
+        if (this.state && this.state.weekly.week === this.week() && this.loadedFor === this.storageKey()) return this.state;
+        let raw = null;
+        try { raw = JSON.parse(localStorage.getItem(this.storageKey()) || 'null'); } catch (error) { raw = null; }
+        this.loadedFor = this.storageKey();
+        this.state = this.rules().normalizeTurmaState(raw, this.week());
+        return this.state;
+      },
+      cloudReady() {
+        const uid = MedTutorGamification.uid;
+        return !!(uid && uid !== 'local' && firestoreDb && MedTutorFirebaseService.hasAuthenticatedCloudSession(uid));
+      },
+      save({ cloud = true } = {}) {
+        try { localStorage.setItem(this.storageKey(), JSON.stringify(this.state)); } catch (error) {}
+        if (!cloud || !this.cloudReady()) return;
+        clearTimeout(this.saveTimer);
+        this.saveTimer = setTimeout(() => {
+          firestoreDb.collection('users').doc(MedTutorGamification.uid).update({ turma: this.state })
+            .catch(error => console.info('[Turma] progresso da semana fica no aparelho até sincronizar.', error?.message || error));
+        }, 1500);
+      },
+      // Na primeira vez no aparelho, traz o que já está na nuvem (outro aparelho).
+      async hydrateFromCloud() {
+        if (!this.cloudReady() || this.hydratedFor === MedTutorGamification.uid) return;
+        this.hydratedFor = MedTutorGamification.uid;
+        try {
+          const snap = await firestoreDb.collection('users').doc(MedTutorGamification.uid).get();
+          const remote = this.rules().normalizeTurmaState(snap.data()?.turma, this.week());
+          const local = this.load();
+          const pick = (a, b) => {
+            const out = { week: a.week || b.week, xp: { ...a.xp }, correct: { ...a.correct } };
+            if (a.week && b.week && a.week !== b.week) return a;
+            Object.entries(b.xp).forEach(([k, v]) => { out.xp[k] = Math.max(out.xp[k] || 0, v); });
+            Object.entries(b.correct).forEach(([k, v]) => { out.correct[k] = Math.max(out.correct[k] || 0, v); });
+            return out;
+          };
+          this.state = {
+            joined: [...new Set([...remote.joined, ...local.joined])].slice(0, 12),
+            weekly: pick(local.weekly, remote.weekly),
+            prev: pick(local.prev, remote.prev),
+            won: [...new Set([...remote.won, ...local.won])].slice(-30)
+          };
+          this.save();
+        } catch (error) { this.hydratedFor = ''; }
+      },
+      // Nomes das tags de uma questão: a tag da própria questão e a da aula dela.
+      tagNamesForQuestion(questionId) {
+        if (!window.MaterialTags || typeof MaterialTagStore === 'undefined' || !questionId) return [];
+        const store = MaterialTagStore.state || {};
+        const names = new Set(window.MaterialTags.tagsOf(store, questionId, 'qassign').map(tag => tag.name));
+        const item = (sharedQuestionsBank || []).find(entry => String(entry.id) === String(questionId));
+        if (item) {
+          if (this.tagMatcherCache.source !== store) {
+            const materials = getAllMaterialsForTags();
+            const map = window.MaterialTags.activeTags(store).map(tag => {
+              const ids = Object.entries(store.assign || {}).filter(([, list]) => list.includes(tag.id)).map(([id]) => id);
+              const tagged = materials.filter(material => ids.includes(String(material.id)));
+              return tagged.length ? { name: tag.name, matches: buildStudyMaterialMatcher(tagged) } : null;
+            }).filter(Boolean);
+            this.tagMatcherCache = { source: store, map };
+          }
+          this.tagMatcherCache.map.forEach(entry => { try { if (entry.matches(item)) names.add(entry.name); } catch (error) {} });
+        }
+        return [...names];
+      },
+      recordAward(event, award) {
+        try {
+          if (!award || !(Number(award.earnedXp) > 0) || !event?.questionId) return;
+          if (!['quiz', 'flashcard', 'mistake-won'].includes(String(event.kind))) return;
+          const state = this.load();
+          if (!state.joined.length) return;
+          const tags = this.tagNamesForQuestion(event.questionId);
+          if (!tags.length) return;
+          this.state = this.rules().addTurmaProgress(state, tags, { xp: award.earnedXp, correct: 1, week: this.week() });
+          this.save();
+          this.refreshViews();
+          clearTimeout(this.checkTimer);
+          this.checkTimer = setTimeout(() => this.checkRewards(), 2500);
+        } catch (error) { console.info('[Turma] não foi possível contar o XP da semana.', error?.message || error); }
+      },
+      // Tags que a pessoa tem (catálogo), com quantos amigos usam o mesmo nome.
+      availableTags() {
+        if (!window.MaterialTags || typeof MaterialTagStore === 'undefined') return [];
+        const R = this.rules();
+        return window.MaterialTags.activeTags(MaterialTagStore.state || {}).map(tag => ({
+          name: tag.name,
+          friends: this.friends.filter(f => R.normalizeTurmaState(f.turma, '').joined.some(n => R.turmaTagKey(n) === R.turmaTagKey(tag.name))).length
+        }));
+      },
+      async loadFriends(force = false) {
+        if (!this.cloudReady()) return this.friends;
+        if (!force && Date.now() - this.friendsLoadedAt < 120000) return this.friends;
+        if (this.friendsTask) return this.friendsTask;
+        this.friendsTask = (async () => {
+          const uid = MedTutorGamification.uid;
+          const uids = new Set();
+          try {
+            const snap = await firestoreDb.collection('users').doc(uid).collection('colegas').get();
+            snap.forEach(doc => { const v = doc.data()?.uid; if (v && v !== uid) uids.add(String(v)); });
+          } catch (error) {}
+          (MedTutorClassmatesService?.addedClassmatesCache || []).forEach(item => { if (item && typeof item === 'object' && item.uid && item.uid !== uid) uids.add(String(item.uid)); });
+          const list = await Promise.all([...uids].slice(0, 40).map(async friendUid => {
+            try {
+              const doc = await firestoreDb.collection('users').doc(friendUid).get();
+              if (!doc.exists) return null;
+              const d = doc.data() || {};
+              return { uid: friendUid, name: String(d.nome || d.displayName || (d.email || '').split('@')[0] || 'Amigo').split(' ')[0], turma: d.turma || null };
+            } catch (error) { return null; }
+          }));
+          this.friends = list.filter(Boolean);
+          this.friendsLoadedAt = Date.now();
+          return this.friends;
+        })().finally(() => { this.friendsTask = null; });
+        return this.friendsTask;
+      },
+      members() {
+        const profile = MedTutorAuthService?.userProfile || {};
+        return [{ uid: MedTutorGamification.uid, name: 'Você', me: true, myName: String(profile.nome || '').split(' ')[0], turma: this.load() }, ...this.friends];
+      },
+      summary(tagName, week = this.week()) { return this.rules().turmaGroupSummary(tagName, this.members(), week); },
+      setJoined(tagName, on) {
+        const state = this.load();
+        const key = this.rules().turmaTagKey(tagName);
+        const rest = state.joined.filter(name => this.rules().turmaTagKey(name) !== key);
+        state.joined = on ? [...rest, tagName].slice(0, 12) : rest;
+        if (on) this.selectedTag = tagName;
+        else if (this.rules().turmaTagKey(this.selectedTag) === key) this.selectedTag = state.joined[0] || '';
+        this.save();
+        this.refreshViews();
+      },
+      refreshViews() {
+        renderTurmaChallengeCard();
+        renderTurmaHomeLine();
+      },
+      // Meta batida na semana: troféu + caminhão de XP (uma vez por tag e semana).
+      // Semana nova: quem participou da anterior e a turma não bateu ganha +50.
+      async checkRewards() {
+        const state = this.load();
+        if (!state.joined.length) return;
+        await this.loadFriends();
+        const R = this.rules();
+        const week = this.week();
+        for (const tag of state.joined) {
+          const now = this.summary(tag, week);
+          if (now.hit && R.turmaBonusFor(now) === 'hit') {
+            const eventId = `turma:${week}:${now.key}`;
+            if (!MedTutorGamification.state.recentEventIds.includes(eventId)) {
+              if (!state.won.includes(`${week}:${now.key}`)) { state.won = [...state.won, `${week}:${now.key}`].slice(-30); this.save(); }
+              await this.giveBonus(eventId, 'hit', now);
+              return;
+            }
+          }
+          const prevWeek = state.prev.week;
+          if (prevWeek) {
+            const before = this.summary(tag, prevWeek);
+            const bonus = R.turmaBonusFor(before);
+            const eventId = `turma:${prevWeek}:${before.key}`;
+            if (bonus && !MedTutorGamification.state.recentEventIds.includes(eventId)) {
+              if (bonus === 'hit' && !state.won.includes(`${prevWeek}:${before.key}`)) { state.won = [...state.won, `${prevWeek}:${before.key}`].slice(-30); this.save(); }
+              await this.giveBonus(eventId, bonus, before);
+              return;
+            }
+          }
+        }
+      },
+      async giveBonus(eventId, bonus, summary) {
+        const before = MedTutorGamification.state.totalXp;
+        const result = await MedTutorGamification.award({ eventId, kind: 'turma-bonus', bonus }, { quiet: true });
+        if (!result || result.duplicate) return;
+        if (bonus === 'hit') showTurmaTrophy(summary, result.award, before);
+        else if (typeof showToast === 'function') showToast(`Você participou do desafio ${summary.tag} da semana passada: +${result.award.earnedXp} XP.`);
+        this.refreshViews();
+      }
+    };
+    window.MedTutorTurma = MedTutorTurma;
+
+    function turmaColor(index) { return ['#7FA6FF', '#FFD54A', '#8BE3B0', '#F3A5C8', '#FFB37A', '#B9A6FF', '#7FE7FF', '#FF9A9A'][index % 8]; }
+    function turmaEndsLabel() {
+      const now = new Date();
+      const left = (7 - ((now.getDay() + 6) % 7)) - 1; // dias até domingo
+      return left <= 0 ? 'termina hoje<br>23h59' : `termina domingo<br>${left === 1 ? 'amanhã é o último dia' : `faltam ${left} dias`}`;
+    }
+
+    async function renderTurmaChallengeCard() {
+      const host = document.getElementById('turmaChallengeHost');
+      if (!host) return;
+      const T = MedTutorTurma;
+      const state = T.load();
+      if (!T.selectedTag || !state.joined.some(n => T.rules().turmaTagKey(n) === T.rules().turmaTagKey(T.selectedTag))) T.selectedTag = state.joined[0] || '';
+      const chips = `<div class="turma-tag-chips">${state.joined.map(name => `<button type="button" class="turma-chip${T.rules().turmaTagKey(name) === T.rules().turmaTagKey(T.selectedTag) ? ' is-on' : ''}" data-turma-tag="${escapeHtml(name)}">${escapeHtml(name)} · ${T.summary(name).people.length}</button>`).join('')}<button type="button" class="turma-chip" data-turma-open-tags><span class="material-symbol-font" aria-hidden="true">add</span>${state.joined.length ? 'Entrar com outra tag' : 'Entrar num desafio'}</button></div>`;
+      if (!state.joined.length) {
+        host.innerHTML = `<section class="turma-hero is-empty"><h2><span class="material-symbol-font" aria-hidden="true">emoji_events</span>Desafio da semana</h2><p>Escolha uma tag (como AV2) e some XP com os amigos que estudam a mesma tag. Meta de ${T.rules().TURMA_GOAL_PER_MEMBER} XP por pessoa; batendo, cada um ganha +${T.rules().TURMA_HIT_XP} XP.</p><button type="button" class="turma-hero-btn" data-turma-open-tags>Escolher tags</button></section>`;
+      } else {
+        const s = T.summary(T.selectedTag);
+        const pct = value => Math.min(100, (value / s.goal) * 100);
+        const people = s.people.map((p, i) => ({ ...p, color: p.me ? '#FFD54A' : turmaColor(i + (i >= 1 ? 1 : 0)) }));
+        const bar = people.map(p => `<i style="width:${pct(p.xp)}%;background:${p.color}"></i>`).join('');
+        const legend = people.map(p => `<span class="${p.me ? 'is-me' : ''}"><b style="background:${p.color}"></b>${escapeHtml(p.name)} ${p.xp}</span>`).join('');
+        const position = s.people.length < 2
+          ? 'Só você nesta tag por enquanto. Convide amigos pelo botão Amigos para somar.'
+          : s.myRank === 1 ? `Você está em <b>1º</b> no grupo.` : `Você está em <b>${s.myRank}º</b> no grupo. Faltam <b>${s.gapToAbove} XP</b> para subir.`;
+        host.innerHTML = `<section class="turma-hero">
+          <h2><span class="material-symbol-font" aria-hidden="true">emoji_events</span>Desafio da semana <span class="turma-hero-tag">${escapeHtml(s.tag)}</span><span class="turma-hero-ends">${turmaEndsLabel()}</span></h2>
+          <p class="turma-hero-lbl">Meta da turma ${escapeHtml(s.tag)} · ${s.people.length} ${s.people.length === 1 ? 'pessoa' : 'pessoas'} · ${T.rules().TURMA_GOAL_PER_MEMBER} XP cada</p>
+          <p class="turma-hero-big">${s.total.toLocaleString('pt-BR')} <small>de ${s.goal.toLocaleString('pt-BR')} XP</small></p>
+          <div class="turma-hero-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${s.goal}" aria-valuenow="${s.total}">${bar}</div>
+          <div class="turma-hero-legend">${legend}</div>
+          <p class="turma-hero-pos">${position}</p>
+          <div class="turma-hero-row"><span>${s.hit ? `<b>Meta batida!</b> Quem fez ${T.rules().TURMA_MIN_CONTRIBUTION}+ XP ganhou +${T.rules().TURMA_HIT_XP} XP.` : `Faltam <b>${(s.goal - s.total).toLocaleString('pt-BR')} XP</b> para a turma bater.<br>Batendo, quem fez ${T.rules().TURMA_MIN_CONTRIBUTION}+ XP ganha +${T.rules().TURMA_HIT_XP} XP.`}</span><button type="button" class="turma-hero-btn" data-turma-study="${escapeHtml(s.tag)}">Estudar ${escapeHtml(s.tag)}</button></div>
+        </section>`;
+      }
+      host.insertAdjacentHTML('beforeend', chips + renderTurmaWeeksHtml());
+      if (!host.dataset.bound) {
+        host.dataset.bound = '1';
+        host.addEventListener('click', event => {
+          const tagBtn = event.target.closest('[data-turma-tag]');
+          if (tagBtn) { MedTutorTurma.selectedTag = tagBtn.dataset.turmaTag; renderTurmaChallengeCard(); return; }
+          if (event.target.closest('[data-turma-open-tags]')) { openTurmaTagSheet(); return; }
+          const study = event.target.closest('[data-turma-study]');
+          if (study) studyTurmaTag(study.dataset.turmaStudy);
+        });
+      }
+      if (MedTutorTurma.cloudReady() && Date.now() - MedTutorTurma.friendsLoadedAt > 120000 && !MedTutorTurma.friendsTask) {
+        MedTutorTurma.hydrateFromCloud().then(() => MedTutorTurma.loadFriends()).then(() => { renderTurmaChallengeCard(); renderTurmaHomeLine(); MedTutorTurma.checkRewards(); });
+      }
+    }
+
+    function renderTurmaWeeksHtml() {
+      const state = MedTutorTurma.load();
+      if (!state.joined.length) return '';
+      const R = MedTutorTurma.rules();
+      const weeks = [];
+      for (let i = 4; i >= 0; i -= 1) {
+        const d = new Date(); d.setDate(d.getDate() - i * 7);
+        const key = R.turmaWeekKey(d);
+        const monday = new Date(d); monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+        weeks.push({ key, label: i === 0 ? 'esta' : `${String(monday.getDate()).padStart(2, '0')}/${String(monday.getMonth() + 1).padStart(2, '0')}`, won: state.won.some(w => w.startsWith(`${key}:`)), current: i === 0 });
+      }
+      const count = state.won.length;
+      return `<section class="turma-weeks"><h3>Suas semanas</h3><div class="turma-weeks-row">${weeks.map(w => `<div class="turma-week${w.won ? ' is-won' : ''}${w.current && !w.won ? ' is-current' : ''}"><span class="material-symbol-font" aria-hidden="true">${w.won ? 'emoji_events' : (w.current ? 'hourglass_top' : '')}</span><small>${w.label}</small></div>`).join('')}</div><p>${count ? `${count} ${count === 1 ? 'troféu' : 'troféus'} da turma.` : 'O primeiro troféu da turma aparece aqui.'} Semana sem meta fica em branco, sem aviso de perda.</p></section>`;
+    }
+
+    function studyTurmaTag(tagName) {
+      if (!window.MaterialTags || typeof MaterialTagStore === 'undefined') return;
+      const R = MedTutorTurma.rules();
+      const tag = window.MaterialTags.activeTags(MaterialTagStore.state || {}).find(item => R.turmaTagKey(item.name) === R.turmaTagKey(tagName));
+      if (!tag) { showToast(`Você ainda não tem a tag "${tagName}" nas suas aulas ou questões.`); return; }
+      navigateTab('quizzes');
+      startStudyMaterialGroup({ kind: 'tag', tagId: tag.id });
+    }
+
+    function openTurmaTagSheet() {
+      document.getElementById('turmaTagSheet')?.remove();
+      const T = MedTutorTurma;
+      const R = T.rules();
+      const tags = T.availableTags();
+      const joined = new Set(T.load().joined.map(R.turmaTagKey));
+      const sheet = document.createElement('div');
+      sheet.id = 'turmaTagSheet';
+      sheet.className = 'turma-sheet-wrap';
+      sheet.innerHTML = `<div class="turma-sheet-scrim" data-turma-close></div><section class="turma-sheet" role="dialog" aria-modal="true" aria-labelledby="turmaSheetTitle">
+        <h3 id="turmaSheetTitle">Em quais tags você entra?</h3>
+        <p>Seus amigos veem só o nome da tag, o seu XP e os seus acertos da semana nela.</p>
+        <div class="turma-sheet-list">${tags.length ? tags.map(tag => `<label class="turma-sheet-item"><span class="material-symbol-font" aria-hidden="true">sell</span><span><strong>${escapeHtml(tag.name)}</strong><small>${tag.friends ? `${tag.friends} ${tag.friends === 1 ? 'amigo' : 'amigos'} com a mesma tag` : 'nenhum amigo ainda: você pode convidar'}</small></span><input type="checkbox" class="turma-switch" data-turma-join="${escapeHtml(tag.name)}"${joined.has(R.turmaTagKey(tag.name)) ? ' checked' : ''}></label>`).join('') : '<p class="turma-sheet-empty">Você ainda não tem tags. Crie uma em Matérias (ex.: AV2) e marque as aulas da prova.</p>'}</div>
+        <div class="turma-sheet-actions"><button type="button" class="turma-sheet-btn" data-turma-invite>Convidar amigo</button><button type="button" class="turma-sheet-btn is-primary" data-turma-close>Pronto</button></div>
+      </section>`;
+      document.body.appendChild(sheet);
+      const close = () => { sheet.remove(); document.removeEventListener('keydown', onKey, true); };
+      const onKey = event => { if (event.key === 'Escape') close(); };
+      document.addEventListener('keydown', onKey, true);
+      sheet.addEventListener('change', event => {
+        const input = event.target.closest('[data-turma-join]');
+        if (input) T.setJoined(input.dataset.turmaJoin, input.checked);
+      });
+      sheet.addEventListener('click', event => {
+        if (event.target.closest('[data-turma-close]')) close();
+        if (event.target.closest('[data-turma-invite]')) { close(); if (typeof openClassmatesModal === 'function') openClassmatesModal(); }
+      });
+      sheet.querySelector('input, button')?.focus();
+      T.loadFriends().then(() => {
+        if (!sheet.isConnected) return;
+        sheet.querySelectorAll('[data-turma-join]').forEach(input => {
+          const tag = T.availableTags().find(item => item.name === input.dataset.turmaJoin);
+          const small = input.closest('label')?.querySelector('small');
+          if (tag && small) small.textContent = tag.friends ? `${tag.friends} ${tag.friends === 1 ? 'amigo' : 'amigos'} com a mesma tag` : 'nenhum amigo ainda: você pode convidar';
+        });
+      });
+    }
+
+    function renderTurmaHomeLine() {
+      const goalCard = document.getElementById('homeGoalCard');
+      if (!goalCard) return;
+      let line = document.getElementById('turmaHomeLine');
+      const state = MedTutorTurma.load();
+      if (!state.joined.length) { line?.remove(); return; }
+      if (!line) {
+        line = document.createElement('button');
+        line.type = 'button';
+        line.id = 'turmaHomeLine';
+        line.className = 'turma-home-line';
+        line.addEventListener('click', () => navigateTab('challenges'));
+        goalCard.insertAdjacentElement('afterend', line);
+      }
+      const s = MedTutorTurma.summary(MedTutorTurma.selectedTag || state.joined[0]);
+      const pct = Math.min(100, Math.round((s.total / s.goal) * 100));
+      line.innerHTML = `<span class="material-symbol-font" aria-hidden="true">emoji_events</span><span><b>${escapeHtml(s.tag)}</b> · ${s.hit ? 'meta da turma batida!' : `turma em ${pct}%`}</span><span class="turma-home-bar"><i style="width:${pct}%"></i></span><span class="material-symbol-font" aria-hidden="true">chevron_right</span>`;
+      line.setAttribute('aria-label', `Desafio da semana ${s.tag}: turma em ${pct}%. Abrir a Turma.`);
+      if (MedTutorTurma.cloudReady() && Date.now() - MedTutorTurma.friendsLoadedAt > 120000 && !MedTutorTurma.friendsTask) {
+        MedTutorTurma.hydrateFromCloud().then(() => MedTutorTurma.loadFriends()).then(() => { renderTurmaHomeLine(); MedTutorTurma.checkRewards(); });
+      }
+    }
+
+    // Troféu da turma (opção C): amigos girando em cima do anel, com nome, XP e
+    // acertos, e o "caminhão de XP" caindo no contador.
+    function showTurmaTrophy(summary, award, previousTotalXp) {
+      document.getElementById('turmaTrophy')?.remove();
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const people = summary.contributors.length ? summary.contributors : summary.people;
+      const R = MedTutorTurma.rules();
+      const wins = MedTutorTurma.load().won.filter(w => w.endsWith(`:${summary.key}`)).length;
+      const overlay = document.createElement('div');
+      overlay.id = 'turmaTrophy';
+      overlay.className = 'turma-trophy';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('aria-labelledby', 'turmaTrophyTitle');
+      overlay.innerHTML = `<canvas class="turma-trophy-canvas" aria-hidden="true"></canvas>
+        <p class="turma-trophy-kick">Turma ${escapeHtml(summary.tag)} · meta batida</p>
+        <div class="turma-trophy-orbit" aria-hidden="true"><div class="turma-trophy-ring"></div><div class="turma-trophy-cup"><span class="material-symbol-font">emoji_events</span></div>
+          ${people.map((p, i) => `<div class="turma-trophy-p" data-i="${i}"><div class="turma-trophy-av${p.me ? ' is-me' : ''}" style="background:${p.me ? '#FFD54A' : turmaColor(i + 1)}">${escapeHtml((p.me ? 'V' : p.name || '?').slice(0, 1).toUpperCase())}</div><div class="turma-trophy-tag">${escapeHtml(p.name)}<small>${p.xp} XP · ${p.correct} ${p.correct === 1 ? 'acerto' : 'acertos'}</small></div></div>`).join('')}
+        </div>
+        <h2 id="turmaTrophyTitle" class="turma-trophy-title">Troféu da turma!</h2>
+        <p class="turma-trophy-sub">Vocês somaram ${summary.total.toLocaleString('pt-BR')} XP em ${escapeHtml(summary.tag)} nesta semana${wins > 1 ? ` · ${wins}º troféu` : ''}</p>
+        <div class="turma-trophy-truck"><small>Caminhão de XP</small><strong class="turma-trophy-num">+0 XP</strong></div>
+        <ul class="sr-only"><li>${people.map(p => `${escapeHtml(p.name)}: ${p.xp} XP, ${p.correct} acertos`).join('</li><li>')}</li></ul>
+        <button type="button" class="turma-trophy-btn">Continuar</button>`;
+      document.body.appendChild(overlay);
+      const previousFocus = document.activeElement;
+      const close = () => { overlay.classList.add('is-leaving'); setTimeout(() => overlay.remove(), 220); document.removeEventListener('keydown', onKey, true); previousFocus?.focus?.(); };
+      const onKey = event => { if (event.key === 'Escape' || event.key === 'Enter') { event.preventDefault(); close(); } };
+      document.addEventListener('keydown', onKey, true);
+      overlay.querySelector('.turma-trophy-btn').addEventListener('click', close);
+      requestAnimationFrame(() => overlay.querySelector('.turma-trophy-btn')?.focus());
+      const target = Number(award?.earnedXp) || R.TURMA_HIT_XP;
+      const num = overlay.querySelector('.turma-trophy-num');
+      if (MedTutorGamificationPreferences.enabled('sounds')) MedTutorGamificationPreferences.play('levelUp').catch(() => false);
+      if (reduce) {
+        num.textContent = `+${target} XP`;
+        requestAnimationFrame(() => {
+          const r0 = overlay.querySelector('.turma-trophy-ring').getBoundingClientRect().width / 2;
+          overlay.querySelectorAll('.turma-trophy-p').forEach((node, i, all) => {
+            const ang = (i / all.length) * Math.PI * 2 - Math.PI / 2;
+            node.style.transform = `translate(${Math.cos(ang) * r0}px, ${Math.sin(ang) * r0}px)`;
+          });
+        });
+        return;
+      }
+      // Órbita: cada avatar anda exatamente em cima do anel (círculo).
+      const orbit = overlay.querySelector('.turma-trophy-orbit');
+      const nodes = [...overlay.querySelectorAll('.turma-trophy-p')];
+      const started = performance.now();
+      const radius = () => orbit.querySelector('.turma-trophy-ring').getBoundingClientRect().width / 2;
+      const spin = now => {
+        if (!overlay.isConnected) return;
+        const t = (now - started) / 1000;
+        const R0 = radius();
+        nodes.forEach((node, i) => {
+          const k = Math.max(0, Math.min(1, (t - .9 - i * .18) / .7));
+          const e = 1 - Math.pow(1 - k, 3);
+          const ang = (i / nodes.length) * Math.PI * 2 - Math.PI / 2 + t * .45;
+          const r = R0 + (1 - e) * Math.max(window.innerWidth, window.innerHeight) * .6;
+          node.style.transform = `translate(${Math.cos(ang) * r}px, ${Math.sin(ang) * r}px)`;
+          node.style.opacity = k > 0 ? '1' : '0';
+        });
+        requestAnimationFrame(spin);
+      };
+      requestAnimationFrame(spin);
+      // Caminhão de XP: moedas caem no contador.
+      const canvas = overlay.querySelector('.turma-trophy-canvas');
+      const ctx = canvas.getContext('2d');
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const W = window.innerWidth, H = window.innerHeight;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const coins = [];
+      let current = 0;
+      const perCoin = Math.max(1, Math.round(target / 120));
+      const mobile = W < 600;
+      const coinLoop = now => {
+        if (!overlay.isConnected) { canvas.width = canvas.height = 0; return; }
+        const t = (now - started) / 1000;
+        ctx.clearRect(0, 0, W, H);
+        const box = num.getBoundingClientRect();
+        if (t > 2.7 && t < 4.9 && current + coins.length * perCoin < target) {
+          for (let i = 0; i < (mobile ? 2 : 4); i += 1) coins.push({ x: W / 2 + (Math.random() - .5) * W * .9, y: -20, p: 0, d: .7 + Math.random() * .4, c: Math.random() < .5 ? '#FFD54A' : '#FFB020' });
+        }
+        for (let i = coins.length - 1; i >= 0; i -= 1) {
+          const c = coins[i];
+          c.p += 1 / 60 / c.d;
+          const k = Math.min(1, c.p), e = k * k;
+          const x = c.x + (box.left + box.width / 2 - c.x) * e, y = c.y + (box.top + box.height / 2 - c.y) * e;
+          ctx.fillStyle = c.c; ctx.beginPath(); ctx.arc(x, y, mobile ? 5 : 6, 0, 7); ctx.fill();
+          ctx.fillStyle = '#8A5A00'; ctx.font = `800 ${mobile ? 6 : 7}px Sora, sans-serif`; ctx.textAlign = 'center'; ctx.fillText('XP', x, y + 2.5);
+          if (k >= 1) { coins.splice(i, 1); current = Math.min(target, current + perCoin); num.textContent = `+${current} XP`; }
+        }
+        if (t > 5.6 && current < target) { current = target; num.textContent = `+${target} XP`; }
+        if (t < 7 || coins.length) requestAnimationFrame(coinLoop);
+        else { canvas.width = canvas.height = 0; }
+      };
+      requestAnimationFrame(coinLoop);
+    }
+    window.showTurmaTrophy = showTurmaTrophy;
 
     function celebrateDailyGoal(status) {
       const info = getGoalStreakInfo();
@@ -7027,6 +7413,7 @@
           renderSceBars();
         } else if (tabId === 'challenges' && typeof MedTutorChallengesService !== 'undefined') {
           MedTutorChallengesService.initChallengesTab();
+          if (typeof renderTurmaChallengeCard === 'function') renderTurmaChallengeCard();
         } else if (tabId === 'flashcards' && typeof renderSharedStudyItems === 'function') {
           // A sessão começa pelo que vence primeiro; sem pendências, libera os inéditos de hoje.
           const queueCounts = !options.preserveStudyContext && typeof getSrsQueueCounts === 'function' ? getSrsQueueCounts(getFilteredQuestions()) : null;
@@ -19386,14 +19773,15 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             chip.insertAdjacentHTML('afterbegin', '<span class="study-group-spinner" aria-hidden="true"></span>');
           }
         });
-        if (!row.parentElement.querySelector('.study-group-loading')) {
-          row.insertAdjacentHTML('afterend', `<div class="study-group-loading" role="status" aria-live="polite">
-            <div class="study-group-progress"><b></b></div>
-            <span class="mt-tag-bar-label">Separando as questões…</span>
-            <div class="study-group-skeleton" aria-hidden="true"><i style="width:35%"></i><i style="width:95%"></i><i style="width:78%"></i><i class="is-option"></i><i class="is-option"></i><i class="is-option"></i></div>
-          </div>`);
-        }
       });
+      // A barra do grupo fica igual; só a questão vira esqueleto no lugar dela.
+      document.querySelectorAll('.study-group-active').forEach(active => {
+        if (active.querySelector('.study-group-loading')) return;
+        // A contagem dá lugar ao aviso, para os chips não andarem.
+        active.querySelectorAll(':scope > span:not(.mt-tag-pill)').forEach(count => { count.hidden = true; });
+        active.insertAdjacentHTML('beforeend', '<span class="study-group-loading" role="status" aria-live="polite"><span class="study-group-spinner" aria-hidden="true"></span>Separando…</span>');
+      });
+      showStudyDeckSkeleton();
       const run = () => {
         try {
           if (!studyMaterialGroup) return;
@@ -19463,7 +19851,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!silent) {
         const total = getFilteredQuestions().length;
         showToast(total
-          ? `🏷 Estudando "${label}": ${materials.length} aula(s), ${total} questão(ões) e cartão(ões).`
+          ? `🏷 Estudando "${label}": ${[materials.length ? studyGroupPlural(materials.length, 'aula', 'aulas') : '', studyGroupPlural(total, 'questão ou cartão', 'questões e cartões')].filter(Boolean).join(', ')}.`
           : `🏷 "${label}" ainda não tem questões. Gere estudo nas aulas do grupo.`);
       }
       return true;
@@ -19482,36 +19870,67 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     // Abrir uma tag junta questões de várias disciplinas e redesenha quiz e
-    // flashcard. Mostra o carregamento (botão girando, barra e questão em
-    // esqueleto) antes de começar, para a tela não parecer travada.
+    // flashcard. Enquanto junta, a tela já fica com o desenho da tela pronta:
+    // a barra do grupo (tag, contagem, faixa das matérias) e um esqueleto no
+    // lugar da questão, para nada pular de lugar quando os dados chegam.
     var studyGroupLoading = false;
+    function studyGroupPlural(count, one, many) {
+      return `${count} ${count === 1 ? one : many}`;
+    }
+
+    // Esqueleto com o formato da questão (navegação + cartão com enunciado à
+    // esquerda e alternativas à direita) ou do flashcard.
+    function showStudyDeckSkeleton() {
+      const line = width => `<i style="width:${width}%"></i>`;
+      const quiz = `<div class="study-deck-skeleton" aria-hidden="true">
+          <div class="study-deck-skeleton-nav"><i></i><span><i></i><i></i></span><i></i></div>
+          <div class="study-deck-skeleton-card">
+            <div class="study-deck-skeleton-meta"><i></i><i></i><i></i></div>
+            <div class="study-deck-skeleton-body">
+              <div class="study-deck-skeleton-stem">${line(96)}${line(92)}${line(88)}${line(60)}</div>
+              <div class="study-deck-skeleton-options"><i></i><i></i><i></i><i></i></div>
+            </div>
+          </div>
+        </div>`;
+      const flash = `<div class="study-deck-skeleton is-flashcard" aria-hidden="true">
+          <div class="study-deck-skeleton-card">
+            <div class="study-deck-skeleton-meta"><i></i><i></i></div>
+            <div class="study-deck-skeleton-stem">${line(90)}${line(82)}${line(55)}</div>
+          </div>
+        </div>`;
+      const quizDeck = document.getElementById('quizDeck');
+      if (quizDeck && !quizDeck.previousElementSibling?.classList.contains('study-deck-skeleton')) quizDeck.insertAdjacentHTML('beforebegin', quiz);
+      const flashBox = document.getElementById('flashcardBox');
+      if (flashBox && !flashBox.previousElementSibling?.classList.contains('study-deck-skeleton')) flashBox.insertAdjacentHTML('beforebegin', flash);
+    }
+
     function showStudyGroupLoading(tagId) {
       const tag = MaterialTagStore.state.catalog[tagId];
       if (!tag) return;
       const materials = Object.values(MaterialTagStore.state.assign || {}).filter(list => list.includes(tagId)).length;
       const questions = Object.values(MaterialTagStore.state.qassign || {}).filter(list => list.includes(tagId)).length;
-      const scope = [materials ? `${materials} matéria(s)` : '', questions ? `${questions} questão(ões) marcada(s)` : ''].filter(Boolean).join(' e ');
+      const scope = [materials ? studyGroupPlural(materials, 'aula', 'aulas') : '', questions ? studyGroupPlural(questions, 'questão marcada', 'questões marcadas') : ''].filter(Boolean).join(' e ');
+      const hex = window.MaterialTags?.colorHex ? window.MaterialTags.colorHex(tag.color) : '';
       document.body.classList.add('is-study-group-loading');
-      document.querySelectorAll('.study-group-bar').forEach(bar => {
-        bar.querySelectorAll('.mt-tag-chip').forEach(chip => { chip.disabled = true; });
-        const chip = bar.querySelector(`.mt-tag-chip[data-tag-id="${tagId}"]`);
-        if (chip) {
-          chip.classList.add('is-loading');
-          chip.innerHTML = `<span class="study-group-spinner" aria-hidden="true"></span>${escapeHtml(tag.name)} · carregando`;
-        }
-        if (!bar.querySelector('.study-group-loading')) {
-          bar.insertAdjacentHTML('beforeend', `<div class="study-group-loading" role="status" aria-live="polite">
-            <div class="study-group-progress"><b></b></div>
-            <span class="mt-tag-bar-label">Juntando as questões${scope ? ` de ${scope}` : ''}…</span>
-            <div class="study-group-skeleton" aria-hidden="true"><i style="width:35%"></i><i style="width:95%"></i><i style="width:78%"></i><i class="is-option"></i><i class="is-option"></i><i class="is-option"></i></div>
-          </div>`);
-        }
+      // Mesmo desenho da barra do grupo pronta; as matérias aparecem como
+      // chips vazios até a lista ficar pronta.
+      const html = `<span class="study-group-active"><span class="mt-tag-pill" style="--tag:${escapeHtml(hex)}">${escapeHtml(tag.name)}</span><span class="study-group-loading" role="status" aria-live="polite"><span class="study-group-spinner" aria-hidden="true"></span>Juntando ${scope || 'as questões'}…</span></span>
+        <div class="study-group-filter study-group-skeleton" aria-hidden="true"><i style="width:56px"></i><i></i><i></i><i></i><i style="width:150px"></i></div>
+        <span class="study-group-skeleton" aria-hidden="true"><i style="width:104px"></i></span>`;
+      document.querySelectorAll('.unified-study-control-card').forEach(card => {
+        const bar = card.querySelector('.study-group-bar');
+        if (!bar) return;
+        card.classList.add('has-study-group');
+        bar.classList.add('is-active');
+        bar.hidden = false;
+        bar.innerHTML = html;
       });
+      showStudyDeckSkeleton();
     }
 
     function hideStudyGroupLoading() {
       document.body.classList.remove('is-study-group-loading');
-      document.querySelectorAll('.study-group-loading').forEach(el => el.remove());
+      document.querySelectorAll('.study-group-loading, .study-deck-skeleton').forEach(el => el.remove());
     }
 
     function toggleStudyTagGroup(tagId) {
@@ -24494,12 +24913,8 @@ Retorne EXCLUSIVAMENTE um JSON:
         mistakeWon = true;
         if (!MedTutorGamificationPreferences.enabled('alerts')) showToast('✅ Erro vencido! A questão saiu do Caderno de Erros e valeu XP dobrado.');
       }
-      saveSharedQuestionsBank();
-      updateMistakeNotebookCount();
-      recordFrameCatalogQuizAnswer(item, isCorrect);
-      refreshGamificationFramesAfterQuiz();
-      showQuizCarouselItem(quizCarouselIndex, { scroll: false });
-      renderSceBars();
+      // Prêmio primeiro: o efeito e o som saem no próprio clique. Salvar e
+      // redesenhar ficam para depois que a tela pintar o acerto.
       awardQuizGamification(item, {
         outcome: isCorrect ? 'correct' : 'incorrect',
         fast: answeredTooFast,
@@ -24507,14 +24922,22 @@ Retorne EXCLUSIVAMENTE um JSON:
         anchor: document.getElementById(`opt_${qId}_${correctIndex}`)
       });
 
-      renderQuizFeedbackHtml(item, isCorrect, optIdx);
+      runAfterNextPaint(() => {
+        saveSharedQuestionsBank();
+        updateMistakeNotebookCount();
+        recordFrameCatalogQuizAnswer(item, isCorrect);
+        refreshGamificationFramesAfterQuiz();
+        showQuizCarouselItem(quizCarouselIndex, { scroll: false });
+        renderSceBars();
+        renderQuizFeedbackHtml(item, isCorrect, optIdx);
 
-      if (typeof AppExpenseTracker !== 'undefined') {
-        AppExpenseTracker.recordAction({
-          actionName: `Resposta de Questão: ${item.disease || item.subject || 'Quiz Clínico'}`,
-          isLocal: true
-        });
-      }
+        if (typeof AppExpenseTracker !== 'undefined') {
+          AppExpenseTracker.recordAction({
+            actionName: `Resposta de Questão: ${item.disease || item.subject || 'Quiz Clínico'}`,
+            isLocal: true
+          });
+        }
+      });
     }
 
     function syncItemCorrectIndexMetadata(item, correctIdx, options) {
@@ -35817,9 +36240,12 @@ ${rawText}`;
       if (Number(rating) >= 2) recordQuestionMedal(item, true);
       if (recordLaurelCuratedAnswer(item)) syncFrameCatalogUnlocks();
       const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');
-      saveSharedQuestionsBank();
-      if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
+      // Prêmio primeiro (efeito e som no clique); salvar fica para depois da pintura.
       if (gamificationEvent) MedTutorGamification.award(gamificationEvent, { anchor: ratingAnchor });
+      runAfterNextPaint(() => {
+        saveSharedQuestionsBank();
+        if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
+      });
       const ratingNames = { 1: 'Repetir', 2: 'Difícil', 3: 'Bom', 4: 'Fácil' };
       showToast(`🧠 ${ratingNames[rating]}: Próxima revisão em ${item.srs.interval} dia${item.srs.interval > 1 ? 's' : ''}.`);
       if (typeof AppExpenseTracker !== 'undefined') {
