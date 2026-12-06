@@ -1,0 +1,187 @@
+// Meus PDFs: só Premium e admin guardam; o resto abre e lê sem guardar.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const Module = require('node:module');
+const { PassThrough, Readable, Writable } = require('node:stream');
+
+const service = require('../src/modules/pdfs/pdfs.service');
+
+// ---------- regras puras ----------
+assert.equal(service.canStore({ role: 'admin' }), true, 'admin sempre guarda');
+assert.equal(service.canStore({ role: 'user' }), false, 'freemium não guarda');
+assert.equal(service.canStore({ role: 'partner' }), false, 'parceiro sem Premium não guarda');
+assert.equal(service.canStore({ role: 'user', premium: { active: true } }), true, 'Premium guarda');
+assert.equal(service.canStore({ role: 'user', premium: { active: false } }), false);
+assert.equal(service.canStore({ role: 'user', premium: { active: true, expiresAtMs: Date.now() - 1000 } }), false, 'Premium vencido não guarda');
+assert.equal(service.canStore({ role: 'Admin' }), false, 'comparação estrita do papel');
+
+assert.equal(service.checkUpload({ allowed: false, declaredBytes: 10, usedBytes: 0 }).code, 'premium_required');
+assert.equal(service.checkUpload({ allowed: true, declaredBytes: 0, usedBytes: 0 }).code, 'length_required');
+assert.equal(service.checkUpload({ allowed: true, declaredBytes: service.maxFileBytes() + 1, usedBytes: 0 }).code, 'file_too_large');
+assert.equal(service.checkUpload({ allowed: true, declaredBytes: 10, usedBytes: service.quotaBytes() - 5 }).code, 'quota_exceeded');
+assert.equal(service.checkUpload({ allowed: true, declaredBytes: 10, usedBytes: 0 }).ok, true);
+assert.equal(service.quotaBytes(), 2 * 1024 ** 3, 'cota padrão de 2 GB');
+
+assert.equal(service.cleanPdfName(encodeURIComponent('../../etc/Aula 1\u0007.pdf')), 'Aula 1 .pdf');
+assert.equal(service.cleanPdfName(''), 'Documento.pdf');
+assert.equal(service.isValidPdfId(service.newPdfId()), true);
+assert.equal(service.isValidPdfId('../x'), false);
+assert.equal(service.storagePath('u1', 'abc'), 'pdfs_usuarios/u1/abc.pdf');
+
+// ---------- servidor com Firebase falso ----------
+const store = new Map(); // caminho do doc -> dados
+const objects = new Map(); // caminho no bucket -> Buffer
+const snap = (key) => ({ exists: store.has(key), id: key.split('/').pop(), data: () => store.get(key), get: field => store.get(key)?.[field] });
+function docRef(key) {
+  return {
+    key,
+    get: async () => snap(key),
+    set: async (data, opts) => { store.set(key, opts?.merge ? { ...(store.get(key) || {}), ...data } : data); },
+    update: async data => { if (!store.has(key)) throw new Error('missing'); store.set(key, { ...store.get(key), ...data }); },
+    collection: name => collectionRef(`${key}/${name}`)
+  };
+}
+function collectionRef(prefix) {
+  return {
+    doc: id => docRef(`${prefix}/${id}`),
+    orderBy: () => ({ limit: () => ({ get: async () => ({ docs: [...store.keys()].filter(k => k.startsWith(`${prefix}/`) && k.split('/').length === prefix.split('/').length + 1).map(snap) }) }) })
+  };
+}
+const db = {
+  collection: name => collectionRef(name),
+  getAll: async (...refs) => refs.map(ref => snap(ref.key)),
+  runTransaction: async fn => fn({ get: ref => ref.get(), set: (ref, data, opts) => ref.set(data, opts), delete: ref => store.delete(ref.key) })
+};
+const tokens = { 'tok-free': 'free', 'tok-premium': 'premium', 'tok-admin': 'admin' };
+const fakeAdmin = {
+  getFirebaseApp: () => ({}),
+  getFirebaseAuth: () => ({ verifyIdToken: async token => { if (!tokens[token]) throw Object.assign(new Error('token'), { statusCode: 401 }); return { uid: tokens[token] }; } }),
+  getFirebaseFirestore: () => db
+};
+const fakeBucket = {
+  file: name => ({
+    createWriteStream: () => { const parts = []; return new Writable({ write(chunk, enc, cb) { parts.push(chunk); cb(); }, final(cb) { objects.set(name, Buffer.concat(parts)); cb(); } }); },
+    createReadStream: () => Readable.from([objects.get(name)]),
+    delete: async () => { objects.delete(name); }
+  })
+};
+const originalLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request.endsWith('shared/firebase-admin')) return fakeAdmin;
+  if (request === 'firebase-admin/storage') return { getStorage: () => ({ bucket: () => fakeBucket }) };
+  if (request === 'firebase-admin/firestore') return { FieldValue: { serverTimestamp: () => new Date('2026-12-06T12:00:00Z') } };
+  return originalLoad.apply(this, arguments);
+};
+const controller = require('../src/modules/pdfs/pdfs.controller');
+
+function fakeRes() {
+  const res = new PassThrough();
+  res.statusCode = 200; res.headers = {}; res.headersSent = false; res.body = null;
+  res.status = code => { res.statusCode = code; return res; };
+  res.json = body => { res.body = body; res.headersSent = true; return res; };
+  res.setHeader = (k, v) => { res.headers[k.toLowerCase()] = v; };
+  return res;
+}
+function uploadReq(token, buffer, name = 'Aula%201.pdf') {
+  const req = Readable.from([buffer]);
+  req.headers = { authorization: `Bearer ${token}`, 'content-length': String(buffer.length), 'x-pdf-name': name, 'x-pdf-pages': '3' };
+  req.params = {}; req.body = {};
+  return req;
+}
+const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
+
+(async () => {
+  store.set('users/free', { role: 'user' });
+  store.set('users/premium', { role: 'user' });
+  store.set('users/admin', { role: 'admin' });
+  store.set('premium_access/premium', { active: true, source: 'admin' });
+
+  // Freemium: lista vem com canStore=false e o envio é recusado sem gravar nada.
+  let res = fakeRes();
+  await controller.list({ headers: { authorization: 'Bearer tok-free' } }, res);
+  assert.equal(res.body.canStore, false);
+  res = fakeRes();
+  await controller.upload(uploadReq('tok-free', pdfBytes), res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.code, 'premium_required');
+  assert.equal(objects.size, 0, 'freemium não grava no bucket');
+
+  // Premium guarda; a cota soma o tamanho.
+  res = fakeRes();
+  await controller.upload(uploadReq('tok-premium', pdfBytes), res);
+  assert.equal(res.statusCode, 201, JSON.stringify(res.body));
+  assert.equal(res.body.file.name, 'Aula 1.pdf');
+  assert.equal(res.body.file.pages, 3);
+  assert.equal(store.get('pdf_library/premium').usedBytes, pdfBytes.length);
+  const savedId = res.body.file.id;
+  assert.equal(objects.has(`pdfs_usuarios/premium/${savedId}.pdf`), true);
+
+  // Admin guarda mesmo sem Premium.
+  res = fakeRes();
+  await controller.upload(uploadReq('tok-admin', pdfBytes), res);
+  assert.equal(res.statusCode, 201);
+
+  // Arquivo que não é PDF é recusado e não sobra no bucket.
+  const before = objects.size;
+  res = fakeRes();
+  await controller.upload(uploadReq('tok-premium', Buffer.from('<html>oi</html>')), res);
+  assert.equal(res.statusCode, 415);
+  assert.equal(objects.size, before, 'arquivo recusado é apagado');
+
+  // Cota cheia.
+  store.set('pdf_library/premium', { usedBytes: service.quotaBytes() - 2 });
+  res = fakeRes();
+  await controller.upload(uploadReq('tok-premium', pdfBytes), res);
+  assert.equal(res.body.code, 'quota_exceeded');
+  store.set('pdf_library/premium', { usedBytes: pdfBytes.length });
+
+  // Outro aluno não abre o PDF de quem guardou.
+  res = fakeRes();
+  await controller.download({ headers: { authorization: 'Bearer tok-free' }, params: { id: savedId } }, res);
+  assert.equal(res.statusCode, 404);
+
+  // Dono baixa; a página onde parou vai para a nuvem.
+  res = fakeRes();
+  const chunks = [];
+  res.on('data', chunk => chunks.push(chunk));
+  await controller.download({ headers: { authorization: 'Bearer tok-premium' }, params: { id: savedId } }, res);
+  assert.equal(Buffer.concat(chunks).toString(), pdfBytes.toString());
+  assert.equal(res.headers['content-type'], 'application/pdf');
+  res = fakeRes();
+  await controller.update({ headers: { authorization: 'Bearer tok-premium' }, params: { id: savedId }, body: { lastPage: 7 } }, res);
+  assert.equal(store.get(`pdf_library/premium/arquivos/${savedId}`).lastPage, 7);
+
+  // Quem perde o Premium ainda vê e apaga o que guardou, mas não guarda mais.
+  store.set('premium_access/premium', { active: false });
+  res = fakeRes();
+  await controller.list({ headers: { authorization: 'Bearer tok-premium' } }, res);
+  assert.equal(res.body.canStore, false);
+  assert.equal(res.body.files.length, 1);
+  res = fakeRes();
+  await controller.remove({ headers: { authorization: 'Bearer tok-premium' }, params: { id: savedId } }, res);
+  assert.equal(res.body.usedBytes, 0);
+  assert.equal(objects.has(`pdfs_usuarios/premium/${savedId}.pdf`), false);
+
+  Module._load = originalLoad;
+
+  // ---------- front ----------
+  const web = path.join(__dirname, '..', 'web');
+  const index = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
+  const app = fs.readFileSync(path.join(web, 'app.js'), 'utf8');
+  const lib = fs.readFileSync(path.join(web, 'pdf-library.js'), 'utf8');
+  const announcements = fs.readFileSync(path.join(web, 'announcements.js'), 'utf8');
+  const routes = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+  assert.match(index, /onclick="openMyPdfs\(\)"/, 'menu do perfil abre Meus PDFs');
+  assert.match(app, /function openMyPdfs\(\)/);
+  assert.match(app, /\/pdf-library\.js\?v=\$\{MEDTUTOR_PDF_LIBRARY_VERSION\}/, 'leitor carregado só sob demanda');
+  assert.doesNotMatch(index, /<script[^>]+pdf-library\.js/, 'leitor fora do carregamento inicial');
+  for (const icon of lib.match(/icon\('([a-z_]+)'\)/g).map(m => m.slice(6, -2))) {
+    assert(new RegExp(`icon_names=[^"]*\\b${icon}\\b`).test(index), `ícone ${icon} no subconjunto da fonte`);
+  }
+  assert.match(lib, /MAX_RENDERED_PAGES = 6/, 'limite de páginas desenhadas para o Safari');
+  assert.match(lib, /Este PDF não fica guardado/, 'aviso para quem não é Premium');
+  assert.match(announcements, /\/premium`/, 'admin liga o Premium no painel');
+  assert.match(routes, /app\.use\('\/api\/pdfs'/);
+  console.log('pdf_library: ok');
+})().catch(error => { console.error(error); process.exit(1); });

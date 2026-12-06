@@ -25273,6 +25273,25 @@ Retorne EXCLUSIVAMENTE um JSON:
     const MATERIAL_UPLOAD_EXT = /\.(pdf|pptx|ppt|docx|doc|txt|md|markdown|zip)$/i;
     const pdfConverterYield = () => new Promise(resolve => setTimeout(resolve, 0));
 
+    // Meus PDFs: leitor e biblioteca carregados só quando o aluno abre.
+    const MEDTUTOR_PDF_LIBRARY_VERSION = '20261206-meus-pdfs-v1';
+    function openMyPdfs() {
+      document.getElementById('userProfileDropdown')?.classList.remove('active');
+      if (!document.querySelector('link[data-mtpdf-css]')) {
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = `/pdf-library.css?v=${MEDTUTOR_PDF_LIBRARY_VERSION}`;
+        css.dataset.mtpdfCss = 'true';
+        document.head.appendChild(css);
+      }
+      return loadExternalScriptOnce(`/pdf-library.js?v=${MEDTUTOR_PDF_LIBRARY_VERSION}`, () => !!window.MedTutorPdfLibrary)
+        .then(ready => {
+          if (!ready) throw new Error('offline');
+          return window.MedTutorPdfLibrary.open();
+        })
+        .catch(() => showToast('Não foi possível abrir Meus PDFs. Confira a internet e tente de novo.'));
+    }
+
     function openPdfConverterModal() {
       const modal = document.getElementById('pdfConverterModal');
       if (!modal) return;
