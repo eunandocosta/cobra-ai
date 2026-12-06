@@ -76,9 +76,66 @@
       quizQuestionsDay: '',
       quizQuestionsAnsweredToday: 0,
       recentEventIds: [],
-      dailyDecks: {}
+      dailyDecks: {},
+      goalDays: []
     };
   }
+
+  // ---- Sequência de dias com a meta batida (2026-12-06) ----
+  // Conta dias em que a meta do dia foi batida. 1 protetor grátis por semana
+  // (segunda a domingo): faltar um dia não quebra. Hoje ainda sem meta não quebra.
+  const MAX_GOAL_DAYS = 400;
+  const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+  function normalizeGoalDays(value) {
+    return [...new Set((Array.isArray(value) ? value : []).map(String).filter(day => DAY_RE.test(day)))].sort().slice(-MAX_GOAL_DAYS);
+  }
+  function dayToUtc(day) { return Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))); }
+  function utcToDay(ms) { return new Date(ms).toISOString().slice(0, 10); }
+  function addDays(day, delta) { return utcToDay(dayToUtc(day) + delta * 86400000); }
+  function weekStart(day) {
+    const weekday = (new Date(dayToUtc(day)).getUTCDay() + 6) % 7; // segunda = 0
+    return addDays(day, -weekday);
+  }
+  function computeGoalStreak(goalDays, todayKey, { protectorsPerWeek = 1 } = {}) {
+    const days = new Set(normalizeGoalDays(goalDays));
+    const today = DAY_RE.test(String(todayKey)) ? String(todayKey) : utcToDay(Date.now());
+    const sorted = [...days].filter(day => day <= today).sort();
+    const earliest = sorted[0] || null;
+    const todayDone = days.has(today);
+    const protectedDays = [];
+    const usedByWeek = {};
+    let streak = 0;
+    let oldestCounted = '';
+    let cursor = todayDone ? today : addDays(today, -1);
+    while (earliest && cursor >= earliest) {
+      if (days.has(cursor)) {
+        streak += 1;
+        oldestCounted = cursor;
+      } else {
+        const week = weekStart(cursor);
+        if ((usedByWeek[week] || 0) >= protectorsPerWeek) break;
+        usedByWeek[week] = (usedByWeek[week] || 0) + 1;
+        protectedDays.push(cursor);
+      }
+      cursor = addDays(cursor, -1);
+    }
+    // Protetor só vale entre dois dias de meta: nunca na ponta mais antiga.
+    const kept = protectedDays.filter(day => day > oldestCounted);
+    protectedDays.length = 0;
+    if (streak) protectedDays.push(...kept);
+    const start = weekStart(today);
+    const week = Array.from({ length: 7 }, (_, index) => {
+      const day = addDays(start, index);
+      const status = days.has(day) ? 'done'
+        : protectedDays.includes(day) ? 'protected'
+          : day === today ? 'today'
+            : day > today ? 'future' : 'missed';
+      return { day, status };
+    });
+    const protectorUsedThisWeek = protectedDays.some(day => weekStart(day) === start);
+    return { streak, todayDone, total: sorted.length, protectedDays, week, protectorAvailable: !protectorUsedThisWeek };
+  }
+
 
   // Só os baralhos mais recentes importam (o bônus é do dia). A chave começa
   // pela data (AAAA-MM-DD), então a ordem alfabética é a cronológica.
@@ -110,7 +167,8 @@
       quizQuestionsDay: String(state.quizQuestionsDay || ''),
       quizQuestionsAnsweredToday: Math.max(0, Math.floor(Number(state.quizQuestionsAnsweredToday) || 0)),
       recentEventIds: Array.isArray(state.recentEventIds) ? state.recentEventIds.map(String).slice(-MAX_RECENT_EVENTS) : [],
-      dailyDecks: pruneDailyDecks(state.dailyDecks && typeof state.dailyDecks === 'object' ? state.dailyDecks : {})
+      dailyDecks: pruneDailyDecks(state.dailyDecks && typeof state.dailyDecks === 'object' ? state.dailyDecks : {}),
+      goalDays: normalizeGoalDays(state.goalDays)
     };
   }
 
@@ -169,6 +227,14 @@
     if (state.recentEventIds.includes(eventId)) return { state, duplicate: true, award: null };
 
     const dateKey = String(event.dayKey || new Date(now).toISOString().slice(0, 10));
+    // Meta do dia batida: só registra o dia (sem XP, sem mexer no combo).
+    if (event.kind === 'goal-day') {
+      state.goalDays = normalizeGoalDays([...state.goalDays, dateKey]);
+      state.recentEventIds.push(eventId);
+      state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
+      const level = getLevel(state.totalXp).level;
+      return { state, duplicate: false, award: { base: 0, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: 0, kind: 'goal-day', outcome: 'goal', fast: false, mistakeWon: false, combo: state.combo, level, levelUp: false, goalDay: dateKey } };
+    }
     if (state.quizQuestionsDay !== dateKey) {
       state.quizQuestionsDay = dateKey;
       state.quizQuestionsAnsweredToday = 0;
@@ -269,6 +335,8 @@
     MIN_ANSWER_MS,
     comboMilestoneBonus,
     countWords,
+    computeGoalStreak,
+    normalizeGoalDays,
     xpRequiredForNextLevel,
     baseXp,
     getDailyQuizXpMultiplier,
