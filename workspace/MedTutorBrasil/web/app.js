@@ -22937,6 +22937,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
       if (!boxes.length) return;
       quizCarouselIndex = Math.max(0, Math.min(index, boxes.length - 1));
+      if (quizExplainPanelState?.id && boxes[quizCarouselIndex]?.id !== `quizBox_${quizExplainPanelState.id}`) closeQuizExplainPanel();
       boxes.forEach((box, boxIndex) => {
         const active = boxIndex === quizCarouselIndex;
         box.classList.toggle('is-carousel-active', active);
@@ -23309,9 +23310,9 @@ Retorne EXCLUSIVAMENTE um JSON:
             <button type="button" class="mt-dock-send" onclick="saveWrittenPractice(${idArg}, ${slotArg}, true)" aria-label="Conferir" title="Conferir (Ctrl+Enter)"><span class="material-symbol-font" aria-hidden="true">arrow_upward</span></button>
           </div>
           <div class="mt-dock-mini">
+            <button type="button" class="btn-outline-action mt-dock-explain" data-dock-action="explain" aria-haspopup="dialog" aria-expanded="false" onclick="toggleQuizExplainPanel(${idArg})"><span class="material-symbol-font" aria-hidden="true">right_panel_open</span><span class="mt-dock-explain-long">Explicação completa</span><span class="mt-dock-explain-short">Completa</span>${answerDockKey('E')}</button>
             <button type="button" class="btn-outline-action" onclick="saveWrittenPractice(${idArg}, ${slotArg}, false)">Só salvar</button>
             ${retry ? `<button type="button" class="btn-outline-action" data-dock-action="retry" onclick="retryQuizNow(${idArg})"><span class="material-symbol-font" aria-hidden="true">refresh</span>Refazer${answerDockKey('R')}</button>` : ''}
-            <button type="button" class="btn-outline-action" data-dock-action="tutor" onclick="openQuestionDiscussionById(${idArg})"><span class="material-symbol-font" aria-hidden="true">school</span>Tutor${answerDockKey('T')}</button>
             <button type="button" class="btn-outline-action primary mt-dock-next" data-dock-action="next" onclick="navigateQuizCarousel(1)">Próxima<span class="material-symbol-font" aria-hidden="true">arrow_forward</span>${answerDockKey('→')}</button>
           </div>
         </div>`;
@@ -23479,9 +23480,110 @@ Retorne EXCLUSIVAMENTE um JSON:
         banner.style.display = 'none';
         banner.innerHTML = '';
       }
+      clearQuizInlineFeedback(qId);
+      if (quizExplainPanelState?.id === String(qId)) closeQuizExplainPanel();
       container?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       showToast('🔁 Refazendo como treino: a resposta aparece corrigida, sem mexer no seu desempenho.');
     }
+
+    // Primeira frase de uma explicação, para caber numa linha da alternativa.
+    function quizShortReason(text, max = 150) {
+      const plain = String(text || '').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
+      if (!plain) return '';
+      const first = (plain.match(/^.+?[.!?](?=\s|$)/) || [plain])[0];
+      return first.length > max ? `${first.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : first;
+    }
+
+    function clearQuizInlineFeedback(qId) {
+      document.getElementById(`quizIdea_${qId}`)?.remove();
+      document.querySelectorAll(`#quizOptions_${CSS.escape(String(qId))} .quiz-opt-why`).forEach(node => node.remove());
+      document.getElementById(`quizOptions_${qId}`)?.classList.remove('has-inline-why');
+    }
+
+    function renderQuizInlineFeedback(item, { correctIndex, chosenIndex, isCorrect, idea, correctShort, chosenShort }) {
+      const qId = item.id;
+      clearQuizInlineFeedback(qId);
+      const list = document.getElementById(`quizOptions_${qId}`);
+      if (!list) return;
+      list.classList.add('has-inline-why');
+      if (idea) {
+        list.insertAdjacentHTML('beforebegin', `<div class="quiz-inline-idea ${isCorrect ? 'is-ok' : 'is-bad'}" id="quizIdea_${escapeHtml(String(qId))}">
+            <span class="material-symbol-font" aria-hidden="true">lightbulb</span>
+            <span><strong>${isCorrect ? 'Acertou.' : 'A ideia:'}</strong> ${studyRichInline(idea)}</span>
+          </div>`);
+      }
+      const addWhy = (index, kind, label, text) => {
+        const option = document.getElementById(`opt_${qId}_${index}`);
+        if (!option) return;
+        option.insertAdjacentHTML('beforeend', `<div class="quiz-opt-why is-${kind}"><span class="material-symbol-font" aria-hidden="true">${kind === 'ok' ? 'check_circle' : 'cancel'}</span><span><strong>${label}</strong>${text ? ` ${studyRichInline(text)}` : ''}</span></div>`);
+      };
+      if (correctIndex >= 0) addWhy(correctIndex, 'ok', isCorrect ? 'Sua resposta, certa.' : 'Certa.', correctShort);
+      if (Number.isInteger(chosenIndex) && chosenIndex !== correctIndex) addWhy(chosenIndex, 'bad', 'Sua resposta.', chosenShort || 'Veja o porquê na explicação completa.');
+    }
+
+    // Caixa lateral "Explicação completa": no computador fica ao lado da
+    // questão; no celular entra pela direita por cima da tela.
+    var quizExplainFullHtml = new Map();
+    var quizExplainPanelState = { id: '' };
+    function ensureQuizExplainPanel() {
+      let panel = document.getElementById('quizExplainPanel');
+      if (panel) return panel;
+      const scrim = document.createElement('div');
+      scrim.className = 'quiz-explain-scrim';
+      scrim.id = 'quizExplainScrim';
+      scrim.addEventListener('click', () => closeQuizExplainPanel());
+      panel = document.createElement('aside');
+      panel.className = 'quiz-explain-panel';
+      panel.id = 'quizExplainPanel';
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-labelledby', 'quizExplainTitle');
+      panel.hidden = true;
+      panel.innerHTML = `<div class="quiz-explain-head"><h3 id="quizExplainTitle">Explicação completa</h3><button type="button" class="quiz-explain-close" onclick="closeQuizExplainPanel()" aria-label="Fechar explicação"><span class="material-symbol-font" aria-hidden="true">close</span></button></div><div class="quiz-explain-body" id="quizExplainBody"></div>`;
+      document.body.append(scrim, panel);
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && quizExplainPanelState.id) { event.preventDefault(); closeQuizExplainPanel(); }
+      });
+      return panel;
+    }
+    function renderQuizExplainPanel() {
+      const body = document.getElementById('quizExplainBody');
+      if (body) body.innerHTML = quizExplainFullHtml.get(quizExplainPanelState.id) || '';
+    }
+    function placeQuizExplainPanel() {
+      const panel = document.getElementById('quizExplainPanel');
+      if (!panel) return;
+      const content = document.querySelector('.view-content');
+      const top = content ? Math.max(0, Math.round(content.getBoundingClientRect().top)) : 0;
+      panel.style.setProperty('--quiz-explain-top', `${top}px`);
+    }
+    function openQuizExplainPanel(qId) {
+      const id = String(qId);
+      if (!quizExplainFullHtml.has(id)) return;
+      const panel = ensureQuizExplainPanel();
+      quizExplainPanelState.id = id;
+      renderQuizExplainPanel();
+      placeQuizExplainPanel();
+      panel.hidden = false;
+      document.body.classList.add('has-quiz-explain');
+      document.querySelectorAll('[data-dock-action="explain"]').forEach(button => button.setAttribute('aria-expanded', String(button.closest('.quiz-box')?.id === `quizBox_${id}`)));
+      panel.querySelector('.quiz-explain-body').scrollTop = 0;
+      if (window.matchMedia('(max-width: 999px)').matches) panel.querySelector('.quiz-explain-close')?.focus({ preventScroll: true });
+    }
+    function closeQuizExplainPanel() {
+      const panel = document.getElementById('quizExplainPanel');
+      if (panel) panel.hidden = true;
+      document.body.classList.remove('has-quiz-explain');
+      document.querySelectorAll('[data-dock-action="explain"]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+      quizExplainPanelState.id = '';
+    }
+    function toggleQuizExplainPanel(qId) {
+      if (quizExplainPanelState.id === String(qId)) closeQuizExplainPanel();
+      else openQuizExplainPanel(qId);
+    }
+    window.addEventListener('resize', () => { if (quizExplainPanelState.id) placeQuizExplainPanel(); });
+    window.openQuizExplainPanel = openQuizExplainPanel;
+    window.closeQuizExplainPanel = closeQuizExplainPanel;
+    window.toggleQuizExplainPanel = toggleQuizExplainPanel;
 
     function renderQuizFeedbackHtml(item, isCorrect, optIdx) {
       const feedbackBanner = document.getElementById(`quizFeedback_${item.id}`);
@@ -23530,53 +23632,51 @@ Retorne EXCLUSIVAMENTE um JSON:
         `;
       }
 
-      feedbackBanner.innerHTML = `
-        <div class="tripartite-commentary">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
-            <span style="font-weight: 700; font-size: 13px; color: ${isCorrect ? 'var(--neon, #00ff66)' : 'var(--danger)'}; display: flex; align-items: center; gap: 6px;">
-              ${isCorrect ? '✅ Resposta Correta!' : '❌ Resposta Incorreta'}
-            </span>
-            <span style="font-size: 11px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border);">
-              ${correctLetter ? `Gabarito Oficial: Letra ${correctLetter}` : 'Gabarito oficial indisponível'}
-            </span>
-          </div>
+      // Formato A+C: o porquê curto fica dentro da alternativa, a ideia em 1
+      // frase acima delas, e o texto completo abre na caixa lateral.
+      const chosenWrong = !isCorrect && Number.isInteger(optIdx) && optIdx >= 0;
+      const chosenReason = chosenWrong ? (visibleDistractorEntries.find(([index]) => index === optIdx)?.[1] || '') : '';
+      const ideaText = String(item.keyIdea || '').trim() || quizShortReason(correctReason, 220);
+      renderQuizInlineFeedback(item, {
+        correctIndex,
+        chosenIndex: chosenWrong ? optIdx : null,
+        isCorrect,
+        idea: ideaText,
+        correctShort: quizShortReason(correctReason),
+        chosenShort: quizShortReason(chosenReason)
+      });
 
+      quizExplainFullHtml.set(String(item.id), `
+          <div class="quiz-explain-verdict ${isCorrect ? 'is-ok' : 'is-bad'}"><span class="material-symbol-font" aria-hidden="true">${isCorrect ? 'check_circle' : 'cancel'}</span>${isCorrect ? 'Acertou' : 'Errou'}${correctLetter ? `<span>Gabarito ${correctLetter}</span>` : ''}</div>
           ${renderStudyExplanationHtml(item, {
             chosenIndex: isCorrect ? null : optIdx,
             correctIndex,
             correctReason,
             distractorEntries: visibleDistractorEntries
           })}
-
-          ${renderWrittenPracticeHtml(item, `studyWritten_quiz_${item.id}`, { dock: { retry: quizStudyMode !== 'exam' } })}
-
-          <!-- 4. Evidências Científicas & Bases Indexadas -->
-          <div class="commentary-evidence" style="margin-top: 10px; padding: 10px 12px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.04); border: 1px dashed rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 8px;">
-            <div style="font-size: 11px; font-weight: 700; color: var(--text-secondary); margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px;">
-              <span style="display: flex; align-items: center; gap: 5px;">
-                <span>📚</span> <strong>Evidências Científicas Indexadas & Leituras Complementares:</strong>
-              </span>
-              <span style="font-size: 10px; color: var(--text-muted);">(Consultar literatura para aprofundamento e conduta)</span>
-            </div>
-            <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
-              <a href="${pubmedUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-pubmed" title="Buscar no acervo oficial PubMed (NIH/NLM)">🔬 PubMed ↗</a>
-              <a href="${scieloUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-scielo" title="Buscar periódicos e consensos no SciELO Brasil">🇧🇷 SciELO ↗</a>
-              <a href="${bvsUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-bvs" title="Buscar na Biblioteca Virtual em Saúde (BVS / LILACS)">📚 BVS / LILACS ↗</a>
-              <a href="${cochraneUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-cochrane" title="Buscar revisões sistemáticas na Cochrane Library">📑 Cochrane ↗</a>
-              <a href="${elsevierUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-elsevier" title="Buscar artigos e capítulos na ScienceDirect / Elsevier">📄 Elsevier ↗</a>
+          ${getStudyImageAnswerMask(item)?.boxes?.length || getStudyImageAnswerMask(item)?.figureRevealsAnswer ? renderStudySupportImage(item) : ''}
+          <div class="quiz-explain-actions">
+            <button type="button" class="btn-outline-action" onclick="openQuestionDiscussionById(${jsAttrArg(item.id)})"><span class="material-symbol-font" aria-hidden="true">school</span>Perguntar ao tutor</button>
+            <button type="button" class="btn-outline-action" onclick="openDerivedQuestionModal('${item.id}', ${isCorrect ? 'true' : 'false'}, ${typeof optIdx === 'number' ? optIdx : 'null'})"><span class="material-symbol-font" aria-hidden="true">auto_awesome</span>Gerar nova pergunta com outro contexto</button>
+          </div>
+          <div class="commentary-evidence quiz-explain-evidence">
+            <div class="quiz-explain-evidence-title">Para aprofundar</div>
+            <div class="quiz-explain-evidence-links">
+              <a href="${pubmedUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-pubmed" title="Buscar no PubMed (NIH/NLM)">PubMed ↗</a>
+              <a href="${scieloUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-scielo" title="Buscar no SciELO Brasil">SciELO ↗</a>
+              <a href="${bvsUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-bvs" title="Buscar na BVS / LILACS">BVS / LILACS ↗</a>
+              <a href="${cochraneUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-cochrane" title="Buscar na Cochrane Library">Cochrane ↗</a>
+              <a href="${elsevierUrl}" target="_blank" rel="noopener noreferrer" class="discrete-citation-link citation-elsevier" title="Buscar na ScienceDirect / Elsevier">Elsevier ↗</a>
             </div>
             ${evidenceArticlesHtml}
-          </div>
-          ${getStudyImageAnswerMask(item)?.boxes?.length || getStudyImageAnswerMask(item)?.figureRevealsAnswer ? renderStudySupportImage(item) : ''}
+          </div>`);
 
-          <!-- Botão para Gerar Pergunta Derivada com Novo Contexto -->
-          <div style="margin-top: 14px; display: flex; justify-content: flex-end;">
-            <button class="btn-outline-action primary" type="button" onclick="openDerivedQuestionModal('${item.id}', ${isCorrect ? 'true' : 'false'}, ${typeof optIdx === 'number' ? optIdx : 'null'})" style="font-size: 12px; font-weight: 700; padding: 7px 14px; display: flex; align-items: center; gap: 6px;">
-              ✨ Gerar Nova Pergunta com Novo Contexto
-            </button>
-          </div>
+      feedbackBanner.innerHTML = `
+        <div class="tripartite-commentary quiz-feedback-lean">
+          ${renderWrittenPracticeHtml(item, `studyWritten_quiz_${item.id}`, { dock: { retry: quizStudyMode !== 'exam' } })}
         </div>
       `;
+      if (quizExplainPanelState.id === String(item.id)) renderQuizExplainPanel();
       feedbackBanner.style.display = 'block';
     }
 
@@ -42793,6 +42893,11 @@ function escapeHtmlText(str) {
         if (option && list && list.style.pointerEvents !== 'none') { event.preventDefault(); option.click(); }
         return;
       }
+      if (key === 'e') {
+        const explain = quizBox.querySelector('.mt-answer-dock [data-dock-action="explain"]');
+        if (explain) { event.preventDefault(); explain.click(); }
+        return;
+      }
       if (key === 'r' || key === 't') {
         const action = quizBox.querySelector(`.mt-answer-dock [data-dock-action="${key === 'r' ? 'retry' : 'tutor'}"]`);
         if (action) { event.preventDefault(); action.click(); }
@@ -42805,6 +42910,7 @@ function escapeHtmlText(str) {
       const navigateTabBase = navigateTab;
       navigateTab = function (...args) {
         const result = navigateTabBase.apply(this, args);
+        if (!document.getElementById('tab-quizzes')?.classList.contains('active') && typeof closeQuizExplainPanel === 'function') closeQuizExplainPanel();
         if (!document.getElementById('tab-flashcards')?.classList.contains('active')) {
           document.documentElement.classList.add('fc-focus');
           closeFlashcardFocusMenu();
