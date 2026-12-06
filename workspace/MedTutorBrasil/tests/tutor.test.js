@@ -102,5 +102,13 @@ console.log('🧪 Iniciando testes do chat tutor...');
   assert(appSrc.includes('escapeHtml(tutorStripNonText(excerpt.text).trim())'), 'trecho mostrado sem figura nem link');
   console.log('  [PASS] Tutor tira figuras e links com token e não vaza o nome do ícone');
 
+  // A resposta se adapta à pergunta: resposta direta primeiro, blocos só quando ajudam.
+  const svc = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'tutor', 'tutor.service.js'), 'utf8');
+  assert(svc.includes("resposta: { type: T.STRING") && svc.includes("'definicao', 'porque', 'clinica', 'comparacao'"), 'schema com tipo e resposta direta');
+  const appSrc2 = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  assert(appSrc2.includes('mt-tutor-blk is-answer'), 'resposta direta aparece antes dos blocos');
+  assert(/function openQuizExplainPanel[\s\S]{0,200}closeTutorPanel\(\)/.test(appSrc2) && /async function openTutorPanel[\s\S]{0,200}closeQuizExplainPanel\(\)/.test(appSrc2), 'um painel lateral por vez');
+  console.log('  [PASS] Tutor responde direto e não abre junto com a explicação completa');
+
   console.log('\n🎉 Testes do chat tutor concluídos!');
 })().catch(error => { console.error(error); process.exit(1); });
