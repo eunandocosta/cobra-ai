@@ -29,8 +29,8 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261201-nova-interface-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261206-painel-fecha-v1">
+  <link rel="stylesheet" href="/styles.css?v=20261206-xp-combo-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261206-xp-combo-v1">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
     function openQuizPrintModal() {
@@ -634,6 +634,7 @@
              </div>
              <div id="learningGapPanel" class="learning-gap-panel" aria-live="polite"></div>
  
+             <div class="xp-combo-strip" data-combo-strip hidden></div>
              <div class="flashcard-wrapper" id="flashcardBox">
                <div class="flashcard-flip-target">
                  <!-- Frente -->
@@ -911,6 +912,7 @@
           <div id="quizExamResultBanner" style="display: none; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 22px; margin-bottom: 20px;"></div>
 
           <!-- Lista de Quizzes -->
+          <div class="xp-combo-strip" data-combo-strip hidden></div>
           <div id="quizDeck" class="quiz-container" style="display: none;"></div>
         </section>
 
@@ -4073,9 +4075,11 @@
         </div>
         <div class="gamification-rules-grid">
           <article><h3>Flashcards</h3><p>No dia: fácil <b>8 XP</b> · intermediário <b>10 XP</b> · difícil <b>12 XP</b>.</p><p>Atrasados: <b>6 / 7 / 8 XP</b>, respectivamente. Cartões estudados antes da data recebem o valor-base, sem bônus de deck.</p></article>
-          <article><h3>Quiz</h3><p>Fácil <b>2 XP</b> · Intermediário <b>3 XP</b> · Difícil <b>4 XP</b></p><p>Errar não remove XP. Cada questão pontua no máximo uma vez por dia.</p></article>
+          <article><h3>Quiz</h3><p>Fácil <b>2 XP</b> · Intermediário <b>3 XP</b> · Difícil <b>4 XP</b></p><p>Errar não remove XP. Cada questão pontua no máximo uma vez por dia. Resposta em menos de 3 segundos não pontua.</p></article>
           <article><h3>Deck completo</h3><p>Concluir os flashcards previstos da disciplina: <b>+8 XP</b> no dia ou <b>+4 XP</b> se atrasados.</p><p>Bônus único por disciplina, fila e dia.</p></article>
-          <article><h3>Combo de estudo</h3><p>Ações de estudo em até 30 minutos: <b>+1 XP</b> a partir da 3ª e <b>+2 XP</b> a partir da 5ª.</p><p>Bônus de combo limitado a 20 XP por dia.</p></article>
+          <article><h3>Combo de acertos</h3><p>Acertos seguidos (até 30 minutos entre eles): <b>+2 XP</b> no 3º, <b>+4 XP</b> no 5º e <b>+8 XP</b> no 10º e a cada 10 depois.</p><p>Um erro só zera o combo. Bônus de combo limitado a 40 XP por dia.</p></article>
+          <article><h3>Erro vencido</h3><p>Acertar uma questão do Caderno de Erros depois dos 2 minutos vale <b>XP dobrado</b>.</p><p>Um por erro: errar de propósito não compensa.</p></article>
+          <article><h3>Fixe com suas palavras</h3><p>Escrever a explicação com <b>8 palavras ou mais</b> vale <b>+3 XP</b>, sem nota.</p><p>Uma vez por questão por dia.</p></article>
         </div>
         <p class="gamification-level-note">O primeiro nível exige 80 XP; a meta de cada nível seguinte aumenta 5 XP em relação ao anterior. XP mede prática, não substitui maestria nem retenção. O tempo considera atividade nas áreas de estudo com a página visível e interação recente; pode ser menor que o tempo real de leitura passiva.</p>
       </section>
@@ -4137,10 +4141,10 @@
   <script defer src="/topic-report-search.js?v=20261206-painel-fecha-v1"></script>
   <script defer src="/material-tags.js?v=20261206-painel-fecha-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
-  <script defer src="/gamification-rules.js?v=20261203-poda-dias-v1"></script>
+  <script defer src="/gamification-rules.js?v=20261206-xp-combo-v1"></script>
   <script defer src="/gamification-frames.js?v=20261025-light-v1"></script>
   <script defer src="/material-icons.js?v=20261201-nova-interface-v1"></script>
-  <script defer src="/app.min.js?v=20261206-painel-fecha-v1"></script>
+  <script defer src="/app.min.js?v=20261206-xp-combo-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
