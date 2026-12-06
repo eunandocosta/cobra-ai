@@ -1256,3 +1256,47 @@ html:root .mt-tutor-src[aria-expanded="true"]{border-color:var(--mt-brand);color
   .mt-tutor-grab{display:none}
   body.mt-tutor-open .main-viewport{padding-right:420px}
 }
+
+/* Espaço livre embaixo do cartão da questão e do flashcard (respiro ao rolar até o fim). */
+#tab-quizzes #quizDeck,#tab-flashcards #flashcardDeck{padding-bottom:clamp(40px,8vh,80px)}
+html.fc-focus #tab-flashcards.active #flashcardDeck{padding-bottom:0}
+
+/* ===================== CORREÇÃO DO QUIZ A+C =====================
+   Porquê curto dentro da alternativa, ideia em 1 frase acima, e o texto
+   completo na caixa lateral "Explicação completa". */
+#quizDeck .quiz-options-list.has-inline-why .quiz-opt{flex-wrap:wrap}
+.quiz-opt-why{flex-basis:100%;display:flex;gap:7px;align-items:flex-start;margin:2px 0 0 34px;font-size:13px;line-height:1.45;color:var(--mt-ink)}
+.quiz-opt-why .material-symbol-font{font-size:18px;flex:none;margin-top:1px}
+.quiz-opt-why.is-ok .material-symbol-font{color:var(--mt-ok)}
+.quiz-opt-why.is-bad .material-symbol-font{color:var(--mt-bad)}
+.quiz-inline-idea{display:flex;gap:8px;align-items:flex-start;margin:0 0 10px;padding:10px 12px;border-radius:var(--mt-radius-md);background:var(--mt-brand-soft);color:var(--mt-ink);font-size:14px;line-height:1.5}
+.quiz-inline-idea .material-symbol-font{color:var(--mt-brand);font-size:20px;flex:none}
+.quiz-inline-idea strong{color:var(--mt-brand);font-family:var(--mt-font-display)}
+.quiz-feedback-lean{padding:0 !important;border:0 !important;background:transparent !important}
+html:root .mt-dock-mini .mt-dock-explain{background:var(--mt-brand-soft) !important;border-color:transparent !important;color:var(--mt-brand) !important}
+html:root .mt-dock-mini .mt-dock-explain[aria-expanded="true"]{background:var(--mt-brand) !important;color:var(--mt-on-brand) !important}
+.mt-dock-explain-short{display:none}
+.quiz-explain-panel{position:fixed;top:var(--quiz-explain-top,0px);right:0;bottom:0;z-index:950;width:min(460px,40vw);display:flex;flex-direction:column;background:var(--mt-surface);border-left:1px solid var(--mt-line);box-shadow:var(--mt-shadow-float);padding-bottom:env(safe-area-inset-bottom,0px)}
+.quiz-explain-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 10px}
+.quiz-explain-head h3{margin:0;font:700 17px/1.2 var(--mt-font-display);color:var(--mt-ink)}
+.quiz-explain-close{display:grid;place-items:center;width:38px;height:38px;padding:0;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface);color:var(--mt-ink-2);cursor:pointer}
+.quiz-explain-body{flex:1;overflow-y:auto;padding:0 16px 32px;display:flex;flex-direction:column;gap:10px}
+.quiz-explain-verdict{display:flex;align-items:center;gap:6px;font:700 14px/1.2 var(--mt-font-display)}
+.quiz-explain-verdict.is-ok{color:var(--mt-ok)}.quiz-explain-verdict.is-bad{color:var(--mt-bad)}
+.quiz-explain-verdict span:last-child{margin-left:6px;color:var(--mt-ink-2);font-weight:600;font-size:13px}
+.quiz-explain-actions{display:flex;flex-wrap:wrap;gap:8px}
+.quiz-explain-actions .btn-outline-action{display:inline-flex;align-items:center;gap:6px;min-height:40px;font-size:13px}
+.quiz-explain-evidence{margin:0;padding:10px 12px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface-2)}
+.quiz-explain-evidence-title{font:600 12.5px/1.2 var(--mt-font-display);color:var(--mt-ink-2);margin-bottom:6px}
+.quiz-explain-evidence-links{display:flex;flex-wrap:wrap;gap:6px}
+.quiz-explain-scrim{display:none}
+@media (min-width:1000px){
+  body.has-quiz-explain .view-content:has(> #tab-quizzes.active){padding-right:calc(min(460px,40vw) + 16px)}
+}
+@media (max-width:999px){
+  .quiz-explain-panel{top:0;width:min(420px,88vw);z-index:960;box-shadow:var(--mt-shadow-float);padding-top:env(safe-area-inset-top,0px)}
+  body.has-quiz-explain .quiz-explain-scrim{display:block;position:fixed;inset:0;z-index:955;background:color-mix(in srgb,var(--mt-deep) 40%,transparent)}
+  .mt-dock-explain-long{display:none}.mt-dock-explain-short{display:inline}
+  .quiz-opt-why{margin-left:0}
+}
+.quiz-opt .quiz-opt-why{font-weight:400;color:var(--mt-ink)}.quiz-opt .quiz-opt-why strong{font-weight:700}
