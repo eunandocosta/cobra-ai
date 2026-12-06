@@ -22366,6 +22366,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       const comment = String(evalData.feedback || evalData.commentary || '').trim();
       const explainHtml = studyItem ? `<div class="study-explain-slot" data-explain-item="${escapeHtml(studyItem.id)}">${renderStudyExplanationHtml(studyItem, flashcardExplanationOptions(studyItem))}</div>` : '';
       const practiceHtml = studyItem ? renderWrittenPracticeHtml(studyItem, 'studyWritten_aiEvaluationFeedback') : '';
+      const tabButton = (key, icon, label, shortLabel, active = false, dot = false) => `<button type="button" role="tab" class="fc-eval-tab${active ? ' is-active' : ''}" data-fc-eval-tab="${key}" aria-selected="${active}" onclick="selectFlashcardEvalTab(this)"><span class="material-symbol-font" aria-hidden="true">${icon}</span><span class="fc-eval-tab-long">${label}</span><span class="fc-eval-tab-short">${shortLabel}</span>${dot ? '<i class="fc-eval-tab-dot" title="Reescreva para fixar"></i>' : ''}</button>`;
       target.style.display = 'block';
       target.innerHTML = `<div class="fc-eval ${tone}">
           <div class="fc-eval-head">
@@ -22375,13 +22376,21 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
               ${answer ? `<div class="fc-eval-mine">“${escapeHtml(answer)}”</div>` : ''}
             </div>
           </div>
-          ${strengths ? `<div class="fc-eval-line is-ok"><span class="material-symbol-font" aria-hidden="true">check_circle</span><div><b>Acertou:</b> ${strengths}</div></div>` : ''}
-          ${gaps ? `<div class="fc-eval-line is-gap"><span class="material-symbol-font" aria-hidden="true">add_circle</span><div><b>Faltou:</b> ${gaps}</div></div>` : ''}
-          ${comment ? `<div class="fc-eval-comment">${comment}</div>` : ''}
-          ${reference ? `<div class="fc-eval-ref"><div class="fc-eval-label">Resposta de referência</div><div class="study-rich-text">${formatStudyRichText(reference)}</div></div>` : ''}
-          ${notebookItem ? `<div class="mistake-notebook-slot" data-notebook-slot="aiEvaluationFeedback">${renderFlashcardNotebookBlock(notebookItem, notebookOutcome, 'aiEvaluationFeedback')}</div>` : ''}
-          ${full ? '' : practiceHtml}
-          ${explainHtml || full ? `<details class="fc-eval-more"><summary><span class="material-symbol-font" aria-hidden="true">expand_more</span>Ver explicação completa</summary>${explainHtml}${full ? practiceHtml : ''}</details>` : ''}
+          ${notebookItem ? `<div class="mistake-notebook-slot fc-eval-notebook" data-notebook-slot="aiEvaluationFeedback" data-notebook-compact="1">${renderFlashcardNotebookChip(notebookItem, notebookOutcome, 'aiEvaluationFeedback')}</div>` : ''}
+          <div class="fc-eval-tabs" role="tablist" aria-label="Correção">
+            ${tabButton('gaps', 'fact_check', full ? 'Correção' : 'O que faltou', full ? 'Correção' : 'Faltou', true)}
+            ${reference ? tabButton('ref', 'task_alt', 'Referência', 'Referência') : ''}
+            ${explainHtml ? tabButton('explain', 'school', 'Explicação', 'Explicação') : ''}
+            ${practiceHtml ? tabButton('rewrite', 'edit_note', 'Reescrever', 'Reescrever', false, !full) : ''}
+          </div>
+          <div class="fc-eval-panel" role="tabpanel" data-fc-eval-panel="gaps">
+            ${strengths ? `<div class="fc-eval-line is-ok"><span class="material-symbol-font" aria-hidden="true">check_circle</span><div><b>Acertou:</b> ${strengths}</div></div>` : ''}
+            ${gaps ? `<div class="fc-eval-line is-gap"><span class="material-symbol-font" aria-hidden="true">add_circle</span><div><b>Faltou:</b> ${gaps}</div></div>` : ''}
+            ${comment ? `<div class="fc-eval-comment"><div class="fc-eval-comment-title"><span class="material-symbol-font" aria-hidden="true">chat</span>Comentário</div>${comment}</div>` : ''}
+          </div>
+          ${reference ? `<div class="fc-eval-panel" role="tabpanel" data-fc-eval-panel="ref" hidden><div class="fc-eval-ref"><div class="fc-eval-label">Resposta de referência</div><div class="study-rich-text">${formatStudyRichText(reference)}</div></div></div>` : ''}
+          ${explainHtml ? `<div class="fc-eval-panel" role="tabpanel" data-fc-eval-panel="explain" hidden>${explainHtml}</div>` : ''}
+          ${practiceHtml ? `<div class="fc-eval-panel" role="tabpanel" data-fc-eval-panel="rewrite" hidden>${practiceHtml}</div>` : ''}
         </div>`;
     }
 
@@ -22430,9 +22439,43 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       return '';
     }
 
+    // Versão curta do aviso do Caderno de Erros, numa linha, para a correção em abas.
+    function renderFlashcardNotebookChip(item, outcome, feedbackId) {
+      if (!item || !outcome) return '';
+      const clock = formatMistakeRetryClock(item);
+      const chip = (tone, icon, text, title, action = '') => `<div class="fc-eval-chip ${tone}" title="${escapeHtml(title)}"><span class="material-symbol-font" aria-hidden="true">${icon}</span><span>${text}</span>${action}</div>`;
+      if (outcome === 'recorded') {
+        return chip('is-bad', 'menu_book', `No Caderno de Erros · volta amanhã${clock ? ` · vale de novo às <b>${clock}</b>` : ''}`,
+          `O card volta na revisão de amanhã. Pode responder de novo quantas vezes quiser para treinar${clock ? `; a partir das ${clock} a resposta passa a valer` : ''}.`,
+          `<button type="button" class="fc-eval-chip-action" onclick="disputeFlashcardMistake(${jsAttrArg(item.id)}, ${jsAttrArg(feedbackId)})">Não concordo</button>`);
+      }
+      if (outcome === 'training') {
+        return chip('is-warn', 'replay', `Treino: não conta${clock ? ` · vale a partir das <b>${clock}</b>` : ''}`,
+          'Você errou este card há menos de 2 minutos. A nota não é salva, o card continua no Caderno de Erros e a revisão de amanhã fica mantida.');
+      }
+      if (outcome === 'disputed') return chip('is-neutral', 'undo', 'Erro desfeito: saiu do Caderno de Erros', 'O erro foi desfeito e o card saiu do Caderno de Erros.');
+      if (outcome === 'removed') return chip('is-ok', 'check_circle', 'Acertou depois de 2 min: saiu do Caderno de Erros', 'O card saiu do Caderno de Erros (no Quiz e nos Flashcards).');
+      return '';
+    }
+
+    function selectFlashcardEvalTab(button) {
+      const card = button?.closest('.fc-eval');
+      if (!card) return;
+      const key = button.dataset.fcEvalTab;
+      card.querySelectorAll('[data-fc-eval-tab]').forEach(tab => {
+        const on = tab.dataset.fcEvalTab === key;
+        tab.classList.toggle('is-active', on);
+        tab.setAttribute('aria-selected', String(on));
+      });
+      card.querySelectorAll('[data-fc-eval-panel]').forEach(panel => { panel.hidden = panel.dataset.fcEvalPanel !== key; });
+      if (key === 'rewrite') card.querySelector('[data-fc-eval-panel="rewrite"] textarea')?.focus({ preventScroll: true });
+    }
+
     function refreshFlashcardNotebookSlot(item, outcome, feedbackId) {
       document.querySelectorAll('.mistake-notebook-slot').forEach(slot => {
-        if (slot.dataset.notebookSlot === feedbackId) slot.innerHTML = renderFlashcardNotebookBlock(item, outcome, feedbackId);
+        if (slot.dataset.notebookSlot === feedbackId && slot.dataset.notebookCompact) slot.innerHTML = renderFlashcardNotebookChip(item, outcome, feedbackId);
+        else if (slot.dataset.notebookSlot === feedbackId) slot.innerHTML = renderFlashcardNotebookBlock(item, outcome, feedbackId);
+
       });
     }
 
@@ -22481,6 +22524,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
 
     if (typeof window !== 'undefined') {
       window.disputeFlashcardMistake = disputeFlashcardMistake;
+      window.selectFlashcardEvalTab = selectFlashcardEvalTab;
     }
 
     // Avaliação Semântica de Resposta Escrita (Backend Gemini 3.5 Flash-Lite + Fallback Inteligente)
@@ -43146,6 +43190,7 @@ function escapeHtmlText(str) {
         ${item('auto_awesome', 'Pergunta com contexto', 'derived', 'Nova questão sobre o mesmo trecho da aula')}
         ${item('edit_note', 'Anotar', 'note')}
         ${item('info', 'Detalhes do card', 'details', 'Nível, eixo, modelo e curadoria')}
+        <div data-focus-curate-item></div>
         <div data-focus-order-items></div>
         ${item('tune', 'Trocar baralho ou fila', 'filters', 'Sai do modo foco')}
         ${item('keyboard', 'Atalhos de teclado', 'keys', '', 'fc-focus-menu-keys')}
@@ -43162,6 +43207,7 @@ function escapeHtmlText(str) {
         else if (action === 'filters') setFlashcardFocus(false);
         else if (action === 'keys') toggleAnswerDockShortcuts(true);
         else if (action === 'delete') confirmDeleteCurrentCard();
+        else if (action === 'curate') toggleCurrentCardCuration();
         else if (action === 'order-lesson') applyFlashcardOrder('lesson');
         else if (action === 'order-shuffle') applyFlashcardOrder('shuffle');
       });
@@ -43187,6 +43233,7 @@ function escapeHtmlText(str) {
       if (!menu) return;
       if (!menu.hidden) { closeFlashcardFocusMenu(); return; }
       renderFlashcardOrderMenuItems(menu);
+      renderFlashcardCurateMenuItem(menu);
       menu.hidden = false;
       document.querySelector('#flashcardDeck .fc-focus-scrim')?.removeAttribute('hidden');
       document.querySelector('[data-focus-menu-button]')?.setAttribute('aria-expanded', 'true');
@@ -43199,6 +43246,18 @@ function escapeHtmlText(str) {
       const item = (icon, label, action, hint, active) => `<button type="button" role="menuitemradio" aria-checked="${active}" class="fc-focus-menu-item${active ? ' is-active' : ''}" data-focus-action="${action}"><span class="material-symbol-font" aria-hidden="true">${icon}</span><span>${label}<small>${hint}</small></span></button>`;
       slot.innerHTML = item('format_list_numbered', 'Ordem da aula', 'order-lesson', shuffled ? 'Volta à sequência do material' : 'Em uso', !shuffled)
         + item('shuffle', shuffled ? 'Reembaralhar' : 'Embaralhar', 'order-shuffle', shuffled ? 'Em uso · sorteia uma nova ordem fixa' : 'A ordem fica fixa até reembaralhar', shuffled);
+    }
+
+    // Curadoria da instituição no menu ⋯ (só para quem pode curar, como o foguete do card).
+    function renderFlashcardCurateMenuItem(menu) {
+      const slot = menu?.querySelector('[data-focus-curate-item]');
+      if (!slot) return;
+      const canCurate = typeof isCuratorUser === 'function' && isCuratorUser();
+      const button = document.getElementById('fcCurateToggleBtn');
+      const questionId = button?.dataset.questionId || '';
+      if (!canCurate || !questionId) { slot.innerHTML = ''; return; }
+      const curated = isInstitutionCuratedQuestion(questionId);
+      slot.innerHTML = `<button type="button" role="menuitem" class="fc-focus-menu-item${curated ? ' is-active' : ''}" data-focus-action="curate"><span class="material-symbol-font" aria-hidden="true">rocket_launch</span><span>${curated ? 'Remover da curadoria' : 'Enviar para curadoria'}<small>${curated ? 'Este card está na Curadoria da Instituição' : 'Vale no Quiz e nos Flashcards da instituição'}</small></span></button>`;
     }
 
     function closeFlashcardFocusMenu() {
