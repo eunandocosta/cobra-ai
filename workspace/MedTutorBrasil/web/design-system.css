@@ -1297,6 +1297,7 @@ html:root .mt-tutor-sug:hover{border-color:var(--mt-brand)}
 .mt-tutor-blk.is-ex h4{color:var(--mt-ok)}
 .mt-tutor-blk.is-warn{border-left-color:var(--mt-warn);background:var(--mt-warn-soft)}
 .mt-tutor-blk.is-warn h4{color:var(--mt-warn)}
+.mt-tutor-blk.is-answer{border-left-color:var(--mt-brand);background:var(--mt-brand-soft);font-size:var(--mt-text-md);color:var(--mt-ink)}
 .mt-tutor-test{background:var(--mt-brand-soft);border-color:var(--mt-brand)}
 .mt-tutor-check.is-ok{border-left-color:var(--mt-ok);background:var(--mt-ok-soft)}
 .mt-tutor-check.is-ok h4{color:var(--mt-ok)}
