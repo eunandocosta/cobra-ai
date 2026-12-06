@@ -36,7 +36,7 @@ assert(filtered.indexOf('if (studyMaterialGroup) return list.filter(studyMateria
 assert(extract('renderSharedStudyItems').includes('!studyMaterialGroup && !curatedCount'), 'grupo não mostra o aviso de disciplina sem questões');
 assert(extract('renderSharedStudyItems').includes('renderStudyGroupBars()'), 'faixa de grupo no quiz e no flashcard');
 assert(index.includes('onclick="studyAiMaterialSelection()"'), 'Buscar com IA tem Estudar marcadas');
-assert(extract('renderStudyGroupBars').includes('onclick="openStudyAiSearch()"'), 'Buscar com IA na tela de estudo');
+assert((index.match(/onclick="openStudyAiSearch\(\)"><span class="material-symbol-font study-menu-icon" aria-hidden="true">auto_awesome<\/span><span class="study-menu-label">Buscar com IA por temas/g) || []).length === 2, 'Buscar com IA fica em Opções do quiz e do flashcard');
 assert(extract('materialTagsChanged').includes("studyMaterialGroup?.kind === 'tag'"), 'grupo de tag acompanha mudanças nas tags');
 console.log('study_material_group.test.js OK');
 

@@ -18477,8 +18477,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           const short = [counts[tag.id] ? `${counts[tag.id]}` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]}q` : ''].filter(Boolean).join(' + ');
           return `<button type="button" class="mt-tag-chip" data-tag-id="${tag.id}" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar ${parts.join(' e ')} com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${short}</button>`;
         }).join('');
-        html = `<span class="mt-tag-bar-label">🏷 Estudar por tag</span>${chips || '<span class="mt-tag-bar-label">(marque aulas com tags na tela Matérias ou no Buscar com IA)</span>'}
-          <button type="button" class="btn-outline-action study-group-search" onclick="openStudyAiSearch()">✨ Buscar com IA</button>`;
+        // Sem grupo ativo, Estudar só mostra as tags que já existem; marcar tags e
+        // "Buscar com IA" ficam em Matérias, onde as aulas estão.
+        html = chips ? `<span class="mt-tag-bar-label">Tags:</span>${chips}` : '';
       }
       document.querySelectorAll('.unified-study-control-card').forEach(card => {
         let bar = card.querySelector('.study-group-bar');
@@ -18489,6 +18490,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           if (anchorEl) anchorEl.before(bar); else card.appendChild(bar);
         }
         bar.classList.toggle('is-active', Boolean(group));
+        bar.hidden = !html;
         card.classList.toggle('has-study-group', Boolean(group));
         bar.innerHTML = html;
       });
@@ -22512,40 +22514,28 @@ Retorne EXCLUSIVAMENTE um JSON:
                 <span class="resource-badge-tag partner" title="Questão Curada da Instituição">
                   🏛️ Curadoria ${institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id))?.curatedInstitution ? `• ${escapeHtml(institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id)).curatedInstitution)}` : ''}
                 </span>
-              ` : `
-                <span class="resource-badge-tag public" title="Recurso com acesso para Público Geral">
-                  Público Geral
-                </span>
-              `}
-              <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); padding: 2px 6px; border-radius: 4px;">
+              ` : ''}
+              ${isRevealed ? `<span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); padding: 2px 6px; border-radius: 4px;">
                 ${styleLabel}
-              </span>
+              </span>` : ''}
               <span style="font-size: 10px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;">
                 ${diffLabel}
               </span>
               ${item.conceptName ? `<span class="concept-tag is-question" title="${escapeHtml(item.conceptBlock || '')}">🧩 ${escapeHtml(item.conceptName)}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
               ${item.externalEvidence ? `<span class="concept-tag is-external" title="${escapeHtml(item.complement?.reference || 'Questão criada a partir de artigo científico')}">🔬 Além da aula · ${escapeHtml(item.complement?.cite || 'artigo')}</span>` : ''}
-              ${['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
+              ${isRevealed && ['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px;">
                   ${{ base: 'Base', reconhecimento: 'Reconhecimento', tratamento: 'Tratamento' }[item.learningAxis || item.eixo_aprendizagem]}
                 </span>
               ` : ''}
-              ${(item.materialInspired || ['reaproveitada_da_fonte', 'inspirada_na_fonte'].includes(item.sourceQuestionOrigin || item.origem_pergunta)) ? `
+              ${isRevealed && (item.materialInspired || ['reaproveitada_da_fonte', 'inspirada_na_fonte'].includes(item.sourceQuestionOrigin || item.origem_pergunta)) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(183, 148, 246, 0.14); color: var(--purple-ink, #c4b5fd); border: 1px solid rgba(196, 181, 253, 0.35); padding: 2px 6px; border-radius: 4px;">✦ Inspiração do material</span>
-              ` : ''}
-              ${(item.generatorModel || item.generatorEngine) ? `
-                <span style="font-size: 10px; font-weight: 700; background: rgba(140, 158, 255, 0.15); color: var(--model-ink, #8c9eff); border: 1px solid rgba(140, 158, 255, 0.3); padding: 2px 6px; border-radius: 4px;">
-                  ✨ ${(item.generatorModel && item.generatorModel.includes('3.5-flash-lite')) ? 'Gemini 3.5 Flash-Lite' : (item.generatorEngine || 'Gemini 3.5 Flash-Lite')}
-                </span>
               ` : ''}
               ${item.requer_imagem || getStudySupportImage(item)?.imageUrl ? `
                 <span data-visual-badge-for="${escapeHtml(String(item.id || ''))}" style="display: ${getStudySupportImage(item)?.imageUrl ? 'inline-block' : 'none'}; font-size: 10px; font-weight: 700; background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.3); padding: 2px 6px; border-radius: 4px;">
                   📷 Análise Visual${item.pagina_origem_pdf ? ` (pág. ${item.pagina_origem_pdf})` : ''}
                 </span>
               ` : ''}
-              <span style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">
-                • #${qIdx + 1}
-              </span>
               <span class="mt-tag-pills" data-question-tags="${escapeHtml(String(item.id))}">${typeof renderQuestionTagPillsHtml === 'function' ? renderQuestionTagPillsHtml(item.id) : ''}</span>
             </div>
             <div class="quiz-card-actions">
@@ -22554,20 +22544,20 @@ Retorne EXCLUSIVAMENTE um JSON:
                   <span class="material-symbol-font" aria-hidden="true">rocket_launch</span>
                 </button>
               ` : ''}
+              <button type="button" class="quiz-ask-btn" onclick="openQuestionDiscussionById('${item.id}')" title="Perguntar ao tutor sobre esta questão" aria-label="Perguntar ao tutor sobre esta questão">
+                <span class="material-symbol-font" aria-hidden="true">chat</span><span class="quiz-ask-label">Perguntar</span>
+              </button>
               <button type="button" class="quiz-actions-toggle" aria-label="Mais ações da questão" aria-haspopup="true" aria-expanded="false" onclick="toggleQuizActionsMenu(this, event)">
-                <span class="material-symbol-font" aria-hidden="true">more_vert</span>
+                <span class="material-symbol-font" aria-hidden="true">more_horiz</span>
               </button>
               <div class="quiz-card-actions-menu">
-              <button class="btn-outline-action" style="padding: 2px 8px; font-size: 10px;" onclick="openQuestionDiscussionById('${item.id}')" title="Perguntar ao tutor sobre esta questão">
-                💬 Perguntar
-              </button>
               <button class="btn-outline-action star ${item.isStarred ? 'starred' : ''}" style="padding: 2px 8px; font-size: 10px;" onclick="toggleStarQuizItem('${item.id}')">
-                ${item.isStarred ? 'Favorito ⭐' : 'Favoritar'}
+                <span class="material-symbol-font" aria-hidden="true">star</span>${item.isStarred ? 'Favorita' : 'Favoritar'}
               </button>
-              <button type="button" class="btn-outline-action question-note-button" data-note-for="${escapeHtml(item.id)}" style="padding: 2px 8px; font-size: 10px;" onclick="editQuestionNote(${jsAttrArg(item.id)})" title="Escrever uma anotação pessoal nesta questão">${item.userNote ? '📝 Ver anotação' : '📝 Anotar'}</button>
-              <button type="button" class="btn-outline-action" style="padding: 2px 8px; font-size: 10px;" onclick="openQuestionTagModal([${jsAttrArg(item.id)}])" title="Marcar esta questão com uma tag para estudar depois junto com outras">🏷 Tag</button>
+              <button type="button" class="btn-outline-action question-note-button" data-note-for="${escapeHtml(item.id)}" style="padding: 2px 8px; font-size: 10px;" onclick="editQuestionNote(${jsAttrArg(item.id)})" title="Escrever uma anotação pessoal nesta questão"><span class="material-symbol-font" aria-hidden="true">edit_note</span>${item.userNote ? 'Ver anotação' : 'Anotar'}</button>
+              <button type="button" class="btn-outline-action" style="padding: 2px 8px; font-size: 10px;" onclick="openQuestionTagModal([${jsAttrArg(item.id)}])" title="Marcar esta questão com uma tag para estudar depois junto com outras"><span class="material-symbol-font" aria-hidden="true">sell</span>Tag</button>
               <button class="btn-outline-action danger" style="padding: 2px 8px; font-size: 10px;" onclick="deleteQuizItem('${item.id}')" title="Remove somente esta questão do banco compartilhado com os Flashcards">
-                🗑️ Excluir este quiz
+                <span class="material-symbol-font" aria-hidden="true">delete</span>Excluir esta questão
               </button>
               </div>
             </div>
@@ -28148,11 +28138,11 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
         scopeEl.textContent = slide ? `no slide: ${slide.length > 40 ? `${slide.slice(0, 40)}…` : slide}` : 'em toda a disciplina';
         scopeEl.title = slide || 'Escolha uma matéria específica/slide acima para filtrar só ela';
       }
-      const labels = { all: 'Todas', pending: '🎯 Só o que falta', not_mastered: '❌ Não dominadas', unanswered: '○ Não respondidas' };
+      const labels = { all: 'Todas', pending: 'Falta', not_mastered: 'Erradas', unanswered: 'Não respondidas' };
       buttons.forEach(button => {
         const mode = button.dataset.progressMode;
         const count = mode === 'all' ? pool.length : pool.filter(question => matchesQuizProgressFilter(question, mode)).length;
-        button.textContent = `${labels[mode] || mode} (${count})`;
+        button.textContent = `${labels[mode] || mode} ${count}`;
         button.classList.toggle('is-active', mode === quizProgressFilter);
       });
     }

@@ -278,6 +278,31 @@ html:root[data-theme] .app-search-empty { padding: 20px 12px; color: var(--mt-in
   html:root[data-theme] .app-search-window { max-height: calc(100dvh - 24px); }
 }
 
+/* ===================== ESTUDAR ENXUTO (estudo das telas) =====================
+   Na questão fica à vista só "Perguntar"; Favoritar, Anotar, Tag e Excluir
+   ficam no ⋯, no computador e no celular. */
+html:root[data-theme] .quiz-card-topbar { flex-wrap: nowrap; align-items: flex-start; }
+html:root[data-theme] .quiz-card-topbar .quiz-card-metadata { flex: 1 1 auto; }
+html:root[data-theme] .quiz-card-actions { position: relative; display: flex; align-items: center; gap: 6px; width: auto; margin-left: auto; flex: 0 0 auto; flex-wrap: nowrap; }
+html:root[data-theme] .quiz-ask-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md); background: var(--mt-surface); color: var(--mt-brand); font: 600 var(--mt-text-sm)/1 var(--mt-font-display); cursor: pointer; }
+html:root[data-theme] .quiz-ask-btn:hover { border-color: var(--mt-brand); }
+html:root[data-theme] .quiz-ask-btn .material-symbol-font { font-size: 20px; }
+html:root[data-theme] .quiz-actions-toggle { display: inline-flex !important; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md); background: var(--mt-surface); color: var(--mt-ink); cursor: pointer; }
+html:root[data-theme] .quiz-card-actions.is-menu-open .quiz-actions-toggle { border-color: var(--mt-brand); color: var(--mt-brand); }
+html:root[data-theme] .quiz-card-actions-menu { display: none !important; position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 220px; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg); background: var(--mt-surface); box-shadow: var(--mt-shadow-float); }
+html:root[data-theme] .quiz-card-actions.is-menu-open .quiz-card-actions-menu { display: flex !important; }
+html:root[data-theme] .quiz-card-actions .quiz-card-actions-menu .btn-outline-action { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; justify-content: flex-start; padding: 8px 12px !important; font-size: 13.5px !important; border-color: transparent !important; background: transparent !important; text-align: left; }
+html:root[data-theme] .quiz-card-actions .quiz-card-actions-menu .btn-outline-action:hover { background: var(--mt-brand-soft) !important; }
+html:root[data-theme] .quiz-card-actions .quiz-card-actions-menu .btn-outline-action.danger { margin-top: 4px; border-top: 1px solid var(--mt-line) !important; border-radius: 0 0 8px 8px; color: var(--mt-bad) !important; }
+html:root[data-theme] .quiz-card-actions-menu .material-symbol-font { font-size: 20px; }
+html:root[data-theme] .study-group-bar[hidden] { display: none !important; }
+html:root[data-theme] .study-mode-switch .mt-seg__item { white-space: nowrap; }
+@media (max-width: 640px) {
+  html:root[data-theme] .study-mode-switch .mt-seg__item { padding: 0 10px; font-size: 13px; }
+  html:root[data-theme] .quiz-ask-label { display: none; }
+  html:root[data-theme] .quiz-ask-btn { width: 40px; padding: 0; justify-content: center; }
+}
+
 /* ===================== COMPONENTES ===================== */
 
 .mt-eyebrow {
