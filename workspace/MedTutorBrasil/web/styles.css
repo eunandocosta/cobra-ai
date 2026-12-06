@@ -13092,7 +13092,7 @@
   .curriculum-sidebar-item.active, .dropdown-menu-item.active, .chat-history-item.active,
   .chat-booklet-tab.active, .btn-line-option.active, .quiz-print-format-card.active,
   .eligible-q-item.selected, .eligible-question-item.selected, .chat-drive-vertical-item.selected,
-  .questions-only-item.selected, .gamification-frame-option.is-selected, .btn-outline-action.is-active-filter,
+  .questions-only-item.selected, .btn-outline-action.is-active-filter,
   .pill-chip.active, .study-mode-btn.active
 ) {
   background: var(--sel-bg) !important;
@@ -13190,13 +13190,13 @@
 }
 
 /* Seleção e ações principais: degradê com letra branca nos dois temas */
-html:root :is(.mode-btn.active, .nav-link.active, .sidebar-submenu-item.active, .challenges-subnav-btn.active, .classmates-tab-btn.active, .gamification-modal-tab.active, .gamification-frame-tab.active, .curated-study-toolbar-btn.active, .curation-action-btn.active, .curation-filter-btn.active, .curriculum-sidebar-item.active, .dropdown-menu-item.active, .chat-history-item.active, .chat-booklet-tab.active, .btn-line-option.active, .quiz-print-format-card.active, .eligible-q-item.selected, .eligible-question-item.selected, .chat-drive-vertical-item.selected, .questions-only-item.selected, .gamification-frame-option.is-selected, .btn-outline-action.is-active-filter, .pill-chip.active, .study-mode-btn.active, .btn-primary-action, .btn-curate-inline.curated, .study-buttons-group > .btn-outline-action.primary) {
+html:root :is(.mode-btn.active, .nav-link.active, .sidebar-submenu-item.active, .challenges-subnav-btn.active, .classmates-tab-btn.active, .gamification-modal-tab.active, .gamification-frame-tab.active, .curated-study-toolbar-btn.active, .curation-action-btn.active, .curation-filter-btn.active, .curriculum-sidebar-item.active, .dropdown-menu-item.active, .chat-history-item.active, .chat-booklet-tab.active, .btn-line-option.active, .quiz-print-format-card.active, .eligible-q-item.selected, .eligible-question-item.selected, .chat-drive-vertical-item.selected, .questions-only-item.selected, .btn-outline-action.is-active-filter, .pill-chip.active, .study-mode-btn.active, .btn-primary-action, .btn-curate-inline.curated, .study-buttons-group > .btn-outline-action.primary) {
   background: var(--clin-grad) !important;
   color: var(--mt-on-brand, #FFFFFF) !important;
   border-color: transparent !important;
   box-shadow: var(--clin-shadow) !important;
 }
-html:root :is(.mode-btn.active, .nav-link.active, .sidebar-submenu-item.active, .challenges-subnav-btn.active, .classmates-tab-btn.active, .gamification-modal-tab.active, .gamification-frame-tab.active, .curated-study-toolbar-btn.active, .curation-action-btn.active, .curation-filter-btn.active, .curriculum-sidebar-item.active, .dropdown-menu-item.active, .chat-history-item.active, .chat-booklet-tab.active, .btn-line-option.active, .quiz-print-format-card.active, .eligible-q-item.selected, .eligible-question-item.selected, .chat-drive-vertical-item.selected, .questions-only-item.selected, .gamification-frame-option.is-selected, .btn-outline-action.is-active-filter, .pill-chip.active, .study-mode-btn.active, .btn-primary-action, .btn-curate-inline.curated, .study-buttons-group > .btn-outline-action.primary) :is(*, .material-symbol-font) {
+html:root :is(.mode-btn.active, .nav-link.active, .sidebar-submenu-item.active, .challenges-subnav-btn.active, .classmates-tab-btn.active, .gamification-modal-tab.active, .gamification-frame-tab.active, .curated-study-toolbar-btn.active, .curation-action-btn.active, .curation-filter-btn.active, .curriculum-sidebar-item.active, .dropdown-menu-item.active, .chat-history-item.active, .chat-booklet-tab.active, .btn-line-option.active, .quiz-print-format-card.active, .eligible-q-item.selected, .eligible-question-item.selected, .chat-drive-vertical-item.selected, .questions-only-item.selected, .btn-outline-action.is-active-filter, .pill-chip.active, .study-mode-btn.active, .btn-primary-action, .btn-curate-inline.curated, .study-buttons-group > .btn-outline-action.primary) :is(*, .material-symbol-font) {
   color: var(--mt-on-brand, #FFFFFF) !important;
 }
 html:root :is(.btn-primary-action, .btn-curate-inline.curated, .study-buttons-group > .btn-outline-action.primary):hover {
@@ -13492,3 +13492,52 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
   .lvx-overlay.active *, .lvx-overlay.active .level-up-emblem svg { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
   .lvx-overlay.active .lvx-wave, .lvx-overlay.active .lvx-sparks i { display: none; }
 }
+
+/* Moldura legível na Coleção: desenho maior, iniciais escuras e a equipada
+   marcada por borda + etiqueta (o fundo azul deixava o FC branco sobre branco). */
+.gamification-frame-option { min-height: 150px; }
+.gamification-frame-option .frame-option-avatar { width: 92px; height: 92px; margin-bottom: 4px; }
+.gamification-frame-option .frame-option-avatar .profile-frame-svg.pf-catalog { inset: 0; width: 100%; height: 100%; }
+.gamification-frame-option .frame-option-avatar .profile-frame-initials { width: 48px; height: 48px; font-size: 17px; letter-spacing: -.03em; border: 0; box-shadow: 0 0 0 2px var(--bg-card); }
+.gamification-frame-option.is-selected { border: 2px solid var(--neon); background: var(--bg-card); box-shadow: 0 0 0 4px color-mix(in srgb, var(--neon), transparent 82%); }
+.gamification-frame-option .frame-option-equipped { position: absolute; top: 7px; right: 7px; padding: 2px 7px; border-radius: 99px; background: var(--neon); color: var(--bg-card); font-size: 9.5px; font-weight: 800; line-height: 1.4; }
+@media (max-width: 768px) {
+  .gamification-frame-option { min-height: 128px; }
+  .gamification-frame-option .frame-option-avatar { width: 76px; height: 76px; }
+  .gamification-frame-option .frame-option-avatar .profile-frame-initials { width: 40px; height: 40px; font-size: 14px; }
+}
+
+/* Moldura equipada no avatar do topo (aparece em todas as telas). */
+.user-avatar-initials.has-frame { --frame-main: var(--neon); --frame-light: #fff; --frame-deep: var(--neon); position: relative; width: 44px; height: 44px; border: 0; background: transparent; isolation: isolate; }
+.user-avatar-initials.has-frame .profile-frame-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.user-avatar-initials.has-frame .profile-frame-initials { position: relative; z-index: 1; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--bg-card); color: var(--neon); font-size: 10px; font-weight: 800; box-shadow: 0 0 0 1.5px var(--bg-card); }
+.user-profile-pill-btn:has(.user-avatar-initials.has-frame) { padding-top: 1px; padding-bottom: 1px; padding-left: 2px; }
+@media (max-width: 1280px) {
+  .user-profile-pill-btn:has(.user-avatar-initials.has-frame) { width: 48px; height: 48px; padding: 2px; border-color: transparent; background: transparent; }
+}
+
+/* Cartão do estudante no pé da barra lateral (computador). */
+.sidebar-profile-card { margin-top: auto; width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-card); color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; transition: border-color .2s ease, transform .2s ease, box-shadow .2s ease; }
+.sidebar-profile-card[hidden] { display: none; }
+.sidebar-profile-card:hover { border-color: var(--border-accent); transform: translateY(-2px); box-shadow: 0 8px 22px rgba(0,0,0,.08); }
+.sidebar-profile-card .sidebar-profile-avatar { flex: 0 0 auto; width: 40px; height: 40px; font-size: 14px; }
+.sidebar-profile-card .sidebar-profile-avatar.has-frame { width: 76px; height: 76px; }
+.sidebar-profile-card .sidebar-profile-avatar.has-frame .profile-frame-initials { width: 40px; height: 40px; font-size: 15px; box-shadow: 0 0 0 2px var(--bg-card); }
+.sidebar-profile-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.sidebar-profile-copy strong, .sidebar-profile-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-profile-copy strong { font-size: 14px; }
+.sidebar-profile-copy small { color: var(--text-secondary); font-size: 11px; }
+.sidebar-profile-level { margin-top: 3px; color: var(--neon); font-size: 12px; font-weight: 800; }
+.sidebar-profile-track { height: 5px; border-radius: 99px; background: var(--border); overflow: hidden; }
+.sidebar-profile-fill { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--neon); transition: width .4s ease; }
+.app-root.sidebar-collapsed .sidebar-profile-card { padding: 4px; justify-content: center; border-color: transparent; background: transparent; }
+.app-root.sidebar-collapsed .sidebar-profile-copy { display: none; }
+.app-root.sidebar-collapsed .sidebar-profile-card .sidebar-profile-avatar.has-frame { width: 52px; height: 52px; }
+.app-root.sidebar-collapsed .sidebar-profile-card .sidebar-profile-avatar.has-frame .profile-frame-initials { width: 28px; height: 28px; font-size: 11px; }
+
+/* Coleção no tema Dia: cores vivas e contorno fino para as molduras claras
+   (Prata, Prisma, Grafite) não sumirem no fundo claro. O brilho animado fica só
+   no tema Noite; as partes internas continuam se mexendo. */
+:root[data-theme="light"] .gamification-frame-option { background: #e4ebe8; }
+:root[data-theme="light"] .gamification-frame-option.is-selected { background: #fff; }
+:root[data-theme="light"] .gamification-frame-option .profile-frame-svg { filter: saturate(1.6) contrast(1.25) drop-shadow(0 0 .6px #0a1a4a) drop-shadow(0 0 .6px #0a1a4a) drop-shadow(0 2px 3px rgba(10,26,74,.35)) !important; animation: none !important; }

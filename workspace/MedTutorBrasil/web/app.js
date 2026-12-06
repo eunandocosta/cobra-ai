@@ -1050,7 +1050,10 @@
           : (parts[0] ? parts[0].slice(0, 2).toUpperCase() : 'MD');
 
         const topInitials = document.getElementById('topbarUserAvatarInitials');
-        if (topInitials) topInitials.textContent = initials;
+        if (topInitials) {
+          topInitials.textContent = initials;
+          if (typeof window.renderGamificationProfileFrame === 'function') window.renderGamificationProfileFrame();
+        }
         const topName = document.getElementById('topbarUserName');
         if (topName) topName.textContent = name;
         const topPeriod = document.getElementById('topbarUserPeriod');
@@ -4673,6 +4676,47 @@
       avatar.dataset.renderKey = renderKey;
       avatar.innerHTML = `${frameId ? buildGamificationFrameSvg(frameId) : ''}<span class="profile-frame-initials">${initials}</span>`;
     }
+    // A moldura equipada também vai para o avatar do topo, que aparece em
+    // todas as telas. Sem moldura, o avatar volta a ser só as iniciais.
+    function renderTopbarAvatarFrame(frame, initials = getGamificationProfileInfo().initials) {
+      ['topbarUserAvatarInitials', 'sidebarProfileAvatar'].forEach(id => renderAvatarFrameInto(document.getElementById(id), frame, initials));
+      renderSidebarProfileCard(frame);
+    }
+    // Cartão do estudante no pé da barra lateral (só aparece no computador).
+    function renderSidebarProfileCard(frame) {
+      const card = document.getElementById('sidebarProfileCard');
+      if (!card) return;
+      const { name } = getGamificationProfileInfo();
+      card.hidden = false;
+      const nameEl = document.getElementById('sidebarProfileName');
+      if (nameEl) nameEl.textContent = name;
+      const frameEl = document.getElementById('sidebarProfileFrame');
+      if (frameEl) frameEl.textContent = frame?.title || 'Escolha uma moldura';
+      const state = typeof MedTutorGamification !== 'undefined' ? MedTutorGamification.state : null;
+      if (!state || typeof MedTutorGamificationRules === 'undefined') return;
+      const level = MedTutorGamificationRules.getLevel(state.totalXp);
+      const levelEl = document.getElementById('sidebarProfileLevel');
+      if (levelEl) levelEl.textContent = `Nível ${level.level}`;
+      const fill = document.getElementById('sidebarProfileFill');
+      if (fill) fill.style.width = `${Math.max(0, Math.min(100, level.xpIntoLevel / level.xpToNextLevel * 100))}%`;
+    }
+    function renderAvatarFrameInto(avatar, frame, initials) {
+      if (!avatar) return;
+      if (!avatar.querySelector('.profile-frame-initials')) delete avatar.dataset.renderKey;
+      if (!frame) {
+        avatar.classList.remove('has-frame');
+        avatar.removeAttribute('title');
+        delete avatar.dataset.renderKey;
+        avatar.dataset.frame = 'none';
+        avatar.textContent = initials;
+        return;
+      }
+      avatar.classList.add('has-frame');
+      avatar.title = frame.title;
+      applyGamificationAvatarFrame(avatar, frame.id, frame.colors, initials);
+    }
+    window.renderTopbarAvatarFrame = renderTopbarAvatarFrame;
+    window.renderGamificationProfileFrame = () => { try { renderGamificationProfile(); } catch (error) {} };
     function getGamificationFrameDefinitions() {
       const catalog = typeof MedTutorFrameCatalog !== 'undefined'
         ? MedTutorFrameCatalog.getDefinitions({ unlockedIds: Object.keys(readFrameCatalogProgress().unlocked) }).map(item => ({ ...item, type: 'catalog' }))
@@ -4962,6 +5006,7 @@
       const avatar = document.getElementById('gamificationProfileAvatar');
       const colors = frame?.colors || ['var(--neon)','#b2ffd2','#07552d'];
       applyGamificationAvatarFrame(avatar, frame?.id || '', colors, initials);
+      renderTopbarAvatarFrame(frame, initials);
       const frameLabel = document.getElementById('gamificationEquippedFrame');
       if (frameLabel) frameLabel.textContent = frame?.title || 'Escolha uma moldura na coleção';
       const level = MedTutorGamificationRules.getLevel(MedTutorGamification.state.totalXp);
@@ -5077,7 +5122,7 @@
         const label = state.unlocked ? frame.title : 'Bloqueado';
         const selected = state.unlocked && equipped === frame.id;
         const accessible = state.unlocked ? `Selecionar moldura ${frame.title}${selected ? ', equipada' : ''}` : `Moldura bloqueada. ${state.requirement}`;
-        return `${heading}<button type="button" class="gamification-frame-option${selected ? ' is-selected' : ''}" data-frame-id="${frame.id}" aria-label="${accessible}" aria-disabled="${state.unlocked ? 'false' : 'true'}" aria-pressed="${selected ? 'true' : 'false'}">${frameOptionMarkup(frame.id, frame.colors, initials, true)}<span class="${state.unlocked ? 'frame-option-name' : 'frame-option-lock'}">${label}</span><span class="gamification-frame-tooltip" role="tooltip">${state.requirement}</span></button>`;
+        return `${heading}<button type="button" class="gamification-frame-option${selected ? ' is-selected' : ''}" data-frame-id="${frame.id}" aria-label="${accessible}" aria-disabled="${state.unlocked ? 'false' : 'true'}" aria-pressed="${selected ? 'true' : 'false'}">${selected ? '<span class="frame-option-equipped">Equipada</span>' : ''}${frameOptionMarkup(frame.id, frame.colors, initials, true)}<span class="${state.unlocked ? 'frame-option-name' : 'frame-option-lock'}">${label}</span><span class="gamification-frame-tooltip" role="tooltip">${state.requirement}</span></button>`;
       }).join('');
       grid.querySelectorAll('.gamification-frame-option').forEach(button => {
         const showLater = () => {
