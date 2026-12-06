@@ -4266,6 +4266,7 @@
         this.saveLocalState();
         recordFrameCatalogActiveDay(normalized.dayKey);
         this.render({ transitionFromState: previousState });
+        if (!result.duplicate && typeof MedTutorTurma !== 'undefined') MedTutorTurma.recordAward(normalized, result.award);
         if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp, { anchor });
         return result;
       },
@@ -5373,6 +5374,7 @@
       return {
         eventId: makeGamificationEventId('mistake-won', `${item.id}@${wrongAt}`),
         kind: 'mistake-won',
+        questionId: String(item.id),
         sourceKind: sourceKind === 'flashcard' ? 'flashcard' : 'quiz',
         outcome: 'correct',
         difficulty: item.difficultyLevel || item.nivel_dificuldade || item.cognitiveLevel || getFlashcardDifficultyLabel(item)
@@ -5384,6 +5386,7 @@
       const event = mistakeWon ? makeMistakeWonEvent(item, 'quiz') : {
         eventId: makeGamificationEventId('quiz', item.id),
         kind: 'quiz',
+        questionId: String(item.id),
         ...(outcome ? { outcome } : {}),
         difficulty: item.difficultyLevel || item.nivel_dificuldade || item.cognitiveLevel || getFlashcardDifficultyLabel(item)
       };
@@ -5429,6 +5432,7 @@
         eventId: makeGamificationEventId('flashcard', item.id, dayKey),
         dayKey,
         kind: 'flashcard',
+        questionId: String(item.id),
         outcome: 'correct',
         difficulty: item.difficultyLevel || item.nivel_dificuldade || item.cognitiveLevel || getFlashcardDifficultyLabel(item),
         reviewStatus: bucket === 'overdue' ? 'overdue' : 'today',
@@ -6464,6 +6468,7 @@
         </div>
         <div class="goal-stamp-week" aria-label="Semana: dias com a meta batida">${renderGoalStampTiles(week, { done, goal, animateStamp })}</div>`;
       renderHomeGoalButton({ done, goal, reached });
+      if (typeof renderTurmaHomeLine === 'function') renderTurmaHomeLine();
     }
 
     // A meta do dia mora dentro do botão Continuar.
@@ -6711,6 +6716,436 @@
       requestAnimationFrame(() => toast.classList.add('is-on'));
       setTimeout(() => { toast.classList.remove('is-on'); setTimeout(() => toast.remove(), 400); }, 4500);
     }
+
+    // ===============================================================
+    // Desafio semanal da Turma por tag (Fernando, 2026-12-06)
+    // Estado em users/{uid}.turma (legível por quem está logado): tags em que
+    // a pessoa entrou e o XP/acertos da semana em cada uma. Amigos vêm de
+    // users/{uid}/colegas. Cada aparelho calcula o grupo e dá o próprio bônus.
+    // ===============================================================
+    const MedTutorTurma = {
+      state: null,
+      friends: [],
+      friendsLoadedAt: 0,
+      friendsTask: null,
+      saveTimer: null,
+      selectedTag: '',
+      tagMatcherCache: { source: null, map: null },
+      storageKey() { return `medtutor_turma_v1_${MedTutorGamification.uid || 'local'}`; },
+      rules() { return MedTutorGamificationRules; },
+      week() { return this.rules().turmaWeekKey(new Date()); },
+      load() {
+        if (this.state && this.state.weekly.week === this.week() && this.loadedFor === this.storageKey()) return this.state;
+        let raw = null;
+        try { raw = JSON.parse(localStorage.getItem(this.storageKey()) || 'null'); } catch (error) { raw = null; }
+        this.loadedFor = this.storageKey();
+        this.state = this.rules().normalizeTurmaState(raw, this.week());
+        return this.state;
+      },
+      cloudReady() {
+        const uid = MedTutorGamification.uid;
+        return !!(uid && uid !== 'local' && firestoreDb && MedTutorFirebaseService.hasAuthenticatedCloudSession(uid));
+      },
+      save({ cloud = true } = {}) {
+        try { localStorage.setItem(this.storageKey(), JSON.stringify(this.state)); } catch (error) {}
+        if (!cloud || !this.cloudReady()) return;
+        clearTimeout(this.saveTimer);
+        this.saveTimer = setTimeout(() => {
+          firestoreDb.collection('users').doc(MedTutorGamification.uid).update({ turma: this.state })
+            .catch(error => console.info('[Turma] progresso da semana fica no aparelho até sincronizar.', error?.message || error));
+        }, 1500);
+      },
+      // Na primeira vez no aparelho, traz o que já está na nuvem (outro aparelho).
+      async hydrateFromCloud() {
+        if (!this.cloudReady() || this.hydratedFor === MedTutorGamification.uid) return;
+        this.hydratedFor = MedTutorGamification.uid;
+        try {
+          const snap = await firestoreDb.collection('users').doc(MedTutorGamification.uid).get();
+          const remote = this.rules().normalizeTurmaState(snap.data()?.turma, this.week());
+          const local = this.load();
+          const pick = (a, b) => {
+            const out = { week: a.week || b.week, xp: { ...a.xp }, correct: { ...a.correct } };
+            if (a.week && b.week && a.week !== b.week) return a;
+            Object.entries(b.xp).forEach(([k, v]) => { out.xp[k] = Math.max(out.xp[k] || 0, v); });
+            Object.entries(b.correct).forEach(([k, v]) => { out.correct[k] = Math.max(out.correct[k] || 0, v); });
+            return out;
+          };
+          this.state = {
+            joined: [...new Set([...remote.joined, ...local.joined])].slice(0, 12),
+            weekly: pick(local.weekly, remote.weekly),
+            prev: pick(local.prev, remote.prev),
+            won: [...new Set([...remote.won, ...local.won])].slice(-30)
+          };
+          this.save();
+        } catch (error) { this.hydratedFor = ''; }
+      },
+      // Nomes das tags de uma questão: a tag da própria questão e a da aula dela.
+      tagNamesForQuestion(questionId) {
+        if (!window.MaterialTags || typeof MaterialTagStore === 'undefined' || !questionId) return [];
+        const store = MaterialTagStore.state || {};
+        const names = new Set(window.MaterialTags.tagsOf(store, questionId, 'qassign').map(tag => tag.name));
+        const item = (sharedQuestionsBank || []).find(entry => String(entry.id) === String(questionId));
+        if (item) {
+          if (this.tagMatcherCache.source !== store) {
+            const materials = getAllMaterialsForTags();
+            const map = window.MaterialTags.activeTags(store).map(tag => {
+              const ids = Object.entries(store.assign || {}).filter(([, list]) => list.includes(tag.id)).map(([id]) => id);
+              const tagged = materials.filter(material => ids.includes(String(material.id)));
+              return tagged.length ? { name: tag.name, matches: buildStudyMaterialMatcher(tagged) } : null;
+            }).filter(Boolean);
+            this.tagMatcherCache = { source: store, map };
+          }
+          this.tagMatcherCache.map.forEach(entry => { try { if (entry.matches(item)) names.add(entry.name); } catch (error) {} });
+        }
+        return [...names];
+      },
+      recordAward(event, award) {
+        try {
+          if (!award || !(Number(award.earnedXp) > 0) || !event?.questionId) return;
+          if (!['quiz', 'flashcard', 'mistake-won'].includes(String(event.kind))) return;
+          const state = this.load();
+          if (!state.joined.length) return;
+          const tags = this.tagNamesForQuestion(event.questionId);
+          if (!tags.length) return;
+          this.state = this.rules().addTurmaProgress(state, tags, { xp: award.earnedXp, correct: 1, week: this.week() });
+          this.save();
+          this.refreshViews();
+          clearTimeout(this.checkTimer);
+          this.checkTimer = setTimeout(() => this.checkRewards(), 2500);
+        } catch (error) { console.info('[Turma] não foi possível contar o XP da semana.', error?.message || error); }
+      },
+      // Tags que a pessoa tem (catálogo), com quantos amigos usam o mesmo nome.
+      availableTags() {
+        if (!window.MaterialTags || typeof MaterialTagStore === 'undefined') return [];
+        const R = this.rules();
+        return window.MaterialTags.activeTags(MaterialTagStore.state || {}).map(tag => ({
+          name: tag.name,
+          friends: this.friends.filter(f => R.normalizeTurmaState(f.turma, '').joined.some(n => R.turmaTagKey(n) === R.turmaTagKey(tag.name))).length
+        }));
+      },
+      async loadFriends(force = false) {
+        if (!this.cloudReady()) return this.friends;
+        if (!force && Date.now() - this.friendsLoadedAt < 120000) return this.friends;
+        if (this.friendsTask) return this.friendsTask;
+        this.friendsTask = (async () => {
+          const uid = MedTutorGamification.uid;
+          const uids = new Set();
+          try {
+            const snap = await firestoreDb.collection('users').doc(uid).collection('colegas').get();
+            snap.forEach(doc => { const v = doc.data()?.uid; if (v && v !== uid) uids.add(String(v)); });
+          } catch (error) {}
+          (MedTutorClassmatesService?.addedClassmatesCache || []).forEach(item => { if (item && typeof item === 'object' && item.uid && item.uid !== uid) uids.add(String(item.uid)); });
+          const list = await Promise.all([...uids].slice(0, 40).map(async friendUid => {
+            try {
+              const doc = await firestoreDb.collection('users').doc(friendUid).get();
+              if (!doc.exists) return null;
+              const d = doc.data() || {};
+              return { uid: friendUid, name: String(d.nome || d.displayName || (d.email || '').split('@')[0] || 'Amigo').split(' ')[0], turma: d.turma || null };
+            } catch (error) { return null; }
+          }));
+          this.friends = list.filter(Boolean);
+          this.friendsLoadedAt = Date.now();
+          return this.friends;
+        })().finally(() => { this.friendsTask = null; });
+        return this.friendsTask;
+      },
+      members() {
+        const profile = MedTutorAuthService?.userProfile || {};
+        return [{ uid: MedTutorGamification.uid, name: 'Você', me: true, myName: String(profile.nome || '').split(' ')[0], turma: this.load() }, ...this.friends];
+      },
+      summary(tagName, week = this.week()) { return this.rules().turmaGroupSummary(tagName, this.members(), week); },
+      setJoined(tagName, on) {
+        const state = this.load();
+        const key = this.rules().turmaTagKey(tagName);
+        const rest = state.joined.filter(name => this.rules().turmaTagKey(name) !== key);
+        state.joined = on ? [...rest, tagName].slice(0, 12) : rest;
+        if (on) this.selectedTag = tagName;
+        else if (this.rules().turmaTagKey(this.selectedTag) === key) this.selectedTag = state.joined[0] || '';
+        this.save();
+        this.refreshViews();
+      },
+      refreshViews() {
+        renderTurmaChallengeCard();
+        renderTurmaHomeLine();
+      },
+      // Meta batida na semana: troféu + caminhão de XP (uma vez por tag e semana).
+      // Semana nova: quem participou da anterior e a turma não bateu ganha +50.
+      async checkRewards() {
+        const state = this.load();
+        if (!state.joined.length) return;
+        await this.loadFriends();
+        const R = this.rules();
+        const week = this.week();
+        for (const tag of state.joined) {
+          const now = this.summary(tag, week);
+          if (now.hit && R.turmaBonusFor(now) === 'hit') {
+            const eventId = `turma:${week}:${now.key}`;
+            if (!MedTutorGamification.state.recentEventIds.includes(eventId)) {
+              if (!state.won.includes(`${week}:${now.key}`)) { state.won = [...state.won, `${week}:${now.key}`].slice(-30); this.save(); }
+              await this.giveBonus(eventId, 'hit', now);
+              return;
+            }
+          }
+          const prevWeek = state.prev.week;
+          if (prevWeek) {
+            const before = this.summary(tag, prevWeek);
+            const bonus = R.turmaBonusFor(before);
+            const eventId = `turma:${prevWeek}:${before.key}`;
+            if (bonus && !MedTutorGamification.state.recentEventIds.includes(eventId)) {
+              if (bonus === 'hit' && !state.won.includes(`${prevWeek}:${before.key}`)) { state.won = [...state.won, `${prevWeek}:${before.key}`].slice(-30); this.save(); }
+              await this.giveBonus(eventId, bonus, before);
+              return;
+            }
+          }
+        }
+      },
+      async giveBonus(eventId, bonus, summary) {
+        const before = MedTutorGamification.state.totalXp;
+        const result = await MedTutorGamification.award({ eventId, kind: 'turma-bonus', bonus }, { quiet: true });
+        if (!result || result.duplicate) return;
+        if (bonus === 'hit') showTurmaTrophy(summary, result.award, before);
+        else if (typeof showToast === 'function') showToast(`Você participou do desafio ${summary.tag} da semana passada: +${result.award.earnedXp} XP.`);
+        this.refreshViews();
+      }
+    };
+    window.MedTutorTurma = MedTutorTurma;
+
+    function turmaColor(index) { return ['#7FA6FF', '#FFD54A', '#8BE3B0', '#F3A5C8', '#FFB37A', '#B9A6FF', '#7FE7FF', '#FF9A9A'][index % 8]; }
+    function turmaEndsLabel() {
+      const now = new Date();
+      const left = (7 - ((now.getDay() + 6) % 7)) - 1; // dias até domingo
+      return left <= 0 ? 'termina hoje<br>23h59' : `termina domingo<br>${left === 1 ? 'amanhã é o último dia' : `faltam ${left} dias`}`;
+    }
+
+    async function renderTurmaChallengeCard() {
+      const host = document.getElementById('turmaChallengeHost');
+      if (!host) return;
+      const T = MedTutorTurma;
+      const state = T.load();
+      if (!T.selectedTag || !state.joined.some(n => T.rules().turmaTagKey(n) === T.rules().turmaTagKey(T.selectedTag))) T.selectedTag = state.joined[0] || '';
+      const chips = `<div class="turma-tag-chips">${state.joined.map(name => `<button type="button" class="turma-chip${T.rules().turmaTagKey(name) === T.rules().turmaTagKey(T.selectedTag) ? ' is-on' : ''}" data-turma-tag="${escapeHtml(name)}">${escapeHtml(name)} · ${T.summary(name).people.length}</button>`).join('')}<button type="button" class="turma-chip" data-turma-open-tags><span class="material-symbol-font" aria-hidden="true">add</span>${state.joined.length ? 'Entrar com outra tag' : 'Entrar num desafio'}</button></div>`;
+      if (!state.joined.length) {
+        host.innerHTML = `<section class="turma-hero is-empty"><h2><span class="material-symbol-font" aria-hidden="true">emoji_events</span>Desafio da semana</h2><p>Escolha uma tag (como AV2) e some XP com os amigos que estudam a mesma tag. Meta de ${T.rules().TURMA_GOAL_PER_MEMBER} XP por pessoa; batendo, cada um ganha +${T.rules().TURMA_HIT_XP} XP.</p><button type="button" class="turma-hero-btn" data-turma-open-tags>Escolher tags</button></section>`;
+      } else {
+        const s = T.summary(T.selectedTag);
+        const pct = value => Math.min(100, (value / s.goal) * 100);
+        const people = s.people.map((p, i) => ({ ...p, color: p.me ? '#FFD54A' : turmaColor(i + (i >= 1 ? 1 : 0)) }));
+        const bar = people.map(p => `<i style="width:${pct(p.xp)}%;background:${p.color}"></i>`).join('');
+        const legend = people.map(p => `<span class="${p.me ? 'is-me' : ''}"><b style="background:${p.color}"></b>${escapeHtml(p.name)} ${p.xp}</span>`).join('');
+        const position = s.people.length < 2
+          ? 'Só você nesta tag por enquanto. Convide amigos pelo botão Amigos para somar.'
+          : s.myRank === 1 ? `Você está em <b>1º</b> no grupo.` : `Você está em <b>${s.myRank}º</b> no grupo. Faltam <b>${s.gapToAbove} XP</b> para subir.`;
+        host.innerHTML = `<section class="turma-hero">
+          <h2><span class="material-symbol-font" aria-hidden="true">emoji_events</span>Desafio da semana <span class="turma-hero-tag">${escapeHtml(s.tag)}</span><span class="turma-hero-ends">${turmaEndsLabel()}</span></h2>
+          <p class="turma-hero-lbl">Meta da turma ${escapeHtml(s.tag)} · ${s.people.length} ${s.people.length === 1 ? 'pessoa' : 'pessoas'} · ${T.rules().TURMA_GOAL_PER_MEMBER} XP cada</p>
+          <p class="turma-hero-big">${s.total.toLocaleString('pt-BR')} <small>de ${s.goal.toLocaleString('pt-BR')} XP</small></p>
+          <div class="turma-hero-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${s.goal}" aria-valuenow="${s.total}">${bar}</div>
+          <div class="turma-hero-legend">${legend}</div>
+          <p class="turma-hero-pos">${position}</p>
+          <div class="turma-hero-row"><span>${s.hit ? `<b>Meta batida!</b> Quem fez ${T.rules().TURMA_MIN_CONTRIBUTION}+ XP ganhou +${T.rules().TURMA_HIT_XP} XP.` : `Faltam <b>${(s.goal - s.total).toLocaleString('pt-BR')} XP</b> para a turma bater.<br>Batendo, quem fez ${T.rules().TURMA_MIN_CONTRIBUTION}+ XP ganha +${T.rules().TURMA_HIT_XP} XP.`}</span><button type="button" class="turma-hero-btn" data-turma-study="${escapeHtml(s.tag)}">Estudar ${escapeHtml(s.tag)}</button></div>
+        </section>`;
+      }
+      host.insertAdjacentHTML('beforeend', chips + renderTurmaWeeksHtml());
+      if (!host.dataset.bound) {
+        host.dataset.bound = '1';
+        host.addEventListener('click', event => {
+          const tagBtn = event.target.closest('[data-turma-tag]');
+          if (tagBtn) { MedTutorTurma.selectedTag = tagBtn.dataset.turmaTag; renderTurmaChallengeCard(); return; }
+          if (event.target.closest('[data-turma-open-tags]')) { openTurmaTagSheet(); return; }
+          const study = event.target.closest('[data-turma-study]');
+          if (study) studyTurmaTag(study.dataset.turmaStudy);
+        });
+      }
+      if (MedTutorTurma.cloudReady() && Date.now() - MedTutorTurma.friendsLoadedAt > 120000 && !MedTutorTurma.friendsTask) {
+        MedTutorTurma.hydrateFromCloud().then(() => MedTutorTurma.loadFriends()).then(() => { renderTurmaChallengeCard(); renderTurmaHomeLine(); MedTutorTurma.checkRewards(); });
+      }
+    }
+
+    function renderTurmaWeeksHtml() {
+      const state = MedTutorTurma.load();
+      if (!state.joined.length) return '';
+      const R = MedTutorTurma.rules();
+      const weeks = [];
+      for (let i = 4; i >= 0; i -= 1) {
+        const d = new Date(); d.setDate(d.getDate() - i * 7);
+        const key = R.turmaWeekKey(d);
+        const monday = new Date(d); monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+        weeks.push({ key, label: i === 0 ? 'esta' : `${String(monday.getDate()).padStart(2, '0')}/${String(monday.getMonth() + 1).padStart(2, '0')}`, won: state.won.some(w => w.startsWith(`${key}:`)), current: i === 0 });
+      }
+      const count = state.won.length;
+      return `<section class="turma-weeks"><h3>Suas semanas</h3><div class="turma-weeks-row">${weeks.map(w => `<div class="turma-week${w.won ? ' is-won' : ''}${w.current && !w.won ? ' is-current' : ''}"><span class="material-symbol-font" aria-hidden="true">${w.won ? 'emoji_events' : (w.current ? 'hourglass_top' : '')}</span><small>${w.label}</small></div>`).join('')}</div><p>${count ? `${count} ${count === 1 ? 'troféu' : 'troféus'} da turma.` : 'O primeiro troféu da turma aparece aqui.'} Semana sem meta fica em branco, sem aviso de perda.</p></section>`;
+    }
+
+    function studyTurmaTag(tagName) {
+      if (!window.MaterialTags || typeof MaterialTagStore === 'undefined') return;
+      const R = MedTutorTurma.rules();
+      const tag = window.MaterialTags.activeTags(MaterialTagStore.state || {}).find(item => R.turmaTagKey(item.name) === R.turmaTagKey(tagName));
+      if (!tag) { showToast(`Você ainda não tem a tag "${tagName}" nas suas aulas ou questões.`); return; }
+      navigateTab('quizzes');
+      startStudyMaterialGroup({ kind: 'tag', tagId: tag.id });
+    }
+
+    function openTurmaTagSheet() {
+      document.getElementById('turmaTagSheet')?.remove();
+      const T = MedTutorTurma;
+      const R = T.rules();
+      const tags = T.availableTags();
+      const joined = new Set(T.load().joined.map(R.turmaTagKey));
+      const sheet = document.createElement('div');
+      sheet.id = 'turmaTagSheet';
+      sheet.className = 'turma-sheet-wrap';
+      sheet.innerHTML = `<div class="turma-sheet-scrim" data-turma-close></div><section class="turma-sheet" role="dialog" aria-modal="true" aria-labelledby="turmaSheetTitle">
+        <h3 id="turmaSheetTitle">Em quais tags você entra?</h3>
+        <p>Seus amigos veem só o nome da tag, o seu XP e os seus acertos da semana nela.</p>
+        <div class="turma-sheet-list">${tags.length ? tags.map(tag => `<label class="turma-sheet-item"><span class="material-symbol-font" aria-hidden="true">sell</span><span><strong>${escapeHtml(tag.name)}</strong><small>${tag.friends ? `${tag.friends} ${tag.friends === 1 ? 'amigo' : 'amigos'} com a mesma tag` : 'nenhum amigo ainda: você pode convidar'}</small></span><input type="checkbox" class="turma-switch" data-turma-join="${escapeHtml(tag.name)}"${joined.has(R.turmaTagKey(tag.name)) ? ' checked' : ''}></label>`).join('') : '<p class="turma-sheet-empty">Você ainda não tem tags. Crie uma em Matérias (ex.: AV2) e marque as aulas da prova.</p>'}</div>
+        <div class="turma-sheet-actions"><button type="button" class="turma-sheet-btn" data-turma-invite>Convidar amigo</button><button type="button" class="turma-sheet-btn is-primary" data-turma-close>Pronto</button></div>
+      </section>`;
+      document.body.appendChild(sheet);
+      const close = () => { sheet.remove(); document.removeEventListener('keydown', onKey, true); };
+      const onKey = event => { if (event.key === 'Escape') close(); };
+      document.addEventListener('keydown', onKey, true);
+      sheet.addEventListener('change', event => {
+        const input = event.target.closest('[data-turma-join]');
+        if (input) T.setJoined(input.dataset.turmaJoin, input.checked);
+      });
+      sheet.addEventListener('click', event => {
+        if (event.target.closest('[data-turma-close]')) close();
+        if (event.target.closest('[data-turma-invite]')) { close(); if (typeof openClassmatesModal === 'function') openClassmatesModal(); }
+      });
+      sheet.querySelector('input, button')?.focus();
+      T.loadFriends().then(() => {
+        if (!sheet.isConnected) return;
+        sheet.querySelectorAll('[data-turma-join]').forEach(input => {
+          const tag = T.availableTags().find(item => item.name === input.dataset.turmaJoin);
+          const small = input.closest('label')?.querySelector('small');
+          if (tag && small) small.textContent = tag.friends ? `${tag.friends} ${tag.friends === 1 ? 'amigo' : 'amigos'} com a mesma tag` : 'nenhum amigo ainda: você pode convidar';
+        });
+      });
+    }
+
+    function renderTurmaHomeLine() {
+      const goalCard = document.getElementById('homeGoalCard');
+      if (!goalCard) return;
+      let line = document.getElementById('turmaHomeLine');
+      const state = MedTutorTurma.load();
+      if (!state.joined.length) { line?.remove(); return; }
+      if (!line) {
+        line = document.createElement('button');
+        line.type = 'button';
+        line.id = 'turmaHomeLine';
+        line.className = 'turma-home-line';
+        line.addEventListener('click', () => navigateTab('challenges'));
+        goalCard.insertAdjacentElement('afterend', line);
+      }
+      const s = MedTutorTurma.summary(MedTutorTurma.selectedTag || state.joined[0]);
+      const pct = Math.min(100, Math.round((s.total / s.goal) * 100));
+      line.innerHTML = `<span class="material-symbol-font" aria-hidden="true">emoji_events</span><span><b>${escapeHtml(s.tag)}</b> · ${s.hit ? 'meta da turma batida!' : `turma em ${pct}%`}</span><span class="turma-home-bar"><i style="width:${pct}%"></i></span><span class="material-symbol-font" aria-hidden="true">chevron_right</span>`;
+      line.setAttribute('aria-label', `Desafio da semana ${s.tag}: turma em ${pct}%. Abrir a Turma.`);
+      if (MedTutorTurma.cloudReady() && Date.now() - MedTutorTurma.friendsLoadedAt > 120000 && !MedTutorTurma.friendsTask) {
+        MedTutorTurma.hydrateFromCloud().then(() => MedTutorTurma.loadFriends()).then(() => { renderTurmaHomeLine(); MedTutorTurma.checkRewards(); });
+      }
+    }
+
+    // Troféu da turma (opção C): amigos girando em cima do anel, com nome, XP e
+    // acertos, e o "caminhão de XP" caindo no contador.
+    function showTurmaTrophy(summary, award, previousTotalXp) {
+      document.getElementById('turmaTrophy')?.remove();
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const people = summary.contributors.length ? summary.contributors : summary.people;
+      const R = MedTutorTurma.rules();
+      const wins = MedTutorTurma.load().won.filter(w => w.endsWith(`:${summary.key}`)).length;
+      const overlay = document.createElement('div');
+      overlay.id = 'turmaTrophy';
+      overlay.className = 'turma-trophy';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('aria-labelledby', 'turmaTrophyTitle');
+      overlay.innerHTML = `<canvas class="turma-trophy-canvas" aria-hidden="true"></canvas>
+        <p class="turma-trophy-kick">Turma ${escapeHtml(summary.tag)} · meta batida</p>
+        <div class="turma-trophy-orbit" aria-hidden="true"><div class="turma-trophy-ring"></div><div class="turma-trophy-cup"><span class="material-symbol-font">emoji_events</span></div>
+          ${people.map((p, i) => `<div class="turma-trophy-p" data-i="${i}"><div class="turma-trophy-av${p.me ? ' is-me' : ''}" style="background:${p.me ? '#FFD54A' : turmaColor(i + 1)}">${escapeHtml((p.me ? 'V' : p.name || '?').slice(0, 1).toUpperCase())}</div><div class="turma-trophy-tag">${escapeHtml(p.name)}<small>${p.xp} XP · ${p.correct} ${p.correct === 1 ? 'acerto' : 'acertos'}</small></div></div>`).join('')}
+        </div>
+        <h2 id="turmaTrophyTitle" class="turma-trophy-title">Troféu da turma!</h2>
+        <p class="turma-trophy-sub">Vocês somaram ${summary.total.toLocaleString('pt-BR')} XP em ${escapeHtml(summary.tag)} nesta semana${wins > 1 ? ` · ${wins}º troféu` : ''}</p>
+        <div class="turma-trophy-truck"><small>Caminhão de XP</small><strong class="turma-trophy-num">+0 XP</strong></div>
+        <ul class="sr-only"><li>${people.map(p => `${escapeHtml(p.name)}: ${p.xp} XP, ${p.correct} acertos`).join('</li><li>')}</li></ul>
+        <button type="button" class="turma-trophy-btn">Continuar</button>`;
+      document.body.appendChild(overlay);
+      const previousFocus = document.activeElement;
+      const close = () => { overlay.classList.add('is-leaving'); setTimeout(() => overlay.remove(), 220); document.removeEventListener('keydown', onKey, true); previousFocus?.focus?.(); };
+      const onKey = event => { if (event.key === 'Escape' || event.key === 'Enter') { event.preventDefault(); close(); } };
+      document.addEventListener('keydown', onKey, true);
+      overlay.querySelector('.turma-trophy-btn').addEventListener('click', close);
+      requestAnimationFrame(() => overlay.querySelector('.turma-trophy-btn')?.focus());
+      const target = Number(award?.earnedXp) || R.TURMA_HIT_XP;
+      const num = overlay.querySelector('.turma-trophy-num');
+      if (MedTutorGamificationPreferences.enabled('sounds')) MedTutorGamificationPreferences.play('levelUp').catch(() => false);
+      if (reduce) {
+        num.textContent = `+${target} XP`;
+        requestAnimationFrame(() => {
+          const r0 = overlay.querySelector('.turma-trophy-ring').getBoundingClientRect().width / 2;
+          overlay.querySelectorAll('.turma-trophy-p').forEach((node, i, all) => {
+            const ang = (i / all.length) * Math.PI * 2 - Math.PI / 2;
+            node.style.transform = `translate(${Math.cos(ang) * r0}px, ${Math.sin(ang) * r0}px)`;
+          });
+        });
+        return;
+      }
+      // Órbita: cada avatar anda exatamente em cima do anel (círculo).
+      const orbit = overlay.querySelector('.turma-trophy-orbit');
+      const nodes = [...overlay.querySelectorAll('.turma-trophy-p')];
+      const started = performance.now();
+      const radius = () => orbit.querySelector('.turma-trophy-ring').getBoundingClientRect().width / 2;
+      const spin = now => {
+        if (!overlay.isConnected) return;
+        const t = (now - started) / 1000;
+        const R0 = radius();
+        nodes.forEach((node, i) => {
+          const k = Math.max(0, Math.min(1, (t - .9 - i * .18) / .7));
+          const e = 1 - Math.pow(1 - k, 3);
+          const ang = (i / nodes.length) * Math.PI * 2 - Math.PI / 2 + t * .45;
+          const r = R0 + (1 - e) * Math.max(window.innerWidth, window.innerHeight) * .6;
+          node.style.transform = `translate(${Math.cos(ang) * r}px, ${Math.sin(ang) * r}px)`;
+          node.style.opacity = k > 0 ? '1' : '0';
+        });
+        requestAnimationFrame(spin);
+      };
+      requestAnimationFrame(spin);
+      // Caminhão de XP: moedas caem no contador.
+      const canvas = overlay.querySelector('.turma-trophy-canvas');
+      const ctx = canvas.getContext('2d');
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const W = window.innerWidth, H = window.innerHeight;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const coins = [];
+      let current = 0;
+      const perCoin = Math.max(1, Math.round(target / 120));
+      const mobile = W < 600;
+      const coinLoop = now => {
+        if (!overlay.isConnected) { canvas.width = canvas.height = 0; return; }
+        const t = (now - started) / 1000;
+        ctx.clearRect(0, 0, W, H);
+        const box = num.getBoundingClientRect();
+        if (t > 2.7 && t < 4.9 && current + coins.length * perCoin < target) {
+          for (let i = 0; i < (mobile ? 2 : 4); i += 1) coins.push({ x: W / 2 + (Math.random() - .5) * W * .9, y: -20, p: 0, d: .7 + Math.random() * .4, c: Math.random() < .5 ? '#FFD54A' : '#FFB020' });
+        }
+        for (let i = coins.length - 1; i >= 0; i -= 1) {
+          const c = coins[i];
+          c.p += 1 / 60 / c.d;
+          const k = Math.min(1, c.p), e = k * k;
+          const x = c.x + (box.left + box.width / 2 - c.x) * e, y = c.y + (box.top + box.height / 2 - c.y) * e;
+          ctx.fillStyle = c.c; ctx.beginPath(); ctx.arc(x, y, mobile ? 5 : 6, 0, 7); ctx.fill();
+          ctx.fillStyle = '#8A5A00'; ctx.font = `800 ${mobile ? 6 : 7}px Sora, sans-serif`; ctx.textAlign = 'center'; ctx.fillText('XP', x, y + 2.5);
+          if (k >= 1) { coins.splice(i, 1); current = Math.min(target, current + perCoin); num.textContent = `+${current} XP`; }
+        }
+        if (t > 5.6 && current < target) { current = target; num.textContent = `+${target} XP`; }
+        if (t < 7 || coins.length) requestAnimationFrame(coinLoop);
+        else { canvas.width = canvas.height = 0; }
+      };
+      requestAnimationFrame(coinLoop);
+    }
+    window.showTurmaTrophy = showTurmaTrophy;
 
     function celebrateDailyGoal(status) {
       const info = getGoalStreakInfo();
@@ -7027,6 +7462,7 @@
           renderSceBars();
         } else if (tabId === 'challenges' && typeof MedTutorChallengesService !== 'undefined') {
           MedTutorChallengesService.initChallengesTab();
+          if (typeof renderTurmaChallengeCard === 'function') renderTurmaChallengeCard();
         } else if (tabId === 'flashcards' && typeof renderSharedStudyItems === 'function') {
           // A sessão começa pelo que vence primeiro; sem pendências, libera os inéditos de hoje.
           const queueCounts = !options.preserveStudyContext && typeof getSrsQueueCounts === 'function' ? getSrsQueueCounts(getFilteredQuestions()) : null;

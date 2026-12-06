@@ -204,6 +204,90 @@
   // Medalha por questão (retenção, não volume): bronze no 1º acerto, prata ao
   // acertar de novo 1 dia depois do bronze, ouro 7 dias depois da prata.
   // Errar nunca tira medalha. Nível: 0 nada, 1 bronze, 2 prata, 3 ouro.
+  // Desafio semanal da Turma por tag (Fernando, 2026-12-06): conta o XP e os
+  // acertos das questões com a tag de segunda a domingo. Entram os amigos que
+  // têm uma tag com o mesmo nome. Meta = 250 XP por pessoa. Batendo, quem fez
+  // pelo menos 50 XP ganha +200 XP; quem participou e a turma não bateu, +50.
+  const TURMA_GOAL_PER_MEMBER = 250;
+  const TURMA_MIN_CONTRIBUTION = 50;
+  const TURMA_HIT_XP = 200;
+  const TURMA_PARTICIPATION_XP = 50;
+
+  function turmaWeekKey(date = new Date()) {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const day = (d.getDay() + 6) % 7; // segunda = 0
+    d.setDate(d.getDate() - day + 3); // quinta da mesma semana ISO
+    const firstThursday = new Date(d.getFullYear(), 0, 4);
+    const week = 1 + Math.round(((d - firstThursday) / 86400000 - 3 + ((firstThursday.getDay() + 6) % 7)) / 7);
+    return `${d.getFullYear()}-W${String(week).padStart(2, '0')}`;
+  }
+
+  function turmaTagKey(name) {
+    return String(name || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 60);
+  }
+
+  function emptyTurmaWeek(week) { return { week, xp: {}, correct: {} }; }
+
+  function normalizeTurmaState(raw, week) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const cleanWeek = value => {
+      const w = value && typeof value === 'object' ? value : {};
+      const nums = obj => Object.fromEntries(Object.entries(obj && typeof obj === 'object' ? obj : {})
+        .map(([k, v]) => [turmaTagKey(k), Math.max(0, Math.floor(Number(v) || 0))]).filter(([k]) => k));
+      return { week: String(w.week || ''), xp: nums(w.xp), correct: nums(w.correct) };
+    };
+    const joined = [...new Set((Array.isArray(src.joined) ? src.joined : []).map(n => String(n || '').trim().slice(0, 60)).filter(Boolean))].slice(0, 12);
+    let current = cleanWeek(src.weekly);
+    let prev = cleanWeek(src.prev);
+    if (week && current.week && current.week !== week) {
+      prev = current;
+      current = emptyTurmaWeek(week);
+    } else if (week && !current.week) current = emptyTurmaWeek(week);
+    const won = [...new Set((Array.isArray(src.won) ? src.won : []).map(String))].slice(-30);
+    return { joined, weekly: current, prev, won };
+  }
+
+  function addTurmaProgress(raw, tagNames, { xp = 0, correct = 0, week = turmaWeekKey() } = {}) {
+    const state = normalizeTurmaState(raw, week);
+    const keys = new Set(state.joined.map(turmaTagKey));
+    [...new Set((tagNames || []).map(turmaTagKey))].filter(key => keys.has(key)).forEach(key => {
+      state.weekly.xp[key] = (state.weekly.xp[key] || 0) + Math.max(0, Math.floor(Number(xp) || 0));
+      state.weekly.correct[key] = (state.weekly.correct[key] || 0) + Math.max(0, Math.floor(Number(correct) || 0));
+    });
+    return state;
+  }
+
+  // Resumo do grupo de uma tag numa semana. members: [{ name, me, turma }]
+  // (turma = estado salvo de cada um). Só conta quem entrou na tag.
+  function turmaGroupSummary(tagName, members, week) {
+    const key = turmaTagKey(tagName);
+    const weekData = turma => {
+      const t = normalizeTurmaState(turma, '');
+      if (t.weekly.week === week) return t.weekly;
+      if (t.prev.week === week) return t.prev;
+      return emptyTurmaWeek(week);
+    };
+    const people = (members || []).filter(m => normalizeTurmaState(m.turma, '').joined.some(n => turmaTagKey(n) === key))
+      .map(m => { const w = weekData(m.turma); return { name: String(m.name || ''), uid: m.uid || '', me: !!m.me, xp: w.xp[key] || 0, correct: w.correct[key] || 0 }; });
+    const total = people.reduce((sum, p) => sum + p.xp, 0);
+    const goal = Math.max(1, people.length) * TURMA_GOAL_PER_MEMBER;
+    const sorted = [...people].sort((a, b) => b.xp - a.xp);
+    const meIndex = sorted.findIndex(p => p.me);
+    const me = meIndex >= 0 ? sorted[meIndex] : null;
+    return {
+      tag: tagName, key, week, people, total, goal, hit: people.length > 0 && total >= goal,
+      myRank: meIndex + 1,
+      gapToAbove: meIndex > 0 ? Math.max(0, sorted[meIndex - 1].xp - me.xp + 1) : 0,
+      contributors: people.filter(p => p.xp > 0)
+    };
+  }
+
+  function turmaBonusFor(summary) {
+    const me = summary?.people?.find(p => p.me);
+    if (!me || me.xp < TURMA_MIN_CONTRIBUTION) return null;
+    return summary.hit ? 'hit' : 'participation';
+  }
+
   // Tela de nível especial (pedido do Fernando, 2026-12-06): coroa de louros
   // a cada 10 níveis e estrela dourada a cada 5. O resto usa a tela padrão.
   function levelUpTier(level) {
@@ -313,6 +397,16 @@
     if (state.recentEventIds.includes(eventId)) return { state, duplicate: true, award: null };
 
     const dateKey = String(event.dayKey || new Date(now).toISOString().slice(0, 10));
+    // Desafio semanal da Turma: bônus fixo (200 meta batida, 50 participação), sem mexer no combo.
+    if (event.kind === 'turma-bonus') {
+      const earnedXp = event.bonus === 'hit' ? TURMA_HIT_XP : event.bonus === 'participation' ? TURMA_PARTICIPATION_XP : 0;
+      const previousLevel = getLevel(state.totalXp).level;
+      state.totalXp += earnedXp;
+      state.recentEventIds.push(eventId);
+      state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
+      const level = getLevel(state.totalXp).level;
+      return { state, duplicate: false, award: { base: earnedXp, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp, kind: 'turma-bonus', outcome: 'bonus', fast: false, mistakeWon: false, combo: state.combo, level, levelUp: level > previousLevel } };
+    }
     // Meta do dia batida: só registra o dia (sem XP, sem mexer no combo).
     if (event.kind === 'goal-day') {
       state.goalDays = normalizeGoalDays([...state.goalDays, dateKey]);
@@ -428,6 +522,16 @@
     medalFromHistory,
     conceptTrophyLevel,
     levelUpTier,
+    TURMA_GOAL_PER_MEMBER,
+    TURMA_MIN_CONTRIBUTION,
+    TURMA_HIT_XP,
+    TURMA_PARTICIPATION_XP,
+    turmaWeekKey,
+    turmaTagKey,
+    normalizeTurmaState,
+    addTurmaProgress,
+    turmaGroupSummary,
+    turmaBonusFor,
     xpRequiredForNextLevel,
     baseXp,
     getDailyQuizXpMultiplier,
