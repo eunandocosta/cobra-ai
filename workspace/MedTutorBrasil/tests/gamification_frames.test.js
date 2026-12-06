@@ -146,29 +146,24 @@ console.log('  [PASS] Conversor de ícones preserva o SVG das molduras');
 
 console.log('🎉 Testes do catálogo de molduras concluídos!\n');
 
-// Louros acadêmicos: cada período vale sozinho e o flashcard também conta.
+// Louros acadêmicos: só a curadoria conta, cada período vale sozinho, Quiz ou flashcard.
 {
   const counts = Array(12).fill(0);
   counts[1] = 50; // só o 2º período
   assert.strictEqual(catalog.laurelRequirement(2, counts).unlocked, true, 'quem começou no 2º período libera o louro do 2º sem ter feito o 1º');
   assert.strictEqual(catalog.laurelRequirement(1, counts).unlocked, false, 'o louro do 1º continua pedindo questões do 1º');
-  assert(catalog.laurelRequirement(1, counts).requirement.includes('0 de 50'));
+  assert(catalog.laurelRequirement(1, counts).requirement.includes('curadoria') && catalog.laurelRequirement(1, counts).requirement.includes('0 de 50'));
   counts[2] = 49;
   assert.strictEqual(catalog.laurelRequirement(3, counts).unlocked, false, '49 não basta');
+  assert.strictEqual(catalog.laurelRequirement(3, counts, { alreadyUnlocked: true }).unlocked, true, 'louro já conquistado continua liberado');
   assert.strictEqual(catalog.laurelRequirement(13, counts).unlocked, false);
   assert.strictEqual(catalog.isAnsweredForLaurel({ id: 'a', quizStats: { attempts: 1 } }), true, 'quiz respondido conta');
   assert.strictEqual(catalog.isAnsweredForLaurel({ id: 'b', srs: { lastReviewed: '2026-12-06T10:00:00Z', reps: 0 } }), true, 'flashcard revisado conta');
   assert.strictEqual(catalog.isAnsweredForLaurel({ id: 'c', quizStats: { attempts: 0, lastStatus: 'unanswered' }, srs: { reps: 0, lastReviewed: null } }), false, 'questão nunca vista não conta');
-  console.log('  [PASS] Louros: período a período, Quiz ou flashcard');
-}
-
-// Louros acima do período do perfil não liberam (evita questões falsas de períodos avançados).
-{
-  const counts = Array(12).fill(80);
-  assert.strictEqual(catalog.laurelRequirement(2, counts, 2).unlocked, true, 'o louro do próprio período libera');
-  assert.strictEqual(catalog.laurelRequirement(1, counts, 2).unlocked, true, 'louros de períodos anteriores continuam colecionáveis');
-  assert.strictEqual(catalog.laurelRequirement(5, counts, 2).unlocked, false, 'louro acima do período do perfil não libera');
-  assert(catalog.laurelRequirement(5, counts, 2).requirement.includes('5º período'));
-  assert.strictEqual(catalog.laurelRequirement(5, counts, 0).unlocked, true, 'perfil sem período não limita');
-  console.log('  [PASS] Louros limitados ao período do perfil');
+  let progress = catalog.createProgress();
+  progress = catalog.recordLaurelAnswer(progress, { questionId: 'q1', period: 2 });
+  progress = catalog.recordLaurelAnswer(progress, { questionId: 'q1', period: 2 });
+  progress = catalog.recordLaurelAnswer(progress, { questionId: 'q2', period: 99 });
+  assert.deepStrictEqual(catalog.normalizeProgress(JSON.parse(JSON.stringify(progress))).laurelIds, { 2: ['q1'] }, 'resposta da curadoria fica gravada uma vez por período');
+  console.log('  [PASS] Louros: só curadoria, período a período, Quiz ou flashcard');
 }

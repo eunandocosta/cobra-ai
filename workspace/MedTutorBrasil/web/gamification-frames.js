@@ -386,7 +386,7 @@
   // --- Progresso e regras ---------------------------------------------------
 
   function createProgress() {
-    return { version: 1, unlocked: {}, answeredIds: [], curatedIds: [], neuroIds: [], monthAnswered: {}, activeDays: [], bestStreak: 0, comboRun: 0, bestCombo: 0, legacySeen: null, retroGiftShown: false };
+    return { version: 1, unlocked: {}, answeredIds: [], curatedIds: [], neuroIds: [], monthAnswered: {}, activeDays: [], bestStreak: 0, comboRun: 0, bestCombo: 0, legacySeen: null, retroGiftShown: false, laurelIds: {} };
   }
   const cleanIds = value => (Array.isArray(value) ? [...new Set(value.map(String).filter(Boolean))].slice(-MAX_TRACKED_IDS) : []);
   function normalizeProgress(value) {
@@ -408,7 +408,9 @@
       // Louros/Pulso Neon já vistos (null = ainda não inicializado) e se o
       // presente retroativo já foi apresentado ao estudante.
       legacySeen: Array.isArray(progress.legacySeen) ? [...new Set(progress.legacySeen.map(String).filter(id => /^(laurel-(?:[1-9]|1[0-2])|neon)$/.test(id)))] : null,
-      retroGiftShown: progress.retroGiftShown === true
+      retroGiftShown: progress.retroGiftShown === true,
+      // Questões da curadoria respondidas, por período (louros acadêmicos).
+      laurelIds: normalizeLaurelIds(progress.laurelIds)
     };
   }
   const addId = (list, id) => (list.includes(id) ? list : [...list, id].slice(-MAX_TRACKED_IDS));
@@ -584,11 +586,33 @@
     };
   }
 
-  // Louros acadêmicos: cada louro pede 50 questões únicas do próprio período.
-  // Antes era preciso fechar os períodos em ordem (1º, 2º, ...), então quem
-  // começou a usar o app no 2º período nunca liberava nenhum. Conta tanto a
-  // questão respondida no Quiz quanto o flashcard já revisado.
+  // Louros acadêmicos: cada louro pede 50 questões únicas da CURADORIA do
+  // próprio período, no Quiz ou no flashcard. Só a curadoria conta para que
+  // ninguém gere questões de períodos avançados só para colecionar louros
+  // melhores. Antes era preciso fechar os períodos em ordem (1º, 2º, ...), e
+  // quem começou no 2º período nunca liberava nenhum.
   const LAUREL_MIN_ANSWERS = 50;
+  const MAX_LAUREL_IDS = 400;
+  function normalizeLaurelIds(value) {
+    const out = {};
+    Object.entries(value && typeof value === 'object' ? value : {}).forEach(([period, ids]) => {
+      const p = Number(period);
+      if (Number.isInteger(p) && p >= 1 && p <= 12 && Array.isArray(ids)) {
+        const clean = [...new Set(ids.map(String).filter(Boolean))].slice(-MAX_LAUREL_IDS);
+        if (clean.length) out[p] = clean;
+      }
+    });
+    return out;
+  }
+  function recordLaurelAnswer(value, { questionId, period } = {}) {
+    const progress = normalizeProgress(value);
+    const id = String(questionId || '');
+    const p = Number(period);
+    if (!id || !Number.isInteger(p) || p < 1 || p > 12) return progress;
+    const list = progress.laurelIds[p] || [];
+    if (!list.includes(id)) progress.laurelIds[p] = [...list, id].slice(-MAX_LAUREL_IDS);
+    return progress;
+  }
   function isAnsweredForLaurel(question) {
     if (!question || !question.id) return false;
     const stats = question.quizStats || {};
@@ -597,22 +621,18 @@
     const flashcard = Boolean(srs.lastReviewed) || Number(srs.reps) > 0;
     return quiz || flashcard;
   }
-  // currentPeriod: período do perfil. Um louro acima dele não libera, para
-  // ninguém gerar questões de períodos avançados só para colecionar.
-  // 0 = perfil sem período (não limita).
-  function laurelRequirement(period, counts, currentPeriod = 0) {
+  function laurelRequirement(period, counts, { alreadyUnlocked = false } = {}) {
     const p = Number(period) || 0;
     if (p < 1 || p > 12) return { unlocked: false, requirement: 'Esta moldura ainda não está disponível.' };
-    const current = Number(currentPeriod) || 0;
-    if (current && p > current) return { unlocked: false, requirement: `Libera quando você estiver no ${p}º período (o seu perfil diz ${current}º) e responder ${LAUREL_MIN_ANSWERS} questões dele.` };
     const done = Math.max(0, Number((counts || [])[p - 1]) || 0);
+    if (alreadyUnlocked) return { unlocked: true, requirement: `Conquistada. Vale ${LAUREL_MIN_ANSWERS} questões da curadoria do ${p}º período.` };
     return done >= LAUREL_MIN_ANSWERS
-      ? { unlocked: true, requirement: `Conquistada com ${done} questões do ${p}º período (Quiz ou flashcard).` }
-      : { unlocked: false, requirement: `Responda ${LAUREL_MIN_ANSWERS} questões diferentes do ${p}º período, no Quiz ou no flashcard. Você tem ${done} de ${LAUREL_MIN_ANSWERS}.` };
+      ? { unlocked: true, requirement: `Conquistada com ${done} questões da curadoria do ${p}º período.` }
+      : { unlocked: false, requirement: `Responda ${LAUREL_MIN_ANSWERS} questões diferentes da curadoria do ${p}º período, no Quiz ou no flashcard. Você tem ${done} de ${LAUREL_MIN_ANSWERS}.` };
   }
 
   return {
-    FAMILIES, LACO_MIN_ANSWERS, ANUAL_TIERS, LAUREL_MIN_ANSWERS, isAnsweredForLaurel, laurelRequirement,
+    FAMILIES, LACO_MIN_ANSWERS, ANUAL_TIERS, LAUREL_MIN_ANSWERS, isAnsweredForLaurel, laurelRequirement, recordLaurelAnswer,
     getDefinitions, getDefinition, isCatalogFrame, buildSvg, buildLegacySvg, laurelWreath,
     RETROACTIVE_YEAR,
     createProgress, normalizeProgress, recordActiveDay, recordQuizAnswer, longestStreak, backfillProgress,
