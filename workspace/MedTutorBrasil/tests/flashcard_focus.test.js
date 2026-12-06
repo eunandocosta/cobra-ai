@@ -73,4 +73,9 @@ assert(css.includes('html:not(.fc-focus) .mt-focus-only{display:none !important}
 for (const icon of ['more_horiz', 'center_focus_strong', 'keyboard', 'add_circle', 'fact_check', 'task_alt', 'replay', 'undo', 'rocket_launch']) {
   assert(new RegExp(`icon_names=[^"]*\\b${icon}\\b`).test(index), `ícone ${icon} no subconjunto da fonte`);
 }
+// Filas fora do foco: blocos com ícone, nome e número, sem emoji.
+const queueNav = extract('renderSrsQueueNavigation');
+assert(queueNav.includes('fc-queue-count') && !/[🏛❌]/u.test(queueNav), 'filas com número em destaque e sem emoji');
+assert(index.includes('class="srs-deck-status-bar fc-queues"') && index.includes('Escolha a fila'), 'cartão Escolha a fila');
+assert(!/⭐ Pontos|🔵 Novos/.test(app), 'resumo do baralho sem emoji');
 console.log('✅ Modo foco do flashcard ok');
