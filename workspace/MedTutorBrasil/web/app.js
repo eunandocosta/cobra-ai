@@ -20351,7 +20351,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
       if (qzEmpty) qzEmpty.style.display = hasQuizItems ? 'none' : 'flex';
       if (qzDeck) qzDeck.style.display = hasQuizItems ? 'flex' : 'none';
-      if (qzModeBar) qzModeBar.style.display = hasQuizItems ? 'flex' : 'none';
+      // A barra só existe durante o simulado; o modo tutor é o padrão e não precisa de barra.
+      if (qzModeBar) qzModeBar.style.display = hasQuizItems && quizStudyMode === 'exam' ? 'flex' : 'none';
 
       if (hasFlashcardItems) {
         if (currentCardIndex >= filtered.length) currentCardIndex = 0;
