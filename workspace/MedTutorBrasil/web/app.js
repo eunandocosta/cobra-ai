@@ -4551,9 +4551,7 @@
       };
       (Array.isArray(sharedQuestionsBank) ? sharedQuestionsBank : []).forEach(question => {
         if (!question || !question.id || seen.has(String(question.id))) return;
-        const stats = question.quizStats || {};
-        const answered = Number(stats.attempts) > 0 || stats.answered === true || (stats.lastStatus && stats.lastStatus !== 'unanswered');
-        if (!answered) return;
+        if (!MedTutorFrameCatalog.isAnsweredForLaurel(question)) return;
         seen.add(String(question.id));
         let period = numberFromLabel(question.period || question.periodo || question.semester || question.fullPeriod);
         if (!period) period = numberFromLabel(question.subject || question.disciplina);
@@ -4578,14 +4576,7 @@
         requirement: 'Acumule 1 hora de prática ativa nas áreas de estudo. O tempo é registrado com a página visível e interação recente.'
       };
       const period = Number(String(frameId).match(/^laurel-(\d{1,2})$/)?.[1] || 0);
-      if (!period || period > 12) return { unlocked: false, requirement: 'Esta moldura ainda não está disponível.' };
-      const missingPeriod = counts.findIndex((count, index) => index < period && count < 50) + 1;
-      return {
-        unlocked: missingPeriod === 0,
-        requirement: missingPeriod
-          ? `Responda 50 questões em cada período, em ordem. Primeiro conclua 50 do ${missingPeriod}º período; há ${counts[missingPeriod - 1]} de 50.`
-          : `Responda pelo menos 50 questões únicas em cada período do 1º ao ${period}º. A sequência é obrigatória.`
-      };
+      return MedTutorFrameCatalog.laurelRequirement(period, counts);
     }
     function buildGamificationFrameSvg(frameId) {
       if (typeof MedTutorFrameCatalog !== 'undefined' && MedTutorFrameCatalog.isCatalogFrame(frameId)) return MedTutorFrameCatalog.buildSvg(frameId);
@@ -4777,7 +4768,7 @@
     }
     function frameUnlockReason(frame) {
       const rule = frame?.rule;
-      if (frame?.type === 'laurel') return `Por responder 50 questões em cada período até o ${frame.period}º.`;
+      if (frame?.type === 'laurel') return `Por responder 50 questões do ${frame.period}º período.`;
       if (frame?.type === 'neon') return 'Por acumular 1 hora de prática ativa.';
       if (!rule) return '';
       const n = Number(rule.min).toLocaleString('pt-BR');

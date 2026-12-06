@@ -145,3 +145,19 @@ assert(iconScript.includes("svg.closest('.profile-frame-svg"), 'o conversor de �
 console.log('  [PASS] Conversor de ícones preserva o SVG das molduras');
 
 console.log('🎉 Testes do catálogo de molduras concluídos!\n');
+
+// Louros acadêmicos: cada período vale sozinho e o flashcard também conta.
+{
+  const counts = Array(12).fill(0);
+  counts[1] = 50; // só o 2º período
+  assert.strictEqual(catalog.laurelRequirement(2, counts).unlocked, true, 'quem começou no 2º período libera o louro do 2º sem ter feito o 1º');
+  assert.strictEqual(catalog.laurelRequirement(1, counts).unlocked, false, 'o louro do 1º continua pedindo questões do 1º');
+  assert(catalog.laurelRequirement(1, counts).requirement.includes('0 de 50'));
+  counts[2] = 49;
+  assert.strictEqual(catalog.laurelRequirement(3, counts).unlocked, false, '49 não basta');
+  assert.strictEqual(catalog.laurelRequirement(13, counts).unlocked, false);
+  assert.strictEqual(catalog.isAnsweredForLaurel({ id: 'a', quizStats: { attempts: 1 } }), true, 'quiz respondido conta');
+  assert.strictEqual(catalog.isAnsweredForLaurel({ id: 'b', srs: { lastReviewed: '2026-12-06T10:00:00Z', reps: 0 } }), true, 'flashcard revisado conta');
+  assert.strictEqual(catalog.isAnsweredForLaurel({ id: 'c', quizStats: { attempts: 0, lastStatus: 'unanswered' }, srs: { reps: 0, lastReviewed: null } }), false, 'questão nunca vista não conta');
+  console.log('  [PASS] Louros: período a período, Quiz ou flashcard');
+}

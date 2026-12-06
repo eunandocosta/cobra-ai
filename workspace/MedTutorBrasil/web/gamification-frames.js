@@ -578,8 +578,30 @@
     };
   }
 
+  // Louros acadêmicos: cada louro pede 50 questões únicas do próprio período.
+  // Antes era preciso fechar os períodos em ordem (1º, 2º, ...), então quem
+  // começou a usar o app no 2º período nunca liberava nenhum. Conta tanto a
+  // questão respondida no Quiz quanto o flashcard já revisado.
+  const LAUREL_MIN_ANSWERS = 50;
+  function isAnsweredForLaurel(question) {
+    if (!question || !question.id) return false;
+    const stats = question.quizStats || {};
+    const quiz = Number(stats.attempts) > 0 || stats.answered === true || Boolean(stats.lastStatus && stats.lastStatus !== 'unanswered');
+    const srs = question.srs || {};
+    const flashcard = Boolean(srs.lastReviewed) || Number(srs.reps) > 0;
+    return quiz || flashcard;
+  }
+  function laurelRequirement(period, counts) {
+    const p = Number(period) || 0;
+    if (p < 1 || p > 12) return { unlocked: false, requirement: 'Esta moldura ainda não está disponível.' };
+    const done = Math.max(0, Number((counts || [])[p - 1]) || 0);
+    return done >= LAUREL_MIN_ANSWERS
+      ? { unlocked: true, requirement: `Conquistada com ${done} questões do ${p}º período (Quiz ou flashcard).` }
+      : { unlocked: false, requirement: `Responda ${LAUREL_MIN_ANSWERS} questões diferentes do ${p}º período, no Quiz ou no flashcard. Você tem ${done} de ${LAUREL_MIN_ANSWERS}.` };
+  }
+
   return {
-    FAMILIES, LACO_MIN_ANSWERS, ANUAL_TIERS,
+    FAMILIES, LACO_MIN_ANSWERS, ANUAL_TIERS, LAUREL_MIN_ANSWERS, isAnsweredForLaurel, laurelRequirement,
     getDefinitions, getDefinition, isCatalogFrame, buildSvg, buildLegacySvg,
     RETROACTIVE_YEAR,
     createProgress, normalizeProgress, recordActiveDay, recordQuizAnswer, longestStreak, backfillProgress,
