@@ -33,8 +33,8 @@
   const ECG_PATH = ecgRingPath();
 
   // Bastão de Asclépio e Selo da Curadoria: brasão com escudo e fita na base.
-  // Tudo que fica no centro respeita o círculo das iniciais (raio ~39), então
-  // escudo e fita começam abaixo dele e nada é coberto pelo avatar.
+  // O SVG fica por cima do círculo das iniciais (classe pf-crest), então o
+  // escudo sobe sobre a borda do círculo, como uma medalha presa ao avatar.
   const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'];
   const asclepioRod = (h, color, w = 1) =>
     `<line x1="0" y1="${-h}" x2="0" y2="${h}" stroke="${color}" stroke-width="${3 * w}" stroke-linecap="round"/>` +
@@ -63,10 +63,10 @@
       ? `<g class="pf-crown"><path d="M64 20 L67 6 L74 14 L80 3 L86 14 L93 6 L96 20 Z" fill="url(#${id})" stroke="${c[2]}" stroke-width="1.4" stroke-linejoin="round"/><circle cx="80" cy="3.5" r="2.3" fill="${c[1]}" stroke="${c[2]}"/></g>`
       : `<circle cx="80" cy="15" r="4.2" fill="url(#${id})" stroke="${c[2]}" stroke-width="1.3"/>`;
     if (stage >= 5) s += [40, 320, 75, 285].map((angle, index) => { const [x, y] = polar(80, angle); return star4(x, y, 4.5, c[1], 'pf-twinkle', (index * 0.3).toFixed(1)); }).join('');
-    s += `<g class="pf-breathe"><path d="M63 119 H97 V134 C97 145 89 151 80 155 C71 151 63 145 63 134Z" fill="${c[2]}" stroke="url(#${id})" stroke-width="3.2" stroke-linejoin="round"/>` +
-      `<path d="M67 123 H93 V133 C93 141 87 146 80 149 C73 146 67 141 67 133Z" fill="none" stroke="${c[1]}" stroke-width=".7" opacity=".7"/>` +
-      `<g transform="translate(80 133)">${emblem === 'check' ? curatorCheck(6.5, c[1], 1.1) : asclepioRod(10.5, c[1], 1.1)}</g></g>` +
-      `<g transform="translate(80 153)"><path d="M-25 -7.5 H25 L20 0 L25 7.5 H-25 L-20 0Z" fill="url(#${id})" stroke="${c[2]}" stroke-width="1.3" stroke-linejoin="round"/>` +
+    s += `<g class="pf-breathe"><path d="M63 112 H97 V130 C97 142 89 148 80 152 C71 148 63 142 63 130Z" fill="${c[2]}" stroke="url(#${id})" stroke-width="3.2" stroke-linejoin="round"/>` +
+      `<path d="M67 116 H93 V129 C93 138 87 143 80 146 C73 143 67 138 67 129Z" fill="none" stroke="${c[1]}" stroke-width=".7" opacity=".7"/>` +
+      `<g transform="translate(80 128)">${emblem === 'check' ? curatorCheck(6.5, c[1], 1.1) : asclepioRod(10.5, c[1], 1.1)}</g></g>` +
+      `<g transform="translate(80 151)"><path d="M-25 -7.5 H25 L20 0 L25 7.5 H-25 L-20 0Z" fill="url(#${id})" stroke="${c[2]}" stroke-width="1.3" stroke-linejoin="round"/>` +
       `<text x="0" y="3.8" text-anchor="middle" font-family="inherit" font-size="${String(label).length > 3 ? 9.5 : 11}" font-weight="900" letter-spacing=".5" fill="${c[2]}">${label}</text></g>`;
     return s;
   }

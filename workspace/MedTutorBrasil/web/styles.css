@@ -7056,6 +7056,8 @@
     .profile-frame-svg.pf-glow { animation:pfGlow 2.4s ease-in-out infinite; }
     .profile-frame-svg.pf-iridescent { animation:pfIridescent 4.8s linear infinite; }
     /* Brasões (Asclépio e Curadoria): sem halo neon; o Celestial só troca de cor devagar. */
+    /* O escudo e a fita ficam por cima do círculo das iniciais (o centro do desenho é vazio). */
+    .profile-frame-svg.pf-crest { z-index:2; }
     .profile-frame-svg.pf-crest.pf-iridescent { animation:pfCrestIridescent 9.6s linear infinite; }
     @keyframes pfCrestIridescent { from { filter:hue-rotate(0deg); } to { filter:hue-rotate(360deg); } }
     .profile-frame-svg .pf-leaf { transform-box:fill-box; transform-origin:0 50%; animation:pfLeaf 2.4s ease-in-out infinite; }
