@@ -68,6 +68,7 @@ console.log('✅ Hoje: meta no Continuar, sequência com fogo e fogo na tela val
 assert.ok(app.includes('`Meta do dia: ${goal} questões`') && !app.includes('Bata a meta de ${goal} para acender o fogo'), 'o cartão diz que a meta é de questões');
 assert.ok(app.includes('function renderGoalStampTiles(') && app.includes('goal-stamp-tile is-stamp') && app.includes('goal-stamp-fill'), 'bloco de hoje enche e vira carimbo');
 assert.ok(app.includes('info.protectorsLeft') && app.includes("'congelamento' : 'congelamentos'"), 'mostra quantos congelamentos restam');
+assert.ok(app.includes('goalNextProtectorText(info, stamped)') && app.includes('goal-stamp-next-ice') && app.includes('info.daysToNextProtector'), 'mostra quando vem o próximo congelamento');
 assert.ok(app.includes('GOAL_STAMP_SEEN_KEY'), 'o carimbo anima só uma vez por dia');
 for (const selector of ['.goal-stamp-tile.is-stamping', '@keyframes goalStampIn', '.goal-stamp-chip.is-ice', '.goal-stamp-tile.is-protected']) assert.ok(cssAll.includes(selector), `CSS deve ter ${selector}`);
 assert.ok(/icon_names=[^"]*\bac_unit\b/.test(index) && /icon_names=[^"]*\bcheck\b/.test(index), 'ícones do carimbo e do congelamento na fonte');

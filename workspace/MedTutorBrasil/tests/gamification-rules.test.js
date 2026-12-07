@@ -176,19 +176,25 @@ function run() {
   assert.strictEqual(rules.countWords('No pênfigo o anticorpo ataca a desmogleína fixa'), 8);
   assert.strictEqual(rules.countWords('a b c - -'), 3);
 
-  // Sequência de dias com meta batida: 1 protetor por semana (seg-dom).
+  // Sequência de dias com meta batida. Congelamentos: +1 no 1º dia da
+  // sequência e +1 a cada 3 dias de meta (4º, 7º...), acumulando.
   const streakOf = (days, today) => rules.computeGoalStreak(days, today);
   let streakInfo = streakOf(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'], '2026-12-06');
   assert.deepStrictEqual([streakInfo.streak, streakInfo.todayDone], [5, false], 'hoje ainda sem meta não quebra a sequência');
   assert.strictEqual(streakInfo.week.map(day => day.status[0]).join(''), 'mdddddt');
+  assert.deepStrictEqual([streakInfo.protectorsLeft, streakInfo.daysToNextProtector], [2, 2], 'dias 1 e 4 deram congelamento; o 7º vem em 2 dias');
+  assert.deepStrictEqual([streakOf(['2026-12-01'], '2026-12-01').protectorsLeft, streakOf(['2026-12-01'], '2026-12-01').daysToNextProtector], [1, 3], 'primeiro dia já dá 1');
+  assert.deepStrictEqual([streakOf([], '2026-12-01').protectorsLeft, streakOf([], '2026-12-01').daysToNextProtector], [0, 1], 'sem sequência: o próximo vem ao bater a meta');
+  assert.strictEqual(streakOf(['2026-12-01', '2026-12-02', '2026-12-03'], '2026-12-03').daysToNextProtector, 1, 'depois de 3 dias, o próximo é amanhã');
   streakInfo = streakOf(['2026-12-01', '2026-12-02', '2026-12-04', '2026-12-05', '2026-12-06'], '2026-12-06');
-  assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays], [5, ['2026-12-03']], 'um dia perdido na semana é protegido');
-  assert.deepStrictEqual([streakInfo.protectorsLeft, streakInfo.protectorAvailable], [0, false], 'congelamento da semana já usado');
-  assert.strictEqual(streakOf(['2026-12-01', '2026-12-02'], '2026-12-03').protectorsLeft, 1, 'semana sem falta mantém 1 congelamento');
+  assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays], [5, ['2026-12-03']], 'um dia perdido é congelado');
+  assert.deepStrictEqual([streakInfo.protectorsLeft, streakInfo.daysToNextProtector], [1, 2], 'gastou 1, ganhou o do 4º dia de meta (o dia congelado não conta)');
   streakInfo = streakOf(['2026-12-01', '2026-12-04', '2026-12-05'], '2026-12-06');
-  assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays, streakInfo.total], [2, [], 3], 'dois dias perdidos na mesma semana quebram; o total continua');
-  streakInfo = streakOf(['2026-11-27', '2026-11-28', '2026-11-30', '2026-12-01'], '2026-12-01');
-  assert.strictEqual(streakInfo.streak, 4, 'o protetor de uma semana não gasta o da outra');
+  assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays, streakInfo.total, streakInfo.protectorsLeft], [2, [], 3, 1], 'dois dias sem meta com 1 congelamento quebram; a nova sequência ganha 1 no 1º dia');
+  const longRun = Array.from({ length: 10 }, (_, i) => `2026-11-${String(10 + i).padStart(2, '0')}`);
+  streakInfo = streakOf([...longRun, '2026-11-22'], '2026-11-22');
+  assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays, streakInfo.protectorsLeft], [11, ['2026-11-20', '2026-11-21'], 2], 'acumula sem teto: 4 ganhos, 2 gastos');
+  assert.strictEqual(streakOf(['2026-11-27', '2026-11-28', '2026-11-30', '2026-12-01'], '2026-12-01').streak, 4, 'falta coberta entre semanas');
   assert.strictEqual(streakOf([], '2026-12-06').streak, 0);
   state = rules.createInitialState();
   outcome = rules.applyEvent(state, { eventId: '2026-12-06:goal-day', dayKey: '2026-12-06', kind: 'goal-day' }, 4_000_000);

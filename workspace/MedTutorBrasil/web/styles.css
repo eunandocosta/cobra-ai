@@ -13312,6 +13312,9 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
 :root[data-theme="light"] .goal-stamp-chip.is-ice{background:#E3F1FF;color:#1D5FB8;border-color:#A9D0FA}
 .goal-stamp-chip.is-ice.is-empty{opacity:.6}
 .goal-stamp-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.goal-stamp-next-ice{display:flex;align-items:center;gap:6px;margin:10px 0 0;font-size:13px;color:#8CCBFF}
+.goal-stamp-next-ice .material-symbol-font{font-size:16px}
+:root[data-theme="light"] .goal-stamp-next-ice{color:#1D5FB8}
 .goal-stamp-tile{position:relative;overflow:hidden;height:76px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-weight:800;border:1.5px solid rgba(255,160,60,.35);background:rgba(255,255,255,.03);color:inherit}
 :root[data-theme="light"] .goal-stamp-tile{background:#fff;border-color:#F6CB8C}
 .goal-stamp-tile .material-symbol-font{position:relative;font-size:28px}
