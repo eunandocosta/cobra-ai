@@ -4704,6 +4704,7 @@
       }
       if (frameId === 'neon') return {
         unlocked: Number(studySeconds) >= 3600,
+        have: Math.floor((Number(studySeconds) || 0) / 60), goal: 60, unit: 'min',
         requirement: 'Acumule 1 hora de prática ativa nas áreas de estudo. O tempo é registrado com a página visível e interação recente.'
       };
       const period = Number(String(frameId).match(/^laurel-(\d{1,2})$/)?.[1] || 0);
@@ -4711,11 +4712,11 @@
       const alreadyUnlocked = (readFrameCatalogProgress().legacySeen || []).includes(String(frameId));
       return MedTutorFrameCatalog.laurelRequirement(period, counts, { alreadyUnlocked });
     }
-    function buildGamificationFrameSvg(frameId) {
-      if (typeof MedTutorFrameCatalog !== 'undefined' && MedTutorFrameCatalog.isCatalogFrame(frameId)) return MedTutorFrameCatalog.buildSvg(frameId);
+    function buildGamificationFrameSvg(frameId, options = {}) {
+      if (typeof MedTutorFrameCatalog !== 'undefined' && MedTutorFrameCatalog.isCatalogFrame(frameId)) return MedTutorFrameCatalog.buildSvg(frameId, options);
       if (typeof MedTutorFrameCatalog !== 'undefined') {
         const laurel = gamificationLaurelFrames.find(item => gamificationFrameId(item.period) === frameId);
-        const legacy = MedTutorFrameCatalog.buildLegacySvg(frameId, laurel ? laurel.colors : gamificationNeonFrame.colors);
+        const legacy = MedTutorFrameCatalog.buildLegacySvg(frameId, laurel ? laurel.colors : gamificationNeonFrame.colors, options);
         if (legacy) return legacy;
       }
       const isNeon = frameId === 'neon';
@@ -4731,9 +4732,9 @@
         : '';
       return `<svg class="profile-frame-svg" viewBox="0 0 160 160" aria-hidden="true"><path d="M34 128C14 102 19 53 48 22M126 128c20-26 15-75-14-106" fill="none" stroke="var(--frame-main)" stroke-width="3" stroke-linecap="round"/><g fill="var(--frame-deep)" stroke="var(--frame-light)" stroke-width="1.4" stroke-linejoin="round">${leaves}</g><path d="M44 136c9 6 21 9 36 9s27-3 36-9" fill="none" stroke="var(--frame-main)" stroke-width="2.2" stroke-linecap="round"/>${topAdornment}</svg>`;
     }
-    function frameOptionMarkup(frameId, colors, initials, compact = false) {
+    function frameOptionMarkup(frameId, colors, initials, compact = false, options = {}) {
       const avatarClass = compact ? 'frame-option-avatar' : 'gamification-profile-avatar';
-      return `<div class="${avatarClass}" data-frame="${frameId}" style="--frame-main:${colors[0]};--frame-light:${colors[1]};--frame-deep:${colors[2]}">${buildGamificationFrameSvg(frameId)}<span class="profile-frame-initials">${initials}</span></div>`;
+      return `<div class="${avatarClass}" data-frame="${frameId}" style="--frame-main:${colors[0]};--frame-light:${colors[1]};--frame-deep:${colors[2]}">${buildGamificationFrameSvg(frameId, options)}<span class="profile-frame-initials">${initials}</span></div>`;
     }
     function applyGamificationAvatarFrame(avatar, frameId, colors, initials) {
       if (!avatar) return;
@@ -5197,6 +5198,24 @@
       renderGamificationCollection();
     }
     let gamificationTooltipTimer = null;
+    function frameOptionProgressMarkup(state) {
+      if (state.closed) return '<span class="frame-option-progress-text">Encerrada</span>';
+      const goal = Number(state.goal) || 0;
+      if (!goal) return '';
+      const have = Math.min(goal, Math.max(0, Number(state.have) || 0));
+      const fmt = value => Number(value).toLocaleString('pt-BR');
+      const text = state.isLevel ? `Nível ${fmt(state.have || 0)}/${fmt(goal)}` : `${fmt(have)}/${fmt(goal)}${state.unit ? ` ${state.unit}` : ''}`;
+      return `<span class="frame-option-progress" aria-hidden="true"><i style="width:${Math.round(have / goal * 100)}%"></i></span><span class="frame-option-progress-text">${text}</span>`;
+    }
+    // Topo da Coleção: o avatar com a moldura equipada e quantas já foram liberadas.
+    function renderGamificationEquippedCard(frame, initials, unlocked, total) {
+      const host = document.getElementById('gamificationCollectionEquipped');
+      if (!host) return;
+      const avatar = frame
+        ? frameOptionMarkup(frame.id, frame.colors, initials, true)
+        : `<div class="frame-option-avatar"><span class="profile-frame-initials">${initials}</span></div>`;
+      host.innerHTML = `${avatar}<div class="frame-equipped-copy"><span class="frame-equipped-eyebrow">${frame ? 'Equipada' : 'Sem moldura'}</span><strong>${escapeHtml(frame ? frame.title : 'Escolha uma moldura liberada')}</strong><span>Toque em outra liberada para trocar. ${unlocked} de ${total} liberadas.</span></div>`;
+    }
     var gamificationFrameFamilyFilter = 'all';
     function renderGamificationCollection() {
       const grid = document.getElementById('gamificationFrameGrid');
@@ -5236,11 +5255,12 @@
         const heading = family !== lastFamily ? `<h4 class="gamification-frame-family"><span>${escapeHtml(familyTitles[family] || '')}</span><span class="gamification-frame-family-count">${stats.unlocked}/${stats.total}</span><span class="gamification-frame-family-bar" role="progressbar" aria-label="Molduras desbloqueadas nesta família" aria-valuemin="0" aria-valuemax="${stats.total}" aria-valuenow="${stats.unlocked}"><i style="width:${percent}%"></i></span></h4>` : '';
         lastFamily = family;
         const state = states.get(frame.id);
-        const label = state.unlocked ? frame.title : 'Bloqueado';
         const selected = state.unlocked && equipped === frame.id;
         const accessible = state.unlocked ? `Selecionar moldura ${frame.title}${selected ? ', equipada' : ''}` : `Moldura bloqueada. ${state.requirement}`;
-        return `${heading}<button type="button" class="gamification-frame-option${selected ? ' is-selected' : ''}" data-frame-id="${frame.id}" aria-label="${accessible}" aria-disabled="${state.unlocked ? 'false' : 'true'}" aria-pressed="${selected ? 'true' : 'false'}">${selected ? '<span class="frame-option-equipped">Equipada</span>' : ''}${frameOptionMarkup(frame.id, frame.colors, initials, true)}<span class="${state.unlocked ? 'frame-option-name' : 'frame-option-lock'}">${label}</span><span class="gamification-frame-tooltip" role="tooltip">${state.requirement}</span></button>`;
+        // Bloqueada: cinza, parada, com cadeado e quanto falta (sem o "BLOQUEADO" vermelho).
+        return `${heading}<button type="button" class="gamification-frame-option${selected ? ' is-selected' : ''}${state.unlocked ? '' : ' is-locked'}" data-frame-id="${frame.id}" aria-label="${escapeHtml(accessible)}" aria-disabled="${state.unlocked ? 'false' : 'true'}" aria-pressed="${selected ? 'true' : 'false'}">${selected ? '<span class="frame-option-equipped">Equipada</span>' : ''}${frameOptionMarkup(frame.id, frame.colors, initials, true, { animate: state.unlocked }).replace(/<\/div>$/, state.unlocked ? '</div>' : '<span class="frame-option-lockbadge" aria-hidden="true"><span class="material-symbols-outlined">lock</span></span></div>')}<span class="frame-option-name" title="${escapeHtml(frame.title)}">${escapeHtml(String(frame.title).split(' · ').pop())}</span>${state.unlocked ? '' : frameOptionProgressMarkup(state)}<span class="gamification-frame-tooltip" role="tooltip">${state.requirement}</span></button>`;
       }).join('');
+      renderGamificationEquippedCard(definitions.find(frame => frame.id === equipped && states.get(frame.id)?.unlocked), initials, totalUnlocked, definitions.length);
       grid.querySelectorAll('.gamification-frame-option').forEach(button => {
         const showLater = () => {
           clearTimeout(gamificationTooltipTimer);
