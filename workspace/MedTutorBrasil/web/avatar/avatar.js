@@ -155,19 +155,35 @@
     const it = list && find(list, id);
     return (it && it[2]) || null;
   }
-  function isUnlocked(rule, ctx) {
-    if (!rule) return true;
+  // Peça da loja só vale depois de comprada (ctx.owned guarda "cat:id").
+  function isUnlocked(rule, ctx, key) {
+    if (!rule || (ctx && ctx.all)) return true;
     if (rule.level) return (ctx.level || 1) >= rule.level;
-    if (rule.coins) return ctx.coinsEnabled === true && (ctx.coins || 0) >= rule.coins;
+    if (rule.coins) return !!(key && ctx && ctx.owned && ctx.owned.has(key));
     return true;
+  }
+  const keyOf = (cat, id) => `${cat}:${id}`;
+  function itemInfo(key) {
+    const [cat, id] = String(key || '').split(':');
+    const list = cat === 'h' ? HAIRS : cat === 'n' ? NECK : SLOTS[cat];
+    const it = list && find(list, id);
+    return it ? { key, cat, id, name: it[1], rule: it[2] || null, price: (it[2] && it[2].coins) || 0 } : null;
   }
   // Mantém só o que o aluno pode usar: peça bloqueada volta para o padrão.
   function enforceUnlocks(f, ctx) {
     f = normalize(f);
-    Object.keys(SLOTS).forEach(k => { if (!isUnlocked(unlockOf(k, f[k]), ctx)) f[k] = DEFAULT[k]; });
-    if (!isUnlocked(unlockOf('h', f.h), ctx)) f.h = DEFAULT.h;
-    f.n = f.n.filter(a => isUnlocked(unlockOf('n', a), ctx));
+    Object.keys(SLOTS).forEach(k => { if (!isUnlocked(unlockOf(k, f[k]), ctx, keyOf(k, f[k]))) f[k] = DEFAULT[k]; });
+    if (!isUnlocked(unlockOf('h', f.h), ctx, keyOf('h', f.h))) f.h = DEFAULT.h;
+    f.n = f.n.filter(a => isUnlocked(unlockOf('n', a), ctx, keyOf('n', a)));
     return f;
+  }
+  // Peças da loja que o visual usa e ainda não são do aluno (provando).
+  function unownedIn(f, ctx) {
+    const out = [];
+    Object.keys(SLOTS).forEach(k => { if (!isUnlocked(unlockOf(k, f[k]), ctx, keyOf(k, f[k]))) out.push(keyOf(k, f[k])); });
+    if (!isUnlocked(unlockOf('h', f.h), ctx, keyOf('h', f.h))) out.push(keyOf('h', f.h));
+    f.n.forEach(a => { if (!isUnlocked(unlockOf('n', a), ctx, keyOf('n', a))) out.push(keyOf('n', a)); });
+    return out;
   }
 
   // ---------- atlas ----------
@@ -293,8 +309,11 @@
       if (st && root.MedTutorGamificationRules) level = root.MedTutorGamificationRules.getLevel(st.totalXp || 0).level;
       else { const t = document.getElementById('gamificationLevelLabel'); const m = t && t.textContent.match(/(\d+)/); if (m) level = parseInt(m[1], 10); }
     } catch (e) { /* mantém nível 1 */ }
-    const coinsEnabled = !!(st && typeof st.coins === 'number');
-    return { level, coins: coinsEnabled ? st.coins : 0, coinsEnabled };
+    const rules = root.MedTutorGamificationRules;
+    const coinsEnabled = !!(st && g && typeof g.purchase === 'function' && rules && typeof rules.coinBalance === 'function');
+    const owned = new Set(coinsEnabled ? Object.keys(st.purchases || {}) : []);
+    const wish = coinsEnabled && st.wish && st.wish.item !== 'x:nenhum' && !owned.has(st.wish.item) ? st.wish.item : '';
+    return { level, coins: coinsEnabled ? rules.coinBalance(st) : 0, coinsEnabled, owned, wish };
   }
 
   // ---------- salvar ----------
@@ -342,25 +361,26 @@
   const THUMB = { h: { x: 3, y: 0, w: 58, h: 58 }, hd: { x: 3, y: 0, w: 58, h: 58 }, o: { x: 0, y: 8, w: 64, h: 64 }, n: { x: 8, y: 24, w: 48, h: 48 }, hl: { x: 0, y: 8, w: 64, h: 64 }, hr: { x: 0, y: 8, w: 64, h: 64 }, ey: { x: 12, y: 22, w: 40, h: 40 }, mo: { x: 12, y: 30, w: 40, h: 40 }, _: { x: 8, y: 6, w: 48, h: 48 } };
   let state = null;
   function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-  function lockLabel(rule, ctx) {
-    if (!rule || isUnlocked(rule, ctx)) return '';
+  function lockLabel(rule, ctx, key) {
+    if (!rule || isUnlocked(rule, ctx, key)) return '';
     if (rule.level) return `<span class="mt-av-lock">Nível ${rule.level}</span>`;
-    return `<span class="mt-av-lock coin">${ctx.coinsEnabled ? rule.coins + ' moedas' : 'Em breve'}</span>`;
+    if (!ctx.coinsEnabled) return '<span class="mt-av-lock coin">Em breve</span>';
+    return `<span class="mt-av-lock coin${ctx.wish === key ? ' wish' : ''}">${ctx.wish === key ? '❤ ' : ''}<i class="mt-av-coin" aria-hidden="true"></i>${rule.coins}</span>`;
   }
   function optionsFor(tab) {
     const f = state.fig;
     const variant = (patch) => Object.assign({}, f, patch);
     switch (tab) {
       case 'b': return FACES.map(([k, n]) => ({ id: k, name: n, fig: variant({ b: k }), on: f.b === k }));
-      case 'h': return HAIRS.map(([k, n, r]) => ({ id: k, name: n, rule: r, fig: variant({ h: k }), on: f.h === k }));
+      case 'h': return HAIRS.map(([k, n, r]) => ({ id: k, key: keyOf('h', k), name: n, rule: r, fig: variant({ h: k }), on: f.h === k }));
       case 'bd': return BEARDS.map(([k, n]) => ({ id: k, name: n, fig: variant({ bd: k }), on: f.bd === k }));
       case 'x': return EXPRS.map(([k, n]) => ({ id: k, name: n, fig: variant({ x: k }), on: f.x === k }));
       case 'n': return NECK.map(([k, n, r]) => {
         const has = f.n.includes(k), next = has ? f.n.filter(v => v !== k) : f.n.concat(k);
-        return { id: k, name: n, rule: r, fig: variant({ n: has ? f.n : next }), on: has, toggle: next };
+        return { id: k, key: keyOf('n', k), name: n, rule: r, fig: variant({ n: has ? f.n : next }), on: has, toggle: next };
       });
       case 'o': case 'hd': case 'ey': case 'mo': case 'hl': case 'hr':
-        return SLOTS[tab].map(([k, n, r]) => ({ id: k, name: n, rule: r, fig: variant({ [tab]: k }), on: f[tab] === k }));
+        return SLOTS[tab].map(([k, n, r]) => ({ id: k, key: keyOf(tab, k), name: n, rule: r, fig: variant({ [tab]: k }), on: f[tab] === k }));
       default: return [];
     }
   }
@@ -381,16 +401,19 @@
     grid.parentElement.hidden = !opts.length;
     grid.textContent = '';
     opts.forEach(o => {
-      const locked = !isUnlocked(o.rule, ctx);
+      const locked = !isUnlocked(o.rule, ctx, o.key);
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'mt-av-opt' + (o.on ? ' on' : '') + (locked ? ' locked' : '');
       b.setAttribute('aria-pressed', o.on ? 'true' : 'false'); b.title = o.name;
-      b.appendChild(render(enforceUnlocks(o.fig, { level: 99, coinsEnabled: true, coins: 1e9 }), null, THUMB[state.tab] || THUMB._));
-      b.insertAdjacentHTML('beforeend', `<span class="mt-av-optname">${esc(o.name)}</span>${lockLabel(o.rule, ctx)}`);
-      b.disabled = locked;
+      b.appendChild(render(enforceUnlocks(o.fig, { all: true }), null, THUMB[state.tab] || THUMB._));
+      b.insertAdjacentHTML('beforeend', `<span class="mt-av-optname">${esc(o.name)}</span>${lockLabel(o.rule, ctx, o.key)}`);
+      // Sem moedas no app a loja fica fechada; com moedas, peça não comprada dá para provar.
+      b.disabled = locked && !ctx.coinsEnabled;
       b.onclick = () => {
         if (state.tab === 'n') f.n = o.toggle; else Object.assign(f, { [state.tab]: o.id });
-        state.fig = normalize(f); draw();
+        state.fig = normalize(f);
+        if (locked) state.focus = o.key;
+        draw();
       };
       grid.appendChild(b);
     });
@@ -409,22 +432,93 @@
       wrap.appendChild(pick);
     }
     const lvl = root_.querySelector('.mt-av-level'); lvl.textContent = `Nível ${ctx.level}`;
-    root_.querySelector('.mt-av-next').textContent = ctx.coinsEnabled ? `Saldo: ${ctx.coins} moedas` : 'A loja abre quando as moedas chegarem. Por enquanto, monte o visual com as peças livres.';
+    root_.querySelector('.mt-av-next').innerHTML = ctx.coinsEnabled
+      ? `<span class="mt-av-balance"><i class="mt-av-coin" aria-hidden="true"></i>${ctx.coins.toLocaleString('pt-BR')} moedas</span>`
+      : 'A loja abre quando as moedas chegarem. Por enquanto, monte o visual com as peças livres.';
+    drawShop(root_);
   }
+  // Barra da loja: aparece quando o visual tem peça ainda não comprada.
+  function drawShop(root_) {
+    const box = root_.querySelector('.mt-av-shop'), ctx = state.ctx;
+    const trying = ctx.coinsEnabled ? unownedIn(state.fig, ctx) : [];
+    const saveBtn = root_.querySelector('[data-act="save"]');
+    if (saveBtn) saveBtn.textContent = trying.length ? 'Salvar o que é seu' : 'Salvar';
+    if (!trying.length) { box.hidden = true; box.textContent = ''; return; }
+    const key = trying.includes(state.focus) ? state.focus : trying[trying.length - 1];
+    const info = itemInfo(key); if (!info) { box.hidden = true; return; }
+    const missing = Math.max(0, info.price - ctx.coins);
+    const pct = info.price ? Math.min(100, Math.round(ctx.coins / info.price * 100)) : 100;
+    const wished = ctx.wish === key;
+    box.hidden = false;
+    box.innerHTML = `<div class="mt-av-shop-head"><strong>Provando: ${esc(info.name)}</strong><span class="mt-av-price"><i class="mt-av-coin" aria-hidden="true"></i>${info.price}</span></div>
+      <div class="mt-av-shop-bar"><i style="width:${pct}%"></i></div>
+      <p class="mt-av-shop-hint">${missing ? `Faltam ${missing} moedas. Cada acerto rende de 1 a 4.` : 'Você já tem moedas para levar.'}</p>
+      <div class="mt-av-shop-actions">
+        <button type="button" class="mt-av-btn pri" data-act="buy"${missing ? ' disabled' : ''}>Comprar</button>
+        <button type="button" class="mt-av-btn sec mt-av-wish${wished ? ' on' : ''}" data-act="wish" aria-pressed="${wished}">${wished ? '❤ Desejado' : '♡ Quero este'}</button>
+      </div>`;
+    box.querySelector('[data-act="buy"]').onclick = () => buy(info);
+    box.querySelector('[data-act="wish"]').onclick = () => toggleWish(info, wished);
+  }
+  function notice(text) { try { if (root.showToast) root.showToast(text); } catch (e) { /* ok */ } }
+  function toggleWish(info, wished) {
+    const g = gamification(); if (!g || !g.setWish) return;
+    state.ctx.wish = wished ? '' : info.key; draw();
+    Promise.resolve(g.setWish(wished ? '' : info.key, info.price, info.name)).then(() => { state.ctx = progress(); draw(); }).catch(() => notice('Não consegui marcar agora. Tente de novo.'));
+  }
+  function buy(info) {
+    const g = gamification(); if (!g || !g.purchase || state.buying) return;
+    state.buying = true;
+    const btn = document.querySelector('#mtAvatarEditor [data-act="buy"]'); if (btn) { btn.disabled = true; btn.textContent = 'Comprando…'; }
+    Promise.resolve(g.purchase(info.key, info.price)).then(res => {
+      state.buying = false;
+      const award = res && res.award;
+      state.ctx = progress();
+      if (award && award.ok) { draw(); celebrate(info); return; }
+      if (award && award.reason === 'owned') { draw(); return; }
+      draw(); notice(award && award.reason === 'balance' ? 'Moedas insuficientes para esta peça.' : 'Não consegui concluir a compra. Tente de novo.');
+    }).catch(() => { state.buying = false; draw(); notice('Não consegui concluir a compra. Tente de novo.'); });
+  }
+  // Momento da compra (opção D): a peça entra no personagem com raios, brilho e confete.
+  function celebrate(info) {
+    const host = document.getElementById('mtAvatarEditor'); if (!host) return;
+    try { if (typeof MedTutorGamificationPreferences !== 'undefined') MedTutorGamificationPreferences.play('jackpot').catch(() => false); } catch (e) { /* sem som */ }
+    const el = document.createElement('div');
+    el.className = 'mt-av-buy'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-label', `${info.name} é sua`);
+    const conf = Array.from({ length: 36 }, (_, i) => `<i style="--x:${(Math.random() * 100).toFixed(1)}%;--d:${(Math.random() * .8).toFixed(2)}s;--r:${Math.floor(Math.random() * 360)}deg;--c:${i % 5}"></i>`).join('');
+    el.innerHTML = `<div class="mt-av-buy-card"><div class="mt-av-buy-rays" aria-hidden="true"></div><div class="mt-av-buy-glow" aria-hidden="true"></div>
+      <div class="mt-av-buy-stage"></div><div class="mt-av-buy-conf" aria-hidden="true">${conf}</div>
+      <strong class="mt-av-buy-title">${esc(info.name)} é sua!</strong>
+      <p class="mt-av-buy-sub"><i class="mt-av-coin" aria-hidden="true"></i>${info.price} moedas · saldo ${state.ctx.coins}</p>
+      <div class="mt-av-buy-actions"><button type="button" class="mt-av-btn pri" data-act="equip">Equipar agora</button><button type="button" class="mt-av-btn sec" data-act="more">Continuar na loja</button></div></div>`;
+    el.querySelector('.mt-av-buy-stage').appendChild(render(state.fig));
+    el.querySelector('[data-act="equip"]').onclick = () => { save(enforceUnlocks(state.fig, progress())); el.remove(); close(); notice('Personagem salvo.'); };
+    el.querySelector('[data-act="more"]').onclick = () => el.remove();
+    host.appendChild(el);
+    el.querySelector('[data-act="equip"]').focus();
+  }
+  function refreshShop() { if (state && document.getElementById('mtAvatarEditor') && !state.buying) { state.ctx = progress(); draw(); } }
   function randomize() {
     const pick = (a) => a[Math.floor(Math.random() * a.length)];
     const f = state.fig;
-    f.b = pick(FACES)[0]; f.s = pick(SKINS); f.h = pick(HAIRS.filter(([k, , r]) => k && isUnlocked(r, state.ctx)))[0]; f.hc = pick(HAIR_COLORS); f.e = pick(EYE_COLORS);
+    f.b = pick(FACES)[0]; f.s = pick(SKINS); f.h = pick(HAIRS.filter(([k, , r]) => k && isUnlocked(r, state.ctx, keyOf('h', k))))[0]; f.hc = pick(HAIR_COLORS); f.e = pick(EYE_COLORS);
     f.x = pick(EXPRS)[0]; f.bd = Math.random() < 0.25 ? pick(BEARDS.slice(1))[0] : ''; f.oc = pick(CLOTH_COLORS);
-    Object.keys(SLOTS).forEach(k => { const ok = SLOTS[k].filter(([, , r]) => isUnlocked(r, state.ctx)); f[k] = pick(ok)[0]; });
+    Object.keys(SLOTS).forEach(k => { const ok = SLOTS[k].filter(([id, , r]) => isUnlocked(r, state.ctx, keyOf(k, id))); f[k] = pick(ok)[0]; });
     state.fig = enforceUnlocks(f, state.ctx); draw();
   }
   function close() { const el = document.getElementById('mtAvatarEditor'); if (el) el.remove(); document.removeEventListener('keydown', onKey); }
   function onKey(e) { if (e.key === 'Escape') close(); }
-  function openEditor() {
+  function openEditor(opts) {
     close();
     const ctx = progress();
     state = { ctx, tab: 'h', fig: enforceUnlocks(getSaved() || DEFAULT, ctx) };
+    // Vindo do item desejado: abre na aba da peça, já provando.
+    const want = opts && itemInfo(opts.item);
+    if (want && ctx.coinsEnabled) {
+      state.tab = want.cat; state.focus = want.key;
+      if (want.cat === 'n') state.fig.n = state.fig.n.includes(want.id) ? state.fig.n : state.fig.n.concat(want.id); else state.fig[want.cat] = want.id;
+      state.fig = normalize(state.fig);
+    }
     const el = document.createElement('div');
     el.id = 'mtAvatarEditor'; el.className = 'mt-av-overlay'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Meu personagem');
     el.innerHTML = `
@@ -432,13 +526,13 @@
         <header class="mt-av-head"><strong>Meu personagem</strong><span class="mt-av-level"></span>
           <button type="button" class="mt-av-x" aria-label="Fechar"><span class="material-symbol-font" aria-hidden="true">close</span></button></header>
         <div class="mt-av-body">
-          <section class="mt-av-preview"><div class="mt-av-stage"></div><p class="mt-av-next"></p>
+          <section class="mt-av-preview"><div class="mt-av-stage"></div><p class="mt-av-next"></p><div class="mt-av-shop" hidden></div>
             <div class="mt-av-actions"><button type="button" class="mt-av-btn sec" data-act="rand">Aleatório</button><button type="button" class="mt-av-btn pri" data-act="save">Salvar</button></div></section>
           <section class="mt-av-edit">
             <nav class="mt-av-tabs">${TABS.map(([k, n]) => `<button type="button" class="mt-av-tab" data-tab="${k}">${n}</button>`).join('')}</nav>
             <div><h3>Modelo</h3><div class="mt-av-grid"></div></div>
             <div class="mt-av-colors"><h3></h3><div class="mt-av-swatches"></div></div>
-            <p class="mt-av-note">Rosto, pele, olhos, cabelos básicos, barba e a camiseta são livres. Roupas, óculos, chapéus, máscaras, gestos, objetos e cabelos de cultura pop ficam na loja e custam moedas, que só se ganham estudando e nunca são vendidas.</p>
+            <p class="mt-av-note">Rosto, pele, olhos, cabelos básicos, barba e a camiseta são livres. Roupas, óculos, chapéus, máscaras, gestos, objetos e cabelos de cultura pop ficam na loja: toque para provar e compre com moedas. Cada acerto rende de 1 a 4 moedas, da questão iniciante à super difícil. Moeda não se compra com dinheiro.</p>
           </section>
         </div>
       </div>`;
@@ -446,13 +540,13 @@
     el.querySelector('.mt-av-x').onclick = close;
     el.querySelectorAll('.mt-av-tab').forEach(b => { b.onclick = () => { state.tab = b.dataset.tab; draw(); }; });
     el.querySelector('[data-act="rand"]').onclick = randomize;
-    el.querySelector('[data-act="save"]').onclick = () => { save(state.fig); close(); if (root.showToast) try { root.showToast('Personagem salvo.'); } catch (e) { /* ok */ } };
+    el.querySelector('[data-act="save"]').onclick = () => { save(enforceUnlocks(state.fig, state.ctx)); close(); notice('Personagem salvo.'); };
     document.body.appendChild(el); document.addEventListener('keydown', onKey);
     const stage = el.querySelector('.mt-av-stage'); stage.textContent = 'Carregando…';
     load().then(draw).catch(() => { stage.textContent = 'Não consegui carregar as peças. Verifique a conexão e tente de novo.'; });
   }
 
-  const api = { load, render, parse, serialize, normalize, enforceUnlocks, isUnlocked, unlockOf, tones5, skinRamp, getSaved, save, pullFromCloud, openEditor, closeEditor: close, DEFAULT,
+  const api = { load, render, parse, serialize, normalize, enforceUnlocks, isUnlocked, unlockOf, itemInfo, unownedIn, refreshShop, tones5, skinRamp, getSaved, save, pullFromCloud, openEditor, closeEditor: close, DEFAULT,
     catalog: { SKINS, HAIR_COLORS, EYE_COLORS, CLOTH_COLORS, HAIRS, BEARDS, FACES, EXPRS, OUTFITS, NECK, HATS, EYEWEAR, MOUTH, HAND_L, HAND_R, SLOTS } };
   root.MedTutorAvatar = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

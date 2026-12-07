@@ -73,8 +73,8 @@
 .mt-av-opt canvas { width: 72px; height: 72px; image-rendering: pixelated; }
 .mt-av-opt:hover:not(:disabled) { border-color: var(--mt-brand); }
 .mt-av-opt.on { border: 2px solid var(--mt-brand); background: var(--mt-brand-soft); padding: calc(var(--mt-space-2) - 1px) 3px; }
-.mt-av-opt.locked { cursor: not-allowed; }
-.mt-av-opt.locked canvas { opacity: .35; filter: grayscale(1); }
+.mt-av-opt.locked:disabled { cursor: not-allowed; }
+.mt-av-opt.locked:disabled canvas { opacity: .35; filter: grayscale(1); }
 .mt-av-optname { font-size: var(--mt-text-xs); color: var(--mt-ink-2); text-align: center; line-height: 1.2; }
 .mt-av-lock {
   position: absolute; top: 4px; right: 4px; padding: 1px 6px; border-radius: var(--mt-radius-pill);
@@ -107,3 +107,68 @@
   .mt-av-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
   .mt-av-opt canvas { width: 60px; height: 60px; }
 }
+
+/* Loja (2026-12-07): provar, comprar, item desejado e momento da compra */
+.mt-av-coin {
+  display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; vertical-align: -2px;
+  background: radial-gradient(circle at 35% 30%, var(--av-gold-light) 0 18%, var(--av-gold-mid) 19% 55%, var(--av-gold-deep) 56% 100%);
+  box-shadow: inset 0 0 0 1.5px var(--av-gold-edge);
+}
+.mt-av-balance {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 8px; border-radius: var(--mt-radius-pill);
+  background: var(--av-gold-soft); border: 1px solid var(--av-gold-line); color: var(--mt-ink); font-weight: 800;
+}
+.mt-av-lock.coin { display: inline-flex; align-items: center; gap: 4px; }
+.mt-av-lock.coin.wish { color: var(--av-heart); }
+.mt-av-opt.locked:not(:disabled) canvas { filter: saturate(.8); }
+.mt-av-shop {
+  width: 100%; display: flex; flex-direction: column; gap: var(--mt-space-2);
+  padding: var(--mt-space-3); border-radius: var(--mt-radius-md);
+  background: var(--mt-surface); border: 1px solid var(--av-gold-line);
+}
+.mt-av-shop[hidden] { display: none; }
+.mt-av-shop-head { display: flex; align-items: center; gap: var(--mt-space-2); font-size: var(--mt-text-sm); }
+.mt-av-shop-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-av-price { display: inline-flex; align-items: center; gap: 5px; font-weight: 800; }
+.mt-av-shop-bar { height: 8px; border-radius: var(--mt-radius-pill); background: var(--mt-surface-2); overflow: hidden; }
+.mt-av-shop-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--av-heart), var(--av-gold)); transition: width .5s ease; }
+.mt-av-shop-hint { margin: 0; color: var(--mt-ink-2); font-size: var(--mt-text-xs); }
+.mt-av-shop-actions { display: flex; gap: var(--mt-space-2); }
+.mt-av-shop-actions .mt-av-btn { min-height: 38px; font-size: var(--mt-text-sm); }
+.mt-av-btn:disabled { opacity: .5; cursor: not-allowed; }
+.mt-av-wish.on { color: var(--av-heart); border-color: var(--av-heart); }
+.mt-av-buy {
+  position: fixed; inset: 0; z-index: 4100; display: grid; place-items: center; padding: var(--mt-space-4);
+  background: color-mix(in srgb, var(--mt-deep) 70%, transparent); animation: mtAvFade .25s ease;
+}
+.mt-av-buy-card {
+  position: relative; overflow: hidden; width: min(400px, 100%); padding: var(--mt-space-5) var(--mt-space-4) var(--mt-space-4);
+  display: flex; flex-direction: column; align-items: center; gap: var(--mt-space-2); text-align: center;
+  border-radius: var(--mt-radius-lg); background: radial-gradient(circle at 50% 32%, var(--mt-surface-2), var(--mt-surface) 70%);
+  border: 1px solid var(--av-gold-line); color: var(--mt-ink); box-shadow: var(--mt-shadow-float);
+}
+.mt-av-buy-rays {
+  position: absolute; left: 50%; top: 150px; width: 640px; height: 640px; margin: -320px; border-radius: 50%; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--av-gold) 24%, transparent) 0 8deg, transparent 8deg 22deg);
+  -webkit-mask: radial-gradient(circle, black 0 28%, transparent 68%); mask: radial-gradient(circle, black 0 28%, transparent 68%);
+  animation: mtAvSpin 14s linear infinite;
+}
+.mt-av-buy-glow { position: absolute; left: 50%; top: 150px; width: 280px; height: 280px; margin: -140px; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, color-mix(in srgb, var(--av-gold) 40%, transparent), transparent 70%); animation: mtAvPulse 1.6s ease-in-out infinite; }
+.mt-av-buy-stage { position: relative; width: 224px; height: 252px; animation: mtAvPop .55s cubic-bezier(.3, 1.6, .5, 1) both; }
+.mt-av-buy-stage canvas { width: 224px; height: 252px; image-rendering: pixelated; }
+.mt-av-buy-conf { position: absolute; inset: 0; pointer-events: none; }
+.mt-av-buy-conf i { position: absolute; top: -14px; left: var(--x); width: 7px; height: 12px; border-radius: 2px; transform: rotate(var(--r)); animation: mtAvFall 2.4s var(--d) ease-in both; }
+.mt-av-buy-conf i[style*="--c:0"] { background: var(--av-gold); }
+.mt-av-buy-conf i[style*="--c:1"] { background: var(--mt-brand); }
+.mt-av-buy-conf i[style*="--c:2"] { background: var(--mt-ok); }
+.mt-av-buy-conf i[style*="--c:3"] { background: var(--av-heart); }
+.mt-av-buy-conf i[style*="--c:4"] { background: var(--mt-warn); }
+.mt-av-buy-title { position: relative; font-family: var(--mt-font-display); font-size: 28px; color: var(--av-gold); text-shadow: 0 0 18px color-mix(in srgb, var(--av-gold) 45%, transparent); animation: mtAvPop .5s .15s cubic-bezier(.3, 1.6, .5, 1) both; }
+.mt-av-buy-sub { position: relative; margin: 0; color: var(--mt-ink-2); font-size: var(--mt-text-sm); display: inline-flex; gap: 6px; align-items: center; }
+.mt-av-buy-actions { position: relative; display: flex; flex-direction: column; gap: var(--mt-space-2); width: 100%; margin-top: var(--mt-space-3); }
+@keyframes mtAvFade { from { opacity: 0; } }
+@keyframes mtAvSpin { to { transform: rotate(360deg); } }
+@keyframes mtAvPulse { 50% { transform: scale(1.12); opacity: .8; } }
+@keyframes mtAvPop { from { transform: scale(.4); opacity: 0; } }
+@keyframes mtAvFall { from { transform: translateY(0) rotate(var(--r)); opacity: 1; } to { transform: translateY(520px) rotate(calc(var(--r) + 540deg)); opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { .mt-av-buy-rays, .mt-av-buy-glow, .mt-av-buy-conf i { animation: none; } }
