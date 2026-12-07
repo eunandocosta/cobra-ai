@@ -1648,7 +1648,7 @@ Escolha um objetivo de aprendizagem por questão, cubra primeiro os objetivos ce
 ` : '';
 
     const coverageInstructions = generationMode === 'concepts'
-      ? conceptMap.buildConceptPlanInstructions(conceptPlan, String(payload.conceptTheme || ''), { style: examStyle, alternatives: professorAlternatives })
+      ? conceptMap.buildConceptPlanInstructions(conceptPlan, String(payload.conceptTheme || ''), { style: examStyle, alternatives: professorAlternatives, stemChars: professorProfile?.caracteres_enunciado })
       : generationMode === 'curated'
       ? 'Selecione os trechos de maior valor pedagógico entre os candidatos curados; não concentre o lote em um único tema e respeite estritamente a distribuição de eixos abaixo.'
       : generationMode === 'science_based'

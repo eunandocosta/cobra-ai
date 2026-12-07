@@ -182,7 +182,7 @@ function describePlanEntry(entry, index) {
 
 // O estilo da prova (ENARE/ENAMED ou o do professor) muda COMO a questão é
 // escrita; o plano continua decidindo O QUE ela cobra e qual é a resposta.
-function conceptStyleRules(style, alternatives) {
+function conceptStyleRules(style, alternatives, stemChars = 400) {
   // O caso é sempre de um paciente com o conceito DA LINHA: sem isso a IA monta
   // o caso com os achados de um irmão e o gabarito fica errado.
   const caseRules = `O caso descreve um paciente com o conceito da linha, usando só os achados que a aula dá para ELE (nunca os de um conceito irmão). Nas linhas efeito_para_causa e contraste a resposta é o conceito: não escreva no caso o nome dele, o tipo, nem o mecanismo que o define; o aluno chega lá pelos achados. Nas linhas causa_para_efeito pode nomear o conceito, mas não escreva no caso a característica cobrada.`;
@@ -192,12 +192,12 @@ ESTILO DA PROVA DENTRO DO MODO: cada linha do plano vira um caso clínico curto 
   }
   if (style === 'professor') {
     return `
-ESTILO DA PROVA DENTRO DO MODO: escreva cada linha do plano no jeito da prova do professor descrito acima (parágrafo de achados, pergunta aberta, alternativas em cadeia causal). A correta é a cadeia que leva à resposta da linha do plano; cada distrator é a cadeia de um conceito irmão do mesmo grupo. ${caseRules} Escreva exatamente ${alternatives} alternativas; se faltarem irmãos, use outro conceito do mesmo tipo citado na aula.`;
+ESTILO DA PROVA DENTRO DO MODO: escreva cada linha do plano no jeito da prova do professor descrito acima (parágrafo de achados, pergunta aberta, alternativas em cadeia causal). Todo enunciado tem o parágrafo de cerca de ${stemChars} caracteres (experimento, comparação ou caso com dados) antes da pergunta, inclusive nas linhas do plano que parecem pedir uma pergunta curta: a pergunta curta do plano vira a frase final, depois do parágrafo. A correta é a cadeia que leva à resposta da linha do plano; cada distrator é a cadeia de um conceito irmão do mesmo grupo. ${caseRules} Escreva exatamente ${alternatives} alternativas; se faltarem irmãos, use outro conceito do mesmo tipo citado na aula.`;
   }
   return '';
 }
 
-function buildConceptPlanInstructions(plan, theme = '', { style = 'bloom', alternatives = 4 } = {}) {
+function buildConceptPlanInstructions(plan, theme = '', { style = 'bloom', alternatives = 4, stemChars = 400 } = {}) {
   const n = alternatives === 5 ? 5 : 4;
   return `MODO CONCEITO POR CONCEITO${theme ? ` — tema "${theme}"` : ''}:
 Crie exatamente uma questão para cada linha do plano, na mesma ordem. Preencha conceito_id com o id entre colchetes e sentido com o sentido indicado.
@@ -208,7 +208,7 @@ REGRAS DO MODO:
 - O enunciado traz um dado concreto da aula sobre o conceito (ex.: "Na pele, qual estrutura capta tato, pressão, dor e temperatura?"), não só o nome do conceito seguido de "qual mecanismo ou estrutura executa essa função".
 - Escreva como pergunta natural de prova, nomeando o tema (ex.: "Na hipersensibilidade…"). Nunca escreva "qual conceito do bloco", "segundo a aula" nem "não informado".
 - Para conceitos que a aula só cita, use só o que ela diz deles.
-- Se o deck já tiver uma questão igual, mude o ângulo ou a redação, mas mantenha o conceito e o sentido do plano: neste modo o plano vale mais que a regra de pular conceitos já cobrados.${conceptStyleRules(style, n)}`;
+- Se o deck já tiver uma questão igual, mude o ângulo ou a redação, mas mantenha o conceito e o sentido do plano: neste modo o plano vale mais que a regra de pular conceitos já cobrados.${conceptStyleRules(style, n, Math.max(80, Math.min(2000, Number(stemChars) || 400)))}`;
 }
 
 function normalizeAnswer(value) {

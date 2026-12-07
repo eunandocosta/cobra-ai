@@ -151,7 +151,7 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   // O estilo da prova vale dentro do modo (antes era forçado para Bloom).
   assert.ok(!service.includes("payload = { ...payload, examStyle: 'bloom', difficulty: 'balanced' }"), 'modo conceitos não força mais o Bloom');
   assert.ok(service.includes("if (payload.generationMode === 'concepts') return this.generateQuestionsWithRetry(payload);"));
-  assert.ok(service.includes("{ style: examStyle, alternatives: professorAlternatives }"));
+  assert.ok(service.includes("{ style: examStyle, alternatives: professorAlternatives, stemChars: professorProfile?.caracteres_enunciado }"));
   const quizzesService = require('../src/modules/quizzes/quizzes.service');
   assert.ok(quizzesService.alternativeCountAccepted(4, 4) && quizzesService.alternativeCountAccepted(5, 5) && quizzesService.alternativeCountAccepted(4, 5));
   assert.ok(!quizzesService.alternativeCountAccepted(3, 4) && !quizzesService.alternativeCountAccepted(5, 4));
@@ -160,8 +160,9 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   assert.ok(plain.includes('complete até 4') && !plain.includes('ESTILO DA PROVA DENTRO DO MODO'), 'Bloom continua igual');
   const enare = conceptMap.buildConceptPlanInstructions(sanitized.slice(0, 2), 'Hipersensibilidade', { style: 'enare' });
   assert.ok(enare.includes('caso clínico curto') && enare.includes('nunca os de um conceito irmão'), 'ENARE: caso do conceito da linha');
-  const prof = conceptMap.buildConceptPlanInstructions(sanitized.slice(0, 2), '', { style: 'professor', alternatives: 5 });
+  const prof = conceptMap.buildConceptPlanInstructions(sanitized.slice(0, 2), '', { style: 'professor', alternatives: 5, stemChars: 450 });
   assert.ok(prof.includes('complete até 5') && prof.includes('exatamente 5 alternativas'), 'professor: número de alternativas da prova');
+  assert.ok(prof.includes('cerca de 450 caracteres'), 'professor: parágrafo no tamanho da prova');
 
   // App: estilo e nível no modo; avançado do ENARE num lote à parte.
   const sb2 = { isInMistakeNotebook: () => false };
