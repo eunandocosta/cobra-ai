@@ -13826,7 +13826,8 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-level small{color:var(-
 :root[data-theme="light"] .xp-combo-jackpot{color:#8A5A12;border-color:#D9A441}
 .xp-combo-jackpot.is-next{border-style:solid;background:linear-gradient(135deg,#FFE08A,#E7B84A);color:#5A3A06;animation:xpJackpotNext 1.2s ease-in-out infinite}
 .xp-combo-strip.is-milestone .xp-combo-mult{animation:xpMultSlam .7s cubic-bezier(.2,1.6,.4,1) both}
-.xp-combo-strip{position:relative;overflow:hidden}
+/* overflow:hidden fazia a faixa encolher no Quiz (item flex sem altura mínima): clip não encolhe, e flex-shrink:0 garante. */
+.xp-combo-strip{position:relative;overflow:clip;flex-shrink:0}
 .xp-combo-strip.is-milestone::after,.xp-combo-strip.is-jackpot::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.55) 48%,transparent 62%);transform:translateX(-120%);animation:xpStripShine .9s ease-out .1s}
 .xp-combo-strip.is-jackpot{animation:xpStripGold 2s ease-out}
 @keyframes xpMultSlam{0%{transform:scale(2.8) rotate(-12deg);opacity:0}45%{transform:scale(.85) rotate(4deg);opacity:1}70%{transform:scale(1.12) rotate(-2deg)}100%{transform:scale(1) rotate(0)}}
