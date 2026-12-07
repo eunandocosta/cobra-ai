@@ -58,6 +58,10 @@ async function run() {
     assert.equal(sentBody.tool_choice.name, 'saida');
   } finally { global.fetch = previousFetch; }
   console.log('[PASS] Saída estruturada do Haiku chega no formato que o app espera');
+  // A geração principal de questões (não só revisão/reescrita) precisa seguir a cadeia.
+  const quizSource = require('fs').readFileSync(require('path').join(__dirname, '../src/modules/quizzes/quizzes.service.js'), 'utf8');
+  assert.match(quizSource, /const flashGenerate = flashPrompt => generateContentWithFallback\(genAI, quizModelOptions, flashPrompt, modelChain\('questions'\)/, 'gerar questões usa modelChain(questions)');
+  console.log('[PASS] Geração de questões usa a cadeia de questões');
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { process.env = saved; });
