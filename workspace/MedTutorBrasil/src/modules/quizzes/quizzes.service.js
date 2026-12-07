@@ -1724,7 +1724,8 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       const advancedClinicalCase = (examStyle === 'enare' || examStyle === 'enamed') && difficultyPlan.length > 0 && difficultyPlan.every(level => CLINICAL_CASE_ADVANCED_LEVELS.has(level));
       // Avançado no Flash-Lite (cota esgotada ou Hydrogen fora): casos do Hydrogen como exemplo.
       const examplesBlock = advancedClinicalCase ? buildExamplesBlock(payload.clinicalCaseExamples) : '';
-      const flashGenerate = flashPrompt => generateContentWithFallback(genAI, quizModelOptions, flashPrompt, GENERAL_FLASH_MODELS, (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload)));
+      // Questões seguem a cadeia econômica (Haiku → Luna → Flash-Lite); é também o reserva do Hydrogen.
+      const flashGenerate = flashPrompt => generateContentWithFallback(genAI, quizModelOptions, flashPrompt, modelChain('questions'), (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload)));
       const generated = candidateModels === CLINICAL_CASE_QUIZ_MODELS
         ? await generatePremiumClinicalCase({
           genAI,
