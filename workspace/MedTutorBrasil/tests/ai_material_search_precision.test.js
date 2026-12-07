@@ -60,3 +60,38 @@ const service = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 're
 assert.match(service, /dê também o "assunto"/);
 
 console.log('ai_material_search_precision ok');
+
+// 8. Prévia do Buscar com IA: um quadro só com os conceitos de todas as aulas,
+// repetidos entre aulas desmarcados, e a geração só com os marcados.
+{
+  const vm = require('node:vm');
+  const start = app.indexOf('    function buildAiStudyPreview(');
+  const end = app.indexOf('    async function generateAiMaterialStudy()');
+  const context = {
+    sharedQuestionsBank: [
+      { subject: 'M009', conceptName: 'IgM' }, { subject: 'M009', conceptName: 'IgM' },
+      { subject: 'Outra', conceptName: 'IgG' }
+    ],
+    isSameCurriculumSubject: (a, b) => a === b
+  };
+  vm.createContext(context);
+  vm.runInContext(`${app.slice(start, end)}\nthis.buildAiStudyPreview = buildAiStudyPreview;`, context);
+  const lesson = (name, concepts) => ({ item: { name }, map: { blocks: [{ name: 'Bloco', dimensions: ['x'], concepts: concepts.map((c, i) => ({ id: `c${i}`, name: c, values: ['v'] })) }], confusions: [{ a: 'c0', b: 'c1', criterion: 'x' }] } });
+  const preview = context.buildAiStudyPreview([lesson('Aula A', ['IgM', 'IgG', 'Fab']), lesson('Aula B', ['Fab', 'Fc'])], 'M009', 1);
+  assert.deepEqual([...preview.selected], ['a0:c1', 'a0:c2', 'a1:c1'], 'IgM já tem 2 no deck e Fab repete a Aula A');
+  assert.equal(preview.duplicates, 1);
+  assert.equal(preview.covered, 1);
+  assert.equal(preview.notes.get('a1:c0'), 'repete Aula A');
+  assert.equal(preview.deckCounts.get('a0:c0'), 2);
+  assert.equal(preview.map.blocks[1].name, 'Aula B · Bloco');
+  assert.deepEqual({ ...preview.map.confusions[1] }, { a: 'a1:c0', b: 'a1:c1', criterion: 'x' });
+  assert.match(app, /const choice = await openConceptMapReview\(preview\.map,/);
+  assert.match(app, /conceptPrebuiltMap: map, conceptSelected: ids/);
+  assert.match(app, /config\.conceptPrebuiltMap && Array\.isArray\(config\.conceptSelected\)/);
+}
+
+// 9. Geradas recentemente: apagar o lote inteiro, com Desfazer.
+assert.match(app, /async function deleteRecentBatch\(index\)/);
+assert.match(app, /onclick="deleteRecentBatch\(\$\{index\}\)"/);
+assert.match(app, /window\.deleteRecentBatch = deleteRecentBatch;/);
+console.log('prévia e apagar lote ok');

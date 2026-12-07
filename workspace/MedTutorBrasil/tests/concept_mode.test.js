@@ -204,8 +204,7 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   assert.ok(app.includes("if (!isGenerateStudyAdmin()) return 'concepts';"));
   assert.ok(app.includes("modeBox.hidden = !isGenerateStudyAdmin();"));
   // Buscar com IA e ✨ Gerar questões pelo modo conceitos.
-  assert.ok(app.includes("generationMode: 'concepts',\n              // Mapa só dos trechos destes temas"));
-  assert.ok(app.includes('conceptFreshMap: true, conceptAutoSelect: true, conceptPerConcept: count'));
+  assert.ok(app.includes("examStyle: 'bloom', difficulty: 'balanced', generationMode: 'concepts',\n              conceptPrebuiltMap: map, conceptSelected: ids, conceptPerConcept: perConcept"));
   const quick = fs.readFileSync(path.join(__dirname, '..', 'web', 'quick-generate.js'), 'utf8');
   assert.ok(quick.includes("generationMode: 'concepts'") && quick.includes('conceptOnlyMistakes: true'));
   assert.ok(service.includes('conceptId: conceptMap.matchPlanEntry('), 'candidata leva o conceito para o relatório');
