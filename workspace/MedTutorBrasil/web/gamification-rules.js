@@ -27,7 +27,6 @@
   const OVERDUE_MULTIPLIER = 0.7;
   const DAILY_DECK_BONUS = { today: 8, overdue: 4 };
   const DAILY_COMBO_BONUS_CAP = 40;
-  const COMBO_SESSION_GAP_MS = 30 * 60 * 1000;
   const MAX_STORED_DECKS = 20;
   const MAX_RECENT_EVENTS = 500;
   const MAX_STUDY_SESSIONS = 250;
@@ -436,9 +435,8 @@
     const lastActivityAt = Number(state.lastActivityAt) || 0;
     // Escrever não mexe no combo; resposta rápida demais também não.
     if (!isWriting && !isFast) {
-      state.combo = isIncorrect ? 0 : (lastActivityAt && state.lastActivityDay === dateKey && now - lastActivityAt <= COMBO_SESSION_GAP_MS
-        ? state.combo + 1
-        : 1);
+      // A sequência só zera no erro (2026-12-07): atravessa pausas, dias e aparelhos.
+      state.combo = isIncorrect ? 0 : state.combo + 1;
       state.lastActivityAt = now;
       state.lastActivityDay = dateKey;
     }

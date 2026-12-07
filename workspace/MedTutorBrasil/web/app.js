@@ -4455,10 +4455,9 @@
       const strips = document.querySelectorAll('[data-combo-strip]');
       if (!strips.length) return;
       const combo = Math.max(0, Math.floor(Number(state?.combo) || 0));
-      const lastAt = Number(state?.lastActivityAt) || 0;
-      const fresh = lastAt && Date.now() - lastAt <= 30 * 60 * 1000 && state?.lastActivityDay === getLocalDateKey();
+      // A sequência vale até o primeiro erro, mesmo depois de pausa, de outro dia ou aparelho.
       // Com XP ganho agora a faixa aparece mesmo antes do combo 2: é ali que o XP entra.
-      const visible = fresh && (combo >= 2 || Boolean(gain));
+      const visible = combo >= 2 || Boolean(gain);
       const tier = comboFlameTier(combo);
       const nextStep = [3, 5, 10].find(step => combo < step) || (Math.floor(combo / 10) + 1) * 10;
       strips.forEach(strip => {
