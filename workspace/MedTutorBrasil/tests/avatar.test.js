@@ -31,7 +31,14 @@ assert.strictEqual(e10.o, 'jaleco'); assert.deepStrictEqual(e10.a, ['steth', 'ba
 assert(!A.isUnlocked(A.unlockOf('a', 'cap'), { level: 99, coins: 999 }), 'sem moedas no app, peça paga fica fechada');
 assert(A.isUnlocked(A.unlockOf('a', 'cap'), { level: 1, coinsEnabled: true, coins: 80 }));
 for (const [, , r] of [...A.catalog.OUTFITS, ...A.catalog.ACCESSORIES]) assert(!r || !r.price, 'nada é vendido por dinheiro');
-console.log('  [PASS] Peças médicas abrem por nível; identidade é livre');
+const pop = A.catalog.HAIRS.filter(([, , r]) => r && r.coins);
+assert(pop.length >= 8, 'há cabelos de cultura pop pagos com moedas');
+for (const [k] of pop) {
+  assert.strictEqual(A.enforceUnlocks({ ...A.DEFAULT, h: k }, { level: 99 }).h, A.DEFAULT.h, `${k} fica fechado sem moedas`);
+  assert.strictEqual(A.enforceUnlocks({ ...A.DEFAULT, h: k }, { level: 1, coinsEnabled: true, coins: 999 }).h, k, `${k} abre com moedas`);
+}
+for (const [k, , r] of A.catalog.HAIRS) if (!r) assert.strictEqual(A.enforceUnlocks({ ...A.DEFAULT, h: k }, { level: 1 }).h, k, `cabelo básico ${k || 'sem cabelo'} é livre`);
+console.log('  [PASS] Peças médicas abrem por nível; identidade é livre; cabelos pop pedem moedas');
 
 // tons
 const t = A.tones5('#5BB8F0');

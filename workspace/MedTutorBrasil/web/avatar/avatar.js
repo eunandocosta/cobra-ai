@@ -47,13 +47,18 @@
   const HAIRS = [
     ['rabo', 'Rabo de cavalo'], ['chanel', 'Chanel'], ['coque', 'Coque'], ['liso_longo', 'Liso longo'], ['cacheado_longo', 'Cacheado longo'],
     ['trancas', 'Tranças'], ['black_power', 'Black power'], ['afro_puffs', 'Afro puffs'], ['afro_curto', 'Afro curto'], ['raspado', 'Raspado'], ['longo', 'Longo'], ['franja', 'Franja de lado'],
-    ['presilha', 'Presilha'], ['tigela', 'Tigela'], ['espetado', 'Espetado'], ['volumoso', 'Volumoso'], ['curto', 'Curto'], ['', 'Sem cabelo']
+    ['presilha', 'Presilha'], ['tigela', 'Tigela'], ['espetado', 'Espetado'], ['volumoso', 'Volumoso'], ['curto', 'Curto'], ['', 'Sem cabelo'],
+    // Cultura pop: só com moedas (ganhas estudando, nunca vendidas por dinheiro).
+    ['anime_espetado', 'Anime espetado', { coins: 120 }], ['maria_chiquinha', 'Maria-chiquinha anime', { coins: 120 }],
+    ['topete', 'Topete anos 50', { coins: 80 }], ['moicano', 'Moicano punk', { coins: 100 }], ['viking', 'Viking', { coins: 150 }],
+    ['samurai', 'Coque samurai', { coins: 100 }], ['mullet', 'Mullet', { coins: 80 }], ['hime', 'Franja reta (hime)', { coins: 100 }],
+    ['cientista', 'Cientista maluco', { coins: 150 }]
   ];
   const BEARDS = [['', 'Sem barba'], ['cavanhaque', 'Cavanhaque'], ['cheia', 'Cheia'], ['bigode', 'Bigode'], ['bigode_cav', 'Bigode e cavanhaque'], ['circular', 'Circular'], ['pinta', 'Só o queixo']];
   const FACES = [['A', 'Rosto 1'], ['B', 'Rosto 2'], ['C', 'Rosto 3'], ['D', 'Rosto 4']];
   const EXPRS = [['normal', 'Normal'], ['feliz', 'Feliz'], ['surpreso', 'Surpreso'], ['bravo', 'Concentrado']];
   const OUTFITS = [['camiseta', 'Camiseta', null], ['pijama', 'Pijama cirúrgico', { level: 3 }], ['jaleco', 'Jaleco', { level: 5 }]];
-  // Identidade (rosto, pele, cabelo, barba) é sempre livre. Só peças médicas e enfeites têm desbloqueio.
+  // Identidade (rosto, pele, cabelos básicos, barba) é sempre livre. Só peças médicas e enfeites têm desbloqueio.
   const ACCESSORIES = [
     ['badge', 'Crachá', { level: 2 }], ['steth', 'Estetoscópio', { level: 10 }], ['mask', 'Máscara', { level: 15 }],
     ['glasses_A', 'Óculos redondos', null], ['glasses_B', 'Óculos grossos', null], ['glasses_C', 'Óculos finos', null],
@@ -107,7 +112,7 @@
 
   // ---------- desbloqueio ----------
   function unlockOf(cat, id) {
-    const list = cat === 'o' ? OUTFITS : cat === 'a' ? ACCESSORIES : null;
+    const list = cat === 'o' ? OUTFITS : cat === 'a' ? ACCESSORIES : cat === 'h' ? HAIRS : null;
     const it = list && list.find(([k]) => k === id);
     return (it && it[2]) || null;
   }
@@ -121,6 +126,7 @@
   function enforceUnlocks(f, ctx) {
     f = normalize(f);
     if (!isUnlocked(unlockOf('o', f.o), ctx)) f.o = 'camiseta';
+    if (!isUnlocked(unlockOf('h', f.h), ctx)) f.h = DEFAULT.h;
     f.a = f.a.filter(a => isUnlocked(unlockOf('a', a), ctx));
     return f;
   }
@@ -297,7 +303,7 @@
     const variant = (patch) => Object.assign({}, f, patch);
     switch (tab) {
       case 'b': return FACES.map(([k, n]) => ({ id: k, name: n, fig: variant({ b: k }), on: f.b === k }));
-      case 'h': return HAIRS.map(([k, n]) => ({ id: k, name: n, fig: variant({ h: k }), on: f.h === k }));
+      case 'h': return HAIRS.map(([k, n, r]) => ({ id: k, name: n, rule: r, fig: variant({ h: k }), on: f.h === k }));
       case 'bd': return BEARDS.map(([k, n]) => ({ id: k, name: n, fig: variant({ bd: k }), on: f.bd === k }));
       case 'x': return EXPRS.map(([k, n]) => ({ id: k, name: n, fig: variant({ x: k }), on: f.x === k }));
       case 'o': return OUTFITS.map(([k, n, r]) => ({ id: k, name: n, rule: r, fig: variant({ o: k }), on: f.o === k }));
@@ -360,7 +366,7 @@
   function randomize() {
     const pick = (a) => a[Math.floor(Math.random() * a.length)];
     const f = state.fig;
-    f.b = pick(FACES)[0]; f.s = pick(SKINS); f.h = pick(HAIRS.slice(0, -1))[0]; f.hc = pick(HAIR_COLORS); f.e = pick(EYE_COLORS);
+    f.b = pick(FACES)[0]; f.s = pick(SKINS); f.h = pick(HAIRS.filter(([k, , r]) => k && isUnlocked(r, state.ctx)))[0]; f.hc = pick(HAIR_COLORS); f.e = pick(EYE_COLORS);
     f.x = pick(EXPRS)[0]; f.bd = Math.random() < 0.25 ? pick(BEARDS.slice(1))[0] : ''; f.oc = pick(CLOTH_COLORS);
     state.fig = enforceUnlocks(f, state.ctx); draw();
   }
@@ -383,7 +389,7 @@
             <nav class="mt-av-tabs">${TABS.map(([k, n]) => `<button type="button" class="mt-av-tab" data-tab="${k}">${n}</button>`).join('')}</nav>
             <div><h3>Modelo</h3><div class="mt-av-grid"></div></div>
             <div class="mt-av-colors"><h3></h3><div class="mt-av-swatches"></div></div>
-            <p class="mt-av-note">Rosto, pele, cabelo e barba são sempre livres. Peças médicas abrem ao subir de nível. Peças com moedas chegam junto com as moedas, que só se ganham estudando e nunca são vendidas.</p>
+            <p class="mt-av-note">Rosto, pele, cabelos básicos e barba são sempre livres. Peças médicas abrem ao subir de nível. Cabelos de cultura pop e outras peças especiais custam moedas, que só se ganham estudando e nunca são vendidas.</p>
           </section>
         </div>
       </div>`;
