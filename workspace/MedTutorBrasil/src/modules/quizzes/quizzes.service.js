@@ -53,11 +53,17 @@ function questionTokenSet(value) {
 // específico de muitas respostas do modo conceitos. Com o corte de 4 letras
 // elas sumiam, e a questão cuja resposta é "IgM" era recusada como genérica
 // e sem apoio na aula. Agora entram quando têm dígito ou duas maiúsculas.
+// Palavras curtas comuns que começam frase com maiúscula ("Na", "Em", "Uma").
+const SHORT_COMMON_WORDS = new Set(('a o as os um uma uns ao aos na no nas nos em do da dos das de se ou por sem com que seu sua ele ela nao sim mas foi ser ter tem sao era via sob ate qual tal pre pos tipo').split(/\s+/));
+
 function shortAcronymTokens(value) {
   return String(value || '')
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .split(/[^A-Za-z0-9]+/)
-    .filter(token => token.length >= 2 && token.length <= 3 && (/\d/.test(token) ? /[A-Za-z]/.test(token) : (token.match(/[A-Z]/g) || []).length >= 2))
+    .filter(token => token.length >= 2 && token.length <= 3 && (/\d/.test(token)
+      ? /[A-Za-z]/.test(token)
+      // IgM, HPV (2+ maiúsculas) e nomes de molécula como Fc e Fab (maiúscula + minúsculas).
+      : (token.match(/[A-Z]/g) || []).length >= 2 || (/^[A-Z][a-z]{1,2}$/.test(token) && !SHORT_COMMON_WORDS.has(token.toLowerCase()))))
     .map(token => token.toLowerCase());
 }
 
@@ -1488,7 +1494,9 @@ ${source}`;
       .filter((question, index, all) => !all.slice(0, index).some(previous => areAuthoredQuestionsEquivalent(previous, question)))
       .slice(0, 100);
 
-    console.log(generationMode === 'science_based'
+    console.log(generationMode === 'concepts'
+      ? "➡️ [Quiz Engine] Iniciando geração Conceito por conceito..."
+      : generationMode === 'science_based'
       ? "➡️ [Quiz Engine] Iniciando geração Science Based..."
       : generationMode === 'curated'
         ? "➡️ [Quiz Engine] Iniciando geração por curadoria integral..."

@@ -101,3 +101,18 @@ console.log('Termos exclusivos da correta no enunciado: ok');
   assert.ok(service.includes("markCandidateRejected(questionIndex, 'absolute_distractors')"));
 }
 console.log('Absolutos só nas erradas: ok');
+
+// Resposta de uma palavra que o enunciado já diz (log de 07/12, inflamação aguda).
+{
+  const quimio = {
+    pergunta: 'No recrutamento leucocitário da inflamação aguda, qual família de moléculas recebe o nome de receptores de quimiocinas, como CCR5 e CXCR4, e é sequestrada pelo HIV como correceptor?',
+    alternativas: ['Quimiocinas', 'Selectinas', 'Integrinas', 'Imunoglobulinas'],
+    gabarito: 'A'
+  };
+  assert.strictEqual(correctAnswerEchoesStem(quimio), true, 'a palavra da resposta está no enunciado e em nenhuma errada');
+  assert.strictEqual(correctAnswerEchoesStem({ ...quimio, pergunta: 'Qual família de moléculas tem CCR5 e CXCR4 como receptores e é usada pelo HIV como correceptor?' }), false, 'sem a palavra no enunciado, passa');
+  assert.strictEqual(correctAnswerEchoesStem({ ...quimio, alternativas: ['Quimiocinas', 'Receptores de quimiocinas tipo CC', 'Integrinas', 'Selectinas'] }), false, 'se uma errada também usa a palavra, não entrega');
+  const service = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'modules', 'quizzes', 'quizzes.service.js'), 'utf8');
+  assert.ok(service.includes('Iniciando geração Conceito por conceito'), 'o log diz o modo certo');
+}
+console.log('Resposta de uma palavra no enunciado: ok');

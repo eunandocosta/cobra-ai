@@ -50,6 +50,12 @@ function sharesDistinctiveTerms(correct, distractors, stemWords) {
   // O que vai entre parênteses só situa a resposta ("7 a 14 dias (doença do soro)").
   const core = String(correct || '').replace(/\([^)]*\)/g, ' ');
   const answerWords = [...new Set(contentWords(core).filter(word => word.length >= 4).map(stem))];
+  // Resposta de uma palavra só que o enunciado já diz e nenhuma errada usa:
+  // "qual família recebe o nome de receptores de quimiocinas?" → "Quimiocinas".
+  if (answerWords.length === 1) {
+    const distractorWords = new Set(distractors.flatMap(option => contentWords(option).map(stem)));
+    return stemWords.has(answerWords[0]) && !distractorWords.has(answerWords[0]);
+  }
   if (answerWords.length < 2) return false;
   const distractorWords = new Set(distractors.flatMap(option => contentWords(option).map(stem)));
   const shared = answerWords.filter(word => stemWords.has(word) && !distractorWords.has(word));
