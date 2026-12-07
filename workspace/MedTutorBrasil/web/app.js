@@ -689,6 +689,10 @@
             console.warn('[MedTutor Firebase] Sessão ativa; sincronização em nuvem será tentada novamente quando disponível:', loadError);
           } finally {
             this.cloudRefreshPromise = null;
+            // Nuvem liberada: as tags lidas só do aparelho na abertura vêm da conta agora.
+            if (typeof window !== 'undefined' && typeof window.renderStudyGroupBars === 'function') {
+              try { window.renderStudyGroupBars(); } catch (error) {}
+            }
           }
         })();
         return this.cloudRefreshPromise;
@@ -19527,7 +19531,21 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       state: { catalog: {}, assign: {} },
       uid: '',
       loaded: false,
+      // true só depois de ler users/{uid}.material_tags na nuvem. Logo após o
+      // login a conta já tem uid, mas o acesso (accessGranted) ainda não foi
+      // confirmado; ler só a cópia do aparelho nessa hora deixava as tags de
+      // fora até recarregar (num aparelho sem cópia, sumiam de vez).
+      fromCloud: false,
       loading: null,
+      canReadCloud(uid) {
+        return typeof firestoreDb !== 'undefined' && !!firestoreDb && typeof isFirebaseCloudActive !== 'undefined' && !!isFirebaseCloudActive &&
+          !!MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(uid);
+      },
+      // Carregado de vez: já veio da nuvem, ou a nuvem ainda não está liberada
+      // e a cópia do aparelho é o que há (volta a ler quando ela liberar).
+      isFresh(uid) {
+        return this.loaded && this.uid === uid && (this.fromCloud || !this.canReadCloud(uid));
+      },
       localKey(uid) { return `medtutor_material_tags_${uid || 'anon'}`; },
       readLocal(uid) {
         try { return JSON.parse(localStorage.getItem(this.localKey(uid)) || 'null'); } catch (error) { return null; }
@@ -19537,35 +19555,39 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       },
       load({ force = false } = {}) {
         const uid = MedTutorFirebaseService?.getUserId?.() || '';
-        if (!force && this.loaded && this.uid === uid) return Promise.resolve(this.state);
+        if (!force && this.isFresh(uid)) return Promise.resolve(this.state);
         // Antes do login terminar não há conta: não marca como carregado, senão
         // as tags da conta nunca chegavam e a faixa "Estudar por tag" ficava vazia.
         if (!uid) return Promise.resolve(this.state);
         if (this.loading && this.uid === uid) return this.loading;
+        if (this.uid !== uid) this.fromCloud = false;
         this.uid = uid;
         if (!window.MaterialTags) return Promise.resolve(this.state);
-        this.state = window.MaterialTags.normalizeState(this.readLocal(uid) || {});
-        this.loading = (async () => {
+        if (!this.loaded || !this.fromCloud) this.state = window.MaterialTags.normalizeState(this.readLocal(uid) || {});
+        const run = (async () => {
           try {
-            const canReadCloud = typeof firestoreDb !== 'undefined' && firestoreDb && typeof isFirebaseCloudActive !== 'undefined' && isFirebaseCloudActive &&
-              MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(uid);
-            if (canReadCloud) {
+            if (this.canReadCloud(uid)) {
               const snapshot = await firestoreDb.collection('users').doc(uid).get();
               const remote = snapshot.data()?.material_tags;
               if (remote) {
                 this.state = window.MaterialTags.normalizeState(remote);
                 this.writeLocal();
               }
+              this.fromCloud = true;
             }
           } catch (error) {
             console.warn('[Tags] Usando as tags guardadas no aparelho:', error?.message || error);
           } finally {
             this.loaded = true;
-            this.loading = null;
           }
           return this.state;
         })();
-        return this.loading;
+        // Sem nuvem a função termina na hora: limpar "loading" lá dentro
+        // acontecia antes da atribuição, e a promessa velha ficava presa,
+        // devolvida a cada chamada (a nuvem nunca era lida depois).
+        this.loading = run;
+        run.finally(() => { if (this.loading === run) this.loading = null; });
+        return run;
       },
       async save(nextState, patch) {
         this.state = window.MaterialTags.normalizeState(nextState);
@@ -20320,7 +20342,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     function renderStudyGroupBars() {
       if (!window.MaterialTags) return;
       const accountUid = MedTutorFirebaseService?.getUserId?.() || '';
-      if (accountUid && (!MaterialTagStore.loaded || MaterialTagStore.uid !== accountUid) && !studyGroupTagsLoading) {
+      if (accountUid && !MaterialTagStore.isFresh(accountUid) && !studyGroupTagsLoading) {
         studyGroupTagsLoading = true;
         MaterialTagStore.load().then(() => { studyGroupTagsLoading = false; renderStudyGroupBars(); refreshMaterialTagPills(); }).catch(() => { studyGroupTagsLoading = false; });
       }
