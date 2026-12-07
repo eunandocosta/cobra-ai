@@ -78,5 +78,5 @@ console.log('study_material_group (progresso em lote) OK');
 // Tags carregam depois do login (antes, carregar sem conta travava a faixa vazia).
 const storeSrc = app.slice(app.indexOf('const MaterialTagStore = {'), app.indexOf('window.MaterialTagStore = MaterialTagStore;'));
 assert(/if \(!uid\) return Promise\.resolve\(this\.state\);/.test(storeSrc), 'sem conta não marca como carregado');
-assert(extract('renderStudyGroupBars').includes('MaterialTagStore.uid !== accountUid'), 'recarrega quando a conta muda');
+assert(extract('renderStudyGroupBars').includes('!MaterialTagStore.isFresh(accountUid)') && storeSrc.includes('this.uid === uid && (this.fromCloud'), 'recarrega quando a conta muda ou a nuvem libera');
 console.log('study_material_group (tags após login) OK');
