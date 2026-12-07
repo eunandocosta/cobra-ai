@@ -80,7 +80,7 @@
     ['viking', 'Capacete viking', $(250), ['h_viking_horns', 'h_viking', 'h_viking_rim']], ['coroa', 'Coroa', $(300), ['h_crown', 'h_crown_gems']]
   ];
   const EYEWEAR = [
-    ['', 'Nenhum', null, []], ['glasses_A', 'Óculos redondos', null, ['glasses_A']], ['glasses_B', 'Óculos grossos', null, ['glasses_B']], ['glasses_C', 'Óculos finos', null, ['glasses_C']],
+    ['', 'Nenhum', null, []], ['glasses_A', 'Óculos redondos', $(60), ['glasses_A']], ['glasses_B', 'Óculos grossos', $(60), ['glasses_B']], ['glasses_C', 'Óculos finos', $(60), ['glasses_C']],
     ['3d', 'Óculos 3D', $(80), ['e_3d', 'e_3d_lens']], ['epi', 'Óculos de proteção', $(80), ['e_goggles_strap', 'e_goggles', 'e_goggles_lens']],
     ['escuros', 'Óculos escuros', $(100), ['e_shades']], ['tapa', 'Tapa-olho pirata', $(120), ['e_patch']], ['monoculo', 'Monóculo', $(150), ['e_monocle', 'e_monocle_chain']]
   ];
@@ -438,7 +438,7 @@
             <nav class="mt-av-tabs">${TABS.map(([k, n]) => `<button type="button" class="mt-av-tab" data-tab="${k}">${n}</button>`).join('')}</nav>
             <div><h3>Modelo</h3><div class="mt-av-grid"></div></div>
             <div class="mt-av-colors"><h3></h3><div class="mt-av-swatches"></div></div>
-            <p class="mt-av-note">Rosto, pele, cabelos básicos, barba, óculos simples e a camiseta são livres. Roupas, chapéus, máscaras, gestos, objetos e cabelos de cultura pop ficam na loja e custam moedas, que só se ganham estudando e nunca são vendidas.</p>
+            <p class="mt-av-note">Rosto, pele, olhos, cabelos básicos, barba e a camiseta são livres. Roupas, óculos, chapéus, máscaras, gestos, objetos e cabelos de cultura pop ficam na loja e custam moedas, que só se ganham estudando e nunca são vendidas.</p>
           </section>
         </div>
       </div>`;

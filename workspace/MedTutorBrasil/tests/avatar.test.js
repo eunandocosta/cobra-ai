@@ -33,7 +33,7 @@ console.log('  [PASS] Texto inválido cai no padrão e não repete peças');
 const noCoins = { level: 99, coinsEnabled: false };
 const rich = { level: 1, coinsEnabled: true, coins: 1e6 };
 const e1 = A.enforceUnlocks(fig, noCoins);
-assert.strictEqual(e1.o, 'camiseta', 'jaleco é da loja'); assert.strictEqual(e1.ey, 'glasses_B', 'óculos de grau são livres');
+assert.strictEqual(e1.o, 'camiseta', 'jaleco é da loja'); assert.strictEqual(e1.ey, '', 'óculos são da loja');
 assert.deepStrictEqual([e1.hd, e1.mo, e1.hl, e1.hr, e1.n.length], ['', '', '', '', 0], 'chapéu, boca, mãos e pescoço fecham sem moedas');
 assert.strictEqual(e1.h, 'liso_longo', 'cabelo básico é livre'); assert.strictEqual(e1.s, '#A0663E', 'pele é sempre livre');
 assert.deepStrictEqual(A.enforceUnlocks(fig, rich), A.normalize(fig), 'com moedas tudo abre');
@@ -57,7 +57,7 @@ for (const [k] of pop) {
   assert.strictEqual(A.enforceUnlocks({ ...A.DEFAULT, h: k }, rich).h, k, `${k} abre com moedas`);
 }
 for (const [k, , r] of A.catalog.HAIRS) if (!r) assert.strictEqual(A.enforceUnlocks({ ...A.DEFAULT, h: k }, { level: 1 }).h, k, `cabelo básico ${k || 'sem cabelo'} é livre`);
-console.log('  [PASS] Só camiseta e identidade são livres; loja pede moedas');
+console.log('  [PASS] Só camiseta, pele, olhos e cabelo básico são livres; loja pede moedas');
 
 // tons
 const t = A.tones5('#5BB8F0');
