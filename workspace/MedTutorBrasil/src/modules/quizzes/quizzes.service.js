@@ -14,6 +14,7 @@ const externalEvidence = require('./external-evidence');
 const explanation = require('./explanation');
 const conceptMap = require('./concept-map');
 const professorStyle = require('./professor-style');
+const answerKeyAlign = require('./answer-key.align');
 
 // Liga a questão ao conceito do plano (para a barra de cobertura e a nova rodada).
 function conceptFieldsFor(question, conceptPlan, payload = {}, used = new Set()) {
@@ -1753,7 +1754,8 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       const result = generated.result;
       const quizModel = generated.modelName;
       const responseText = result.response.text();
-      const questoesBrutas = JSON.parse(responseText);
+      // Letra do gabarito confere com o texto da resposta antes de qualquer outra etapa.
+      const questoesBrutas = answerKeyAlign.alignAnswerKeys(JSON.parse(responseText));
       // Enunciados genéricos são reescritos antes da validação (em vez de descartados).
       const questoesReescritas = await rewriteVagueQuestionStems(questoesBrutas, {
         genAI,
