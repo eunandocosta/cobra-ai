@@ -13840,19 +13840,19 @@ ${cleanText}
     }
 
     // Tela "Mapa da aula": devolve { selected, perConcept } ou null se o aluno voltar.
-    function openConceptMapReview(map, { selected = null, perConcept = 2, extraFor = [], round = 1, deckCounts = null } = {}) {
+    function openConceptMapReview(map, { selected = null, perConcept = 2, extraFor = [], round = 1, deckCounts = null, kicker = '', lead = '', notes = null, exactSelection = false } = {}) {
       return new Promise(resolve => {
         const allIds = map.blocks.flatMap(block => block.concepts.map(concept => concept.id));
-        const chosen = new Set(selected && selected.length ? selected : allIds);
+        const chosen = new Set(exactSelection && Array.isArray(selected) ? selected : selected && selected.length ? selected : allIds);
         let per = Math.max(1, Math.min(4, perConcept));
         const overlay = document.createElement('div');
         overlay.className = 'app-dialog-overlay concept-map-overlay';
         const conceptCount = allIds.length;
         overlay.innerHTML = `<div class="app-dialog concept-map-dialog" role="dialog" aria-modal="true" aria-labelledby="conceptMapTitle">
           <div class="concept-map-head">
-            <div class="concept-map-kicker">Mapa da aula · Conceito por conceito${round > 1 ? ` · rodada ${round}` : ''}</div>
+            <div class="concept-map-kicker">${kicker ? escapeHtml(kicker) : `Mapa da aula · Conceito por conceito${round > 1 ? ` · rodada ${round}` : ''}`}</div>
             <h3 class="app-dialog-title" id="conceptMapTitle">${escapeHtml(map.theme || 'Conceitos da aula')}</h3>
-            <p class="concept-map-lead">A IA leu a aula inteira e encontrou <b>${conceptCount} conceitos em ${map.blocks.length} blocos</b>. Desmarque o que não quer estudar. Os marcados como <span class="concept-tag is-cited">só citado</span> geram questões só com o que a aula diz deles.${extraFor.length ? ' Os conceitos que você errou ganham uma questão a mais.' : ''}</p>
+            <p class="concept-map-lead">${lead || `A IA leu a aula inteira e encontrou <b>${conceptCount} conceitos em ${map.blocks.length} blocos</b>. Desmarque o que não quer estudar. Os marcados como <span class="concept-tag is-cited">só citado</span> geram questões só com o que a aula diz deles.${extraFor.length ? ' Os conceitos que você errou ganham uma questão a mais.' : ''}`}</p>
           </div>
           <div class="concept-map-blocks">
             ${map.blocks.map(block => `<section class="concept-block">
@@ -13861,7 +13861,7 @@ ${cleanText}
                 <div class="concept-row is-head" role="row"><span></span><span>Conceito</span>${block.dimensions.map(dimension => `<span>${escapeHtml(dimension)}</span>`).join('')}</div>
                 ${block.concepts.map(concept => `<label class="concept-row" role="row" data-concept-row="${escapeHtml(concept.id)}">
                   <input type="checkbox" data-concept-id="${escapeHtml(concept.id)}" ${chosen.has(concept.id) ? 'checked' : ''}>
-                  <span class="concept-name">${escapeHtml(concept.name)}${concept.depth === 'citado' ? ' <span class="concept-tag is-cited">só citado</span>' : ''}${extraFor.includes(concept.id) ? ' <span class="concept-tag is-bad">errou</span>' : ''}${deckCounts ? `<small class="concept-deck-count${deckCounts.get(concept.id) ? '' : ' is-zero'}">${deckCounts.get(concept.id) ? `${deckCounts.get(concept.id)} ${deckCounts.get(concept.id) === 1 ? 'questão' : 'questões'} no deck` : 'nenhuma questão no deck'}</small>` : ''}</span>
+                  <span class="concept-name">${escapeHtml(concept.name)}${concept.depth === 'citado' ? ' <span class="concept-tag is-cited">só citado</span>' : ''}${extraFor.includes(concept.id) ? ' <span class="concept-tag is-bad">errou</span>' : ''}${notes?.get(concept.id) ? ` <span class="concept-tag is-cited">${escapeHtml(notes.get(concept.id))}</span>` : ''}${deckCounts ? `<small class="concept-deck-count${deckCounts.get(concept.id) ? '' : ' is-zero'}">${deckCounts.get(concept.id) ? `${deckCounts.get(concept.id)} ${deckCounts.get(concept.id) === 1 ? 'questão' : 'questões'} no deck` : 'nenhuma questão no deck'}</small>` : ''}</span>
                   ${block.dimensions.map((dimension, column) => `<span class="concept-cell" data-label="${escapeHtml(dimension)}">${concept.values[column] ? escapeHtml(concept.values[column]) : '<em>não está na aula</em>'}</span>`).join('')}
                 </label>`).join('')}
               </div>
@@ -14163,6 +14163,19 @@ ${cleanText}
       // Sem mapa indicado, reaproveita o último mapa desta aula: não paga o mapa
       // de novo e a rodada nova dá mais peso aos conceitos errados.
       let record = config.conceptMapId ? maps[config.conceptMapId] : (config.conceptFreshMap ? null : findConceptMapForMaterial(metadata.materialName, metadata.subjectName));
+      // Buscar com IA: o mapa já veio da prévia, com os conceitos escolhidos.
+      if (config.conceptPrebuiltMap) {
+        record = {
+          id: `cmap_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+          map: config.conceptPrebuiltMap,
+          materialName: metadata.materialName || '',
+          subjectName: metadata.subjectName || '',
+          selected: null,
+          perConcept: Number(config.conceptPerConcept) || 1,
+          round: 0,
+          partial: true
+        };
+      }
       if (!record) {
         setStudyGenerationProgress({ current: 0, total: 1, detail: 'Lendo a aula inteira e montando o mapa de conceitos…' });
         let map;
@@ -14199,6 +14212,8 @@ ${cleanText}
         ? { selected: retryIds, perConcept: 1 }
         : mistakeIds.length
         ? { selected: mistakeIds, perConcept: 2 }
+        : config.conceptPrebuiltMap && Array.isArray(config.conceptSelected)
+        ? { selected: config.conceptSelected.map(String), perConcept: perConceptChoice }
         : config.conceptAutoSelect
         ? { selected: record.map.blocks.flatMap(block => block.concepts.map(concept => concept.id)), perConcept: perConceptChoice }
         : await openConceptMapReview(record.map, { selected: record.selected, perConcept: perConceptChoice, extraFor, round, deckCounts: countDeckItemsPerConcept(record.map, record.id, existingItems) });
@@ -20505,6 +20520,49 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       return state.catalog[created.tagId]?.name || name;
     }
 
+    // Junta os mapas das aulas da busca numa prévia só. Ids ganham o prefixo
+    // da aula (a0:, a1:...). Desmarca o conceito que já apareceu numa aula
+    // anterior (o mesmo conceito em 5 aulas virava 5 questões) e o que já tem
+    // perConcept+ questões no deck desta disciplina.
+    function buildAiStudyPreview(prepared, subject, perConcept) {
+      const norm = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const short = name => { const text = String(name || 'Aula'); return text.length > 34 ? `${text.slice(0, 33)}…` : text; };
+      const deckByName = new Map();
+      sharedQuestionsBank
+        .filter(item => isSameCurriculumSubject(item.subject || item.disciplina, subject) && item.conceptName)
+        .forEach(item => deckByName.set(norm(item.conceptName), (deckByName.get(norm(item.conceptName)) || 0) + 1));
+      const map = { theme: `Busca em ${subject}`, blocks: [], confusions: [] };
+      const seen = new Map();
+      const notes = new Map();
+      const deckCounts = new Map();
+      const selected = [];
+      let duplicates = 0;
+      let covered = 0;
+      let conceptCount = 0;
+      prepared.forEach((entry, index) => {
+        const lesson = short(entry.item.name);
+        (entry.map.blocks || []).forEach(block => {
+          map.blocks.push({
+            ...block,
+            name: `${lesson} · ${block.name}`,
+            concepts: block.concepts.map(concept => {
+              const id = `a${index}:${concept.id}`;
+              const key = norm(concept.name);
+              const inDeck = deckByName.get(key) || 0;
+              conceptCount += 1;
+              if (inDeck) deckCounts.set(id, inDeck);
+              if (seen.has(key)) { notes.set(id, `repete ${seen.get(key)}`); duplicates += 1; }
+              else if (inDeck >= perConcept) { seen.set(key, lesson); covered += 1; }
+              else { seen.set(key, lesson); selected.push(id); }
+              return { ...concept, id };
+            })
+          });
+        });
+        (entry.map.confusions || []).forEach(pair => map.confusions.push({ ...pair, a: `a${index}:${pair.a}`, b: `a${index}:${pair.b}` }));
+      });
+      return { map, selected, notes, deckCounts, duplicates, covered, conceptCount };
+    }
+
     async function generateAiMaterialStudy() {
       if (mtLongTaskBusy()) return;
       const { subject, result, materials, items, expansions } = aiMaterialSearchContext;
@@ -20514,54 +20572,108 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!picked.length) { showToast('Marque as matérias para gerar o estudo.'); return; }
       const count = Math.max(1, Math.min(3, Number(document.getElementById('aiMaterialStudyCount')?.value) || 2));
       const studyTagName = window.MaterialTags ? window.MaterialTags.cleanName(document.getElementById('aiMaterialStudyTag')?.value || '') : '';
-      const confirmed = await appConfirm(`Gerar quiz e flashcards Conceito por conceito em ${picked.length} aula(s), só sobre os temas encontrados nelas? O mapa de cada aula pega só os conceitos desses temas (até 24) e cada um ganha ${count} ${count === 1 ? 'questão' : 'questões'}.${studyTagName ? ` Elas saem com a tag "${studyTagName}".` : ' Elas saem sem tag.'} Roda uma aula por vez e pode levar cerca de 1 minuto por aula.`, {
-        title: 'Gerar quiz e flashcards',
-        confirmLabel: `Gerar em ${picked.length} aula(s)`
-      });
-      if (!confirmed) return;
       aiMaterialDownloadRunning = true;
       setAiMaterialSearchFooter();
       document.getElementById('aiMaterialSearchModal')?.classList.remove('active');
       const before = new Set(sharedQuestionsBank.map(question => String(question.id)));
       const failures = [];
       const search = window.TopicReportSearch;
+      const runAt = new Date().toISOString();
+      // 1. Prévia: o mapa de cada aula (só dos trechos dos temas) antes de gerar,
+      // para o aluno ver quantos conceitos e quantas questões vão sair.
+      const prepared = [];
+      let stopped = false;
       studyGenerationBatch = { current: 0, total: picked.length, name: '', next: '', stopRequested: false };
       try {
         for (let i = 0; i < picked.length; i += 1) {
           if (studyGenerationBatch.stopRequested) break;
           const item = picked[i];
           Object.assign(studyGenerationBatch, { current: i + 1, name: item.name, next: picked[i + 1]?.name || '' });
-          setStudyGenerationProgress({ title: 'Separando os trechos dos temas', current: 0, total: 1 });
+          setStudyGenerationProgress({ title: 'Prévia: lendo os conceitos dos temas', current: 0, total: 1, detail: 'Montando o mapa de conceitos desta aula…' });
           const material = materials.find(entry => String(entry.id) === String(item.id));
           const fullText = String(material?.text || '');
           if (fullText.trim().length < 30) { failures.push(`${item.name}: sem texto`); continue; }
-          const indexes = item.topics.map(hit => hit.index).filter(index => Number.isInteger(index));
+          // Só os temas de que a aula trata de verdade (principal); os citados de
+          // passagem viravam questões de outro assunto. Sem principal, usa todos.
+          const mainHits = item.topics.filter(hit => hit.strength === 'principal');
+          const usedHits = mainHits.length ? mainHits : item.topics;
+          const indexes = usedHits.map(hit => hit.index).filter(index => Number.isInteger(index));
           const focus = search?.extractTopicPassages
             ? search.extractTopicPassages(fullText, items, { expansions, topicIndexes: indexes })
             : { text: '' };
           // Sem trecho dos temas, a aula fica de fora: mandar o começo da aula
           // fazia o mapa cobrir a aula inteira.
           if (focus.text.length < 300) { failures.push(`${item.name}: não achei trecho dos temas`); continue; }
-          const text = focus.text;
-          const labels = [...new Set(item.topics.map(hit => hit.fullTopic || hit.topic))];
+          const labels = [...new Set(usedHits.map(hit => hit.fullTopic || hit.topic))];
+          try {
+            const map = await requestConceptMap(focus.text, labels);
+            if (map.blocks.some(block => block.concepts.length)) prepared.push({ item, material, text: focus.text, labels, map });
+            else failures.push(`${item.name}: nenhum conceito dos temas`);
+          } catch (error) {
+            failures.push(`${item.name}: ${String(error?.message || 'mapa indisponível').slice(0, 80)}`);
+          }
+        }
+      } finally {
+        stopped = Boolean(studyGenerationBatch?.stopRequested);
+        studyGenerationBatch = null;
+        setStudyGenerationProgress({ batchDone: true });
+      }
+      const resetRun = () => { aiMaterialDownloadRunning = false; setAiMaterialSearchFooter(); };
+      if (stopped || !prepared.length) {
+        resetRun();
+        if (!stopped) appAlert(`Nenhuma aula tem conceitos dos temas para gerar.${failures.length ? ` ${failures.join(' · ')}` : ''}`, { title: 'Gerar quiz e flashcards' });
+        return;
+      }
+      const preview = buildAiStudyPreview(prepared, subject, count);
+      const choice = await openConceptMapReview(preview.map, {
+        selected: preview.selected,
+        perConcept: count,
+        deckCounts: preview.deckCounts,
+        notes: preview.notes,
+        exactSelection: true,
+        kicker: `Prévia · Buscar com IA · ${prepared.length} aula(s)`,
+        lead: `${preview.conceptCount} conceitos dos temas em ${prepared.length} aula(s).${preview.duplicates ? ` Desmarquei ${preview.duplicates} que se repetem entre aulas` : ''}${preview.duplicates && preview.covered ? ' e' : preview.covered ? ' Desmarquei' : ''}${preview.covered ? ` ${preview.covered} que já ${count === 1 ? 'têm questão' : `têm ${count} ou mais questões`} no deck` : ''}${preview.duplicates || preview.covered ? '.' : ''} O total embaixo é o máximo: a IA descarta as questões sem apoio no texto.${studyTagName ? ` Elas saem com a tag "${escapeHtml(studyTagName)}".` : ''}${failures.length ? ` Fora da prévia: ${escapeHtml(failures.join(' · '))}.` : ''}`
+      });
+      if (!choice) {
+        resetRun();
+        document.getElementById('aiMaterialSearchModal')?.classList.add('active');
+        showToast('Nada foi gerado.');
+        return;
+      }
+      const perConcept = choice.perConcept;
+      const planned = conceptPlanSummary(preview.map, choice.selected, perConcept).total;
+      // 2. Geração: cada aula só com os conceitos marcados na prévia.
+      const work = prepared.map((entry, index) => ({
+        ...entry,
+        ids: choice.selected.filter(id => id.startsWith(`a${index}:`)).map(id => id.slice(String(`a${index}:`).length))
+      })).filter(entry => entry.ids.length);
+      studyGenerationBatch = { current: 0, total: work.length, name: '', next: '', stopRequested: false };
+      try {
+        for (let i = 0; i < work.length; i += 1) {
+          if (studyGenerationBatch.stopRequested) break;
+          const { item, material, text, labels, map, ids } = work[i];
+          Object.assign(studyGenerationBatch, { current: i + 1, name: item.name, next: work[i + 1]?.name || '' });
           const customInstructions = `Gere as questões e os flashcards somente sobre estes temas ou objetivos da prova: ${labels.join('; ')}. Distribua entre eles, use apenas o texto enviado (trechos da aula sobre esses temas) e não pergunte sobre outros assuntos.`;
           try {
-            await generateUnifiedStudyForMaterial(material.name || item.name, subject, count, {
+            await generateUnifiedStudyForMaterial(material.name || item.name, subject, perConcept, {
               examStyle: 'bloom', difficulty: 'balanced', generationMode: 'concepts',
-              // Mapa só dos trechos destes temas, todos os conceitos marcados, sem abrir o mapa a cada aula.
-              conceptFreshMap: true, conceptAutoSelect: true, conceptPerConcept: count, conceptTopics: labels, customInstructions
+              conceptPrebuiltMap: map, conceptSelected: ids, conceptPerConcept: perConcept, conceptTopics: labels, customInstructions
             }, text);
           } catch (error) {
             failures.push(`${item.name}: ${String(error?.message || 'falha').slice(0, 80)}`);
             console.warn('[Buscar com IA] Falha ao gerar estudo:', item.name, error);
           }
+          // Marca a origem a cada aula: se o Safari recarregar no meio, o lote
+          // já aparece como Buscar com IA em Geradas recentemente.
+          sharedQuestionsBank.forEach(question => {
+            if (!before.has(String(question.id)) && !question.origin) { question.origin = 'busca-ia'; question.originAt = runAt; }
+          });
         }
       } finally {
-        const stopped = studyGenerationBatch?.stopRequested;
+        stopped = Boolean(studyGenerationBatch?.stopRequested);
         studyGenerationBatch = null;
         setStudyGenerationProgress({ batchDone: true });
-        aiMaterialDownloadRunning = false;
-        setAiMaterialSearchFooter();
+        resetRun();
         if (stopped) failures.push('parado por você');
       }
       const created = sharedQuestionsBank.filter(question => !before.has(String(question.id)));
@@ -20570,13 +20682,12 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const key = normalizeStudyComparisonText(question.slideName || question.materialName || '');
         perMaterial.set(key, (perMaterial.get(key) || 0) + 1);
       });
-      const withoutNew = picked.filter(item => !(perMaterial.get(normalizeStudyComparisonText(item.name)) || 0)).length;
+      const withoutNew = work.filter(entry => !(perMaterial.get(normalizeStudyComparisonText(entry.item.name)) || 0)).length;
       if (!created.length) {
         appAlert(`Nenhuma questão nova foi criada.${failures.length ? ` ${failures.join(' · ')}` : ''}`, { title: 'Gerar quiz e flashcards' });
         return;
       }
       // Marca a origem para achar estas questões depois (Geradas recentemente).
-      const runAt = new Date().toISOString();
       created.forEach(question => { question.origin = 'busca-ia'; question.originAt = runAt; });
       saveSharedQuestionsBank();
       let appliedTag = '';
@@ -20592,7 +20703,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (currentTab !== 'quizzes' && currentTab !== 'flashcards') navigateTab('study');
       // O número escolhido é por conceito: o total depende de quantos conceitos
       // dos temas cada aula tem, então não comparamos com aulas × número.
-      appAlert(`${created.length} questões criadas em ${picked.length} aula(s), ${count} por conceito dos temas.${withoutNew ? ` ${withoutNew} aula(s) ficaram sem questão nova: a IA descarta questões sem apoio no texto ou repetidas.` : ''}${failures.length ? ` Não geradas: ${failures.join(' · ')}.` : ''}${appliedTag ? ` Todas ficaram com a tag "${appliedTag}": para trocar ou tirar, use 🕘 Geradas recentemente › 🏷 Tag em todas.` : ''} O estudo abriu só com as questões novas.`, { title: 'Quiz e flashcards gerados' });
+      appAlert(`${created.length} de até ${planned} questões previstas na prévia, em ${work.length} aula(s), ${perConcept} por conceito.${withoutNew ? ` ${withoutNew} aula(s) ficaram sem questão nova: a IA descarta questões sem apoio no texto ou repetidas.` : ''}${failures.length ? ` Não geradas: ${failures.join(' · ')}.` : ''}${appliedTag ? ` Todas ficaram com a tag "${appliedTag}": para trocar ou tirar, use 🕘 Geradas recentemente › 🏷 Tag em todas.` : ''} O estudo abriu só com as questões novas.`, { title: 'Quiz e flashcards gerados' });
     }
     window.generateAiMaterialStudy = generateAiMaterialStudy;
     window.clearAiMaterialStudyTag = clearAiMaterialStudyTag;
@@ -20676,6 +20787,39 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (batch) openQuestionTagModal(batch.ids);
     }
 
+    // Apaga um lote inteiro de "Geradas recentemente" (com Desfazer por 10 s).
+    async function deleteRecentBatch(index) {
+      const batch = studyRecentBatches[index];
+      if (!batch) return;
+      const ids = new Set(batch.ids.map(String));
+      const removed = sharedQuestionsBank.filter(question => ids.has(String(question.id)));
+      if (!removed.length) return;
+      const answered = removed.filter(question => isQuizAnswered(question)).length;
+      const confirmed = await appConfirm(
+        `${removed.length} questão(ões) geradas ${formatGenerationBatchWhen(batch.end).toLowerCase()} saem do Quiz, dos Flashcards e das revisões.${answered ? ` ${answered} delas você já respondeu; o XP e as moedas que você ganhou ficam.` : ''} As aulas não mudam.`,
+        { title: 'Apagar este lote?', confirmLabel: `Apagar ${removed.length}`, tone: 'danger' }
+      );
+      if (!confirmed) return;
+      const removedSet = new Set(removed);
+      const previousOrder = sharedQuestionsBank.slice();
+      sharedQuestionsBank = sharedQuestionsBank.filter(question => !removedSet.has(question));
+      saveSharedQuestionsBank();
+      refreshStudyViewsAfterQuestionRemoval();
+      if (typeof renderStudyGroupBars === 'function') renderStudyGroupBars();
+      showUndoToast(`🗑️ ${removed.length} questão(ões) apagada(s).`, () => {
+        const kept = new Set(sharedQuestionsBank);
+        const currentIds = new Set(sharedQuestionsBank.map(question => String(question.id)));
+        sharedQuestionsBank = [
+          ...previousOrder.filter(question => kept.has(question) || (removedSet.has(question) && !currentIds.has(String(question.id)))),
+          ...sharedQuestionsBank.filter(question => !previousOrder.includes(question))
+        ];
+        saveSharedQuestionsBank();
+        refreshStudyViewsAfterQuestionRemoval();
+        if (typeof renderStudyGroupBars === 'function') renderStudyGroupBars();
+        showToast(`↩️ ${removed.length} questão(ões) restaurada(s).`);
+      }, 10000);
+    }
+
     function renderStudyRecentPanel() {
       studyRecentBatches = listRecentGenerationBatches(sharedQuestionsBank);
       if (!studyRecentBatches.length) {
@@ -20690,6 +20834,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           <div class="study-recent-actions">
             <button type="button" class="btn-outline-action" onclick="studyRecentBatch(${index})">Estudar</button>
             <button type="button" class="btn-outline-action" onclick="tagRecentBatch(${index})">🏷 Tag em todas</button>
+            <button type="button" class="btn-outline-action study-recent-delete" onclick="deleteRecentBatch(${index})" aria-label="Apagar as ${batch.ids.length} questões deste lote">🗑 Apagar</button>
           </div>
         </div>`;
       }).join('');
@@ -20827,6 +20972,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.filterStudyTagBox = filterStudyTagBox;
     window.studyRecentBatch = studyRecentBatch;
     window.tagRecentBatch = tagRecentBatch;
+    window.deleteRecentBatch = deleteRecentBatch;
     window.openStudyAiSearch = openStudyAiSearch;
     window.studyAiMaterialSelection = studyAiMaterialSelection;
     window.renderStudyGroupBars = renderStudyGroupBars;

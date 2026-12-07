@@ -50,8 +50,8 @@ assert(Q.questionStem({ question: 'x'.repeat(400) }).length <= 180, 'enunciado l
   assert(index.includes(`id="${tab}QuickGenerateBtn" onclick="openQuickGenerateMenu('${tab}', event)"`), `botão no ${tab}`);
 });
 assert((index.match(/auto_awesome<\/span>Gerar questões<\/button>/g) || []).length === 2, 'rótulo "Gerar questões"');
-assert(index.includes('/quick-generate.js?v=20261207-tag-questao-v1') && index.includes('/quick-generate.css?v=20261207-tag-questao-v1'));
-assert(sw.includes('/quick-generate.js?v=20261207-tag-questao-v1') && sw.includes('/quick-generate.css?v=20261207-tag-questao-v1'));
+assert(index.includes('/quick-generate.js?v=20261207-busca-previa-v1') && index.includes('/quick-generate.css?v=20261207-busca-previa-v1'));
+assert(sw.includes('/quick-generate.js?v=20261207-busca-previa-v1') && sw.includes('/quick-generate.css?v=20261207-busca-previa-v1'));
 assert(/\.study-buttons-group > \.quick-gen-btn[\s\S]*display: inline-flex !important/.test(css), 'a barra compacta não esconde o botão');
 assert(css.includes('prefers-reduced-motion'), 'brilho respeita quem pede menos movimento');
 console.log('quick_generate.test.js OK');
