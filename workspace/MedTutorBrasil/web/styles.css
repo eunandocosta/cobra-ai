@@ -13550,6 +13550,26 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
 @media (max-width: 640px) { .lvx-overlay.lvx-laurel .level-up-emblem, .lvx-overlay.lvx-laurel .level-up-emblem svg { width: 180px; height: 180px; } }
 @media (prefers-reduced-motion: reduce) { .lvx-overlay.active .lvx-rain { display: none; } .lvx-leaf, .lvx-ribbon { opacity: 1; } .lvx-stem { stroke-dashoffset: 0; } }
 
+/* Tela de nível estática (2026-12-07): nada rola. As ondas de luz (até 1600 px)
+   criavam barras de rolagem dentro de .lvx-content; agora só o fundo as corta.
+   Tamanhos acompanham a altura da janela para tudo caber, centralizado. */
+.lvx-overlay .lvx-content { overflow: visible; max-height: none; padding: clamp(10px, 2.5vh, 24px) 20px; --lvx-emb: clamp(84px, 19vh, 150px); }
+.lvx-overlay.lvx-laurel .lvx-content { --lvx-emb: clamp(104px, 24vh, 210px); }
+.lvx-overlay .level-up-emblem, .lvx-overlay .level-up-emblem svg { width: var(--lvx-emb); height: var(--lvx-emb); }
+.lvx-overlay .level-up-emblem { margin-bottom: clamp(4px, 1.2vh, 10px); }
+.lvx-overlay .lvx-kicker { margin-bottom: clamp(6px, 1.6vh, 14px); }
+.lvx-overlay .lvx-title { font-size: clamp(34px, min(6vw, 8.5vh), 76px); margin: clamp(2px, .8vh, 6px) 0; }
+.lvx-overlay .lvx-bar { margin: clamp(10px, 2.8vh, 24px) 0 8px; }
+.lvx-overlay .lvx-chips { margin: clamp(10px, 2.2vh, 18px) 0 clamp(12px, 2.6vh, 22px); }
+@media (max-height: 520px) { .lvx-overlay .lvx-chips article { padding: 6px 10px; } .lvx-overlay .lvx-continue { padding: 10px 30px; } }
+/* Modo Dia pinta h2/p de azul-escuro (design-system.css); a tela é sempre escura,
+   então os textos voltam às cores claras nos dois temas. */
+html:root .lvx-overlay .lvx-title { color: #fff; }
+html:root .lvx-overlay .lvx-kicker { color: #BFD3FF; }
+html:root .lvx-overlay :is(.lvx-sub, .lvx-next) { color: #C9D6F2; }
+html:root .lvx-overlay.lvx-gold .lvx-kicker { color: #FFE3A0; }
+html:root .lvx-overlay.lvx-gold :is(.lvx-sub, .lvx-next) { color: #F3E2C0; }
+
 /* Moldura legível na Coleção: desenho maior, iniciais escuras e a equipada
    marcada por borda + etiqueta (o fundo azul deixava o FC branco sobre branco). */
 .gamification-frame-option { min-height: 150px; }
