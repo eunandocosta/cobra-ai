@@ -24722,6 +24722,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const quizDeck = document.getElementById('quizDeck');
       if (!quizDeck) return;
       loadInstitutionCuratedQuestions(currentStudySubject);
+      parkQuizComboStrip(quizDeck);
       quizDeck.innerHTML = '';
       const setItems = getActiveQuizSetItems();
       const ordinaryList = (setItems || filteredList || getFilteredQuestions()).filter(item => !item.flashcardOnly);
@@ -24964,10 +24965,24 @@ Retorne EXCLUSIVAMENTE um JSON:
       delete box.__mtBuildQuiz;
       build();
     }
+    // Faixa de seguidas no Quiz (opção B, 2026-12-07): vira uma pílula na linha "Questão 1 de 12".
+    // Antes de redesenhar o deck ela volta para o lugar de origem (escondido pelo CSS), para não ser apagada;
+    // sem quiz na tela ela fica lá e não aparece.
+    function parkQuizComboStrip(deck) {
+      const strip = deck?.querySelector('[data-combo-strip]');
+      if (strip) deck.insertAdjacentElement('beforebegin', strip);
+    }
+    function placeQuizComboStrip(deck) {
+      const strip = deck?.parentElement?.querySelector(':scope > [data-combo-strip]') || deck?.querySelector('[data-combo-strip]');
+      if (!strip) return;
+      const status = deck.querySelector(':scope > .quiz-carousel-nav-top .quiz-carousel-status');
+      if (status) status.prepend(strip);
+      else if (deck.querySelector(':scope > .quiz-box')) deck.prepend(strip);
+    }
     function setupQuizCarousel(deck, list) {
       const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
       deck.classList.toggle('quiz-carousel', boxes.length > 1);
-      if (boxes.length <= 1) { boxes.forEach(hydrateQuizBox); return; }
+      if (boxes.length <= 1) { boxes.forEach(hydrateQuizBox); placeQuizComboStrip(deck); return; }
       const signature = [typeof currentStudySubject !== 'undefined' ? currentStudySubject : '', quizStudyMode, list.length, list[0]?.id, list[list.length - 1]?.id].join('|');
       if (signature !== quizCarouselSignature) {
         quizCarouselSignature = signature;
@@ -24984,6 +24999,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         </div>`;
       deck.insertAdjacentHTML('afterbegin', nav('top'));
       deck.insertAdjacentHTML('beforeend', nav('bottom'));
+      placeQuizComboStrip(deck);
       bindQuizNavStuckWatcher();
       if (!deck.dataset.quizCarouselBound) {
         deck.dataset.quizCarouselBound = 'true';
