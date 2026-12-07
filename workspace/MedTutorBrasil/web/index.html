@@ -29,10 +29,10 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261207-missoes-bau-v1">
+  <link rel="stylesheet" href="/styles.css?v=20261207-so-conceitos-v2">
   <link rel="stylesheet" href="/design-system.css?v=20261207-caixa-tags-v1">
-  <link rel="stylesheet" href="/quick-generate.css?v=20261207-gerar-questoes-v1">
-  <link rel="stylesheet" href="/avatar/avatar.css?v=20261207-missoes-bau-v1">
+  <link rel="stylesheet" href="/quick-generate.css?v=20261207-so-conceitos-v2">
+  <link rel="stylesheet" href="/avatar/avatar.css?v=20261207-so-conceitos-v2">
   <link rel="stylesheet" href="/reader-mode.css?v=20261206-modo-leitura-v4">
   <script>
     // Disponibilidade imediata das funções do modal de impressão de quiz
@@ -1809,8 +1809,8 @@
           <label><input type="radio" name="aiMaterialDownloadFormat" value="pdf"><span>PDF</span></label>
           <label><input type="radio" name="aiMaterialDownloadFormat" value="md"><span>Markdown</span></label>
         </span>
-        <label class="ai-search-study-only ai-search-count">Questões por aula
-          <select id="aiMaterialStudyCount" onchange="setAiMaterialSearchFooter()"><option value="3">3</option><option value="5" selected>5</option><option value="10">10</option></select>
+        <label class="ai-search-study-only ai-search-count" title="Conceito por conceito: cada conceito dos temas ganha esta quantidade de questões">Questões por conceito
+          <select id="aiMaterialStudyCount" onchange="setAiMaterialSearchFooter()"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select>
         </label>
         <label class="ai-search-study-only ai-search-tag" title="As questões geradas saem com esta tag. Apague o nome para gerar sem tag."><span class="material-symbol-font mt-inline-icon" aria-hidden="true">sell</span> Tag
           <input id="aiMaterialStudyTag" type="text" maxlength="12" placeholder="sem tag" autocomplete="off">
@@ -2212,6 +2212,13 @@
         Matéria / Slide Selecionado
       </p>
 
+      <!-- CONCEITO POR CONCEITO: o modo de geração (os outros ficam só para o admin) -->
+      <div id="generateStudyConceptCard" class="gen-concept-card">
+        <div class="gen-concept-title"><span class="material-symbol-font mt-inline-icon" aria-hidden="true">auto_awesome</span> Conceito por conceito</div>
+        <p>A IA lê a aula inteira e monta o <b>mapa de conceitos</b> (ex.: os 4 tipos de hipersensibilidade). Você confere e desmarca o que não quer. Cada conceito ganha questões nos dois sentidos, e nenhum fica de fora.</p>
+        <small>Quiz e flashcards saem juntos. O total aparece no mapa, antes de gerar. Se a aula já tem mapa, ele é reaproveitado e o que você errou ganha mais peso.</small>
+      </div>
+
       <!-- SUGESTÃO PEDAGÓGICA INTELIGENTE BASEADA NO DOCUMENTO LIDO -->
       <div id="generateStudyRecommendationCard" style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.05); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
@@ -2239,6 +2246,16 @@
       </div>
 
       <div style="background: var(--bg-surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px;">
+        <div class="gen-per-concept" id="generateStudyPerConceptRow">
+          <div class="gen-per-concept-label">Questões por conceito</div>
+          <div class="gen-per-concept-options" role="radiogroup" aria-label="Questões por conceito">
+            <button type="button" class="btn-outline-action" data-per-concept="1" role="radio" aria-checked="false" onclick="setGenerateStudyPerConcept(1)">1</button>
+            <button type="button" class="btn-outline-action primary" data-per-concept="2" role="radio" aria-checked="true" onclick="setGenerateStudyPerConcept(2)">2</button>
+            <button type="button" class="btn-outline-action" data-per-concept="3" role="radio" aria-checked="false" onclick="setGenerateStudyPerConcept(3)">3</button>
+            <span class="gen-per-concept-hint">2 = uma em cada sentido (recomendado)</span>
+          </div>
+        </div>
+        <div id="generateStudyCountBlock">
         <label for="generateStudyQuestionsCountInput" style="display: block; font-size: 13.5px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px;">
           Quantas questões você deseja gerar?
         </label>
@@ -2250,6 +2267,7 @@
             <button type="button" class="btn-outline-action" onclick="setGenerateStudyCount(15)" style="padding: 4px 9px; font-size: 11px;">15 itens</button>
             <button type="button" class="btn-outline-action" onclick="setGenerateStudyCount(50)" style="padding: 4px 9px; font-size: 11px;">50 itens</button>
           </div>
+        </div>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px;">
@@ -2277,6 +2295,7 @@
             </select>
           </div>
         </div>
+        <div class="gen-concept-style-note" id="generateStudyConceptStyleNote">Bloom, ENARE, ENAMED e Como meu professor valem dentro do Conceito por conceito: o mapa decide <b>o quê</b> cobrar e o estilo decide <b>como</b> perguntar. No ENARE/ENAMED balanceado, cerca de 10% das questões saem no nível avançado.</div>
 
         <div id="generateStudyProfessorStyleBox" style="display: none; margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--border-color, rgba(128,128,128,0.3)); border-radius: 10px;">
           <div style="font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 6px;">Prova do professor desta disciplina</div>
@@ -2286,18 +2305,21 @@
           <div style="font-size: 11px; color: var(--text-secondary); margin-top: 8px;">O app guarda só o jeito de escrever da prova (tamanho do enunciado, número de alternativas, tipo de pegadinha). As questões continuam saindo das suas aulas.</div>
         </div>
 
-        <div style="margin-bottom: 14px;">
+        <details id="generateStudyModeBox" class="gen-mode-more">
+          <summary>Mais opções · outros modos (por seções, Curadoria, Science Based) · só admin</summary>
+        <div style="margin: 8px 0 14px;">
           <label for="generateStudyModeSelect" style="display: block; font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 4px;">
             Estratégia de geração:
           </label>
-          <select id="generateStudyModeSelect" class="study-nav-select" style="width: 100%; font-size: 12px; padding: 7px 10px; height: 38px;">
-            <option value="sections" selected>Cobertura por seções/páginas</option>
+          <select id="generateStudyModeSelect" class="study-nav-select" onchange="syncGenerateStudyModeUI(true)" style="width: 100%; font-size: 12px; padding: 7px 10px; height: 38px;">
+            <option value="sections">Cobertura por seções/páginas</option>
             <option value="curated">Curadoria integral do arquivo (base 50% • reconhecimento 30% • tratamento 20% se houver)</option>
             <option value="science_based">Science Based (progressão de aprendizagem baseada em evidências)</option>
-            <option value="concepts">Conceito por conceito (monta o mapa da aula; nenhum conceito fica de fora)</option>
+            <option value="concepts" selected>Conceito por conceito (monta o mapa da aula; nenhum conceito fica de fora)</option>
           </select>
           <div style="font-size: 10.5px; color: var(--text-muted); margin-top: 5px; line-height: 1.35;">Curadoria usa eixos de conteúdo com proporções orientativas. Science Based organiza objetivos únicos em progressão — fundamentos, relações e aplicação — e só cobra tratamento quando estiver sustentado pelo arquivo. A geração ocorre em lotes; se não houver conceitos distintos suficientes, o sistema encerra sem repetir perguntas. Conceito por conceito mostra antes o mapa da aula (ex.: os 4 tipos de hipersensibilidade) para você conferir; cada conceito ganha questões nos dois sentidos, e a quantidade vem do mapa.</div>
         </div>
+        </details>
 
         <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; font-weight: 700; color: var(--text-primary); margin: 2px 0 9px;">
           <input type="checkbox" id="generateStudyCustomInstructionsEnabled" onchange="toggleGenerateStudyCustomInstructions()" style="width: 16px; height: 16px; accent-color: var(--neon);">
@@ -4138,13 +4160,13 @@
   <script defer src="/topic-report-search.js?v=20261206-painel-fecha-v1"></script>
   <script defer src="/material-tags.js?v=20261207-tags-recupera-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
-  <script defer src="/gamification-rules.js?v=20261207-missoes-bau-v1"></script>
-  <script defer src="/avatar/avatar.js?v=20261207-missoes-bau-v1"></script>
+  <script defer src="/gamification-rules.js?v=20261207-so-conceitos-v2"></script>
+  <script defer src="/avatar/avatar.js?v=20261207-so-conceitos-v2"></script>
   <script defer src="/gamification-frames.js?v=20261207-molduras-metal-v1"></script>
   <script defer src="/material-icons.js?v=20261206-tela-nivel-v1"></script>
-  <script defer src="/app.min.js?v=20261207-missoes-bau-v1"></script>
+  <script defer src="/app.min.js?v=20261207-so-conceitos-v2"></script>
   <script defer src="/reader-mode.js?v=20261206-modo-leitura-v4"></script>
-  <script defer src="/quick-generate.js?v=20261207-gerar-questoes-v1"></script>
+  <script defer src="/quick-generate.js?v=20261207-so-conceitos-v2"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {

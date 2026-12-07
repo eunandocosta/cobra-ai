@@ -532,6 +532,12 @@ const CLINICAL_CASE_ADVANCED_LEVELS = new Set(['avancado', 'super_dificil']);
 const PREMIUM_QUIZ_MODEL = CLINICAL_CASE_QUIZ_MODELS[0];
 
 // allowPremium = false quando a cota semanal do aluno acabou: o avançado segue no Flash-Lite.
+// Prova do professor com 5 alternativas: a IA às vezes devolve 4 boas (o
+// Haiku não obedece ao mínimo do esquema). Melhor aceitar 4 que perder o lote.
+function alternativeCountAccepted(count, expected) {
+  return count === expected || (expected === 5 && count === 4);
+}
+
 function quizModelsFor(examStyle, difficultyPlan, allowPremium = true) {
   const advancedOnly = difficultyPlan.length > 0 && difficultyPlan.every(level => CLINICAL_CASE_ADVANCED_LEVELS.has(level));
   // O estilo do professor fica no Flash-Lite: o Hydrogen é da cota do ENARE.
@@ -1320,8 +1326,10 @@ ${source}`;
   async generateQuestions(payload = {}) {
     // ENARE/ENAMED equilibrado: o avançado vai num pedido à parte (Hydrogen) e os
     // demais níveis num pedido no Flash-Lite, em paralelo.
-    // Conceito por conceito compara conceitos irmãos; o caso clínico não entra.
-    if (payload.generationMode === 'concepts') payload = { ...payload, examStyle: 'bloom', difficulty: 'balanced' };
+    // Conceito por conceito: o plano já traz o nível de cada linha, então o
+    // lote vai inteiro numa chamada. O app manda as avançadas do ENARE num lote
+    // próprio (conceptLevel "avancado"), que é o que usa o Hydrogen e a cota.
+    if (payload.generationMode === 'concepts') return this.generateQuestionsWithRetry(payload);
     const examStyle = ['enare', 'enamed'].includes(payload.examStyle) ? payload.examStyle : 'bloom';
     const amount = Number(payload.quantidade || payload.amount || payload.total || 5) || 5;
     if (examStyle !== 'bloom' && (payload.difficulty || 'balanced') === 'balanced' && !payload.__difficultyPlan && payload.skipAdvanced === true) {
@@ -1521,8 +1529,13 @@ ${source}`;
     // Conceito por conceito: dar o conceito e pedir a característica é um fato
     // (iniciante); reconhecer o conceito pela característica ou contrastar dois é
     // uma relação (intermediário).
+    // No estilo do professor tudo é avançado, como fora do modo; um nível fixo
+    // escolhido pelo aluno (ou o lote avançado do ENARE) vale para o lote todo.
+    const conceptFixedLevel = examStyle === 'professor'
+      ? 'avancado'
+      : (['iniciante', 'intermediario', 'avancado', 'super_dificil'].includes(payload.conceptLevel) ? payload.conceptLevel : '');
     const difficultyPlan = conceptPlan.length
-      ? conceptPlan.map(entry => (entry.direction === 'causa_para_efeito' ? 'iniciante' : 'intermediario'))
+      ? conceptPlan.map(entry => conceptFixedLevel || (entry.direction === 'causa_para_efeito' ? 'iniciante' : 'intermediario'))
       : examStyle === 'professor'
         // A escala do Bloom não vale neste estilo: toda questão da prova do
         // professor exige interpretar achados, então entra como avançada.
@@ -1635,7 +1648,7 @@ Escolha um objetivo de aprendizagem por questão, cubra primeiro os objetivos ce
 ` : '';
 
     const coverageInstructions = generationMode === 'concepts'
-      ? conceptMap.buildConceptPlanInstructions(conceptPlan, String(payload.conceptTheme || ''))
+      ? conceptMap.buildConceptPlanInstructions(conceptPlan, String(payload.conceptTheme || ''), { style: examStyle, alternatives: professorAlternatives })
       : generationMode === 'curated'
       ? 'Selecione os trechos de maior valor pedagógico entre os candidatos curados; não concentre o lote em um único tema e respeite estritamente a distribuição de eixos abaixo.'
       : generationMode === 'science_based'
@@ -1978,7 +1991,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       const formatadas = questoesUnicas.map((q, index) => {
         const correctIdx = letterToIndex[q.gabarito] ?? 0;
         const cleanAlternatives = Array.isArray(q.alternativas) ? q.alternativas : [];
-        if (cleanAlternatives.length !== professorAlternatives || cleanAlternatives.some(option => !String(option || '').trim()) || correctIdx >= cleanAlternatives.length) {
+        if (!alternativeCountAccepted(cleanAlternatives.length, professorAlternatives) || cleanAlternatives.some(option => !String(option || '').trim()) || correctIdx >= cleanAlternatives.length) {
           validationDiagnostics.rejected.invalid_alternatives++;
           markCandidateRejected(q.__auditIndex, 'invalid_alternatives');
           return null;
@@ -2706,5 +2719,6 @@ module.exports.filterStyleBankByMaterial = filterStyleBankByMaterial;
 module.exports.stripAdministrativeHeaderFields = stripAdministrativeHeaderFields;
 module.exports.isAnamnesisSimulationScript = isAnamnesisSimulationScript;
 module.exports.quizModelsFor = quizModelsFor;
+module.exports.alternativeCountAccepted = alternativeCountAccepted;
 module.exports.isVignetteRepeatedInQuestion = isVignetteRepeatedInQuestion;
 module.exports.vignetteUnlessRepeated = vignetteUnlessRepeated;

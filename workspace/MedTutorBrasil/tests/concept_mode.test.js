@@ -140,18 +140,74 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   assert.strictEqual(deckCounts.get('b1c4'), 1, 'mapa antigo da mesma aula conta pelo nome');
   assert.ok(app.includes('deckCounts: countDeckItemsPerConcept(record.map, record.id, existingItems)'));
   assert.ok(app.includes('openConceptReportDialog(config.__conceptReport'));
-  assert.ok(/generated\.length === 0\) && config\.__conceptReport\) \{[\s\S]{0,120}openConceptReportDialog/.test(app), 'sem nenhuma questão aceita, abre o relatório em vez do erro');
+  assert.ok(/generated\.length === 0\) && config\.__conceptReport\) \{[\s\S]{0,220}openConceptReportDialog/.test(app), 'sem nenhuma questão aceita, abre o relatório em vez do erro');
   assert.ok(app.includes("['QUIZ-EMPTY-VALIDATION', 'QUIZ-INVALID-OPTIONS'].includes(serverReason?.code)"), 'lote todo barrado não vira aviso de erro');
   assert.ok(app.includes('[MedTutor Quiz] Resumo das candidatas:'), 'motivos em texto no console');
 
-  const service = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'quizzes', 'quizzes.service.js'), 'utf8');
-  assert.ok(service.includes("['curated', 'science_based', 'concepts'].includes(payload.generationMode)"));
-  assert.ok(service.includes("payload = { ...payload, examStyle: 'bloom', difficulty: 'balanced' }"));
-  assert.ok(service.includes('conceptId: conceptMap.matchPlanEntry('), 'candidata leva o conceito para o relatório');
   const routes = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'quizzes', 'quizzes.routes.js'), 'utf8');
   assert.ok(routes.includes("'/mapa-conceitos'"));
+  const service = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'quizzes', 'quizzes.service.js'), 'utf8');
+  assert.ok(service.includes("['curated', 'science_based', 'concepts'].includes(payload.generationMode)"));
+  // O estilo da prova vale dentro do modo (antes era forçado para Bloom).
+  assert.ok(!service.includes("payload = { ...payload, examStyle: 'bloom', difficulty: 'balanced' }"), 'modo conceitos não força mais o Bloom');
+  assert.ok(service.includes("if (payload.generationMode === 'concepts') return this.generateQuestionsWithRetry(payload);"));
+  assert.ok(service.includes("{ style: examStyle, alternatives: professorAlternatives }"));
+  const quizzesService = require('../src/modules/quizzes/quizzes.service');
+  assert.ok(quizzesService.alternativeCountAccepted(4, 4) && quizzesService.alternativeCountAccepted(5, 5) && quizzesService.alternativeCountAccepted(4, 5));
+  assert.ok(!quizzesService.alternativeCountAccepted(3, 4) && !quizzesService.alternativeCountAccepted(5, 4));
+
+  const plain = conceptMap.buildConceptPlanInstructions(sanitized.slice(0, 2), 'Hipersensibilidade');
+  assert.ok(plain.includes('complete até 4') && !plain.includes('ESTILO DA PROVA DENTRO DO MODO'), 'Bloom continua igual');
+  const enare = conceptMap.buildConceptPlanInstructions(sanitized.slice(0, 2), 'Hipersensibilidade', { style: 'enare' });
+  assert.ok(enare.includes('caso clínico curto') && enare.includes('nunca os de um conceito irmão'), 'ENARE: caso do conceito da linha');
+  const prof = conceptMap.buildConceptPlanInstructions(sanitized.slice(0, 2), '', { style: 'professor', alternatives: 5 });
+  assert.ok(prof.includes('complete até 5') && prof.includes('exatamente 5 alternativas'), 'professor: número de alternativas da prova');
+
+  // App: estilo e nível no modo; avançado do ENARE num lote à parte.
+  const sb2 = { isInMistakeNotebook: () => false };
+  vm.createContext(sb2);
+  vm.runInContext(['var CONCEPT_BATCH_SIZE = 8;', ...['conceptSeededOrder', 'buildConceptStudyPlan', 'chunkConceptPlan', 'conceptStyleConfig', 'splitConceptBatchesByStyle'].map(extract),
+    'this.api = { buildConceptStudyPlan, conceptStyleConfig, splitConceptBatchesByStyle };'].join('\n'), sb2);
+  const ui2 = sb2.api;
+  const fullPlan = ui2.buildConceptStudyPlan(map, { perConcept: 2 });
+  const bloomSplit = ui2.splitConceptBatchesByStyle(fullPlan, ui2.conceptStyleConfig({ examStyle: 'bloom' }));
+  assert.ok(bloomSplit.levels.every(level => level === ''), 'Bloom: níveis pelo sentido, como antes');
+  const enareStyle = ui2.conceptStyleConfig({ examStyle: 'enare', difficulty: 'balanced' });
+  const enareSplit = ui2.splitConceptBatchesByStyle(fullPlan, enareStyle);
+  const advancedBatches = enareSplit.batches.filter((_, i) => enareSplit.levels[i] === 'avancado');
+  assert.strictEqual(advancedBatches.length, 1, 'ENARE balanceado: um lote avançado');
+  assert.ok(advancedBatches[0].every(entry => entry.direction === 'efeito_para_causa'), 'avançado = reconhecer pelos achados');
+  assert.strictEqual(enareSplit.batches.flat().length, fullPlan.length, 'nenhuma linha some');
+  const fixed = ui2.splitConceptBatchesByStyle(fullPlan, ui2.conceptStyleConfig({ examStyle: 'enare', difficulty: 'iniciante' }));
+  assert.ok(fixed.levels.every(level => level === 'iniciante'), 'nível fixo vale para todos os lotes');
+  const profSplit = ui2.splitConceptBatchesByStyle(fullPlan, ui2.conceptStyleConfig({ examStyle: 'professor', difficulty: 'iniciante' }));
+  assert.ok(profSplit.levels.every(level => level === ''), 'professor: o servidor põe tudo como avançado');
+  assert.ok(!app.includes("examStyle: 'bloom',\n            difficulty: 'balanced',\n            conceptPlan"), 'lotes do modo não forçam Bloom');
+  assert.ok(app.includes("...(style.clinicalCase && !level ? { skipAdvanced: true } : {})"));
+  assert.ok(app.includes("...(config.conceptLevel ? { conceptLevel: config.conceptLevel } : {})"), 'nível do lote vai ao servidor');
+
+  // Mapa da aula na nuvem.
+  const store = require('../src/modules/quizzes/concept-maps.store');
+  assert.ok(store.validMapId('cmap_abc123_x1y2z') && !store.validMapId('../x') && !store.validMapId('cmap_'));
+  const stored = store.serializeRecord({ map: { blocks: [{ concepts: [{ values: ['a'] }] }] }, updatedAt: '2026-12-07T00:00:00Z', materialName: 'Aula 1' }, 'cmap_abc123');
+  assert.strictEqual(store.parseStored(stored).id, 'cmap_abc123');
+  assert.strictEqual(store.serializeRecord({ map: {} }, 'cmap_abc123'), null, 'sem blocos não grava');
+  assert.ok(routes.includes("router.get('/mapas-conceitos'") && routes.includes("router.put('/mapas-conceitos/:mapId'"));
+  assert.ok(app.includes('pushConceptMapToCloud(record);') && app.includes("fetch('/api/quizzes/mapas-conceitos')"));
+
+  // Só Conceito por conceito para alunos; outros modos em "Mais opções" só para o admin.
+  assert.ok(app.includes("if (!isGenerateStudyAdmin()) return 'concepts';"));
+  assert.ok(app.includes("modeBox.hidden = !isGenerateStudyAdmin();"));
+  // Buscar com IA e ✨ Gerar questões pelo modo conceitos.
+  assert.ok(app.includes("generationMode: 'concepts',\n              // Mapa só dos trechos destes temas"));
+  assert.ok(app.includes('conceptFreshMap: true, conceptAutoSelect: true, conceptPerConcept: count'));
+  const quick = fs.readFileSync(path.join(__dirname, '..', 'web', 'quick-generate.js'), 'utf8');
+  assert.ok(quick.includes("generationMode: 'concepts'") && quick.includes('conceptOnlyMistakes: true'));
+  assert.ok(service.includes('conceptId: conceptMap.matchPlanEntry('), 'candidata leva o conceito para o relatório');
+
   const index = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
-  assert.ok(index.includes('<option value="concepts">'));
+  assert.ok(index.includes('<option value="concepts" selected>'));
+  assert.ok(index.includes('id="generateStudyModeBox"') && index.includes('id="generateStudyPerConceptRow"'));
   assert.ok(app.includes("conceptMapId: typeof q.conceptMapId === 'string'"), 'o conceito sobe com a questão');
   assert.ok(app.includes('renderConceptCoverageHtml(list)'));
 

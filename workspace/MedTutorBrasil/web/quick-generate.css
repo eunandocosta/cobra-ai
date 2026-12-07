@@ -77,3 +77,18 @@
 }
 .quick-gen-adjust:hover, .quick-gen-adjust:focus-visible { background: var(--mt-surface-2); outline: none; }
 .quick-gen-adjust .material-symbol-font:last-child { margin-left: auto; }
+
+/* Janela "Gerar estudo": Conceito por conceito é o modo de geração. */
+.gen-concept-card { background: rgba(var(--accent-rgb, 0, 229, 255), 0.05); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 6px; }
+.gen-concept-title { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: var(--neon); }
+.gen-concept-card p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-primary); }
+.gen-concept-card small { font-size: 10.5px; line-height: 1.4; color: var(--text-muted); }
+.gen-per-concept { margin-bottom: 14px; }
+.gen-per-concept-label { font-size: 13.5px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px; }
+.gen-per-concept-options { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gen-per-concept-options .btn-outline-action { min-width: 52px; height: 38px; font-size: 15px; font-weight: 700; justify-content: center; }
+.gen-per-concept-hint { font-size: 11px; color: var(--text-secondary); }
+.gen-concept-style-note { font-size: 10.5px; line-height: 1.4; color: var(--text-muted); margin: -6px 0 14px; }
+.gen-mode-more { margin-bottom: 12px; font-size: 12px; color: var(--text-secondary); }
+.gen-mode-more > summary { cursor: pointer; font-weight: 700; }
+.gen-mode-more[hidden] { display: none; }
