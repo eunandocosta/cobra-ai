@@ -6251,6 +6251,13 @@
 
     function setUserRole(role) {
       if (!MedTutorAuthService) return;
+      // Só o admin confirmado pelo servidor troca de papel; para os demais o
+      // seletor fica oculto e a chamada direta não muda nada.
+      if (MedTutorAuthService.adminMenuIsAdmin !== true) {
+        const quickSelect = document.getElementById('userRoleQuickSelect');
+        if (quickSelect) quickSelect.value = MedTutorAuthService.userProfile?.role || 'user';
+        return;
+      }
       if (!MedTutorAuthService.userProfile) MedTutorAuthService.userProfile = {};
       MedTutorAuthService.userProfile.role = role;
       try { localStorage.setItem('medtutor_user_profile', JSON.stringify(MedTutorAuthService.userProfile)); } catch (e) {}
@@ -14863,9 +14870,10 @@ ${cleanText}
       closeStudyMoreOptions();
       if (wasOpen) return;
 
-      // Em desktop o menu é movido temporariamente para o body. Assim ele não é
-      // recortado pelo cabeçalho nem fica atrás da barra lateral em telas estreitas.
-      if (window.innerWidth > 768) {
+      // O menu é movido temporariamente para o body, em qualquer largura. Assim
+      // ele não é recortado pelo cabeçalho, não fica atrás da barra lateral e,
+      // no celular, não sai pela direita da tela (antes ia de 261 a 521 px em 390).
+      {
         document.body.appendChild(menu);
         menu.dataset.portaled = 'true';
         menu.classList.add('visible', 'study-more-menu-floating');
@@ -14880,8 +14888,6 @@ ${cleanText}
           : Math.max(12, rect.top - menuHeight - 8);
         menu.style.left = `${left}px`;
         menu.style.top = `${top}px`;
-      } else {
-        menu.classList.add('visible');
       }
       trigger.setAttribute('aria-expanded', 'true');
     }
