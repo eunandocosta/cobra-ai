@@ -47,7 +47,7 @@ const path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
   const appSrc = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
   assert.match(html, /<label id="validateModalEvidenceLabel" hidden/, 'opção beta começa oculta');
-  assert.match(html, /<option value="super_dificil">⚫ Super difícil \(estilo ENAMED\/ENARE\)<\/option>/, 'nível super difícil disponível para escolha');
+  assert.match(html, /<option value="super_dificil">Super difícil \(estilo ENAMED\/ENARE\)<\/option>/, 'nível super difícil disponível para escolha');
   assert.match(appSrc, /function isBetaDeveloperUser\(\) \{[\s\S]*?role === 'developer' \|\| role === 'admin'/, 'acesso beta só para desenvolvedor e admin');
   assert.match(appSrc, /evidenceLabel\.hidden = !isBetaDeveloperUser\(\);/, 'opção beta só aparece para desenvolvedor');
   assert.match(appSrc, /validateWithEvidence: isBetaEvidenceRequested\(\),/, 'questões pedem a validação quando marcada');

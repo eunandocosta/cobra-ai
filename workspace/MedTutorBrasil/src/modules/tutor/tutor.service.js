@@ -148,22 +148,29 @@ async function embedQuestion({ text } = {}, deps = {}) {
 }
 
 const RULES = `Você é o tutor do MedTutor Brasil. Seus alunos são estudantes de medicina que aprendem fazendo exercícios; muitos têm TDAH.
-Responda em português do Brasil, curto e didático, em blocos: mecanismo, consequência, um exemplo no paciente e o que não confundir.
+Responda em português do Brasil, curto e didático. Primeiro identifique o tipo de pergunta e responda a ela de forma direta em "resposta" (1 a 2 frases, sem rodeio):
+- definicao ("o que é X", "o que significa"): diga o que é, em linguagem simples. Os blocos ficam vazios, salvo uma confusão comum real em para_nao_confundir.
+- porque ("por que", "por que errei", "como funciona"): explique em mecanismo e consequencia.
+- clinica ("como aparece no paciente", conduta, diagnóstico): use no_paciente; mecanismo só se ajudar.
+- comparacao ("diferença entre", "confundir"): use para_nao_confundir com o ponto que separa os dois.
+Preencha um bloco só quando ele acrescenta algo à resposta; senão deixe "". Não repita a resposta nos blocos.
 Nunca copie frases do professor como "veremos hoje". Não revele a alternativa correta de uma questão que o aluno ainda não respondeu.
-Termine sempre com um teste rápido: uma pergunta curta sobre o mesmo ponto, para o aluno responder escrevendo.`;
+Termine com um teste rápido curto sobre o mesmo ponto, para o aluno responder escrevendo.`;
 
 const answerSchema = {
   type: T.OBJECT,
   properties: {
+    tipo: { type: T.STRING, enum: ['definicao', 'porque', 'clinica', 'comparacao', 'outro'], description: 'tipo da pergunta do aluno' },
     coberto: { type: T.BOOLEAN, description: 'true se as fontes dadas bastam para responder' },
-    mecanismo: { type: T.STRING, description: '1 a 2 frases: como funciona' },
-    consequencia: { type: T.STRING, description: '1 a 2 frases: o que isso causa' },
-    no_paciente: { type: T.STRING, description: '1 frase com um exemplo clínico ou cirúrgico concreto; "" se as fontes não trouxerem' },
+    resposta: { type: T.STRING, description: '1 a 2 frases que respondem diretamente a pergunta' },
+    mecanismo: { type: T.STRING, description: '1 a 2 frases: como funciona; "" se não acrescentar' },
+    consequencia: { type: T.STRING, description: '1 a 2 frases: o que isso causa; "" se não acrescentar' },
+    no_paciente: { type: T.STRING, description: '1 frase com um exemplo clínico concreto; "" se não acrescentar ou se as fontes não trouxerem' },
     para_nao_confundir: { type: T.STRING, description: '1 frase com a confusão mais comum; "" se não houver' },
     fontes: { type: T.ARRAY, items: { type: T.STRING }, description: 'ids das fontes usadas (t3, a1...)' },
     teste_rapido: { type: T.STRING, description: 'Pergunta curta para o aluno responder escrevendo' }
   },
-  required: ['coberto', 'mecanismo', 'consequencia', 'no_paciente', 'para_nao_confundir', 'fontes', 'teste_rapido']
+  required: ['tipo', 'coberto', 'resposta', 'mecanismo', 'consequencia', 'no_paciente', 'para_nao_confundir', 'fontes', 'teste_rapido']
 };
 
 const checkSchema = {
@@ -285,6 +292,8 @@ Se as fontes não bastarem, marque coberto=false e responda só o que elas suste
   const usedArticles = articles.filter(article => usedIds.includes(article.sourceId));
   return {
     coberto: data.coberto !== false,
+    tipo: ['definicao', 'porque', 'clinica', 'comparacao'].includes(data.tipo) ? data.tipo : 'outro',
+    resposta: clean(data.resposta, 500),
     mecanismo: clean(data.mecanismo, 600),
     consequencia: clean(data.consequencia, 600),
     no_paciente: clean(data.no_paciente, 400),

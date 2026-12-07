@@ -2,18 +2,18 @@ const assert = require('assert');
 const rules = require('../web/gamification-rules');
 
 function run() {
-  assert.strictEqual(rules.baseXp({ kind: 'flashcard', difficulty: 'Fácil', reviewStatus: 'today' }), 8);
-  assert.strictEqual(rules.baseXp({ kind: 'flashcard', difficulty: 'intermediario', reviewStatus: 'today' }), 10);
-  assert.strictEqual(rules.baseXp({ kind: 'flashcard', difficulty: 'avancado', reviewStatus: 'overdue' }), 8);
-  assert.strictEqual(rules.baseXp({ kind: 'quiz', difficulty: 'avancado' }), 4);
+  assert.strictEqual(rules.baseXp({ kind: 'flashcard', difficulty: 'Fácil', reviewStatus: 'today' }), 4);
+  assert.strictEqual(rules.baseXp({ kind: 'flashcard', difficulty: 'intermediario', reviewStatus: 'today' }), 5);
+  assert.strictEqual(rules.baseXp({ kind: 'flashcard', difficulty: 'avancado', reviewStatus: 'overdue' }), 4);
+  assert.strictEqual(rules.baseXp({ kind: 'quiz', difficulty: 'avancado' }), 10);
   assert.strictEqual(rules.QUIZ_MISTAKE_PENALTY_XP, undefined, 'errar não tira XP');
   for (const [count, multiplier] of [[0, 1], [9, 1], [10, 1.1], [19, 1.1], [20, 1.2], [30, 1.3], [40, 1.5], [79, 1.5], [80, 2]]) {
     assert.strictEqual(rules.getDailyQuizXpMultiplier(count), multiplier, `multiplicador após ${count} questões`);
   }
+  // Regra A (Fernando, 2026-12-06): exercício vale mais que flashcard.
   for (const difficulty of ['easy', 'medium', 'hard']) {
-    const flashcard = rules.baseXp({ kind: 'flashcard', difficulty, reviewStatus: 'overdue' });
-    const quizMaximum = rules.baseXp({ kind: 'quiz', difficulty }) + 2; // questão + degrau do combo de 3
-    assert.ok(quizMaximum < flashcard, `Quiz deve render menos que flashcard atrasado (${difficulty})`);
+    const flashcard = rules.baseXp({ kind: 'flashcard', difficulty, reviewStatus: 'today' });
+    assert.ok(rules.baseXp({ kind: 'quiz', difficulty }) > flashcard, `Quiz deve render mais que flashcard (${difficulty})`);
   }
 
   const levelOne = rules.getLevel(0);
@@ -98,7 +98,7 @@ function run() {
   }, 2_100_000);
   assert.strictEqual(outcome.award.quizQuestionsAnsweredToday, 20);
   assert.strictEqual(outcome.award.xpMultiplier, 1.2);
-  assert.strictEqual(outcome.award.earnedXp, 5, '4 XP × 1,2 deve arredondar para 5 XP inteiros');
+  assert.strictEqual(outcome.award.earnedXp, 12, '10 XP × 1,2 = 12 XP inteiros');
   assert.strictEqual(Number.isInteger(outcome.award.earnedXp), true, 'XP nunca pode conter casas decimais');
   const duplicateThreshold = rules.applyEvent(outcome.state, {
     eventId: 'quiz-threshold-20', dayKey: '2026-10-03', kind: 'quiz', difficulty: 'hard', outcome: 'correct'
@@ -142,12 +142,12 @@ function run() {
 
   // Erro vencido: dobro da questão, conta no combo, um por erro.
   outcome = rules.applyEvent(state, { eventId: 'won-q1', dayKey: '2026-10-03', kind: 'mistake-won', sourceKind: 'quiz', difficulty: 'medium', outcome: 'correct' }, 3_006_000);
-  assert.strictEqual(outcome.award.base, 6, 'quiz médio vale 3, vencido vale 6');
+  assert.strictEqual(outcome.award.base, 14, 'quiz médio vale 7, vencido vale 14');
   assert.strictEqual(outcome.award.mistakeWon, true);
   assert.strictEqual(outcome.state.combo, 2);
   state = outcome.state;
   assert.strictEqual(rules.applyEvent(state, { eventId: 'won-q1', dayKey: '2026-10-03', kind: 'mistake-won', sourceKind: 'quiz', difficulty: 'medium' }, 3_007_000).duplicate, true);
-  assert.strictEqual(rules.baseXp({ kind: 'mistake-won', sourceKind: 'flashcard', difficulty: 'easy' }), 16);
+  assert.strictEqual(rules.baseXp({ kind: 'mistake-won', sourceKind: 'flashcard', difficulty: 'easy' }), 8);
 
   // Escrita: XP fixo, não mexe no combo nem na contagem do quiz.
   const answeredBefore = state.quizQuestionsAnsweredToday;
@@ -165,6 +165,8 @@ function run() {
   assert.strictEqual(streakInfo.week.map(day => day.status[0]).join(''), 'mdddddt');
   streakInfo = streakOf(['2026-12-01', '2026-12-02', '2026-12-04', '2026-12-05', '2026-12-06'], '2026-12-06');
   assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays], [5, ['2026-12-03']], 'um dia perdido na semana é protegido');
+  assert.deepStrictEqual([streakInfo.protectorsLeft, streakInfo.protectorAvailable], [0, false], 'congelamento da semana já usado');
+  assert.strictEqual(streakOf(['2026-12-01', '2026-12-02'], '2026-12-03').protectorsLeft, 1, 'semana sem falta mantém 1 congelamento');
   streakInfo = streakOf(['2026-12-01', '2026-12-04', '2026-12-05'], '2026-12-06');
   assert.deepStrictEqual([streakInfo.streak, streakInfo.protectedDays, streakInfo.total], [2, [], 3], 'dois dias perdidos na mesma semana quebram; o total continua');
   streakInfo = streakOf(['2026-11-27', '2026-11-28', '2026-11-30', '2026-12-01'], '2026-12-01');
@@ -172,7 +174,12 @@ function run() {
   assert.strictEqual(streakOf([], '2026-12-06').streak, 0);
   state = rules.createInitialState();
   outcome = rules.applyEvent(state, { eventId: '2026-12-06:goal-day', dayKey: '2026-12-06', kind: 'goal-day' }, 4_000_000);
-  assert.deepStrictEqual([outcome.award.earnedXp, outcome.state.goalDays, outcome.state.combo], [0, ['2026-12-06'], 0], 'meta batida só registra o dia');
+  assert.deepStrictEqual([outcome.award.earnedXp, outcome.state.goalDays, outcome.state.combo], [20, ['2026-12-06'], 0], 'meta batida registra o dia e vale +20 XP');
+  outcome = rules.applyEvent(rules.createInitialState(), { eventId: 'medal:q1:2', kind: 'medal', medal: 2 });
+  assert.strictEqual(outcome.award.earnedXp, 5, 'prata +5 XP');
+  assert.strictEqual(rules.applyEvent(rules.createInitialState(), { eventId: 'medal:q1:3', kind: 'medal', medal: 3 }).award.earnedXp, 15, 'ouro +15 XP');
+  assert.strictEqual(rules.applyEvent(rules.createInitialState(), { eventId: 'medal:q1:1', kind: 'medal', medal: 1 }).award.earnedXp, 0, 'bronze sem XP extra');
+  assert.strictEqual(rules.applyEvent(outcome.state, { eventId: 'medal:q1:2', kind: 'medal', medal: 2 }).duplicate, true, 'medalha paga uma vez');
   assert.deepStrictEqual(rules.normalizeState({ goalDays: ['x', '2026-12-02', '2026-12-01', '2026-12-02'] }).goalDays, ['2026-12-01', '2026-12-02']);
 
   // Baralhos antigos são podados ao ler (o documento chegou a 41 e ~500 KB).
@@ -194,3 +201,22 @@ function run() {
 }
 
 run();
+
+// Medalha por questão: bronze no 1º acerto, prata +1 dia, ouro +7 dias; erro não tira.
+{
+  const R = require('../web/gamification-rules.js');
+  let m = R.nextQuestionMedal(null, '2026-12-01', false);
+  assert.strictEqual(m, null);
+  m = R.nextQuestionMedal(m, '2026-12-01', true); assert.deepStrictEqual(m, { lv: 1, at: '2026-12-01' });
+  m = R.nextQuestionMedal(m, '2026-12-01', true); assert.strictEqual(m.lv, 1, 'mesmo dia não vira prata');
+  m = R.nextQuestionMedal(m, '2026-12-02', false); assert.strictEqual(m.lv, 1, 'erro não tira medalha');
+  m = R.nextQuestionMedal(m, '2026-12-02', true); assert.deepStrictEqual(m, { lv: 2, at: '2026-12-02' });
+  m = R.nextQuestionMedal(m, '2026-12-08', true); assert.strictEqual(m.lv, 2, '6 dias ainda não é ouro');
+  m = R.nextQuestionMedal(m, '2026-12-09', true); assert.deepStrictEqual(m, { lv: 3, at: '2026-12-09' });
+  assert.strictEqual(R.nextQuestionMedal(m, '2027-01-01', true).lv, 3);
+  assert.strictEqual(R.medalFromHistory([{ d: '2026-11-01', ok: true }, { d: '2026-11-02', ok: true }]).lv, 2);
+  assert.strictEqual(R.conceptTrophyLevel([3, 2, 1]), 1);
+  assert.strictEqual(R.conceptTrophyLevel([3, 0]), 0);
+  assert.strictEqual(R.conceptTrophyLevel([]), 0);
+  console.log('✅ Medalhas por questão e troféu do conceito validados.');
+}

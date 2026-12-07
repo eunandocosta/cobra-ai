@@ -5,6 +5,7 @@ const { withAccess } = require('../../shared/access.middleware');
 const quizzesController = require('./quizzes.controller');
 
 router.post('/gerar', withAccess((req, res) => quizzesController.generate(req, res)));
+router.get('/gerar/tarefa/:jobId', withAccess((req, res) => quizzesController.generationStatus(req, res)));
 router.post('/sugerir-nomes', withAccess((req, res) => quizzesController.suggestMaterialNames(req, res)));
 router.post('/sequenciar-aulas', withAccess((req, res) => quizzesController.sequenceMaterials(req, res)));
 router.post('/recomendacao', withAccess((req, res) => quizzesController.recommendStudyGeneration(req, res)));
@@ -14,6 +15,7 @@ router.post('/responder', withAccess((req, res) => quizzesController.submit(req,
 router.get('/flashcards/:subjectId', withAccess((req, res) => quizzesController.getFlashcards(req, res)));
 router.post('/flashcards/revisar', withAccess((req, res) => quizzesController.reviewFlashcard(req, res)));
 router.post('/flashcards/corrigir', withAccess((req, res) => quizzesController.evaluateFlashcard(req, res)));
+router.post('/perfil-professor', withAccess((req, res) => quizzesController.buildProfessorStyleProfile(req, res)));
 router.post('/mapa-conceitos', withAccess((req, res) => quizzesController.buildConceptMap(req, res)));
 router.post('/explicar', withAccess((req, res) => quizzesController.explainQuestion(req, res)));
 router.post('/conferir-escrita', withAccess((req, res) => quizzesController.checkWrittenAnswer(req, res)));

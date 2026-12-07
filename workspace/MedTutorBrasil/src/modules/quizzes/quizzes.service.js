@@ -1,7 +1,9 @@
 const { GoogleGenerativeAI, SchemaType } = require('@google/generative-ai');
 const crypto = require('crypto');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
-const { GENERAL_FLASH_MODELS, generateContentWithFallback, modelChain } = require('../../shared/gemini-model-fallback');
+const { GENERAL_FLASH_MODELS, IMAGE_FLASH_MODELS, generateContentWithFallback, modelChain } = require('../../shared/gemini-model-fallback');
+const { generatePremiumClinicalCase } = require('./clinical-case-premium');
+const { buildExamplesBlock } = require('./clinical-case-examples');
 const { reviewGeneratedQuestions } = require('./question-review');
 const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('./visual-reference.guard');
 const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument } = require('./vague-stem.rewrite');
@@ -11,6 +13,7 @@ const { correctAnswerEchoesStem } = require('./answer-leak.guard');
 const externalEvidence = require('./external-evidence');
 const explanation = require('./explanation');
 const conceptMap = require('./concept-map');
+const professorStyle = require('./professor-style');
 
 // Liga a questão ao conceito do plano (para a barra de cobertura e a nova rodada).
 function conceptFieldsFor(question, conceptPlan, payload = {}, used = new Set()) {
@@ -29,8 +32,8 @@ function conceptFieldsFor(question, conceptPlan, payload = {}, used = new Set())
 }
 
 // Chamadas curtas no Flash-Lite (explicação, conferência), na fila de concorrência da IA.
-function limitedFlashGenerate(genAI, options, prompt) {
-  return generateContentWithFallback(genAI, options, prompt, GENERAL_FLASH_MODELS, (model, request) => runWithAiLimit(() => model.generateContent(request)));
+function limitedFlashGenerate(genAI, options, prompt, models = GENERAL_FLASH_MODELS) {
+  return generateContentWithFallback(genAI, options, prompt, models, (model, request) => runWithAiLimit(() => model.generateContent(request)));
 }
 
 // Mesma chamada, mas com a cadeia de modelos da função (questões, correção, escrita, explicação).
@@ -88,7 +91,7 @@ function buildGroundingIndex(materialText) {
   return { segments, sourceTokens: normalizedSourceTokens(materialText) };
 }
 
-function isQuestionGroundedInMaterial(question, answer, evidence, groundingIndex) {
+function isQuestionGroundedInMaterial(question, answer, evidence, groundingIndex, options = {}) {
   const answerTokens = normalizedSourceTokens(answer);
   const questionTokens = normalizedSourceTokens(question);
   const relevantTokens = new Set([...answerTokens, ...questionTokens]);
@@ -115,16 +118,32 @@ function isQuestionGroundedInMaterial(question, answer, evidence, groundingIndex
   // short passage from the authoritative source and return that passage as the
   // auditable citation. Require answer-specific overlap plus a question anchor;
   // topic similarity alone can never validate an unsupported answer.
+  // Alternativa longa (estilo do professor: ~280 caracteres de cadeia causal)
+  // dilui a cobertura: 40% dos termos num único trecho é inalcançável mesmo
+  // quando a resposta está certa. Nesse caso exigimos um número absoluto de
+  // termos ancorados em vez da proporção.
+  const longAnswer = options.longAnswers === true && answerTokens.size >= 12;
   const minimumAnswerMatches = answerTokens.size <= 1 ? 1 : 2;
   const minimumAnswerCoverage = answerTokens.size <= 2 ? 0.5 : 0.4;
+  // Resposta longa (estilo do professor): a cadeia causal se espalha por mais de
+  // um trecho da aula, então a proporção dentro de um único trecho não serve.
+  // Trocamos por duas exigências mais duras de verificar: a evidência citada tem
+  // de ser literal da aula e os termos da resposta têm de existir na aula.
+  const answerInSourceCoverage = answerTokens.size
+    ? [...answerTokens].filter(token => sourceTokens.has(token)).length / answerTokens.size
+    : 0;
+  const longAnswerGrounded = longAnswer
+    && evidenceInSourceCoverage >= 0.8
+    && answerInSourceCoverage >= 0.5
+    && best.answerMatches.length >= 4;
   const valid = answerTokens.size > 0
-    && best.answerMatches.length >= minimumAnswerMatches
-    && best.answerCoverage >= minimumAnswerCoverage
-    && best.questionMatches.length >= 1;
+    && best.questionMatches.length >= 1
+    && (longAnswerGrounded
+      || (best.answerMatches.length >= minimumAnswerMatches && best.answerCoverage >= minimumAnswerCoverage));
   const reasons = [];
   if (answerTokens.size === 0 || relevantTokens.size < 2) reasons.push('question_or_answer_too_generic');
   if (!valid) {
-    if (best.answerMatches.length < minimumAnswerMatches || best.answerCoverage < minimumAnswerCoverage) {
+    if (!longAnswerGrounded && (best.answerMatches.length < minimumAnswerMatches || best.answerCoverage < minimumAnswerCoverage)) {
       reasons.push('answer_not_grounded_in_source');
     }
     if (best.questionMatches.length < 1) reasons.push('question_answer_weakly_linked_to_source');
@@ -141,6 +160,7 @@ function isQuestionGroundedInMaterial(question, answer, evidence, groundingIndex
       answerTokenCount: answerTokens.size,
       answerSourceMatches: best.answerMatches.length,
       answerSourceCoverage: Number(best.answerCoverage.toFixed(3)),
+      answerInSourceCoverage: Number(answerInSourceCoverage.toFixed(3)),
       questionSourceMatches: best.questionMatches.length,
       retrievedEvidenceLength: best.segment.length
     }
@@ -330,11 +350,43 @@ function stripEditorialLabel(value) {
   return String(value || '').replace(EDITORIAL_LABEL, '').trim();
 }
 
+// O caso clínico (vignette) e o enunciado (question) são mostrados um embaixo do outro.
+// Se o enunciado já conta o caso, o bloco do caso vira uma cópia quase igual logo acima
+// dele. Mede quantas palavras do caso reaparecem no enunciado: metade ou mais = repetido.
+function vignetteWords(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter(word => word.length >= 4);
+}
+
+function isVignetteRepeatedInQuestion(vignette, question) {
+  const caseWords = [...new Set(vignetteWords(vignette))];
+  if (caseWords.length === 0) return false;
+  const questionWords = new Set(vignetteWords(question));
+  const repeated = caseWords.filter(word => questionWords.has(word)).length;
+  return repeated / caseWords.length >= 0.5;
+}
+
+// Caso clínico que só repete o enunciado é descartado: o enunciado já é autossuficiente.
+function vignetteUnlessRepeated(vignette, question) {
+  const clean = String(vignette || '').trim();
+  if (!clean) return '';
+  return isVignetteRepeatedInQuestion(clean, question) ? '' : clean;
+}
+
 // O mesmo enunciado é usado no Quiz (com opções) e no Flashcard (sem opções).
 // Remove instruções que só fazem sentido em múltipla escolha antes de persistir.
 function sanitizeSharedQuestionStem(value) {
   return String(value || '')
     .replace(/(?:^|\s)(?:de acordo com (?:as )?opções|com base nas alternativas|considerando as alternativas)[,:;]?\s*/gi, ' ')
+    // "Qual alternativa apresenta a interpretação mais consistente?" vira
+    // "Qual é a interpretação mais consistente?": a pergunta tem de valer sem
+    // as opções para servir de flashcard.
+    .replace(/\bqual\s+(?:alternativa|op[cç][aã]o)\s+(?:apresenta|traz|descreve|indica|cont[eé]m)\s+/gi, 'Qual é ')
+    .replace(/\b(?:assinale|marque|indique)\s+(?:a|as|o|os)?\s*(?:[uú]nica\s+)?(?:alternativa|op[cç][aã]o)s?\s*(?:correta|incorreta)?\s*que\s+/gi, 'O que ')
     .replace(/(?:^|\s)(?:assinale|marque|selecione|indique)\s+(?:a\s+)?alternativa\s+(?:correta|mais correta|adequada|incorreta)[,:;]?\s*/gi, ' ')
     .replace(/(?:^|\n)\s*(?:\[\s*\]\s*)?[A-D][).:\-]\s*[^\n]+/gim, '')
     .replace(/\s+/g, ' ')
@@ -482,7 +534,9 @@ const PREMIUM_QUIZ_MODEL = CLINICAL_CASE_QUIZ_MODELS[0];
 // allowPremium = false quando a cota semanal do aluno acabou: o avançado segue no Flash-Lite.
 function quizModelsFor(examStyle, difficultyPlan, allowPremium = true) {
   const advancedOnly = difficultyPlan.length > 0 && difficultyPlan.every(level => CLINICAL_CASE_ADVANCED_LEVELS.has(level));
-  return examStyle !== 'bloom' && advancedOnly && allowPremium ? CLINICAL_CASE_QUIZ_MODELS : modelChain('questions');
+  // O estilo do professor fica no Flash-Lite: o Hydrogen é da cota do ENARE.
+  const clinicalCase = examStyle === 'enare' || examStyle === 'enamed';
+  return clinicalCase && advancedOnly && allowPremium ? CLINICAL_CASE_QUIZ_MODELS : modelChain('questions');
 }
 
 // Padrão ENARE/ENAMED: toda questão parte de um caso clínico, e o nível muda o
@@ -544,7 +598,7 @@ const REJECTION_REASON_TEXT = {
   invalid_or_incomplete_stem: 'enunciado inválido (pergunta sobre disciplina, eixo, aula ou dado de paciente, ou enunciado incompleto)',
   unresolved_question_context: 'enunciado depende de contexto que não está nele (doença, caso ou figura não nomeados)',
   duplicate_question_or_answer: 'repete pergunta ou resposta que o aluno já tem no deck',
-  invalid_alternatives: 'alternativas inválidas (é preciso exatamente quatro, todas preenchidas)'
+  invalid_alternatives: 'alternativas inválidas (número diferente do pedido ou alguma em branco)'
 };
 
 function describeRejectionReason(reason) {
@@ -593,7 +647,7 @@ function isSharedQuestionStemValid(stem) {
 // O título do card e as perguntas anteriores não acompanham o flashcard em
 // todos os contextos. Evite referências ao aluno e comparações telegráficas
 // sem nomear o sistema/domínio que dá sentido aos termos comparados.
-function hasUnresolvedQuestionContext(stem) {
+function hasUnresolvedQuestionContext(stem, options = {}) {
   const clean = String(stem || '');
   const addressesStudent = /\b(?:seu|sua|seus|suas)\s+(?:atendimento|tratamento|cuidado|diagn[oó]stico|conduta|quadro|situa[cç][aã]o|doen[cç]a|sa[uú]de)\b/i.test(clean);
   const startsWithUnresolvedPronoun = /^\s*(?:ela|ele|elas|eles|essa|esse|essas|esses|aquela|aquele|aquelas|aqueles|isso|isto)\b/i.test(clean);
@@ -601,7 +655,11 @@ function hasUnresolvedQuestionContext(stem) {
   const domainAnchor = /\b(?:SUS|sa[uú]de|sistema|modelo|organiza[cç][aã]o|aten[cç][aã]o|assist[eê]ncia|servi[cç]o|pol[ií]tica|paciente|doen[cç]a|mecanismo|estrutura|anatomia|fisiologia|tratamento|diagn[oó]stico|conduta|cirurgia|f[aá]rmaco|medicamento|terapia)\b/i.test(clean);
   // "Quanto tempo dura cada crise após a alimentação?": fala de uma crise/dor/quadro
   // sem nunca dizer de qual doença. Chega aqui só se a reescrita não resolveu.
-  return addressesStudent || startsWithUnresolvedPronoun || (whyContrast && !domainAnchor) || lacksClinicalAnchor(clean);
+  // No estilo do professor o próprio parágrafo-base nomeia o cenário, então
+  // "a alteração observada" no fim da pergunta já tem antecedente no enunciado.
+  const selfContainedVignette = options.longVignette === true && clean.length >= 280 && domainAnchor;
+  return addressesStudent || startsWithUnresolvedPronoun || (whyContrast && !domainAnchor)
+    || (!selfContainedVignette && lacksClinicalAnchor(clean));
 }
 
 function buildSafeFlashcardTitle(title, correctAnswer) {
@@ -720,7 +778,10 @@ function getGenAI() {
   return new GoogleGenerativeAI(apiKey);
 }
 
-const questionsSchema = {
+function buildQuestionsSchema(alternativesCount = 4) {
+  const total = alternativesCount === 5 ? 5 : 4;
+  const letters = total === 5 ? ["A", "B", "C", "D", "E"] : ["A", "B", "C", "D"];
+  return {
   type: SchemaType.ARRAY,
   description: "Lista de questões formativas estruturadas por seções e escada de dificuldade",
   items: {
@@ -732,14 +793,14 @@ const questionsSchema = {
       },
       alternativas: {
         type: SchemaType.ARRAY,
-        description: "Exatamente 4 opções de resposta técnicas e diretas, sem 'A)', 'B)', todas com extensão e nível de detalhe parecidos (a correta não pode ser a mais longa)",
+        description: `Exatamente ${total} opções de resposta técnicas e diretas, sem 'A)', 'B)', todas com extensão e nível de detalhe parecidos (a correta não pode ser a mais longa)`,
         items: { type: SchemaType.STRING }
       },
       gabarito: {
         type: SchemaType.STRING,
         format: "enum",
-        enum: ["A", "B", "C", "D"],
-        description: "Letra da alternativa correta (A, B, C ou D)"
+        enum: letters,
+        description: `Letra da alternativa correta (${letters.join(", ")})`
       },
       texto_resposta_correta: {
         type: SchemaType.STRING,
@@ -828,7 +889,10 @@ const questionsSchema = {
       "eixo_aprendizagem"
     ]
   }
-};
+  };
+}
+
+const questionsSchema = buildQuestionsSchema(4);
 
 const derivedQuestionSchema = {
   type: SchemaType.OBJECT,
@@ -836,11 +900,11 @@ const derivedQuestionSchema = {
   properties: {
     question: {
       type: SchemaType.STRING,
-      description: "Enunciado da nova questão autossuficiente e inédita incorporando os novos contextos clínicos"
+      description: "Enunciado da nova questão autossuficiente e inédita: o caso clínico (paciente, quadro e achados, incorporando os novos contextos) seguido da pergunta"
     },
     vignette: {
       type: SchemaType.STRING,
-      description: "Vinheta clínica concisa do caso integrando os novos contextos clínicos"
+      description: "Normalmente vazio (\"\"): o caso já está no enunciado. Use só para dados complementares que NÃO estão no enunciado (ex.: resultados de exames). É mostrado logo acima do enunciado, então nunca repita o caso."
     },
     quizOptions: {
       type: SchemaType.ARRAY,
@@ -1260,6 +1324,13 @@ ${source}`;
     if (payload.generationMode === 'concepts') payload = { ...payload, examStyle: 'bloom', difficulty: 'balanced' };
     const examStyle = ['enare', 'enamed'].includes(payload.examStyle) ? payload.examStyle : 'bloom';
     const amount = Number(payload.quantidade || payload.amount || payload.total || 5) || 5;
+    if (examStyle !== 'bloom' && (payload.difficulty || 'balanced') === 'balanced' && !payload.__difficultyPlan && payload.skipAdvanced === true) {
+      // O aplicativo pede as avançadas do deck inteiro de uma vez, num pedido à
+      // parte (uma chamada ao Hydrogen para várias questões sai bem mais barata
+      // que uma por lote); aqui o lote fica só com os outros níveis.
+      const plan = buildDifficultyPlan(amount, 'balanced').map(level => (CLINICAL_CASE_ADVANCED_LEVELS.has(level) ? 'intermediario' : level));
+      return this.generateQuestionsWithRetry({ ...payload, __difficultyPlan: plan });
+    }
     if (examStyle !== 'bloom' && (payload.difficulty || 'balanced') === 'balanced' && !payload.__difficultyPlan) {
       const plan = buildDifficultyPlan(amount, 'balanced');
       const advancedCount = plan.filter(level => CLINICAL_CASE_ADVANCED_LEVELS.has(level)).length;
@@ -1337,7 +1408,18 @@ ${source}`;
 
     const quantidade = payload.quantidade || payload.amount || payload.total || 5;
     // Estilo da prova escolhido no formulário. Até aqui só o Bloom existia no servidor.
-    const examStyle = ['enare', 'enamed'].includes(payload.examStyle) ? payload.examStyle : 'bloom';
+    const examStyle = ['enare', 'enamed', 'professor'].includes(payload.examStyle) ? payload.examStyle : 'bloom';
+    // Estilo "Como meu professor": perfil extraído de uma prova que o aluno enviou.
+    const professorProfile = examStyle === 'professor'
+      ? professorStyle.coerceProfessorStyleProfile(payload.professorStyleProfile)
+      : null;
+    if (examStyle === 'professor' && !professorProfile) {
+      const profileError = new Error('Envie uma prova desta disciplina para usar o estilo do professor.');
+      profileError.statusCode = 400;
+      profileError.code = 'QUIZ-PROFESSOR-PROFILE-MISSING';
+      throw profileError;
+    }
+    const professorAlternatives = professorProfile ? professorStyle.professorAlternativeCount(professorProfile) : 4;
     const requestedDifficulty = ['iniciante', 'intermediario', 'avancado', 'super_dificil'].includes(payload.difficulty)
       ? payload.difficulty
       : 'balanced';
@@ -1441,6 +1523,10 @@ ${source}`;
     // uma relação (intermediário).
     const difficultyPlan = conceptPlan.length
       ? conceptPlan.map(entry => (entry.direction === 'causa_para_efeito' ? 'iniciante' : 'intermediario'))
+      : examStyle === 'professor'
+        // A escala do Bloom não vale neste estilo: toda questão da prova do
+        // professor exige interpretar achados, então entra como avançada.
+        ? Array(totalQuestoes).fill('avancado')
       : Array.isArray(payload.__difficultyPlan) && payload.__difficultyPlan.length === totalQuestoes
         ? payload.__difficultyPlan
         : buildDifficultyPlan(totalQuestoes, requestedDifficulty);
@@ -1482,12 +1568,16 @@ ${source}`;
     // Um único caminho de configuração: se não houver modelo exclusivo de quiz,
     // usa os modelos já validados no .env, sem cair em nome fixo desatualizado.
     const quizModelOptions = {
-      systemInstruction: examStyle === 'bloom' ? SYSTEM_INSTRUCTION : `${SYSTEM_INSTRUCTION}\n${CLINICAL_CASE_SYSTEM_OVERRIDE}`,
+      systemInstruction: examStyle === 'bloom'
+        ? SYSTEM_INSTRUCTION
+        : examStyle === 'professor'
+        ? `${SYSTEM_INSTRUCTION}\n${professorStyle.PROFESSOR_STYLE_SYSTEM_OVERRIDE}`
+        : `${SYSTEM_INSTRUCTION}\n${CLINICAL_CASE_SYSTEM_OVERRIDE}`,
       generationConfig: {
         temperature: 0.2,
         topP: 0.8,
         responseMimeType: "application/json",
-        responseSchema: questionsSchema,
+        responseSchema: buildQuestionsSchema(professorAlternatives),
       }
     };
 
@@ -1495,7 +1585,9 @@ ${source}`;
     const superDifficultyRule = requestedDifficulty === 'super_dificil'
       ? `NÍVEL SUPER DIFÍCIL (estilo ENAMED/ENARE): vinheta longa com 4 a 6 dados clínicos e laboratoriais; a resposta exige integrar dois ou mais conceitos do conteúdo (mecanismo, diagnóstico diferencial e conduta ou consequência); alternativas plausíveis e próximas entre si; nenhuma resposta óbvia. Use apenas o conteúdo fornecido.`
       : '';
-    const difficultyInstructions = requestedDifficulty === 'super_dificil'
+    const difficultyInstructions = examStyle === 'professor'
+      ? `Não use a escala do Bloom: todas as ${totalQuestoes} questões seguem o estilo da prova do professor descrito acima e vão com nivel_dificuldade "avancado".`
+      : requestedDifficulty === 'super_dificil'
       ? `Todas as ${totalQuestoes} questões devem ser do nível "super_dificil". ${superDifficultyRule}`
       : requestedDifficulty === 'balanced'
       ? `Use exatamente esta sequência de níveis, uma questão por posição: ${difficultyPlan.map((level, index) => `${index + 1}:${level}`).join(', ')}.`
@@ -1515,7 +1607,11 @@ QUESTÕES AUTORAIS DA FONTE:
 Reaproveite integralmente, sem paráfrase ou divisão, cada questão marcada como PENDENTE. Preserve caso, dados e foco. Retire do campo pergunta somente comandos de múltipla escolha e mantenha as alternativas em campos separados para a questão continuar utilizável como flashcard. Preencha indice_questao_fonte com o índice indicado. Não descarte nenhuma pendente. Questões já presentes no deck não devem ser copiadas de novo; use-as como inspiração.
 ` : '';
 
-    const examStyleInstructions = examStyle === 'bloom' ? '' : buildClinicalCaseStyleInstructions(examStyle);
+    const examStyleInstructions = examStyle === 'bloom'
+      ? ''
+      : examStyle === 'professor'
+      ? professorStyle.buildProfessorStyleInstructions(professorProfile)
+      : buildClinicalCaseStyleInstructions(examStyle);
 
     const simulationScriptInstructions = isSimulationScript ? `
 MATERIAL DE SIMULAÇÃO DE ANAMNESE (roteiro do médico/paciente):
@@ -1575,7 +1671,7 @@ METODOLOGIA OBRIGATÓRIA:
 1. Ignore cabeçalhos institucionais e curriculares (nome da disciplina, eixo, módulo, unidade, semestre), sumários, numeração de páginas/slides, nomes de docentes ou títulos vazios. O título de cada seção serve só para localizar o trecho: nunca pergunte sobre o título em si; pergunte sobre o conteúdo médico que está dentro da seção.
 2. Divida o conteúdo nas suas seções temáticas conceituais reais.
 3. DIFICULDADE PEDIDA PELO ALUNO: ${difficultyInstructions}
-${examStyle === 'bloom' ? `   - Iniciante = um fato explícito e direto, sem vinheta ou decisão clínica, mas sempre nomeando a doença, síndrome ou estrutura de que trata.
+${examStyle === 'professor' ? '   - O estilo da prova do professor, descrito acima, substitui esta escala.' : examStyle === 'bloom' ? `   - Iniciante = um fato explícito e direto, sem vinheta ou decisão clínica, mas sempre nomeando a doença, síndrome ou estrutura de que trata.
    - Intermediário = uma relação simples causa→efeito, estrutura→função ou comparação direta, sem vinheta e sem conduta.
    - Avançado = aplicação limitada de um conceito explícito a uma situação descrita no próprio enunciado; não é definição nem lista para decorar, não é prova de residência e não pode exigir diagnóstico diferencial, conduta, protocolos, cálculos ou várias etapas.` : `   - Em TODOS os níveis a questão começa por uma vinheta clínica (paciente sem nome, idade, sexo, achados) e só se responde interpretando os dados dela.
    - Iniciante = RECONHECER: a resposta é o nome do achado, sinal ou quadro que os dados da vinheta formam juntos.
@@ -1624,7 +1720,22 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
 `;
 
     try {
-      const generated = await generateContentWithFallback(genAI, quizModelOptions, prompt, quizModelsFor(examStyle, difficultyPlan, payload.allowPremiumModel !== false), (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
+      const candidateModels = quizModelsFor(examStyle, difficultyPlan, payload.allowPremiumModel !== false);
+      const advancedClinicalCase = (examStyle === 'enare' || examStyle === 'enamed') && difficultyPlan.length > 0 && difficultyPlan.every(level => CLINICAL_CASE_ADVANCED_LEVELS.has(level));
+      // Avançado no Flash-Lite (cota esgotada ou Hydrogen fora): casos do Hydrogen como exemplo.
+      const examplesBlock = advancedClinicalCase ? buildExamplesBlock(payload.clinicalCaseExamples) : '';
+      const flashGenerate = flashPrompt => generateContentWithFallback(genAI, quizModelOptions, flashPrompt, GENERAL_FLASH_MODELS, (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload)));
+      const generated = candidateModels === CLINICAL_CASE_QUIZ_MODELS
+        ? await generatePremiumClinicalCase({
+          genAI,
+          options: quizModelOptions,
+          prompt,
+          fallbackPrompt: examplesBlock + prompt,
+          run: runWithAiLimit,
+          fallback: flashGenerate
+        })
+        : await flashGenerate(examplesBlock + prompt);
+      if (generated.tier) console.info('[ENARE] Avançado gerado', { modelo: generated.modelName, modo: generated.tier, exemplos: examplesBlock ? (payload.clinicalCaseExamples || []).length : 0 });
       const result = generated.result;
       const quizModel = generated.modelName;
       const responseText = result.response.text();
@@ -1716,7 +1827,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
         const sourceHasAnsweredOptions = sourceStructure?.options.length === 4
           && sourceStructure.correctIndex >= 0 && sourceStructure.correctIndex < 4;
         const answerForGrounding = question.texto_resposta_correta
-          || question.alternativas?.[{ A: 0, B: 1, C: 2, D: 3 }[question.gabarito]]
+          || question.alternativas?.[{ A: 0, B: 1, C: 2, D: 3, E: 4 }[question.gabarito]]
           || '';
         if (!canReuseSource && isPlatformOrGenerationMetaQuestion(safeStem)) {
           validationDiagnostics.rejected.platform_or_interface++;
@@ -1728,7 +1839,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
           return null;
         }
         const grounding = !canReuseSource
-          ? isQuestionGroundedInMaterial(question.pergunta, answerForGrounding, question.evidencia_fonte, materialGroundingIndex)
+          ? isQuestionGroundedInMaterial(question.pergunta, answerForGrounding, question.evidencia_fonte, materialGroundingIndex, { longAnswers: examStyle === 'professor' })
           : { valid: true, reasons: [], metrics: {} };
         if (!canReuseSource && candidateAudit[questionIndex]) {
           candidateAudit[questionIndex].retrievedSourcePassage = grounding.evidence || '';
@@ -1749,7 +1860,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
           });
           return null;
         }
-        if (!canReuseSource && hasUnresolvedQuestionContext(safeStem)) {
+        if (!canReuseSource && hasUnresolvedQuestionContext(safeStem, { longVignette: examStyle === 'professor' })) {
           validationDiagnostics.rejected.invalid_or_incomplete_stem++;
           markCandidateRejected(questionIndex, 'unresolved_question_context');
           return null;
@@ -1799,7 +1910,8 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
           }
           return valid;
         }
-        const valid = isSharedQuestionStemValid(question.pergunta) && !hasUnresolvedQuestionContext(question.pergunta);
+        const valid = isSharedQuestionStemValid(question.pergunta)
+          && !hasUnresolvedQuestionContext(question.pergunta, { longVignette: examStyle === 'professor' });
         if (!valid) {
           validationDiagnostics.rejected.invalid_or_incomplete_stem++;
           markCandidateRejected(question.__auditIndex, hasUnresolvedQuestionContext(question.pergunta)
@@ -1820,7 +1932,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       validationDiagnostics.rejected.ai_review = review.dropped.length;
       review.dropped.forEach(entry => markCandidateRejected(entry.question.__auditIndex, `ai_review:${entry.reason}`));
       const questoesRevisadas = review.kept;
-      const letterToIndex = { A: 0, B: 1, C: 2, D: 3 };
+      const letterToIndex = { A: 0, B: 1, C: 2, D: 3, E: 4 };
       const getCorrectAnswer = question => {
         const correctIdx = letterToIndex[question?.gabarito] ?? 0;
         return question?.texto_resposta_correta || question?.alternativas?.[correctIdx] || '';
@@ -1865,7 +1977,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       const formatadas = questoesUnicas.map((q, index) => {
         const correctIdx = letterToIndex[q.gabarito] ?? 0;
         const cleanAlternatives = Array.isArray(q.alternativas) ? q.alternativas : [];
-        if (cleanAlternatives.length !== 4 || cleanAlternatives.some(option => !String(option || '').trim()) || correctIdx > 3) {
+        if (cleanAlternatives.length !== professorAlternatives || cleanAlternatives.some(option => !String(option || '').trim()) || correctIdx >= cleanAlternatives.length) {
           validationDiagnostics.rejected.invalid_alternatives++;
           markCandidateRejected(q.__auditIndex, 'invalid_alternatives');
           return null;
@@ -2024,6 +2136,20 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
   async buildConceptMap(payload = {}) {
     const text = stripAdministrativeHeaderFields(repairPdfLigatures(String(payload.materialText || '')));
     return conceptMap.buildConceptMap(text, { genAI: getGenAI(), generateWithFallback: limitedFlashGenerate });
+  }
+
+  // Uma prova enviada pelo aluno vira o perfil de estilo da disciplina. Página
+  // escaneada chega como imagem: aí a leitura precisa do Flash com visão.
+  async buildProfessorStyleProfile(payload = {}) {
+    const images = Array.isArray(payload.images) ? payload.images : [];
+    return professorStyle.extractProfessorStyleProfile({
+      genAI: getGenAI(),
+      subject: payload.subject || payload.targetSubject || '',
+      examText: stripAdministrativeHeaderFields(repairPdfLigatures(String(payload.examText || ''))),
+      images,
+      modelNames: images.length ? IMAGE_FLASH_MODELS : GENERAL_FLASH_MODELS,
+      generateWithFallback: limitedFlashGenerate
+    });
   }
 
   // "Explicar melhor" numa questão já salva.
@@ -2314,7 +2440,7 @@ Retorne ESTRITAMENTE um JSON estruturado com o seguinte esquema:
         if (!isSharedQuestionStemValid(sharedStem)) return null;
         return {
           source: isReused ? 'reused' : 'generated_from_text',
-          vignette: item.vignette || '',
+          vignette: vignetteUnlessRepeated(item.vignette, sharedStem),
           question: sharedStem,
           options: opts,
           correctIndex: cIdx,
@@ -2389,7 +2515,7 @@ NOVOS CONTEXTOS CLÍNICOS E VARIANTES ADICIONADOS PELO ESTUDANTE:
 ${validContexts.map((ctx, idx) => `[Novo Contexto #${idx + 1}]: ${ctx}`).join('\n')}
 
 DIRETRIZES DE ESCRITA:
-1. Formule uma vinheta clínica realista integrando os novos contextos trazidos pelo aluno com o mecanismo fisiopatológico de base.
+1. Formule uma vinheta clínica realista integrando os novos contextos trazidos pelo aluno com o mecanismo fisiopatológico de base. Escreva o caso completo e a pergunta no campo "question". O campo "vignette" aparece logo acima do enunciado: deixe vazio, ou use só para dados complementares que não estão no enunciado. Nunca repita o caso nos dois campos.
 2. Crie 4 alternativas de múltipla escolha (sem prefixar 'A)', 'B)', etc.) com distratores plausíveis e APENAS 1 alternativa correta.
 3. Elabore a justificativa com: por que a resposta correta está certa, análise dos distratores e uma pérola clínica ("take-home message").
 4. Elabore o título e o formato de Flashcard para revisão espaçada.
@@ -2519,7 +2645,7 @@ Retorne EXCLUSIVAMENTE um objeto JSON estruturado conforme o esquema solicitado.
       flashcardTitle: parsed.flashcardTitle || topic || 'Pergunta Derivada',
       question: parsed.question || 'Qual a conduta adequada perante os novos achados clínicos?',
       pergunta: parsed.question || 'Qual a conduta adequada perante os novos achados clínicos?',
-      vignette: parsed.vignette || '',
+      vignette: vignetteUnlessRepeated(parsed.vignette, parsed.question),
       quizOptions: cleanOptions,
       alternativas: cleanOptions,
       options: cleanOptions,
@@ -2579,3 +2705,5 @@ module.exports.filterStyleBankByMaterial = filterStyleBankByMaterial;
 module.exports.stripAdministrativeHeaderFields = stripAdministrativeHeaderFields;
 module.exports.isAnamnesisSimulationScript = isAnamnesisSimulationScript;
 module.exports.quizModelsFor = quizModelsFor;
+module.exports.isVignetteRepeatedInQuestion = isVignetteRepeatedInQuestion;
+module.exports.vignetteUnlessRepeated = vignetteUnlessRepeated;

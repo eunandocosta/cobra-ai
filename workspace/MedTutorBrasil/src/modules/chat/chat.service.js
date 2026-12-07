@@ -1,6 +1,7 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
 const { sendChatMessageWithFallback, modelChain, providerFor } = require('../../shared/gemini-model-fallback');
+const { ensureSessionCache, materialTurns } = require('./chat-context-cache');
 
 // Opção "Automático" do seletor do chat: segue a cadeia econômica modelChain('chat').
 const CHAT_AUTO_MODEL = 'auto';
@@ -13,6 +14,12 @@ const CHAT_MODEL_FALLBACKS = Object.freeze([
   'gemini-3.5-flash', 'gemini-3.5-flash-lite'
 ]);
 const CHAT_MODEL_CACHE_MS = 15 * 60 * 1000;
+// Modelo padrão fixo: escolher sempre "o mais novo" mudava o preço sem aviso a
+// cada lançamento do Google. O aluno ainda pode escolher outro no seletor.
+const CHAT_DEFAULT_MODEL = String(process.env.CHAT_DEFAULT_MODEL || 'gemini-3.8-flash').trim();
+// Só as últimas trocas vão completas para o modelo; o histórico longo de
+// respostas reenviado a cada mensagem era o maior custo do chat.
+const CHAT_CONTEXT_EXCHANGES = 3;
 let chatModelCatalogCache = { expiresAt: 0, models: [] };
 
 function compareGeminiVersions(left, right) {
@@ -86,6 +93,12 @@ class ChatService {
     const catalog = cached.length ? cached : CHAT_MODEL_FALLBACKS;
     chatModelCatalogCache = { models: catalog, expiresAt: Date.now() + 60_000 };
     return catalog;
+  }
+
+  // Últimas trocas completas (pergunta + resposta) que acompanham cada pedido.
+  recentHistory(history, exchanges = CHAT_CONTEXT_EXCHANGES) {
+    const list = Array.isArray(history) ? history : [];
+    return list.slice(Math.max(0, list.length - exchanges * 2));
   }
 
   limitHistory(history, maximumUserPrompts = MAX_USER_PROMPTS_PER_SESSION) {
@@ -255,25 +268,45 @@ Estruture o documento de forma formal, completa e pronta para impressão/exporta
       };
     }
 
-    // Anexa o material de estudo apenas se for a primeira mensagem ou se houver material novo
-    let promptPayload = message;
-    if (session.history.length === 0 && materialContent && materialContent.trim().length > 50) {
-      promptPayload = `
-<<<MATERIAL_DE_ESTUDO_ANEXADO>>>
-${materialContent}
-<<<FIM_DO_MATERIAL>>>
-
-Dúvida do aluno: ${message}
-`;
+    // A aula fica guardada na sessão e acompanha todas as mensagens (antes ia só
+    // na primeira, e as perguntas seguintes ficavam sem o material).
+    if (materialContent && materialContent.trim().length > 50 && materialContent !== session.materialContent) {
+      session.materialContent = materialContent;
+      session.contextCache = null;
+      session.contextCacheDisabled = false;
     }
+    const recentHistory = this.recentHistory(session.history);
 
     try {
-      const chatModels = useAutoChain
-        ? [...autoChain, ...availableModels]
-        : [selectedModel, ...availableModels.filter(candidate => compareGeminiVersions(candidate, selectedModel) > 0)];
-      const generated = await sendChatMessageWithFallback(genAI, chatOptions, session.history, promptPayload, chatModels, (chat, payload) => runWithAiLimit(() => chat.sendMessage(payload)));
-      const result = generated.result;
-      const chatModel = generated.modelName;
+      let result = null;
+      let chatModel = selectedModel;
+      // Caminho econômico: instruções + aula no cache do Gemini (~90% de desconto).
+      // Relatório e apostila mudam as instruções e seguem pelo caminho comum.
+      if (session.materialContent && !isReport && !isBooklet && providerFor(selectedModel) === 'gemini') {
+        const cache = await ensureSessionCache(session, { model: selectedModel, systemInstruction, materialContent: session.materialContent });
+        if (cache) {
+          try {
+            const cachedModel = genAI.getGenerativeModel({ model: selectedModel, ...(chatOptions.generationConfig ? { generationConfig: chatOptions.generationConfig } : {}) });
+            result = await runWithAiLimit(() => cachedModel.generateContent({
+              contents: [...recentHistory, { role: 'user', parts: [{ text: message }] }],
+              cachedContent: cache.name
+            }));
+          } catch (cacheError) {
+            console.warn('[ChatService] Pedido com cache falhou; repetindo sem cache.', cacheError?.message || cacheError);
+            session.contextCache = null;
+            result = null;
+          }
+        }
+      }
+      if (!result) {
+        const historyForCall = session.materialContent ? [...materialTurns(session.materialContent), ...recentHistory] : recentHistory;
+        const chatModels = useAutoChain
+          ? [...autoChain, ...availableModels]
+          : [selectedModel, ...availableModels.filter(candidate => compareGeminiVersions(candidate, selectedModel) > 0)];
+        const generated = await sendChatMessageWithFallback(genAI, chatOptions, historyForCall, message, chatModels, (chat, payload) => runWithAiLimit(() => chat.sendMessage(payload)));
+        result = generated.result;
+        chatModel = generated.modelName;
+      }
       const replyText = result.response.text();
       const usage = result.response.usageMetadata || {};
 

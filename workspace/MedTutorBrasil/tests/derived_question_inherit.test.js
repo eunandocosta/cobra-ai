@@ -35,7 +35,7 @@ assert(!('learningFocus' in derived), 'campo vazio não é copiado');
 
 // O fluxo de gerar usa a herança, copia as tags e oferece abrir a nova.
 const submit = extract('submitDerivedQuestionWithContext');
-assert(submit.includes('inheritDerivedQuestionTraits(newQuestionData, item)'));
+assert(submit.includes('original: item') && extract('storeDerivedQuestion').includes('inheritDerivedQuestionTraits(newQuestionData, original)'), 'a herança fica no salvamento comum (pergunta com contexto e Virar treino)');
 assert(submit.includes('copyQuestionTagsToDerived(item.id, newQuestionData.id)'));
 assert(submit.includes("openDerivedQuestionInPlace(newId, origin), 8000, 'Abrir'"));
 const copyTags = extract('copyQuestionTagsToDerived');
