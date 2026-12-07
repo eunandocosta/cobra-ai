@@ -114,21 +114,45 @@ function normalizeConceptMap(raw = {}) {
   return { theme: clean(raw.tema, 140), blocks, confusions };
 }
 
-function buildMapPrompt(materialText) {
+// Buscar com IA: o aluno pediu só alguns temas. O mapa cobre só os conceitos
+// deles, e não a aula inteira (uma aula de microbiologia virava 55 conceitos
+// e 61 questões com "1 por conceito").
+const MAX_TOPICS_IN_MAP = 20;
+const MAX_TOPIC_BLOCKS = 4;
+const MAX_TOPIC_CONCEPTS = 6;
+
+// Mesmo esquema, sem o "cubra a aula inteira" na descrição dos blocos.
+const topicMapSchema = {
+  ...mapSchema,
+  properties: {
+    ...mapSchema.properties,
+    blocos: { ...mapSchema.properties.blocos, description: 'Cada bloco é uma tabela comparativa de conceitos IRMÃOS que pertencem aos temas pedidos pelo aluno. Nada fora desses temas.' }
+  }
+};
+
+function cleanTopics(topics) {
+  return (Array.isArray(topics) ? topics : []).map(topic => clean(topic, 200)).filter(Boolean).slice(0, MAX_TOPICS_IN_MAP);
+}
+
+function buildMapPrompt(materialText, topics = []) {
+  const focus = cleanTopics(topics);
+  const scope = focus.length
+    ? `Objetivo: o aluno pediu SÓ estes temas da prova: ${focus.map(topic => `"${topic}"`).join('; ')}. Monte o mapa só com os conceitos que fazem parte desses temas; ignore todo o resto da aula, mesmo que esteja no texto. No máximo ${MAX_TOPIC_BLOCKS} blocos e ${MAX_TOPIC_CONCEPTS} conceitos por bloco; não crie blocos de subtipos fora dos temas.`
+    : 'Objetivo: garantir que nenhum conceito fique de fora.';
   return `Leia a aula abaixo e monte o MAPA DE CONCEITOS para um aluno de medicina estudar conceito por conceito.
-Objetivo: garantir que nenhum conceito fique de fora. Agrupe os conceitos em BLOCOS de irmãos comparáveis e percorra a aula inteira, do primeiro ao último trecho, inclusive a parte final. Uma aula típica rende de 4 a 8 blocos.
+${scope} ${focus.length ? 'Agrupe os conceitos em BLOCOS de irmãos comparáveis.' : 'Agrupe os conceitos em BLOCOS de irmãos comparáveis e percorra a aula inteira, do primeiro ao último trecho, inclusive a parte final. Uma aula típica rende de 4 a 8 blocos.'}
 - Se a aula classifica algo em tipos/categorias, cada tipo é um conceito, mesmo os que ela só cita.
 - Para cada bloco, escolha colunas que liguem causa e consequência (ex.: mecanismo imune, tempo de início, lesão ou exemplo na pele).
 - Cada coluna pede UMA coisa só, e todas as células dela respondem a essa mesma coisa com o mesmo tipo de resposta: numa coluna "Estrutura responsável" todas as células são estruturas (ex.: "terminações nervosas", "glândulas sudoríparas", "melanócitos"), nunca uma estrutura numa linha e uma função ("ajusta a temperatura") na outra. Não crie colunas do tipo "mecanismo ou estrutura"; se precisar das duas, faça duas colunas. Preencha cada célula com o que a aula diz em QUALQUER parte dela, não só na tabela do slide (ex.: se um slide posterior diz que o pênfigo vulgar é exemplo do tipo II, isso vai na coluna de exemplo do tipo II).
-- Quando um conceito é aprofundado e tem subtipos, fases ou manifestações (ex.: urticária, angioedema e anafilaxia no tipo I; dermatite de contato e granuloma no tipo IV; mediadores estocados e sintetizados), crie também um bloco para eles.
-Use só o que está na aula. Ignore capa, sumário, numeração de slides, nomes de professores e títulos de seção.
+${focus.length ? '' : '- Quando um conceito é aprofundado e tem subtipos, fases ou manifestações (ex.: urticária, angioedema e anafilaxia no tipo I; dermatite de contato e granuloma no tipo IV; mediadores estocados e sintetizados), crie também um bloco para eles.\n'}Use só o que está na aula. Ignore capa, sumário, numeração de slides, nomes de professores e títulos de seção.
 
 --- AULA ---
 ${String(materialText || '').slice(0, MAX_MAP_MATERIAL_CHARS)}
 --- FIM ---`;
 }
 
-async function buildConceptMap(materialText, deps = {}) {
+async function buildConceptMap(materialText, deps = {}, options = {}) {
+  const topics = cleanTopics(options.topics);
   const text = String(materialText || '').trim();
   if (text.length < 200) {
     const error = new Error('O texto da aula é curto demais para montar o mapa de conceitos.');
@@ -137,9 +161,15 @@ async function buildConceptMap(materialText, deps = {}) {
   }
   const { genAI, generateWithFallback } = deps;
   const generated = await generateWithFallback(genAI, {
-    generationConfig: { temperature: 0.2, topP: 0.8, responseMimeType: 'application/json', responseSchema: mapSchema }
-  }, buildMapPrompt(text));
+    generationConfig: { temperature: 0.2, topP: 0.8, responseMimeType: 'application/json', responseSchema: topics.length ? topicMapSchema : mapSchema }
+  }, buildMapPrompt(text, topics));
   const map = normalizeConceptMap(JSON.parse(generated.result.response.text()));
+  // Trava de código, caso a IA passe do limite pedido para os temas.
+  if (topics.length) {
+    map.blocks = map.blocks.slice(0, MAX_TOPIC_BLOCKS).map(block => ({ ...block, concepts: block.concepts.slice(0, MAX_TOPIC_CONCEPTS) }));
+    const ids = new Set(map.blocks.flatMap(block => block.concepts.map(concept => concept.id)));
+    map.confusions = map.confusions.filter(pair => ids.has(pair.a) && ids.has(pair.b)).slice(0, 2);
+  }
   if (!map.blocks.length) {
     const error = new Error('Não encontrei conceitos comparáveis nesta aula. Use outra estratégia de geração.');
     error.statusCode = 422;
@@ -234,6 +264,9 @@ function matchPlanEntry(question = {}, plan = [], used = new Set()) {
 }
 
 module.exports = {
+  buildMapPrompt,
+  MAX_TOPIC_BLOCKS,
+  MAX_TOPIC_CONCEPTS,
   matchPlanEntry,
   mapSchema,
   normalizeConceptMap,

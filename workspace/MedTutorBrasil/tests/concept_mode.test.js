@@ -230,3 +230,18 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   assert.strictEqual(svcSiglas.isQuestionGroundedInMaterial('Qual anticorpo pentamérico surge primeiro na resposta primária?', 'IgA', '', index).valid, false, 'sigla que a aula não traz continua recusada');
   console.log('Resposta em sigla ancorada na aula: ok');
 }
+
+// Buscar com IA: mapa só dos temas pedidos, com trava de blocos e conceitos.
+{
+  const cm = require('../src/modules/quizzes/concept-map.js');
+  const withTopics = cm.buildMapPrompt('texto da aula', ['Estrutura da parede bacteriana']);
+  assert.ok(withTopics.includes('SÓ estes temas da prova') && withTopics.includes('"Estrutura da parede bacteriana"'));
+  assert.ok(!withTopics.includes('percorra a aula inteira'));
+  const whole = cm.buildMapPrompt('texto da aula');
+  assert.ok(whole.includes('nenhum conceito fique de fora') && whole.includes('percorra a aula inteira'));
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  assert.ok(app.includes('conceptTopics: labels'));
+  assert.ok(app.includes("if (focus.text.length < 300) { failures.push(`${item.name}: não achei trecho dos temas`); continue; }"));
+  assert.ok(!app.includes('fullText.slice(0, 30000)'));
+  console.log('Mapa só dos temas do Buscar com IA: ok');
+}

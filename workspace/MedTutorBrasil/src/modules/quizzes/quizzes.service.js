@@ -2170,7 +2170,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
 
   async buildConceptMap(payload = {}) {
     const text = stripAdministrativeHeaderFields(repairPdfLigatures(String(payload.materialText || '')));
-    return conceptMap.buildConceptMap(text, { genAI: getGenAI(), generateWithFallback: limitedFlashGenerate });
+    return conceptMap.buildConceptMap(text, { genAI: getGenAI(), generateWithFallback: limitedFlashGenerate }, { topics: payload.topics });
   }
 
   // Uma prova enviada pelo aluno vira o perfil de estilo da disciplina. Página
