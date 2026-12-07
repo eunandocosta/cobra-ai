@@ -7,7 +7,7 @@
 // aula não cobre a pergunta, o tutor busca artigos no PubMed (Europe PMC) e
 // responde com o selo "Além da aula" e o crédito aos autores.
 const { GoogleGenerativeAI, SchemaType: T } = require('@google/generative-ai');
-const { generateContentWithFallback, GENERAL_FLASH_MODELS } = require('../../shared/gemini-model-fallback');
+const { generateContentWithFallback, modelChain } = require('../../shared/gemini-model-fallback');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
 const evidencias = require('../evidencias/evidencias.service');
 
@@ -46,7 +46,7 @@ function getGenAI() {
 }
 
 function flashGenerate(genAI, options, prompt) {
-  return generateContentWithFallback(genAI, options, prompt, GENERAL_FLASH_MODELS, (model, request) => runWithAiLimit(() => model.generateContent(request)));
+  return generateContentWithFallback(genAI, options, prompt, modelChain('tutor'), (model, request) => runWithAiLimit(() => model.generateContent(request)));
 }
 
 function parseJson(text) {
