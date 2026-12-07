@@ -187,3 +187,17 @@ console.log('✅ Níveis especiais validados.');
   assert.ok(css.includes('#tab-quizzes > .xp-combo-strip{display:none!important}'), 'sem quiz na tela a faixa some');
   assert.ok(css.includes('.quiz-carousel-status > .xp-combo-strip,#quizDeck > .xp-combo-strip{margin:0;height:34px'), 'pílula compacta');
 }
+
+{
+  // Moeda do acerto e loja (2026-12-07): um plim só, saldo no topo, compra e item desejado.
+  const coinWav = path.join(web, 'assets/audio/gamification/coin.wav');
+  assert.ok(fs.existsSync(coinWav) && fs.statSync(coinWav).size < 30_000, 'som da moeda existe e é leve');
+  assert.ok(app.includes("coin: '/assets/audio/gamification/coin.wav'") && app.includes('COIN_SOUND_RATES'), 'plim da moeda registrado, com tom pelo valor');
+  assert.ok(app.includes('function showCoinFly(') && app.includes("showCoinFly(anchor, award.coins, award.coinBalance)"), 'moedas voam da resposta até o saldo');
+  assert.ok(!/showCoinFly[\s\S]{0,4000}MedTutorAvatar\.render/.test(app), 'sem personagem na animação por enquanto');
+  const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
+  assert.ok(html.includes('id="topbarCoinChip"') && html.includes('id="topbarCoinBalance"') && html.includes('id="avatarCoinBalance"'), 'saldo no topo e no menu');
+  assert.ok(app.includes('purchase(item, price)') && app.includes('setWish(item, price, name)') && app.includes('function renderWishHomeLine('), 'compra e item desejado passam pela gamificação');
+  assert.ok(app.includes("normalized.kind !== 'purchase' && normalized.kind !== 'wish'"), 'comprar não conta como dia de estudo');
+  console.log('✅ Moeda do acerto, saldo e loja ligados.');
+}

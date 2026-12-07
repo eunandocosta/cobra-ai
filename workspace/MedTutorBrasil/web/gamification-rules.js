@@ -42,6 +42,41 @@
   const MAX_RECENT_EVENTS = 500;
   const MAX_STUDY_SESSIONS = 250;
 
+  // Moedas (Fernando, 2026-12-07): cada acerto de questão vale 1 a 4 moedas,
+  // do nível iniciante ao super difícil (ENARE). Sem multiplicador. Moeda só se
+  // ganha estudando e só se gasta na loja do personagem; nada é sorteado.
+  const COINS_BY_LEVEL = { iniciante: 1, intermediario: 2, avancado: 3, super: 4 };
+  const COIN_EVENT_KINDS = ['quiz', 'flashcard', 'mistake-won'];
+  const MAX_PURCHASES = 400;
+  const ITEM_KEY_RE = /^[a-z]{1,2}:[A-Za-z0-9_]{1,40}$/;
+  function coinsForDifficulty(value) {
+    const normalized = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    if (/super|enare|enamed/.test(normalized)) return COINS_BY_LEVEL.super;
+    if (/avanc|dificil|hard|advanced/.test(normalized)) return COINS_BY_LEVEL.avancado;
+    if (/inter|medium|moderad/.test(normalized)) return COINS_BY_LEVEL.intermediario;
+    return COINS_BY_LEVEL.iniciante;
+  }
+  function normalizePurchases(value) {
+    const out = {};
+    if (!value || typeof value !== 'object') return out;
+    Object.keys(value).filter(key => ITEM_KEY_RE.test(key)).slice(0, MAX_PURCHASES).forEach(key => {
+      const price = Math.max(0, Math.floor(Number(value[key]) || 0));
+      out[key] = price;
+    });
+    return out;
+  }
+  function normalizeWish(value) {
+    if (!value || typeof value !== 'object' || !ITEM_KEY_RE.test(String(value.item || ''))) return null;
+    return { item: String(value.item), price: Math.max(0, Math.floor(Number(value.price) || 0)), name: String(value.name || '').slice(0, 60), at: Math.max(0, Number(value.at) || 0) };
+  }
+  // Saldo = tudo que já ganhou menos o que já comprou. Os dois só crescem,
+  // então dois aparelhos se juntam sem perder moeda nem compra.
+  function coinBalance(state) {
+    const s = state && typeof state === 'object' ? state : {};
+    const spent = Object.values(normalizePurchases(s.purchases)).reduce((sum, price) => sum + price, 0);
+    return Math.max(0, Math.floor(Number(s.coinsEarned) || 0) - spent);
+  }
+
   function normalizeDifficulty(value) {
     const normalized = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     if (/avanc|dificil|hard|advanced/.test(normalized)) return 'hard';
@@ -103,7 +138,10 @@
       correctToday: 0,
       recentEventIds: [],
       dailyDecks: {},
-      goalDays: []
+      goalDays: [],
+      coinsEarned: 0,
+      purchases: {},
+      wish: null
     };
   }
 
@@ -203,7 +241,10 @@
       correctToday: Math.max(0, Math.floor(Number(state.correctToday) || 0)),
       recentEventIds: Array.isArray(state.recentEventIds) ? state.recentEventIds.map(String).slice(-MAX_RECENT_EVENTS) : [],
       dailyDecks: pruneDailyDecks(state.dailyDecks && typeof state.dailyDecks === 'object' ? state.dailyDecks : {}),
-      goalDays: normalizeGoalDays(state.goalDays)
+      goalDays: normalizeGoalDays(state.goalDays),
+      coinsEarned: Math.max(0, Math.floor(Number(state.coinsEarned) || 0)),
+      purchases: normalizePurchases(state.purchases),
+      wish: normalizeWish(state.wish)
     };
   }
 
@@ -392,18 +433,30 @@
       totalStudySeconds: Math.max(a.totalStudySeconds, b.totalStudySeconds),
       studySessionProgress: sessions,
       recentEventIds: eventIds,
-      goalDays: [...a.goalDays, ...b.goalDays]
+      goalDays: [...a.goalDays, ...b.goalDays],
+      coinsEarned: Math.max(a.coinsEarned, b.coinsEarned),
+      purchases: mergePurchases(a.purchases, b.purchases),
+      wish: (b.wish?.at || 0) > (a.wish?.at || 0) ? b.wish : a.wish
     });
   }
 
-  // O aparelho tem algo que a nuvem não tem? (XP, tempo ou dia de meta)
+  function mergePurchases(a, b) {
+    const out = { ...a };
+    Object.entries(b || {}).forEach(([key, price]) => { out[key] = Math.max(out[key] || 0, price); });
+    return out;
+  }
+
+  // O aparelho tem algo que a nuvem não tem? (XP, tempo, dia de meta, moedas, compras)
   function hasProgressBeyond(local, remote) {
     const l = normalizeState(local);
     const r = normalizeState(remote);
     const remoteDays = new Set(r.goalDays);
     return l.totalXp > r.totalXp
       || l.totalStudySeconds > r.totalStudySeconds
-      || l.goalDays.some(day => !remoteDays.has(day));
+      || l.goalDays.some(day => !remoteDays.has(day))
+      || l.coinsEarned > r.coinsEarned
+      || Object.keys(l.purchases).some(key => !(key in r.purchases))
+      || (l.wish?.at || 0) > (r.wish?.at || 0);
   }
 
   function xpRequiredForNextLevel(level) {
@@ -433,6 +486,26 @@
     if (state.recentEventIds.includes(eventId)) return { state, duplicate: true, award: null };
 
     const dateKey = String(event.dayKey || new Date(now).toISOString().slice(0, 10));
+    // Loja: comprar gasta moedas (só se o saldo cobre e o item ainda não é seu);
+    // marcar o item desejado só guarda a escolha. Nenhum dos dois mexe em XP ou combo.
+    if (event.kind === 'purchase' || event.kind === 'wish') {
+      const item = String(event.item || '');
+      const price = Math.max(0, Math.floor(Number(event.price) || 0));
+      const base = { base: 0, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: 0, coins: 0, kind: event.kind, outcome: event.kind, fast: false, mistakeWon: false, combo: state.combo, level: getLevel(state.totalXp).level, levelUp: false, item, price };
+      if (!ITEM_KEY_RE.test(item) && !(event.kind === 'wish' && !item)) return { state, duplicate: false, award: { ...base, ok: false, reason: 'item' } };
+      if (event.kind === 'wish') {
+        // Sem item = desmarcar. Fica guardado com a hora para o outro aparelho saber qual é o mais novo.
+        state.wish = { item: item || 'x:nenhum', price: item ? price : 0, name: item ? String(event.name || '').slice(0, 60) : '', at: Number(event.createdAt) || now };
+      } else {
+        if (item in state.purchases) return { state, duplicate: false, award: { ...base, ok: false, reason: 'owned', balance: coinBalance(state) } };
+        if (coinBalance(state) < price) return { state, duplicate: false, award: { ...base, ok: false, reason: 'balance', balance: coinBalance(state) } };
+        state.purchases = { ...state.purchases, [item]: price };
+        if (state.wish?.item === item) state.wish = { item: 'x:nenhum', price: 0, name: '', at: Number(event.createdAt) || now };
+      }
+      state.recentEventIds.push(eventId);
+      state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
+      return { state: normalizeState(state), duplicate: false, award: { ...base, ok: true, balance: coinBalance(state) } };
+    }
     // Bônus fixos, sem mexer no combo: Turma (100 meta batida, 30 participação),
     // medalha da questão (prata +5, ouro +15) e meta do dia (+20, registra o dia).
     if (event.kind === 'turma-bonus' || event.kind === 'medal' || event.kind === 'goal-day') {
@@ -518,6 +591,8 @@
       ? getDailyQuizXpMultiplier(state.quizQuestionsAnsweredToday)
       : 1;
     const earnedXp = earnsXp ? Math.round((base + deckBonus) * xpMultiplier * streakMultiplier) : 0;
+    const coins = countsAsCorrect && COIN_EVENT_KINDS.includes(String(event.kind)) ? coinsForDifficulty(event.difficulty) : 0;
+    state.coinsEarned += coins;
     const previousLevel = getLevel(state.totalXp).level;
     state.totalXp += earnedXp;
     const currentLevel = getLevel(state.totalXp).level;
@@ -539,6 +614,8 @@
         correctToday: state.correctToday,
         quizQuestionsAnsweredToday: state.quizQuestionsAnsweredToday,
         earnedXp,
+        coins,
+        coinBalance: coinBalance(state),
         kind: String(event.kind || ''),
         outcome: isWriting ? 'writing' : (isIncorrect ? 'incorrect' : 'correct'),
         fast: isFast,
@@ -552,6 +629,9 @@
   }
 
   return {
+    COINS_BY_LEVEL,
+    coinsForDifficulty,
+    coinBalance,
     FLASHCARD_XP,
     QUIZ_XP,
     DAILY_QUIZ_XP_MULTIPLIERS,

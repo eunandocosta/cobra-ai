@@ -244,3 +244,44 @@ run();
   assert.strictEqual(R.conceptTrophyLevel([]), 0);
   console.log('✅ Medalhas por questão e troféu do conceito validados.');
 }
+
+// Moedas e loja do personagem (2026-12-07)
+{
+  const R = rules;
+  assert.deepStrictEqual(['iniciante', 'intermediario', 'avancado', 'super_dificil', 'Super difícil', 'Avançado', ''].map(R.coinsForDifficulty), [1, 2, 3, 4, 4, 3, 1], 'acerto vale 1 a 4 moedas pelo nível');
+  let s = R.createInitialState();
+  let r = R.applyEvent(s, { eventId: 'c1', kind: 'quiz', difficulty: 'avancado', outcome: 'correct' });
+  assert.strictEqual(r.award.coins, 3); assert.strictEqual(R.coinBalance(r.state), 3);
+  s = r.state;
+  for (let i = 0; i < 4; i += 1) s = R.applyEvent(s, { eventId: `c-m${i}`, kind: 'quiz', difficulty: 'avancado', outcome: 'correct' }).state;
+  assert.strictEqual(R.coinBalance(s), 15, 'sem multiplicador nas moedas, mesmo com sequência');
+  assert.strictEqual(R.applyEvent(s, { eventId: 'c2', kind: 'quiz', difficulty: 'avancado', outcome: 'incorrect' }).award.coins, 0, 'erro não rende moeda');
+  assert.strictEqual(R.applyEvent(s, { eventId: 'c3', kind: 'quiz', difficulty: 'avancado', fast: true }).award.coins, 0, 'chute rápido não rende moeda');
+  assert.strictEqual(R.applyEvent(s, { eventId: 'c4', kind: 'writing', text: 'x' }).award.coins, 0, 'escrita não rende moeda');
+  assert.strictEqual(R.applyEvent(s, { eventId: 'c5', kind: 'flashcard', difficulty: 'intermediario' }).award.coins, 2, 'flashcard também é questão');
+  assert.strictEqual(R.applyEvent(s, { eventId: 'c1', kind: 'quiz', difficulty: 'avancado' }).duplicate, true, 'mesmo evento não paga duas vezes');
+  // compra
+  const poor = R.applyEvent(s, { eventId: 'p1', kind: 'purchase', item: 'hd:coroa', price: 300 });
+  assert.strictEqual(poor.award.ok, false); assert.strictEqual(poor.award.reason, 'balance'); assert.deepStrictEqual(poor.state.purchases, {});
+  const bought = R.applyEvent(s, { eventId: 'p2', kind: 'purchase', item: 'hd:bone', price: 10 });
+  assert.strictEqual(bought.award.ok, true); assert.strictEqual(R.coinBalance(bought.state), 5); assert.strictEqual(bought.award.earnedXp, 0, 'comprar não dá XP');
+  assert.strictEqual(bought.state.combo, s.combo, 'comprar não mexe na sequência');
+  const again = R.applyEvent(bought.state, { eventId: 'p3', kind: 'purchase', item: 'hd:bone', price: 10 });
+  assert.strictEqual(again.award.reason, 'owned'); assert.strictEqual(R.coinBalance(again.state), 5, 'não cobra duas vezes');
+  assert.strictEqual(R.applyEvent(s, { eventId: 'p4', kind: 'purchase', item: '<x>', price: 1 }).award.ok, false, 'item inválido');
+  // item desejado
+  const w = R.applyEvent(bought.state, { eventId: 'w1', kind: 'wish', item: 'hd:coroa', price: 300, name: 'Coroa', createdAt: 100 });
+  assert.deepStrictEqual(w.state.wish, { item: 'hd:coroa', price: 300, name: 'Coroa', at: 100 });
+  const unwish = R.applyEvent(w.state, { eventId: 'w2', kind: 'wish', item: '', createdAt: 200 });
+  assert.strictEqual(unwish.state.wish.item, 'x:nenhum', 'desmarcar fica guardado com a hora');
+  // dois aparelhos: moedas pelo maior total, compras somadas, desejo mais novo
+  const a = { ...R.createInitialState(), coinsEarned: 50, purchases: { 'hd:bone': 10 }, wish: { item: 'hd:coroa', price: 300, name: 'Coroa', at: 5 } };
+  const b = { ...R.createInitialState(), coinsEarned: 70, purchases: { 'ey:escuros': 20 }, wish: { item: 'o:rei', price: 300, name: 'Manto', at: 9 } };
+  const m = R.mergeStates(a, b);
+  assert.strictEqual(m.coinsEarned, 70); assert.deepStrictEqual(m.purchases, { 'hd:bone': 10, 'ey:escuros': 20 }); assert.strictEqual(m.wish.item, 'o:rei');
+  assert.strictEqual(R.coinBalance(m), 40);
+  assert(R.hasProgressBeyond(a, b), 'compra só deste aparelho sobe para a nuvem');
+  assert(!R.hasProgressBeyond(m, m));
+  assert.deepStrictEqual(R.normalizeState({ purchases: { 'hd:bone': '12', '<script>': 3 }, coinsEarned: -5 }).purchases, { 'hd:bone': 12 });
+  console.log('✅ Moedas por acerto, compra, item desejado e junção entre aparelhos validados.');
+}
