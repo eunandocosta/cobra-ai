@@ -55,3 +55,28 @@ console.log('answer_leak: ok');
   assert.ok(instructions.includes('se a coluna diz "X ou Y"'));
 }
 console.log('Alternativas do mesmo tipo: ok');
+
+// Enunciado com termos que só a correta tem (caso real do HPV).
+{
+  const { correctAnswerEchoesStem } = require('../src/modules/quizzes/answer-leak.guard');
+  const hpv = {
+    pergunta: 'Um homem de 45 anos tem verrugas genitais extensas e o médico opta por congelar as lesões em ambiente ambulatorial. Na infecção por HPV, qual procedimento físico de aplicação médica utiliza nitrogênio líquido para destruir as lesões?',
+    alternativas: ['5-fluoruracil', 'Crioterapia com nitrogênio líquido', 'Podofilina a 25%', 'Imiquimod creme a 5%'],
+    gabarito: 'B'
+  };
+  assert.strictEqual(correctAnswerEchoesStem(hpv), true, 'nitrogênio líquido só na correta e no enunciado');
+  assert.strictEqual(correctAnswerEchoesStem({ ...hpv, pergunta: 'Na infecção por HPV, qual procedimento ambulatorial destrói verrugas genitais por congelamento?' }), false, 'sem os termos da correta passa');
+  // Termos que as erradas também usam não contam.
+  assert.strictEqual(correctAnswerEchoesStem({
+    pergunta: 'Qual tipo de hipersensibilidade é mediado por IgE ligada a mastócitos?',
+    alternativas: ['Tipo II, citotóxica', 'Tipo I, imediata', 'Tipo III, por imunocomplexos', 'Tipo IV, tardia'],
+    gabarito: 'B'
+  }), false);
+  // O que vem entre parênteses só situa a resposta.
+  assert.strictEqual(correctAnswerEchoesStem({
+    pergunta: 'Na hipersensibilidade tipo III, em quanto tempo surge a lesão da doença do soro e da reação de Arthus?',
+    alternativas: ['Minutos', '7 a 14 dias (doença do soro) ou 4 a 10 horas (Arthus)', '48 a 72 horas', 'Meses'],
+    gabarito: 'B'
+  }), false);
+}
+console.log('Termos exclusivos da correta no enunciado: ok');

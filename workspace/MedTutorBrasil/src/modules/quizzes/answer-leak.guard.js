@@ -29,14 +29,31 @@ function overlapRatio(option, stemWords) {
 
 function correctAnswerEchoesStem(question) {
   const options = Array.isArray(question?.alternativas) ? question.alternativas.map(String) : [];
-  const correctIndex = ['A', 'B', 'C', 'D'].indexOf(String(question?.gabarito || '').toUpperCase());
+  const correctIndex = ['A', 'B', 'C', 'D', 'E'].indexOf(String(question?.gabarito || '').toUpperCase());
   const correct = correctIndex >= 0 ? options[correctIndex] : String(question?.texto_resposta_correta || '');
   const stemWords = new Set(contentWords(question?.pergunta).map(stem));
   const answer = overlapRatio(correct, stemWords);
-  if (answer.words < 3 || answer.ratio < 0.75) return false;
-  // Se as erradas também repetem o enunciado, a repetição não aponta a correta.
-  const others = options.filter((_, index) => index !== correctIndex).map(option => overlapRatio(option, stemWords).ratio);
-  return !others.length || Math.max(...others) <= answer.ratio - 0.4;
+  const distractors = options.filter((_, index) => index !== correctIndex);
+  if (answer.words >= 3 && answer.ratio >= 0.75) {
+    // Se as erradas também repetem o enunciado, a repetição não aponta a correta.
+    const others = distractors.map(option => overlapRatio(option, stemWords).ratio);
+    if (!others.length || Math.max(...others) <= answer.ratio - 0.4) return true;
+  }
+  return sharesDistinctiveTerms(correct, distractors, stemWords);
+}
+
+// "...médico opta por congelar as lesões... qual procedimento utiliza nitrogênio
+// líquido?" com a correta "Crioterapia com nitrogênio líquido": o enunciado traz
+// duas palavras que só a correta tem. Termos que as erradas também usam
+// ("tipo", "hipersensibilidade") não contam.
+function sharesDistinctiveTerms(correct, distractors, stemWords) {
+  // O que vai entre parênteses só situa a resposta ("7 a 14 dias (doença do soro)").
+  const core = String(correct || '').replace(/\([^)]*\)/g, ' ');
+  const answerWords = [...new Set(contentWords(core).filter(word => word.length >= 4).map(stem))];
+  if (answerWords.length < 2) return false;
+  const distractorWords = new Set(distractors.flatMap(option => contentWords(option).map(stem)));
+  const shared = answerWords.filter(word => stemWords.has(word) && !distractorWords.has(word));
+  return shared.length >= 2 && shared.length / answerWords.length > 0.5;
 }
 
 module.exports = { correctAnswerEchoesStem, contentWords };
