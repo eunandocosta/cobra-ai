@@ -27,6 +27,17 @@
   const OVERDUE_MULTIPLIER = 0.7;
   const DAILY_DECK_BONUS = { today: 8, overdue: 4 };
   const DAILY_COMBO_BONUS_CAP = 40;
+  // Multiplicador da sequência (Fernando, 2026-12-07): substitui o bônus fixo
+  // dos degraus. 3 seguidas ×1,5; 5 ×1,75; 10 ou mais ×2.
+  const COMBO_XP_MULTIPLIERS = [
+    { combo: 10, multiplier: 2 },
+    { combo: 5, multiplier: 1.75 },
+    { combo: 3, multiplier: 1.5 }
+  ];
+  // A cada 10 acertos no mesmo dia (10º, 20º, 30º...) o acerto vale ×3.
+  // No lugar do multiplicador da sequência (vale o maior), não somado a ele.
+  const DAILY_CORRECT_JACKPOT_EVERY = 10;
+  const DAILY_CORRECT_JACKPOT_MULTIPLIER = 3;
   const MAX_STORED_DECKS = 20;
   const MAX_RECENT_EVENTS = 500;
   const MAX_STUDY_SESSIONS = 250;
@@ -42,6 +53,16 @@
     const value = Math.floor(Number(combo) || 0);
     if (COMBO_MILESTONES[value]) return COMBO_MILESTONES[value];
     return value > 10 && value % 10 === 0 ? COMBO_MILESTONES[10] : 0;
+  }
+
+  function comboXpMultiplier(combo) {
+    const value = Math.floor(Number(combo) || 0);
+    return COMBO_XP_MULTIPLIERS.find(tier => value >= tier.combo)?.multiplier || 1;
+  }
+
+  function isDailyCorrectJackpot(correctToday) {
+    const value = Math.floor(Number(correctToday) || 0);
+    return value > 0 && value % DAILY_CORRECT_JACKPOT_EVERY === 0;
   }
 
   function countWords(text) {
@@ -78,6 +99,8 @@
       comboBonusAwardedToday: 0,
       quizQuestionsDay: '',
       quizQuestionsAnsweredToday: 0,
+      correctDay: '',
+      correctToday: 0,
       recentEventIds: [],
       dailyDecks: {},
       goalDays: []
@@ -170,6 +193,8 @@
       comboBonusAwardedToday: Math.max(0, Math.min(DAILY_COMBO_BONUS_CAP, Math.floor(Number(state.comboBonusAwardedToday) || 0))),
       quizQuestionsDay: String(state.quizQuestionsDay || ''),
       quizQuestionsAnsweredToday: Math.max(0, Math.floor(Number(state.quizQuestionsAnsweredToday) || 0)),
+      correctDay: String(state.correctDay || ''),
+      correctToday: Math.max(0, Math.floor(Number(state.correctToday) || 0)),
       recentEventIds: Array.isArray(state.recentEventIds) ? state.recentEventIds.map(String).slice(-MAX_RECENT_EVENTS) : [],
       dailyDecks: pruneDailyDecks(state.dailyDecks && typeof state.dailyDecks === 'object' ? state.dailyDecks : {}),
       goalDays: normalizeGoalDays(state.goalDays)
@@ -354,6 +379,8 @@
       comboBonusAwardedToday: newer.comboBonusAwardedToday,
       quizQuestionsDay: newer.quizQuestionsDay,
       quizQuestionsAnsweredToday: newer.quizQuestionsAnsweredToday,
+      correctDay: newer.correctDay,
+      correctToday: newer.correctToday,
       dailyDecks: { ...a.dailyDecks, ...b.dailyDecks },
       totalXp: Math.max(a.totalXp, b.totalXp),
       totalStudySeconds: Math.max(a.totalStudySeconds, b.totalStudySeconds),
@@ -443,9 +470,18 @@
 
     const earnsXp = !isIncorrect && !isFast;
     const base = earnsXp ? baseXp(event) : 0;
-    const comboTarget = earnsXp && !isWriting ? comboMilestoneBonus(state.combo) : 0;
-    const comboBonus = Math.max(0, Math.min(comboTarget, DAILY_COMBO_BONUS_CAP - state.comboBonusAwardedToday));
-    state.comboBonusAwardedToday += comboBonus;
+    // O bônus fixo dos degraus deu lugar ao multiplicador (2026-12-07).
+    const comboBonus = 0;
+    const countsAsCorrect = earnsXp && !isWriting;
+    if (state.correctDay !== dateKey) {
+      state.correctDay = dateKey;
+      state.correctToday = 0;
+    }
+    if (countsAsCorrect) state.correctToday += 1;
+    const comboMultiplier = countsAsCorrect ? comboXpMultiplier(state.combo) : 1;
+    const jackpot = countsAsCorrect && isDailyCorrectJackpot(state.correctToday);
+    const streakMultiplier = jackpot ? Math.max(DAILY_CORRECT_JACKPOT_MULTIPLIER, comboMultiplier) : comboMultiplier;
+    const previousComboMultiplier = countsAsCorrect ? comboXpMultiplier(state.combo - 1) : 1;
 
     let deckBonus = 0;
     let deckCompleted = false;
@@ -475,7 +511,7 @@
     const xpMultiplier = isQuizLike && earnsXp
       ? getDailyQuizXpMultiplier(state.quizQuestionsAnsweredToday)
       : 1;
-    const earnedXp = earnsXp ? Math.round((base + comboBonus + deckBonus) * xpMultiplier) : 0;
+    const earnedXp = earnsXp ? Math.round((base + deckBonus) * xpMultiplier * streakMultiplier) : 0;
     const previousLevel = getLevel(state.totalXp).level;
     state.totalXp += earnedXp;
     const currentLevel = getLevel(state.totalXp).level;
@@ -490,6 +526,11 @@
         comboBonus,
         deckBonus,
         xpMultiplier,
+        comboMultiplier,
+        streakMultiplier,
+        multiplierUp: comboMultiplier > previousComboMultiplier,
+        jackpot,
+        correctToday: state.correctToday,
         quizQuestionsAnsweredToday: state.quizQuestionsAnsweredToday,
         earnedXp,
         kind: String(event.kind || ''),
@@ -511,6 +552,11 @@
     DAILY_DECK_BONUS,
     DAILY_COMBO_BONUS_CAP,
     COMBO_MILESTONES,
+    COMBO_XP_MULTIPLIERS,
+    DAILY_CORRECT_JACKPOT_EVERY,
+    DAILY_CORRECT_JACKPOT_MULTIPLIER,
+    comboXpMultiplier,
+    isDailyCorrectJackpot,
     WRITING_XP,
     MEDAL_XP,
     GOAL_DAY_XP,
