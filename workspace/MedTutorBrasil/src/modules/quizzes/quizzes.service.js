@@ -1488,7 +1488,9 @@ ${source}`;
       .filter((question, index, all) => !all.slice(0, index).some(previous => areAuthoredQuestionsEquivalent(previous, question)))
       .slice(0, 100);
 
-    console.log(generationMode === 'science_based'
+    console.log(generationMode === 'concepts'
+      ? "➡️ [Quiz Engine] Iniciando geração Conceito por conceito..."
+      : generationMode === 'science_based'
       ? "➡️ [Quiz Engine] Iniciando geração Science Based..."
       : generationMode === 'curated'
         ? "➡️ [Quiz Engine] Iniciando geração por curadoria integral..."
