@@ -20,10 +20,14 @@ for (const definition of definitions) {
   assert(svg.startsWith('<svg class="profile-frame-svg') && svg.endsWith('</svg>'), `${definition.id}: SVG inválido`);
   assert.strictEqual((svg.match(/<g\b/g) || []).length, (svg.match(/<\/g>/g) || []).length, `${definition.id}: grupos SVG desbalanceados`);
   assert(!/NaN|undefined/.test(svg), `${definition.id}: SVG com valores inválidos`);
-  assert(/class="pf-|pf-glow|pf-iridescent/.test(svg), `${definition.id}: toda moldura nova deve ser animada por CSS`);
+  assert(svg.includes('pf-metal') && /<animate/.test(svg), `${definition.id}: toda moldura nova é de metal e animada`);
+  assert(!/<animate/.test(catalog.buildSvg(definition.id, { animate: false })), `${definition.id}: bloqueada fica parada`);
 }
-assert(catalog.buildSvg('laco-2026-10').includes('>2026</text>'), 'o laço mostra o ano no topo');
-assert(catalog.buildSvg('asclepio-20').includes('pf-iridescent'), 'o Asclépio nível 100 é iridescente');
+assert(catalog.buildSvg('laco-2026-10').includes('>OUT 2026</text>'), 'o laço mostra mês e ano na fita');
+assert(catalog.buildSvg('asclepio-20').includes('#c9a7ff'), 'o Asclépio nível 100 é iridescente (prisma)');
+assert(catalog.buildSvg('asclepio-16').includes('M62 24') === false && catalog.buildSvg('asclepio-16').includes('L80 0 L84 14'), 'nível alto tem coroa detalhada');
+assert(catalog.buildSvg('sinapse').includes('animateMotion'), 'a Sinapse tem sinais correndo nos axônios');
+assert(catalog.buildLegacySvg('laurel-2', ['#68472d', '#b17a48', '#e3bc7b']).includes('pf-metal'), 'louros acadêmicos também em metal');
 assert.strictEqual(catalog.buildSvg('estetoscopio'), '', 'moldura removida não existe');
 console.log('  [PASS] Todas as molduras geram SVG válido e animado');
 
@@ -86,9 +90,9 @@ assert.deepStrictEqual(anuais.map(item => item.rule.min), [15, 45, 90, 130, 200,
 assert(catalog.buildSvg('anual-2026-1').includes('>2026</text>'), 'o ano aparece na placa');
 const svgA = catalog.buildSvg('anual-2026-6');
 const svgB = catalog.buildSvg('anual-2026-6');
-assert.notStrictEqual(svgA.match(/id="(pfan[^"]+)p"/)[1], svgB.match(/id="(pfan[^"]+)p"/)[1], 'cada instância usa ids próprios nos gradientes');
-assert(!catalog.buildSvg('anual-2026-2').includes('pf-sweep') && catalog.buildSvg('anual-2026-3').includes('pf-sweep'), 'o reflexo na placa começa no nível 3');
-assert(catalog.buildSvg('anual-2026-5').includes('pf-digits-glow') && svgA.includes('pf-iridescent'), 'números brilham no nível 5 e o nível 6 é prisma');
+assert.notStrictEqual(svgA.match(/id="(l\d+)m"/)[1], svgB.match(/id="(l\d+)m"/)[1], 'cada instância usa ids próprios nos gradientes');
+assert(!catalog.buildSvg('anual-2026-3').includes('L80 0 L84 14') && catalog.buildSvg('anual-2026-5').includes('L80 0 L84 14'), 'a coroa aparece a partir do Rubi');
+assert(svgA.includes('#c9a7ff') && svgA.includes('r="80"'), 'o Prisma tem as cores do arco-íris e o halo pulsando');
 const yearMetrics = catalog.metricsFromProgress({ monthAnswered: { '2026-11': Array.from({ length: 50 }, (_, i) => `y${i}`), '2026-12': Array.from({ length: 50 }, (_, i) => `y${i + 25}`) } });
 assert.strictEqual(yearMetrics.yearAnswered['2026'], 75, 'o ano soma questões únicas de todos os meses');
 assert.strictEqual(catalog.evaluate(catalog.getDefinition('anual-2026-2'), yearMetrics, catalog.createProgress(), now).unlocked, true);
@@ -102,10 +106,10 @@ console.log('  [PASS] Moldura Anual: 6 níveis, ano em destaque, reflexo e conqu
 
 for (let period = 1; period <= 12; period++) {
   const svg = catalog.buildLegacySvg(`laurel-${period}`, ['#59402c', '#9a7044', '#d2ae76']);
-  assert(svg.includes('pf-leaf') && svg.includes(`>${period}º</text>`), `louro ${period}: folhas animadas e selo do período`);
+  assert(svg.includes('pf-leaf') && svg.includes(`>${period}º</text>`), `louro ${period}: coroa de louros e selo do período`);
   assert.strictEqual((svg.match(/<g\b/g) || []).length, (svg.match(/<\/g>/g) || []).length);
 }
-assert(catalog.buildLegacySvg('laurel-9', ['#1c677a', '#72ccdd', '#e8fcff']).includes('pf-shine'), 'louros a partir do 9º têm brilho percorrendo a coroa');
+assert(catalog.buildLegacySvg('laurel-9', ['#1c677a', '#72ccdd', '#e8fcff']).includes('L80 0 L84 14'), 'louros a partir do 9º têm coroa');
 assert(catalog.buildLegacySvg('neon', ['#00f477', '#b2ffd2', '#07552d']).includes('pf-comet'), 'o novo Pulso Neon tem cometa de luz');
 assert.strictEqual(catalog.buildLegacySvg('laurel-13', ['#000', '#000', '#000']), '');
 console.log('  [PASS] Novos Louros e Pulso Neon');

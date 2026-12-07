@@ -203,10 +203,12 @@
 
   // Molduras antigas (Louros e Pulso Neon): regras e cores continuam no app;
   // aqui fica só o desenho novo.
-  function buildLegacySvg(id, colors) {
+  function buildLegacySvg(id, colors, options = {}) {
     const period = Number(String(id).match(/^laurel-(\d{1,2})$/)?.[1] || 0);
     if (period >= 1 && period <= 12) {
-      return `<svg class="profile-frame-svg pf-catalog pf-glow" viewBox="0 0 160 160" aria-hidden="true">${lightingLayer([colors[1], colors[2]], 63.5)}${laurelSvg(period, colors)}</svg>`;
+      // colors do app = [profunda, principal, clara]
+      const [deep, main, light] = colors;
+      return wrapMetal(metalFrameSvg({ family: 'louros', colors: [main, light, deep], sym: 'text', text: `${period}º` }), options);
     }
     if (id === 'neon') return `<svg class="profile-frame-svg pf-catalog pf-glow" viewBox="0 0 160 160" aria-hidden="true">${neonSvg(colors)}</svg>`;
     return '';
@@ -365,23 +367,271 @@
   }
   function isCatalogFrame(id) { return Boolean(getDefinition(id)); }
 
-  const CREST_FAMILIES = new Set(['asclepio', 'curadoria']);
-  function buildSvg(id) {
+  const CONQUEST_SYMBOLS = { ecg: 'ecg', chama: 'flame', raio: 'bolt', desafiador: 'shield', sinapse: 'neuron' };
+  const MONTH_ABBR = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+  const shortCount = value => (value >= 1000 ? `${String(value / 1000).replace('.', ',')} mil` : String(value));
+  // Traduz a definição da moldura para o desenho em metal.
+  function metalItem(definition) {
+    const { family, colors } = definition;
+    if (family === 'anual') return { family, colors, prism: definition.tier === 6, sym: 'text', text: String(definition.year).slice(2), ribbonLabel: String(definition.year), pips: definition.tier };
+    if (family === 'asclepio') { const tier = Number(definition.id.split('-')[1]); return { family, colors, prism: tier === 20, sym: 'rod', ribbonLabel: ROMAN[tier], pips: ((tier - 1) % 4) + 1 }; }
+    if (family === 'conquistas') return { family, colors, sym: CONQUEST_SYMBOLS[definition.id] || 'check' };
+    if (family === 'maratonista' || family === 'curadoria') { const tier = Number(definition.id.split('-')[1]); return { family, colors, sym: family === 'maratonista' ? 'hourglass' : 'check', ribbonLabel: shortCount(definition.rule.min), pips: tier }; }
+    if (family === 'laco') return { family, colors, sym: 'ribbon', ribbonLabel: `${MONTH_ABBR[definition.month - 1]} ${definition.year}` };
+    return null;
+  }
+  // Locked = sem animação (a Coleção tem dezenas de molduras bloqueadas).
+  const stripAnimation = svg => svg
+    .replace(/<animateMotion\b[\s\S]*?<\/animateMotion>/g, '')
+    .replace(/<animate(Transform)?\b[^>]*\/>/g, '');
+  function wrapMetal(art, { animate = true } = {}) {
+    return `<svg class="profile-frame-svg pf-catalog pf-metal" viewBox="0 0 160 160" overflow="visible" aria-hidden="true">${animate ? art : stripAnimation(art)}</svg>`;
+  }
+  function buildSvg(id, options = {}) {
     const definition = getDefinition(id);
     if (!definition) return '';
-    // Todas brilham como o Pulso Neon; a iridescente já tem o próprio brilho.
-    // Brasões (Asclépio e Curadoria) ficam sem a luz neon: metal fosco, sem halo.
-    const crest = CREST_FAMILIES.has(definition.family);
-    const classes = ['profile-frame-svg', 'pf-catalog', crest ? 'pf-crest' : '', definition.iridescent ? 'pf-iridescent' : (crest ? '' : 'pf-glow')].filter(Boolean).join(' ');
-    const art = definition.svg(definition.colors);
-    if (crest) return `<svg class="${classes}" viewBox="0 0 160 160" aria-hidden="true">${art}</svg>`;
-    // Gradientes (<defs>) precisam vir antes; a luz entra logo depois, por baixo do desenho.
-    const defsEnd = art.indexOf('</defs>');
-    const lit = defsEnd >= 0
-      ? art.slice(0, defsEnd + 7) + lightingLayer(definition.colors, lightRadiusFor(definition)) + art.slice(defsEnd + 7)
-      : lightingLayer(definition.colors, lightRadiusFor(definition)) + art;
-    return `<svg class="${classes}" viewBox="0 0 160 160" aria-hidden="true">${lit}</svg>`;
+    const item = metalItem(definition);
+    return item ? wrapMetal(metalFrameSvg(item), options) : '';
   }
+
+  // --- Molduras em metal (2026-12-07) --------------------------------------
+  // Desenho único para todas as famílias: anel de metal em faixas com reflexo
+  // girando, silhueta própria por família, selo com o símbolo na base e fita
+  // com o rótulo. Quanto maior o nível (1 a 5), mais enfeites: gravação e
+  // pedras, louros na frente do anel e brilhos, coroa, filigrana e órbita,
+  // halo pulsando. As conquistas têm a moldura no tema (monitor, chamas,
+  // raios, neurônios). Animação em SMIL (<animate>), que roda igual no Safari.
+  const metalFrameSvg = (function createMetalFrames() {
+    const F = f2;
+    const P = (r, d, cx = 80, cy = 80) => [cx + r * Math.cos((d - 90) * Math.PI / 180), cy + r * Math.sin((d - 90) * Math.PI / 180)];
+    let uid = 0;
+    const ROM = ROMAN;
+    const SYM = {
+      rod: (c, w = 1) => `<line x1="0" y1="-20" x2="0" y2="20" stroke="${c}" stroke-width="${3.4 * w}" stroke-linecap="round"/><circle cx="0" cy="-20" r="${2.6 * w}" fill="${c}"/>` +
+        `<path d="M-2 12 C-11 10 -10 4 0 3 C10 2 11 -4 0 -5 C-10 -6 -8 -12 0 -12" fill="none" stroke="${c}" stroke-width="${2.4 * w}" stroke-linecap="round"/><ellipse cx="3" cy="-12" rx="${3 * w}" ry="${2 * w}" fill="${c}"/>`,
+      check: (c, w = 1) => `<path d="M-13 1 L-4 10 L14 -10" fill="none" stroke="${c}" stroke-width="${5 * w}" stroke-linecap="round" stroke-linejoin="round"/>`,
+      ecg: (c, w = 1) => `<path d="M-22 2 H-11 L-7 -6 L-3 2 L1 -17 L6 16 L10 2 H22" fill="none" stroke="${c}" stroke-width="${3.4 * w}" stroke-linecap="round" stroke-linejoin="round"/>`,
+      flame: (c, w = 1, c2) => `<path d="M0 20 C-16 15 -16 -4 -4 -20 C-4 -8 3 -6 6 -13 C17 -1 16 15 0 20Z" fill="${c}"/>` + (c2 ? `<path d="M0 16 C-7 13 -7 4 -1 -3 C0 2 4 3 5 0 C9 5 8 13 0 16Z" fill="${c2}"/>` : ''),
+      bolt: (c) => `<path d="M4 -22 L-12 3 H-1 L-5 22 L12 -4 H1 Z" fill="${c}" stroke-linejoin="round"/>`,
+      shield: (c, w = 1, c2) => `<path d="M-14 -16 H14 V0 C14 11 7 17 0 21 C-7 17 -14 11 -14 0Z" fill="${c}"/><path d="M0 -10 V13 M-8 -1 H8" stroke="${c2 || '#fff'}" stroke-width="${3.4 * w}" stroke-linecap="round"/>`,
+      neuron: (c, w = 1) => `<circle r="7" fill="${c}"/>` + [0, 60, 120, 180, 240, 300].map((d, i) => { const [x, y] = P(19, d + 15, 0, 0); const [x2, y2] = P(i % 2 ? 23 : 21, d + 40, 0, 0); return `<path d="M0 0 L${F(x)} ${F(y)} L${F(x2)} ${F(y2)}" stroke="${c}" stroke-width="${2.4 * w}" fill="none" stroke-linecap="round"/><circle cx="${F(x)}" cy="${F(y)}" r="2.6" fill="${c}"/>`; }).join(''),
+      hourglass: (c, w = 1) => `<path d="M-11 -18 H11 M-11 18 H11" stroke="${c}" stroke-width="${3.4 * w}" stroke-linecap="round"/><path d="M-8 -16 H8 C8 -6 2 -3 0 0 C2 3 8 6 8 16 H-8 C-8 6 -2 3 0 0 C-2 -3 -8 -6 -8 -16Z" fill="none" stroke="${c}" stroke-width="${2.4 * w}" stroke-linejoin="round"/><path d="M-5 13 H5 L0 6Z" fill="${c}"/>`,
+      ribbon: (c, w = 1) => `<path d="M0 2 C-12 -12 -6 -22 0 -15 C6 -22 12 -12 0 2 L-10 22 M0 2 L10 22" fill="none" stroke="${c}" stroke-width="${5.2 * w}" stroke-linecap="round" stroke-linejoin="round"/>`,
+      text: (c, t, size = 22) => `<text x="0" y="${F(size * .36)}" text-anchor="middle" font-family="Sora, Inter, Arial" font-size="${size}" font-weight="800" fill="${c}" letter-spacing="-.5">${t}</text>`,
+    };
+    const polygon = (n, r, rot = 0) => 'M' + Array.from({ length: n }, (_, i) => P(r, i * 360 / n + rot).map(F).join(' ')).join(' L') + 'Z';
+    const scallop = (r, n, depth) => { let s = ''; for (let i = 0; i <= n * 4; i++) { const d = i * 360 / (n * 4); const rr = r + (i % 2 ? 0 : depth) * (i % 4 === 0 ? 1 : 0.4); const [x, y] = P(rr, d); s += (i ? 'L' : 'M') + F(x) + ' ' + F(y); } return s + 'Z'; };
+    function symFor(it, color) {
+      const k = it.sym;
+      if (k === 'flame') return SYM.flame(color, 1, it.colors[0]);
+      if (k === 'shield') return SYM.shield(color, 1, it.colors[2]);
+      if (k === 'text') return SYM.text(color, it.text, it.text.length > 2 ? 15 : 22);
+      return SYM[k](color, 1);
+    }
+    // Direção A detalhada: metal com reflexo, brilho e animação (SVG + SMIL).
+    function rankOf(it) {
+      const f = it.family;
+      if (f === 'anual') return [1, 2, 2, 3, 4, 5][it.pips - 1];
+      if (f === 'asclepio') { const t = ROM.indexOf(it.ribbonLabel); return Math.min(5, Math.ceil(t / 4)); }
+      if (f === 'maratonista' || f === 'curadoria') return it.pips;
+      if (f === 'conquistas') return 3;
+      if (f === 'laco') return 2;
+      if (f === 'louros') { const n = parseInt(it.text); return n <= 3 ? 2 : n <= 8 ? 3 : n <= 11 ? 4 : 5; }
+      return 2;
+    }
+    const star = (x, y, s, fill, delay, dur = 2.4) => `<g transform="translate(${F(x)} ${F(y)})"><path d="M0 ${-s} L${s * .22} ${-s * .22} L${s} 0 L${s * .22} ${s * .22} L0 ${s} L${-s * .22} ${s * .22} L${-s} 0 L${-s * .22} ${-s * .22}Z" fill="${fill}" opacity="0"><animate attributeName="opacity" values="0;1;0;0" keyTimes="0;.15;.35;1" dur="${dur}s" begin="${delay}s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="scale" values=".2;1.15;.2;.2" keyTimes="0;.15;.35;1" dur="${dur}s" begin="${delay}s" repeatCount="indefinite"/></path></g>`;
+    function lux(it) {
+      const c = it.colors, id = 'l' + (++uid), R = rankOf(it), fam = it.family, pr = it.prism;
+      // metal em faixas: claro, principal, escuro, claro, principal (dá a sensação de metal polido)
+      const band = pr
+        ? `<linearGradient id="${id}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9fdff"/><stop offset=".2" stop-color="#8ef3ff"/><stop offset=".4" stop-color="#c9a7ff"/><stop offset=".6" stop-color="#ffb3d9"/><stop offset=".8" stop-color="#ffe28a"/><stop offset="1" stop-color="#8ef3ff"/>${'<animateTransform attributeName="gradientTransform" type="rotate" values="0 .5 .5;360 .5 .5" dur="8s" repeatCount="indefinite"/>'}</linearGradient>`
+        : `<linearGradient id="${id}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c[1]}"/><stop offset=".28" stop-color="${c[0]}"/><stop offset=".48" stop-color="${c[2]}"/><stop offset=".62" stop-color="${c[1]}"/><stop offset=".8" stop-color="${c[0]}"/><stop offset="1" stop-color="${c[2]}"/></linearGradient>`;
+      const defs = `<defs>${band}
+       <linearGradient id="${id}b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient>
+       <linearGradient id="${id}s" x1="0" y1="0" x2="1" y2="0"><stop offset=".35" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".95"/><stop offset=".65" stop-color="#fff" stop-opacity="0"/>
+         <animateTransform attributeName="gradientTransform" type="rotate" values="0 .5 .5;360 .5 .5" dur="${R >= 4 ? 3.2 : 4.5}s" repeatCount="indefinite"/></linearGradient>
+       <radialGradient id="${id}g" cx=".5" cy=".5" r=".5"><stop offset=".6" stop-color="${pr ? '#c9a7ff' : c[0]}" stop-opacity=".55"/><stop offset="1" stop-color="${pr ? '#c9a7ff' : c[0]}" stop-opacity="0"/></radialGradient>
+       <linearGradient id="${id}x" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+       <clipPath id="${id}rc"><path d="M8 0 H152 V170 H8Z"/></clipPath></defs>`;
+      const M = `url(#${id}m)`;
+      let s = defs;
+      // halo pulsando (nível 5)
+      if (R >= 5) s += `<circle cx="80" cy="82" r="80" fill="url(#${id}g)"><animate attributeName="opacity" values=".35;.9;.35" dur="2.6s" repeatCount="indefinite"/><animate attributeName="r" values="74;82;74" dur="2.6s" repeatCount="indefinite"/></circle>`;
+      // anel externo de marcas girando (nível 4+)
+      if (R >= 4) s += outerHalo('filigrana', c, pr, id);
+      // silhueta da família
+      let shape;
+      if (fam === 'anual') shape = polygon(6, 72, 0);
+      else if (fam === 'laco') shape = scallop(68, 16, 6);
+      else if (fam === 'conquistas' && (it.sym === 'shield')) shape = scallop(69, 12, 5);
+      else shape = `M80 12 A68 68 0 1 1 79.99 12Z`;
+      if (fam === 'laco') s += `<path d="M62 126 L48 158 L60 153 L66 165 L78 132Z M98 126 L112 158 L100 153 L94 165 L82 132Z" fill="${M}" stroke="${c[2]}" stroke-width="1.4" stroke-linejoin="round"/>`;
+      s += `<path d="${shape}" fill="${c[2]}" stroke="${M}" stroke-width="5" stroke-linejoin="round"/>`;
+      s += `<path d="${shape}" fill="none" stroke="url(#${id}b)" stroke-width="1.4" stroke-linejoin="round" transform="translate(80 80) scale(.93) translate(-80 -80)" opacity=".8"/>`;
+      const bandMode = fam === 'conquistas' && (it.sym === 'ecg' || it.sym === 'neuron');
+      if (bandMode) {
+        // faixa escura (monitor / tecido) entre dois aros de metal
+        s += `<circle cx="80" cy="80" r="52.5" fill="none" stroke="#071018" stroke-width="14"/><circle cx="80" cy="80" r="52.5" fill="none" stroke="${c[2]}" stroke-width="14" opacity=".55"/>`;
+        s += `<circle cx="80" cy="80" r="45.5" fill="none" stroke="${M}" stroke-width="3"/><circle cx="80" cy="80" r="59.5" fill="none" stroke="${M}" stroke-width="3"/><circle cx="80" cy="80" r="59.5" fill="none" stroke="url(#${id}s)" stroke-width="3"/>`;
+      } else {
+      // anel principal metálico, grosso, com chanfro e reflexo correndo
+      s += `<circle cx="80" cy="80" r="52" fill="none" stroke="${c[2]}" stroke-width="12"/>`;
+      s += `<circle cx="80" cy="80" r="52" fill="none" stroke="${M}" stroke-width="9"/>`;
+      s += `<circle cx="80" cy="80" r="52" fill="none" stroke="url(#${id}b)" stroke-width="9" opacity=".55"/>`;
+      s += `<circle cx="80" cy="80" r="52" fill="none" stroke="url(#${id}s)" stroke-width="9" opacity="${R >= 3 ? .95 : .7}" style="mix-blend-mode:screen"/>`;
+      // marcas gravadas no anel (nível 2+)
+      if (R >= 2) s += `<g opacity=".55">` + Array.from({ length: 48 }, (_, i) => { const [x1, y1] = P(48.5, i * 7.5); const [x2, y2] = P(55.5, i * 7.5); return `<line x1="${F(x1)}" y1="${F(y1)}" x2="${F(x2)}" y2="${F(y2)}" stroke="${c[2]}" stroke-width=".7"/>`; }).join('') + `</g>`;
+      }
+      if (!bandMode) s += `<circle cx="80" cy="80" r="46.5" fill="none" stroke="${c[2]}" stroke-width="1.6"/><circle cx="80" cy="80" r="57.5" fill="none" stroke="${c[1]}" stroke-width=".8" opacity=".8"/>`;
+      // louros na frente do anel (nível 3+ e Louros acadêmicos)
+      if ((R >= 3 && fam !== 'conquistas') || fam === 'louros') s += laurelWreath(pr ? ['#c9a7ff', '#ffffff', '#3b1c6b'] : [c[0], c[1], c[2]], { pairs: R >= 4 ? 10 : 7, radius: 56, leafRy: 7, leafRx: 3 });
+      // pedras lapidadas nas laterais (nível 2+)
+      const gemAt = (ang, sz) => { const [x, y] = P(52, ang); return `<g transform="translate(${F(x)} ${F(y)})"><path d="M0 ${-sz} L${sz * .8} 0 L0 ${sz} L${-sz * .8} 0Z" fill="${pr ? '#ffffff' : c[1]}" stroke="${c[2]}" stroke-width="1"/><path d="M0 ${-sz} L${sz * .8} 0 L0 0Z" fill="#fff" opacity=".7"/><path d="M0 ${sz} L${-sz * .8} 0 L0 0Z" fill="${c[2]}" opacity=".35"/></g>`; };
+      if (R >= 2 && !bandMode) s += gemAt(90, 6) + gemAt(270, 6);
+      if (R >= 4) s += gemAt(45, 4.5) + gemAt(315, 4.5) + gemAt(135, 4.5) + gemAt(225, 4.5);
+      // asas (Asclépio/Curadoria nível 3+)
+      if ((fam === 'asclepio' || fam === 'curadoria') && R >= 3) s += [-1, 1].map(sd => `<g transform="translate(${80 + sd * 56} 96) scale(${sd} 1)"><path d="M0 0 C10 -14 24 -17 32 -13 C25 -9 21 -4 15 0 C22 -1 26 1 28 3 C19 8 9 8 0 6Z" fill="${M}" stroke="${c[2]}" stroke-width="1.1" stroke-linejoin="round"/></g>`).join('');
+      // coroa (nível 4+)
+      if (R >= 4) {
+        const gemC = pr ? '#ff7ac3' : (fam === 'anual' && it.pips === 5 ? '#ffd6e2' : '#e53958');
+        const gemB = pr ? '#7fe7ff' : '#3d7bf0';
+        s += `<g>` +
+          // pontas da coroa (5), com recorte interno e sombra
+          `<path d="M58 27 L56 9 L65 16 L70 4 L76 14 L80 0 L84 14 L90 4 L95 16 L104 9 L102 27 Z" fill="${M}" stroke="${c[2]}" stroke-width="1.4" stroke-linejoin="round"/>` +
+          `<path d="M61 24 L60 14 L66 19 L70 9 L75 18 L80 6 L85 18 L90 9 L94 19 L100 14 L99 24 Z" fill="none" stroke="url(#${id}b)" stroke-width="1" opacity=".8"/>` +
+          // arcos internos
+          `<path d="M66 26 Q70 16 76 15 M94 26 Q90 16 84 15 M80 26 V8" stroke="${c[2]}" stroke-width=".8" fill="none" opacity=".55"/>` +
+          // pérolas nas pontas
+          [[56, 9, 2.3], [70, 4, 2.6], [80, 0, 3], [90, 4, 2.6], [104, 9, 2.3]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="${c[2]}" stroke-width=".8"/><circle cx="${x - r * .35}" cy="${y - r * .35}" r="${r * .35}" fill="#fff"/>`).join('') +
+          // faixa da base com pedras
+          `<rect x="56" y="24" width="48" height="8" rx="2.5" fill="${M}" stroke="${c[2]}" stroke-width="1.3"/>` +
+          `<rect x="56" y="24" width="48" height="8" rx="2.5" fill="url(#${id}s)" opacity=".8"/>` +
+          `<path d="M58 26 H102" stroke="#fff" stroke-width=".7" opacity=".7"/>` +
+          `<g transform="translate(80 28)"><path d="M0 -4.2 L3.2 0 L0 4.2 L-3.2 0Z" fill="${gemC}" stroke="${c[2]}" stroke-width=".7"/><path d="M0 -4.2 L3.2 0 L0 0Z" fill="#fff" opacity=".6"/></g>` +
+          [-1, 1].map(d => `<g transform="translate(${80 + d * 12} 28)"><circle r="2.6" fill="${gemB}" stroke="${c[2]}" stroke-width=".6"/><circle cx="-.8" cy="-.8" r=".9" fill="#fff"/></g>`).join('') +
+          [-1, 1].map(d => `<circle cx="${80 + d * 20}" cy="28" r="1.4" fill="#fff" stroke="${c[2]}" stroke-width=".5"/>`).join('') +
+          // cruz no topo e brilho piscando
+          `<path d="M80 -9 V-1 M76.5 -5.5 H83.5" stroke="${M}" stroke-width="2.4" stroke-linecap="round"/>` +
+          star(80, -5, 6, '#ffffff', .2, 2) +
+          `</g>`;
+      }
+      else if (fam !== 'anual' && !bandMode) s += gemAt(0, 6).replace(/translate\([^)]*\)/, 'translate(80 28)');
+      if (fam === 'conquistas') s += themeLayer(it, id);
+      // miolo vazio: as iniciais ficam no HTML, por baixo do furo
+      // selo da família na base + fita com rótulo
+      s += `<g transform="translate(80 132)"><circle r="14" fill="${c[2]}" stroke="${M}" stroke-width="3"/><circle r="14" fill="none" stroke="url(#${id}s)" stroke-width="3"/><g transform="scale(.52)">${symFor(it, pr ? '#ffffff' : c[1])}</g></g>`;
+      const lab = it.ribbonLabel || '';
+      const W = Math.max(28, lab.length * 3.4 + 9), RB = `M${-W} -8.5 H${W} L${W - 6} 0 L${W} 8.5 H${-W} L${-W + 6} 0Z`;
+      if (lab) s += `<g transform="translate(80 155)"><path d="${RB}" fill="${M}" stroke="${c[2]}" stroke-width="1.3" stroke-linejoin="round"/>` +
+        `<clipPath id="${id}rb"><path d="${RB}"/></clipPath><g clip-path="url(#${id}rb)"><rect x="-60" y="-9" width="14" height="18" fill="url(#${id}x)" opacity="${R >= 2 ? .85 : .5}" transform="skewX(-20)"><animate attributeName="x" values="-70;60;60" keyTimes="0;.4;1" dur="${R >= 4 ? 2.6 : 3.8}s" repeatCount="indefinite"/></rect></g>` +
+        `<g stroke="${pr ? '#3b1c6b' : c[2]}" stroke-width="2.6" paint-order="stroke" stroke-linejoin="round">${SYM.text('#ffffff', lab, 10.5)}</g></g>`;
+      // brilhos (nível 3+) e órbitas (nível 4+)
+      if (R >= 3) s += [[28, 1], [64, .7], [300, .9], [332, .75], [118, .6], [242, .65]].slice(0, R >= 4 ? 6 : 3).map(([a, k], i) => { const [x, y] = P(77, a); return star(x, y, 6 * k, '#ffffff', (i * .45).toFixed(2)); }).join('');
+      if (R >= 4) s += `<g><circle cx="80" cy="${80 - 64}" r="2.6" fill="#fff"/><circle cx="80" cy="${80 - 64}" r="5" fill="#fff" opacity=".35"/><animateTransform attributeName="transform" type="rotate" values="0 80 80;360 80 80" dur="5s" repeatCount="indefinite"/></g>`;
+      if (R >= 5) s += `<g><circle cx="80" cy="${80 + 64}" r="2.2" fill="${pr ? '#ffe28a' : c[1]}"/><animateTransform attributeName="transform" type="rotate" values="360 80 80;0 80 80" dur="7s" repeatCount="indefinite"/></g>`;
+      return s;
+    }
+    // Camadas temáticas das Conquistas: a moldura inteira lembra o tema.
+    function jag(x1, y1, x2, y2, n, amp, seed) {
+      let d = `M${F(x1)} ${F(y1)}`; const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy), nx = -dy / L, ny = dx / L;
+      for (let i = 1; i < n; i++) { const t = i / n, o = (((i * 7 + seed * 13) % 5) - 2) / 2 * amp; d += ` L${F(x1 + dx * t + nx * o)} ${F(y1 + dy * t + ny * o)}`; }
+      return d + ` L${F(x2)} ${F(y2)}`;
+    }
+    function themeLayer(it, id) {
+      const c = it.colors, k = it.sym; let s = '';
+      if (k === 'bolt') {
+        const arc = seed => { let d = ''; for (let i = 0; i <= 48; i++) { const a = i * 7.5, r = 52 + (((i * 5 + seed * 3) % 7) - 3) * 1.4; const [x, y] = P(r, a); d += (i ? 'L' : 'M') + F(x) + ' ' + F(y); } return d; };
+        s += `<path d="${arc(1)}" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"><animate attributeName="d" values="${arc(1)};${arc(2)};${arc(3)};${arc(1)}" dur=".4s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;.35;1;.6;1" dur=".8s" repeatCount="indefinite"/></path>`;
+        s += `<path d="${arc(4)}" fill="none" stroke="${c[1]}" stroke-width="1.2"><animate attributeName="d" values="${arc(4)};${arc(5)};${arc(6)};${arc(4)}" dur=".55s" repeatCount="indefinite"/></path>`;
+        // raios grandes que nascem fora e atravessam o anel, um de cada vez
+        [25, 95, 160, 220, 290, 335].forEach((a, i) => {
+          const [x1, y1] = P(84, a - 8), [x2, y2] = P(48, a + 6);
+          const main = jag(x1, y1, x2, y2, 7, 7, i), [bx, by] = P(76, a - 2), [bx2, by2] = P(90, a + 16);
+          const begin = (i * 0.42).toFixed(2);
+          s += `<g opacity="0"><path d="${main}" fill="none" stroke="${c[0]}" stroke-width="9" stroke-linejoin="round" opacity=".35"/><path d="${main}" fill="none" stroke="${c[1]}" stroke-width="4.5" stroke-linejoin="round"/><path d="${main}" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="${jag(bx, by, bx2, by2, 4, 4, i + 2)}" fill="none" stroke="#fff" stroke-width="1.5"/>` +
+            `<circle cx="${F(x2)}" cy="${F(y2)}" r="7" fill="#fff" opacity=".6"/>` +
+            `<animate attributeName="opacity" values="0;1;.15;1;0;0" keyTimes="0;.04;.08;.13;.22;1" dur="2.5s" begin="${begin}s" repeatCount="indefinite"/></g>`;
+        });
+        s += `<circle cx="80" cy="80" r="52" fill="none" stroke="#fff" stroke-width="10" opacity="0"><animate attributeName="opacity" values="0;.55;0;0" keyTimes="0;.04;.14;1" dur="1.25s" begin=".42s" repeatCount="indefinite"/></circle>`;
+      }
+      if (k === 'neuron') {
+        // a faixa vira um tecido neural: 6 neurônios na faixa, axônios ondulados ligando um ao outro,
+        // dendritos ramificados para fora e sinais elétricos correndo; a sinapse acende quando o sinal chega
+        const N = 6, soma = [];
+        for (let i = 0; i < N; i++) soma.push(i * 60 + 30);
+        let net = '', sig = '';
+        soma.forEach((a, i) => {
+          const [x, y] = P(52.5, a);
+          // dendritos em árvore para fora
+          [-1, 0, 1].forEach(j => {
+            const [x2, y2] = P(66, a + j * 9), [x3, y3] = P(74, a + j * 9 - 5), [x4, y4] = P(75, a + j * 9 + 5);
+            net += `<path d="M${F(x)} ${F(y)} L${F(x2)} ${F(y2)} M${F(x2)} ${F(y2)} L${F(x3)} ${F(y3)} M${F(x2)} ${F(y2)} L${F(x4)} ${F(y4)}" stroke="${c[0]}" stroke-width="${j ? 1.3 : 1.8}" stroke-linecap="round" fill="none"/><circle cx="${F(x3)}" cy="${F(y3)}" r="1.3" fill="${c[1]}"/><circle cx="${F(x4)}" cy="${F(y4)}" r="1.3" fill="${c[1]}"/>`;
+          });
+          // axônio ondulado dentro da faixa até o próximo neurônio
+          let d = ''; for (let t = 0; t <= 20; t++) { const aa = a + 8 + t * (44 / 20); const rr = 52.5 + Math.sin(t * Math.PI / 5) * 3; const [px, py] = P(rr, aa); d += (t ? 'L' : 'M') + F(px) + ' ' + F(py); }
+          net += `<path id="${id}ax${i}" d="${d}" fill="none" stroke="${c[0]}" stroke-width="2" stroke-linecap="round"/>`;
+          // botão sináptico + fenda + receptor
+          const [bx, by] = P(52.5, a + 53), [rx, ry] = P(52.5, a + 57.5);
+          net += `<circle cx="${F(bx)}" cy="${F(by)}" r="3.4" fill="${c[1]}" stroke="${c[2]}" stroke-width=".8"/>`;
+          const delay = (i * 0.35).toFixed(2);
+          sig += `<circle r="2.4" fill="#fff" opacity="0"><animateMotion dur="1.6s" begin="${delay}s" repeatCount="indefinite"><mpath href="#${id}ax${i}"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.08;.9;1" dur="1.6s" begin="${delay}s" repeatCount="indefinite"/></circle>`;
+          sig += `<circle cx="${F((bx + rx) / 2)}" cy="${F((by + ry) / 2)}" r="1" fill="#fff" opacity="0"><animate attributeName="opacity" values="0;0;1;0" keyTimes="0;.85;.92;1" dur="1.6s" begin="${delay}s" repeatCount="indefinite"/><animate attributeName="r" values="1;1;5;1" keyTimes="0;.85;.95;1" dur="1.6s" begin="${delay}s" repeatCount="indefinite"/></circle>`;
+        });
+        s += net;
+        s += soma.map((a, i) => { const [x, y] = P(52.5, a); const begin = ((i * 0.35 + 1.6 - 0.35 * 0) % 1.6 + (i ? 0 : 0)).toFixed(2); return `<g><circle cx="${F(x)}" cy="${F(y)}" r="6.5" fill="${c[0]}" stroke="${c[1]}" stroke-width="1.2"/><circle cx="${F(x - 1)}" cy="${F(y - 1)}" r="2.5" fill="${c[2]}"/><circle cx="${F(x - 1.6)}" cy="${F(y - 1.6)}" r=".9" fill="#fff"/><circle cx="${F(x)}" cy="${F(y)}" r="7" fill="none" stroke="#fff" stroke-width="2" opacity="0"><animate attributeName="opacity" values="0;.9;0;0" keyTimes="0;.06;.3;1" dur="1.6s" begin="${begin}s" repeatCount="indefinite"/><animate attributeName="r" values="7;12;7;7" keyTimes="0;.15;.3;1" dur="1.6s" begin="${begin}s" repeatCount="indefinite"/></circle></g>`; }).join('');
+        s += sig;
+      }
+      if (k === 'ecg') {
+        // traçado de monitor dentro da faixa escura, com o pulso verde correndo
+        let d = '';
+        for (let deg = 0; deg <= 360; deg += 1) {
+          const b = (u, a, e, h) => (u > a && u < e ? h * Math.sin(Math.PI * (u - a) / (e - a)) : 0);
+          const u = (deg % 72) - 36;
+          const off = b(u, -26, -16, 1.6) + b(u, -5, -2.5, -1.6) + b(u, -2.5, 1, 6) + b(u, 1, 4, -3.2) + b(u, 12, 24, 2);
+          const [x, y] = P(52.5 + off, deg); d += (deg ? 'L' : 'M') + F(x) + ' ' + F(y);
+        }
+        s += `<path d="${d}" fill="none" stroke="${c[0]}" stroke-width="1.2" opacity=".45"/>`;
+        s += `<path d="${d}" fill="none" stroke="${c[0]}" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="20 80" opacity=".45"><animate attributeName="stroke-dashoffset" values="100;0" dur="2.4s" repeatCount="indefinite"/></path>`;
+        s += `<path d="${d}" fill="none" stroke="${c[1]}" stroke-width="2" stroke-linecap="round" pathLength="100" stroke-dasharray="20 80"><animate attributeName="stroke-dashoffset" values="100;0" dur="2.4s" repeatCount="indefinite"/></path>`;
+        // grade do monitor
+        s += Array.from({ length: 36 }, (_, i) => { const [x1, y1] = P(46.5, i * 10), [x2, y2] = P(58.5, i * 10); return `<line x1="${F(x1)}" y1="${F(y1)}" x2="${F(x2)}" y2="${F(y2)}" stroke="${c[0]}" stroke-width=".4" opacity=".35"/>`; }).join('');
+      }
+      if (k === 'flame') {
+        s += Array.from({ length: 14 }, (_, i) => { const a = i * (360 / 14); const [x, y] = P(64, a); const k2 = i % 2 ? .75 : 1; return `<g transform="translate(${F(x)} ${F(y)}) rotate(${a})"><g><path d="M0 2 C-7 -1 -7 -9 -2 -16 C-2 -10 2 -9 3 -13 C8 -6 7 0 0 2Z" fill="${c[0]}" transform="scale(${k2})"/><path d="M0 0 C-3 -2 -3 -6 0 -9 C1 -6 3 -6 3 -7 C5 -4 4 -1 0 0Z" fill="${c[1]}" transform="scale(${k2})"/><animateTransform attributeName="transform" type="scale" values="1 1;.9 1.18;1.05 .92;1 1" dur="${(0.7 + (i % 3) * 0.15).toFixed(2)}s" repeatCount="indefinite"/></g></g>`; }).join('');
+      }
+      return s;
+    }
+
+    // Opções para o enfeite externo (no lugar dos tracinhos).
+    function outerHalo(kind, c, pr, id) {
+      const light = pr ? '#ffffff' : c[1], main = pr ? '#c9a7ff' : c[0];
+      const spin = (dur, rev) => `<animateTransform attributeName="transform" type="rotate" values="${rev ? '360' : '0'} 80 80;${rev ? '0' : '360'} 80 80" dur="${dur}s" repeatCount="indefinite"/>`;
+      if (kind === 'raios') {
+        // feixes de luz afinando para fora, girando devagar e respirando
+        const ray = (a, len, w) => { const [x1, y1] = P(70, a - w), [x2, y2] = P(70, a + w), [x3, y3] = P(70 + len, a); return `<path d="M${F(x1)} ${F(y1)} L${F(x3)} ${F(y3)} L${F(x2)} ${F(y2)}Z"/>`; };
+        return `<defs><radialGradient id="${id}ry" cx="80" cy="80" r="94" gradientUnits="userSpaceOnUse"><stop offset=".72" stop-color="${main}" stop-opacity=".95"/><stop offset="1" stop-color="${main}" stop-opacity="0"/></radialGradient></defs>` +
+          `<g fill="url(#${id}ry)"><g>${Array.from({ length: 16 }, (_, i) => ray(i * 22.5, i % 2 ? 12 : 22, i % 2 ? 2.2 : 3.4)).join('')}${spin(24)}</g><animate attributeName="opacity" values=".55;1;.55" dur="3s" repeatCount="indefinite"/></g>`;
+      }
+      if (kind === 'perolas') {
+        // colar de pérolas em volta, com reflexo próprio em cada uma, girando
+        return `<g>${Array.from({ length: 30 }, (_, i) => { const [x, y] = P(76, i * 12); const big = i % 5 === 0; const r = big ? 3.4 : 2.3; return `<circle cx="${F(x)}" cy="${F(y)}" r="${r}" fill="${big ? main : light}" stroke="${c[2]}" stroke-width=".6"/><circle cx="${F(x - r * .35)}" cy="${F(y - r * .35)}" r="${F(r * .35)}" fill="#fff"/>`; }).join('')}${spin(40)}</g>`;
+      }
+      if (kind === 'estrelas') {
+        // constelação: estrelas de 4 pontas em órbita, cada uma piscando no seu tempo
+        return `<g>${Array.from({ length: 10 }, (_, i) => { const [x, y] = P(i % 2 ? 76 : 80, i * 36); const k = i % 2 ? 3.2 : 5; return `<g transform="translate(${F(x)} ${F(y)})"><path d="M0 ${-k} L${k * .25} ${-k * .25} L${k} 0 L${k * .25} ${k * .25} L0 ${k} L${-k * .25} ${k * .25} L${-k} 0 L${-k * .25} ${-k * .25}Z" fill="${light}" stroke="${c[2]}" stroke-width=".4"><animate attributeName="opacity" values="1;.25;1" dur="${(1.6 + (i % 3) * .5).toFixed(1)}s" begin="${(i * .23).toFixed(2)}s" repeatCount="indefinite"/></path></g>`; }).join('')}${spin(36, true)}</g>`;
+      }
+      if (kind === 'filigrana') {
+        // arabescos de metal (volutas) em volta, parados, com o reflexo passando por eles
+        const vol = a => { const [x0, y0] = P(70, a - 14), [xc, yc] = P(82, a), [x1, y1] = P(70, a + 14), [sx, sy] = P(77, a - 5), [ex, ey] = P(77, a + 5); return `<path d="M${F(x0)} ${F(y0)} Q${F(xc)} ${F(yc)} ${F(x1)} ${F(y1)}" /><circle cx="${F(sx)}" cy="${F(sy)}" r="2.2"/><circle cx="${F(ex)}" cy="${F(ey)}" r="2.2"/>`; };
+        const parts = Array.from({ length: 12 }, (_, i) => vol(i * 30 + 15)).join('');
+        const tips = Array.from({ length: 12 }, (_, i) => { const [x, y] = P(80, i * 30); return `<path d="M${F(x)} ${F(y - 3)} L${F(x + 2)} ${F(y)} L${F(x)} ${F(y + 3)} L${F(x - 2)} ${F(y)}Z" transform="rotate(${i * 30} ${F(x)} ${F(y)})"/>`; }).join('');
+        return `<g fill="none" stroke="${c[2]}" stroke-width="4" stroke-linecap="round">${parts}</g><g fill="${light}" stroke="none">${tips}</g><g fill="none" stroke="url(#${id}m)" stroke-width="2.4" stroke-linecap="round">${parts}</g><g fill="none" stroke="url(#${id}s)" stroke-width="2.4" stroke-linecap="round">${parts}</g>`;
+      }
+      return '';
+    }
+
+    return lux;
+  })();
 
   // --- Progresso e regras ---------------------------------------------------
 
@@ -491,38 +741,49 @@
     const value = key => Math.max(0, Number(metrics[key]) || 0);
     let met = false;
     let requirement = '';
+    let have = 0;
+    let closed = false;
     switch (rule.type) {
       case 'level':
-        met = value('level') >= rule.min;
+        have = value('level');
+        met = have >= rule.min;
         requirement = `Chegue ao nível ${rule.min} de XP. Você está no nível ${value('level')}.`;
         break;
       case 'streak':
-        met = value('bestStreak') >= rule.min;
+        have = value('bestStreak');
+        met = have >= rule.min;
         requirement = `Estude ${rule.min} dias seguidos. Sua melhor sequência: ${value('bestStreak')} dia(s).`;
         break;
       case 'combo':
-        met = value('bestCombo') >= rule.min;
+        have = value('bestCombo');
+        met = have >= rule.min;
         requirement = `Acerte ${rule.min} questões seguidas no quiz. Seu recorde: ${value('bestCombo')}.`;
         break;
       case 'challengerVotes':
-        met = value('challengerVotes') >= rule.min;
+        have = value('challengerVotes');
+        met = have >= rule.min;
         requirement = `Receba ${rule.min} votos positivos como desafiador nos duelos. Você tem ${value('challengerVotes')}.`;
         break;
       case 'neuroAnswered':
-        met = value('neuroAnswered') >= rule.min;
+        have = value('neuroAnswered');
+        met = have >= rule.min;
         requirement = `Responda ${rule.min} questões de Sistema Nervoso. Você respondeu ${value('neuroAnswered')}.`;
         break;
       case 'answered':
-        met = value('answered') >= rule.min;
+        have = value('answered');
+        met = have >= rule.min;
         requirement = `Responda ${formatNumber(rule.min)} questões diferentes. Você respondeu ${formatNumber(value('answered'))}.`;
         break;
       case 'curatedAnswered':
-        met = value('curatedAnswered') >= rule.min;
+        have = value('curatedAnswered');
+        met = have >= rule.min;
         requirement = `Responda ${formatNumber(rule.min)} questões da curadoria da sua faculdade. Você respondeu ${formatNumber(value('curatedAnswered'))}.`;
         break;
       case 'yearAnswered': {
         const count = (metrics.yearAnswered && Number(metrics.yearAnswered[rule.year])) || 0;
         const currentYear = now.getFullYear();
+        have = count;
+        closed = currentYear > rule.year;
         met = currentYear === rule.year && count >= rule.min;
         requirement = currentYear < rule.year
           ? `Disponível em ${rule.year}: responda ${formatNumber(rule.min)} questões diferentes durante o ano.`
@@ -537,6 +798,8 @@
         const current = now.getFullYear() * 12 + now.getMonth();
         const target = rule.year * 12 + (rule.month - 1);
         const retroEligible = retroactive && rule.year === RETROACTIVE_YEAR && target <= current;
+        have = count;
+        closed = current > target && !retroEligible;
         met = (current === target || retroEligible) && count >= rule.min;
         requirement = current < target
           ? `Disponível em ${definition.title}: responda ${rule.min} questões durante o mês da campanha (${definition.theme}).`
@@ -548,7 +811,8 @@
       default:
         requirement = 'Esta moldura ainda não está disponível.';
     }
-    return { unlocked: alreadyUnlocked || met, requirement: alreadyUnlocked ? `Conquistada. ${requirement}` : requirement };
+    // have/goal alimentam a barra de progresso da Coleção.
+    return { unlocked: alreadyUnlocked || met, requirement: alreadyUnlocked ? `Conquistada. ${requirement}` : requirement, have, goal: Number(rule.min) || 0, closed, isLevel: rule.type === 'level' };
   }
 
   // Marca como conquistadas as molduras cujo critério foi atingido agora; a
@@ -653,10 +917,10 @@
     const p = Number(period) || 0;
     if (p < 1 || p > 12) return { unlocked: false, requirement: 'Esta moldura ainda não está disponível.' };
     const done = Math.max(0, Number((counts || [])[p - 1]) || 0);
-    if (alreadyUnlocked) return { unlocked: true, requirement: `Conquistada. Vale ${LAUREL_MIN_ANSWERS} questões da curadoria do ${p}º período.` };
+    if (alreadyUnlocked) return { unlocked: true, requirement: `Conquistada. Vale ${LAUREL_MIN_ANSWERS} questões da curadoria do ${p}º período.`, have: LAUREL_MIN_ANSWERS, goal: LAUREL_MIN_ANSWERS };
     return done >= LAUREL_MIN_ANSWERS
-      ? { unlocked: true, requirement: `Conquistada com ${done} questões da curadoria do ${p}º período.` }
-      : { unlocked: false, requirement: `Responda ${LAUREL_MIN_ANSWERS} questões diferentes da curadoria do ${p}º período, no Quiz ou no flashcard. Você tem ${done} de ${LAUREL_MIN_ANSWERS}.` };
+      ? { unlocked: true, requirement: `Conquistada com ${done} questões da curadoria do ${p}º período.`, have: done, goal: LAUREL_MIN_ANSWERS }
+      : { unlocked: false, requirement: `Responda ${LAUREL_MIN_ANSWERS} questões diferentes da curadoria do ${p}º período, no Quiz ou no flashcard. Você tem ${done} de ${LAUREL_MIN_ANSWERS}.`, have: done, goal: LAUREL_MIN_ANSWERS };
   }
 
   return {
