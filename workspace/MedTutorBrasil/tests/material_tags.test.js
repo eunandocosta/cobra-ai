@@ -73,7 +73,7 @@ assert(index.includes('id="materialTagModal"') && index.includes('id="materialTa
 assert(index.includes('onclick="tagAiMaterialSelection()"'), 'Buscar com IA tem Marcar com tag');
 assert(/<script defer src="\/material-tags\.js\?v=[^"]+"><\/script>[\s\S]*app\.min\.js/.test(index), 'material-tags carrega antes do app');
 assert(sw.includes("'/material-tags.js?v="), 'material-tags no cache do PWA');
-assert(app.includes("collection('users').doc(uid).set({ material_tags: patch }, { merge: true })"), 'salva só o que mudou na conta');
+assert(app.includes("collection('users').doc(uid).set({ material_tags: cloudPatch }, { merge: true })"), 'salva só o que mudou na conta');
 assert(app.includes("group: 'Tags'"), 'tags aparecem na busca do topo');
 assert(app.includes("{ icon: 'sell', label: 'Tag', run: () => openMaterialTagModal([m.id || m.name]) }"), 'Tag no menu ⋯ de cada aula da disciplina');
 assert(app.includes('data-material-tags="${escapeHtml(String(item.id))}"'), 'tags nas linhas do Buscar com IA');
