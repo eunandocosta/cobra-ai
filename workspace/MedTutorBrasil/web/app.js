@@ -3880,7 +3880,9 @@
           levelUp: '/assets/audio/gamification/level-up.wav',
           // Multiplicador da sequência (3, 5, 10) e o ×3 a cada 10 acertos do dia.
           multiplier: '/assets/audio/gamification/multiplier.mp3',
-          jackpot: '/assets/audio/gamification/jackpot.mp3'
+          jackpot: '/assets/audio/gamification/jackpot.mp3',
+          // Moeda (2026-12-07): um plim só por acerto, mais agudo quanto mais a questão vale.
+          coin: '/assets/audio/gamification/coin.wav'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
@@ -4244,6 +4246,16 @@
         return remaining.length === 0;
       },
 
+      // Loja do personagem (2026-12-07): comprar e marcar o item desejado são
+      // eventos como o XP, então passam pela nuvem e não se perdem entre aparelhos.
+      coinBalance() { return MedTutorGamificationRules.coinBalance(this.state); },
+      purchase(item, price) {
+        return this.award({ eventId: makeGamificationEventId('purchase', `${item}@${Date.now()}`), kind: 'purchase', item, price }, { quiet: true });
+      },
+      setWish(item, price, name) {
+        return this.award({ eventId: makeGamificationEventId('wish', `${item || 'nenhum'}@${Date.now()}`), kind: 'wish', item: item || '', price, name }, { quiet: true });
+      },
+
       award(event, { quiet = false, anchor = null } = {}) {
         // Efeito e som saem já no clique, com o XP previsto pelas mesmas regras;
         // a nuvem continua sendo a contagem oficial (processAward abaixo).
@@ -4264,6 +4276,10 @@
           const fx = MedTutorGamificationPreferences.enabled('alerts') ? showAnswerHit(anchor, award) : false;
           MedTutorGamificationPreferences.play('correct', { rate: comboSoundRate(award.combo) }).catch(() => false);
           playStreakMultiplierSound(award);
+          if (Number(award.coins) > 0) {
+            if (MedTutorGamificationPreferences.enabled('alerts')) showCoinFly(anchor, award.coins, award.coinBalance);
+            setTimeout(() => MedTutorGamificationPreferences.play('coin', { rate: COIN_SOUND_RATES[award.coins] || 1 }).catch(() => false), 700);
+          }
           return { fx, sound: true };
         } catch (error) {
           return null;
@@ -4297,7 +4313,7 @@
         }
         this.state = MedTutorGamificationRules.mergeStates(result.state, this.state);
         this.saveLocalState();
-        recordFrameCatalogActiveDay(normalized.dayKey);
+        if (normalized.kind !== 'purchase' && normalized.kind !== 'wish') recordFrameCatalogActiveDay(normalized.dayKey);
         this.render({ transitionFromState: previousState });
         if (!result.duplicate && typeof MedTutorTurma !== 'undefined') MedTutorTurma.recordAward(normalized, result.award);
         if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp, { anchor, instant });
@@ -4334,6 +4350,7 @@
         if (timeStudy) timeStudy.textContent = formatGamificationStudyTime(this.state.totalStudySeconds);
         renderGamificationProfile();
         renderComboStrips(this.state);
+        renderCoinBalance(this.state);
       },
 
       showReward(award, event, previousTotalXp = this.state.totalXp - (Number(award?.earnedXp) || 0), { anchor = null, instant = null } = {}) {
@@ -4405,6 +4422,99 @@
         }, 5000);
       }
     };
+
+    // Moeda do acerto (opção A, 2026-12-07): "+N" com a moeda sai da resposta,
+    // as moedas voam até o saldo no topo e o número sobe a cada uma que chega.
+    // Sem o personagem na tela por enquanto (Fernando ainda vai decidir).
+    const COIN_SOUND_RATES = { 1: 1, 2: 1.12, 3: 1.26, 4: 1.5 };
+    let coinFlyActive = 0;
+    function showCoinFly(anchor, coins, targetBalance) {
+      try {
+        const target = document.getElementById('topbarCoinChip');
+        const label = document.getElementById('topbarCoinBalance');
+        const point = answerHitPoint(anchor);
+        if (!target || !label || !point || !target.getClientRects().length || typeof document.body.animate !== 'function') return false;
+        const end = target.getBoundingClientRect();
+        const tx = end.left + 14, ty = end.top + end.height / 2;
+        const sx = point.x, sy = point.y + 34;
+        coinFlyActive += 1;
+        let shown = Math.max(0, Number(targetBalance) - coins);
+        label.textContent = shown.toLocaleString('pt-BR');
+        const pop = document.createElement('div');
+        pop.className = 'xp-coin-pop';
+        pop.setAttribute('aria-hidden', 'true');
+        pop.innerHTML = `+${coins} <i class="xp-coin"></i>`;
+        pop.style.left = `${sx}px`;
+        pop.style.top = `${sy}px`;
+        document.body.appendChild(pop);
+        pop.animate([{ transform: 'translate(-50%,-50%) scale(.3)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.3)', opacity: 1, offset: .45 }, { transform: 'translate(-50%,-50%) scale(1)', opacity: 1, offset: .7 }, { transform: 'translate(-50%,-70%) scale(1)', opacity: 0 }], { duration: 1100, easing: 'ease-out', fill: 'forwards' }).onfinish = () => pop.remove();
+        let landed = 0;
+        for (let i = 0; i < coins; i += 1) {
+          const coin = document.createElement('i');
+          coin.className = 'xp-coin xp-coin-fly';
+          coin.style.left = `${sx}px`;
+          coin.style.top = `${sy}px`;
+          document.body.appendChild(coin);
+          const dx = tx - sx, dy = ty - sy;
+          coin.animate([
+            { transform: 'translate(-50%,-50%) scale(1.25)', opacity: 0 },
+            { transform: 'translate(-50%,-50%) scale(1.25)', opacity: 1, offset: .08 },
+            { transform: `translate(calc(-50% + ${dx * .35 + 40}px), calc(-50% + ${dy * .45 - 30}px)) scale(1.1)`, opacity: 1, offset: .55 },
+            { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.7)`, opacity: 1 }
+          ], { duration: 700, delay: 550 + i * 140, easing: 'cubic-bezier(.5,0,.6,1)', fill: 'both' }).onfinish = () => {
+            coin.remove();
+            landed += 1;
+            shown += 1;
+            label.textContent = shown.toLocaleString('pt-BR');
+            target.classList.remove('is-bump');
+            void target.offsetWidth;
+            target.classList.add('is-bump');
+            if (landed === coins) {
+              coinFlyActive = Math.max(0, coinFlyActive - 1);
+              if (!coinFlyActive) renderCoinBalance(MedTutorGamification.state);
+            }
+          };
+        }
+        return true;
+      } catch (error) {
+        coinFlyActive = 0;
+        return false;
+      }
+    }
+
+    // Saldo de moedas no topo e no menu do perfil, e o item desejado no Hoje (opção C).
+    function renderCoinBalance(state) {
+      const balance = MedTutorGamificationRules.coinBalance(state);
+      const top = document.getElementById('topbarCoinBalance');
+      if (top && !coinFlyActive) top.textContent = balance.toLocaleString('pt-BR');
+      document.getElementById('topbarCoinChip')?.setAttribute('title', `${balance} moedas`);
+      const chip = document.getElementById('avatarCoinBalance');
+      if (chip) { chip.textContent = balance.toLocaleString('pt-BR'); chip.parentElement?.setAttribute('aria-label', `Meu personagem. ${balance} moedas`); }
+      renderWishHomeLine(state, balance);
+      if (window.MedTutorAvatar?.refreshShop) window.MedTutorAvatar.refreshShop();
+    }
+
+    function renderWishHomeLine(state, balance) {
+      const goalCard = document.getElementById('homeGoalCard');
+      if (!goalCard) return;
+      let line = document.getElementById('wishHomeLine');
+      const wish = state?.wish;
+      if (!wish || wish.item === 'x:nenhum' || (state.purchases && wish.item in state.purchases)) { line?.remove(); return; }
+      if (!line) {
+        line = document.createElement('button');
+        line.type = 'button';
+        line.id = 'wishHomeLine';
+        line.className = 'wish-home-line';
+        line.addEventListener('click', () => window.MedTutorAvatar?.openEditor({ item: document.getElementById('wishHomeLine')?.dataset.item }));
+        (document.getElementById('turmaHomeLine') || goalCard).insertAdjacentElement('afterend', line);
+      }
+      const missing = Math.max(0, wish.price - balance);
+      const pct = wish.price ? Math.min(100, Math.round((balance / wish.price) * 100)) : 100;
+      line.dataset.item = wish.item;
+      line.classList.toggle('is-ready', missing === 0);
+      line.innerHTML = `<span class="wish-home-heart" aria-hidden="true">❤</span><span class="wish-home-copy"><b>${escapeHtml(wish.name || 'Item desejado')}</b> · ${missing ? `faltam ${missing} moedas` : 'já dá para comprar!'}</span><span class="wish-home-bar"><i style="width:${pct}%"></i></span><span class="wish-home-coins"><i class="xp-coin" aria-hidden="true"></i>${balance}</span>`;
+      line.setAttribute('aria-label', `${wish.name || 'Item desejado'}: ${missing ? `faltam ${missing} moedas` : 'já dá para comprar'}. Abrir a loja.`);
+    }
 
     function formatGamificationStudyTime(seconds) {
       const totalMinutes = Math.floor(Math.max(0, Number(seconds) || 0) / 60);
@@ -6510,6 +6620,7 @@
         <p class="goal-stamp-next-ice"><span class="material-symbol-font" aria-hidden="true">ac_unit</span>${escapeHtml(nextIce)}</p>`;
       renderHomeGoalButton({ done, goal, reached });
       if (typeof renderTurmaHomeLine === 'function') renderTurmaHomeLine();
+      try { renderWishHomeLine(MedTutorGamification.state, MedTutorGamification.coinBalance()); } catch (error) {}
     }
 
     // A meta do dia mora dentro do botão Continuar.

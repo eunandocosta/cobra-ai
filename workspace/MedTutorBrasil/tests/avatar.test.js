@@ -31,12 +31,21 @@ console.log('  [PASS] Texto inválido cai no padrão e não repete peças');
 
 // loja: só a camiseta e a identidade são livres; o resto pede moedas
 const noCoins = { level: 99, coinsEnabled: false };
-const rich = { level: 1, coinsEnabled: true, coins: 1e6 };
+const allKeys = [];
+for (const [k, list] of Object.entries(A.catalog.SLOTS)) for (const [id] of list) allKeys.push(`${k}:${id}`);
+for (const [id] of A.catalog.HAIRS) allKeys.push(`h:${id}`);
+for (const [id] of A.catalog.NECK) allKeys.push(`n:${id}`);
+const rich = { level: 1, coinsEnabled: true, coins: 0, owned: new Set(allKeys) };
+const richNotOwned = { level: 1, coinsEnabled: true, coins: 1e6, owned: new Set() };
 const e1 = A.enforceUnlocks(fig, noCoins);
 assert.strictEqual(e1.o, 'camiseta', 'jaleco é da loja'); assert.strictEqual(e1.ey, '', 'óculos são da loja');
 assert.deepStrictEqual([e1.hd, e1.mo, e1.hl, e1.hr, e1.n.length], ['', '', '', '', 0], 'chapéu, boca, mãos e pescoço fecham sem moedas');
 assert.strictEqual(e1.h, 'liso_longo', 'cabelo básico é livre'); assert.strictEqual(e1.s, '#A0663E', 'pele é sempre livre');
-assert.deepStrictEqual(A.enforceUnlocks(fig, rich), A.normalize(fig), 'com moedas tudo abre');
+assert.deepStrictEqual(A.enforceUnlocks(fig, rich), A.normalize(fig), 'comprado, tudo abre');
+assert.strictEqual(A.enforceUnlocks(fig, richNotOwned).hd, '', 'saldo alto não abre peça: precisa comprar');
+assert.deepStrictEqual(A.unownedIn(A.normalize(fig), richNotOwned).sort(), ['hd:coroa', 'hl:hangloose', 'hr:asclepio', 'mo:mask', 'n:badge', 'n:steth', 'o:jaleco', 'ey:glasses_B'].sort(), 'lista as peças que o aluno está só provando');
+assert.deepStrictEqual(A.itemInfo('hd:coroa'), { key: 'hd:coroa', cat: 'hd', id: 'coroa', name: 'Coroa', rule: { coins: 300 }, price: 300 });
+assert.strictEqual(A.itemInfo('hd:nada'), null);
 const freeOutfits = A.catalog.OUTFITS.filter(([, , r]) => !r).map(([k]) => k);
 assert.deepStrictEqual(freeOutfits, ['camiseta'], 'só a camiseta simples vem liberada');
 const shop = [];
@@ -46,7 +55,8 @@ for (const [k, list] of Object.entries(A.catalog.SLOTS)) for (const [id, , r] of
   shop.push(id);
   assert(r.coins > 0, `${id} tem preço em moedas`);
   assert.strictEqual(A.enforceUnlocks({ ...A.DEFAULT, [k]: id }, noCoins)[k], A.DEFAULT[k], `${id} fica fechado sem moedas`);
-  assert(!A.isUnlocked(r, { level: 1, coinsEnabled: true, coins: r.coins - 1 }), `${id} pede saldo suficiente`);
+  assert(!A.isUnlocked(r, { level: 1, coinsEnabled: true, coins: 1e6, owned: new Set() }, `${k}:${id}`), `${id} só abre depois de comprado`);
+  assert(A.isUnlocked(r, { level: 1, coinsEnabled: true, coins: 0, owned: new Set([`${k}:${id}`]) }, `${k}:${id}`), `${id} abre quando comprado`);
 }
 assert(shop.length >= 35, 'loja com roupas, chapéus, óculos, boca e mãos');
 for (const [id] of A.catalog.NECK) assert(!A.isUnlocked(A.unlockOf('n', id), noCoins), `${id} é da loja`);
