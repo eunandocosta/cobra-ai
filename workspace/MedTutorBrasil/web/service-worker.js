@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medtutor-static-v311';
+const CACHE_NAME = 'medtutor-static-v312';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -6,7 +6,7 @@ const APP_SHELL = [
   '/material-icons.css?v=20261005-material-symbols-v3',
   '/material-icons.js?v=20261206-tela-nivel-v1',
   '/landing.css?v=20261025-ux-v1',
-  '/styles.css?v=20261207-molduras-metal-v1',
+  '/styles.css?v=20261207-seguidas-foco-v1',
   '/design-system.css?v=20261206-avisos-v1',
   '/reader-mode.css?v=20261206-modo-leitura-v4',
   '/reader-mode.js?v=20261206-modo-leitura-v4',
@@ -19,7 +19,7 @@ const APP_SHELL = [
   '/avatar/avatar.css?v=20261206-avatar-v6',
   '/gamification-frames.js?v=20261207-molduras-metal-v1',
   '/announcement-prompt.js?v=20261005-consent-prompt-v1',
-  '/app.min.js?v=20261207-molduras-metal-v1',
+  '/app.min.js?v=20261207-seguidas-foco-v1',
   '/manifest.webmanifest',
   '/icons/medtutor-icon-v2.svg?v=20261201-logo-c-v1',
   '/icons/medtutor-icon-180.png?v=20261201-logo-c-v1'

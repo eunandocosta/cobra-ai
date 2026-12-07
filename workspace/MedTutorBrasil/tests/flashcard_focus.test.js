@@ -78,4 +78,9 @@ const queueNav = extract('renderSrsQueueNavigation');
 assert(queueNav.includes('fc-queue-count') && !/[🏛❌]/u.test(queueNav), 'filas com número em destaque e sem emoji');
 assert(index.includes('class="srs-deck-status-bar fc-queues"') && index.includes('Escolha a fila'), 'cartão Escolha a fila');
 assert(!/⭐ Pontos|🔵 Novos/.test(app), 'resumo do baralho sem emoji');
+// Seguidas no modo foco (opção C2): faixa presa no topo da barra de resposta, sem faixa larga.
+const dockSetup = extract('setupFlashcardAnswerDock');
+assert(/querySelector\(':scope > \[data-combo-strip\]'\)/.test(dockSetup) && dockSetup.includes("dock.insertAdjacentElement('beforebegin', comboStrip)"), 'faixa de seguidas vai para cima da barra de resposta');
+const stylesCss = fs.readFileSync(path.join(webDir, 'styles.css'), 'utf8');
+assert(stylesCss.includes('html.fc-focus #flashcardDeck > .xp-combo-strip{') && stylesCss.includes('max-width:760px') && stylesCss.includes('.xp-combo-strip:not([hidden]) + #fcAnswerDock{margin-top:0;border-top:0'), 'faixa com a largura da barra e encaixada nela');
 console.log('✅ Modo foco do flashcard ok');
