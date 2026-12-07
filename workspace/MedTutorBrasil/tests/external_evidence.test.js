@@ -38,12 +38,34 @@ const external = require('../src/modules/quizzes/external-evidence');
   assert.ok(result.block.includes('ARTIGOS CIENTÍFICOS') && result.block.includes('interferon gama'));
   assert.ok(result.instructions.includes('Th1 (b1c1)') && result.instructions.includes('SOMENTE o trecho do artigo'));
 
-  const items = [{ conceptId: 'b1c1', complement: { text: 'x' } }, { conceptId: 'b1c3' }];
-  external.creditExternalConceptItems(items, result.byConcept);
+  const items = [{ conceptId: 'b1c1', question: 'Que citocina as células Th1 produzem para ativar macrófagos?', answer: 'IFN-γ', complement: { text: 'x' } }, { conceptId: 'b1c3' },
+    { conceptId: 'b1c1', question: 'Que achado é esperado na resposta humoral?', answer: 'Plasmablastos sem centros germinativos' }];
+  const kept = external.creditExternalConceptItems(items, result.byConcept);
+  assert.strictEqual(kept.length, 2, 'questão do artigo sem o conceito fica de fora');
+  assert.ok(!kept.includes(items[2]));
   assert.strictEqual(items[0].externalEvidence, true);
   assert.ok(items[0].complement.text.includes('A aula não trazia texto suficiente sobre Th1'));
   assert.ok(items[0].complement.reference && items[0].complement.cite);
   assert.strictEqual(items[1].externalEvidence, undefined);
+
+  // Artigo do tema sobre outro assunto não serve: o conceito precisa aparecer.
+  const terms = external.conceptTerms({ name: 'IgM (imunoglobulina M)' }, ['IgM', 'immunoglobulin M']);
+  assert.strictEqual(external.articleMentionsConcept({ title: 'B cell responses in Lyme disease', abstract: 'Borrelia induces extrafollicular plasmablasts and lacks germinal centers.' }, terms), false);
+  assert.strictEqual(external.articleMentionsConcept({ title: 'x', abstract: 'Persistent IgM antibodies after Borrelia infection.' }, terms), true);
+  {
+    const replies2 = [
+      JSON.stringify([{ conceito_id: 'c9', busca: 'IgM antibody response', termos: ['IgM', 'immunoglobulin M'] }]),
+      JSON.stringify([{ conceito_id: 'c9', texto: 'A IgM é o primeiro anticorpo da resposta primária e persiste na infecção por Borrelia quando a troca de classe atrasa nos centros germinativos.' }])
+    ];
+    const gen2 = async () => { const text = replies2.shift(); return { result: { response: { text: () => text } } }; };
+    const search2 = async () => [
+      { title: 'B cell responses in Lyme disease', abstract: 'Borrelia induces extrafollicular plasmablasts and lacks functional germinal centers. '.repeat(4) },
+      { title: 'IgM persistence', abstract: 'Persistent IgM antibodies are common after Borrelia infection because class switching is delayed. '.repeat(4), authors: ['Lee C'], year: '2025' }
+    ];
+    const r2 = await external.buildExternalConceptEvidence([{ conceptId: 'c9', conceptName: 'IgM', direction: 'causa_para_efeito', answer: 'IgM' }], 'Imunologia', { genAI: {}, generateWithFallback: gen2, search: search2 });
+    assert.strictEqual(r2.byConcept.get('c9').article.title, 'IgM persistence', 'pula o artigo que não fala do conceito');
+    assert.ok(r2.instructions.includes('cobrar o PRÓPRIO conceito') && !r2.instructions.includes('outro fato do artigo'));
+  }
 
   // Sem IA ou sem plano: nada é buscado.
   assert.strictEqual((await external.buildExternalConceptEvidence([], 't', { genAI: {}, generateWithFallback, search })).block, '');
@@ -51,7 +73,7 @@ const external = require('../src/modules/quizzes/external-evidence');
   // Servidor: só no modo conceitos e só com a confirmação.
   const controller = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'quizzes', 'quizzes.controller.js'), 'utf8');
   assert.ok(controller.includes("payload.generationMode === 'concepts' && payload.conceptExternalEvidence === true"));
-  assert.ok(controller.includes('creditExternalConceptItems(items, external.byConcept)'));
+  assert.ok(controller.includes('items = creditExternalConceptItems(items, external.byConcept)'));
 
   // App: opção só para falta de texto, sempre com confirmação.
   const app = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');

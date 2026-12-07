@@ -9,7 +9,7 @@ const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('.
 const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument } = require('./vague-stem.rewrite');
 const { repairPdfLigatures } = require('./pdf-ligature.repair');
 const { balanceAlternativeLengths } = require('./alternatives-balance');
-const { correctAnswerEchoesStem } = require('./answer-leak.guard');
+const { correctAnswerEchoesStem, onlyDistractorsAreAbsolute } = require('./answer-leak.guard');
 const externalEvidence = require('./external-evidence');
 const explanation = require('./explanation');
 const conceptMap = require('./concept-map');
@@ -1885,6 +1885,12 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
         if (!canReuseSource && correctAnswerEchoesStem({ ...question, pergunta: safeStem })) {
           validationDiagnostics.rejected.invalid_alternatives++;
           markCandidateRejected(questionIndex, 'answer_echoes_stem');
+          return null;
+        }
+        // Só as erradas com "completa", "total", "imediata": acerta-se pela palavra.
+        if (!canReuseSource && onlyDistractorsAreAbsolute(question)) {
+          validationDiagnostics.rejected.invalid_alternatives++;
+          markCandidateRejected(questionIndex, 'absolute_distractors');
           return null;
         }
         if (!canReuseSource && candidateAudit[questionIndex]) {

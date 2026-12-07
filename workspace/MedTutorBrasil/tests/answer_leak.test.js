@@ -80,3 +80,24 @@ console.log('Alternativas do mesmo tipo: ok');
   }), false);
 }
 console.log('Termos exclusivos da correta no enunciado: ok');
+
+// Só as erradas com absolutos (caso real de Lyme): acerta-se pela palavra.
+{
+  const { onlyDistractorsAreAbsolute } = require('../src/modules/quizzes/answer-leak.guard');
+  const lyme = {
+    gabarito: 'B',
+    alternativas: [
+      'Resposta inata bem adaptada com eliminação imediata do agente extracelular',
+      'Respostas contínuas de plasmablastos e falta de centros germinativos funcionais',
+      'Ativação eficaz de células T CD4+ e depuração bacteriana completa',
+      'Falência completa de células B com descontrole total da carga tecidual'
+    ]
+  };
+  assert.strictEqual(onlyDistractorsAreAbsolute(lyme), true);
+  assert.strictEqual(onlyDistractorsAreAbsolute({ ...lyme, alternativas: ['IgM persistente', lyme.alternativas[1], 'IgG de alta afinidade', 'Falta de CD40L'] }), false);
+  assert.strictEqual(onlyDistractorsAreAbsolute({ ...lyme, alternativas: [lyme.alternativas[0], 'Depuração completa pela IgG', lyme.alternativas[2], lyme.alternativas[3]] }), false, 'correta também absoluta não é pista');
+  assert.strictEqual(onlyDistractorsAreAbsolute({ ...lyme, alternativas: [lyme.alternativas[0], lyme.alternativas[1], 'IgG de alta afinidade', 'Falta de CD40L'] }), false, 'uma errada absoluta só não basta');
+  const service = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'modules', 'quizzes', 'quizzes.service.js'), 'utf8');
+  assert.ok(service.includes("markCandidateRejected(questionIndex, 'absolute_distractors')"));
+}
+console.log('Absolutos só nas erradas: ok');

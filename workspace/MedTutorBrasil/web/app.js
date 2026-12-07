@@ -14021,6 +14021,7 @@ ${cleanText}
       [/^evidence:/, 'a aula não traz texto suficiente para sustentar a resposta'],
       [/^ai_review:(mais_de_uma_correta|gabarito_errado)/, 'a revisão viu mais de uma resposta possível'],
       [/^ai_review:(resposta_no_enunciado)|^answer_echoes_stem/, 'a resposta saía no próprio enunciado'],
+      [/^absolute_distractors/, 'as erradas davam para descartar pela palavra (completa, total, imediata)'],
       [/^ai_review:alternativas_fora_da_pergunta|^invalid_alternatives/, 'as alternativas não serviam para a pergunta'],
       [/^duplicate_question_or_answer/, 'repetia uma questão que você já tem'],
       [/^ai_review:/, 'a revisão achou a questão fraca'],
@@ -26174,6 +26175,24 @@ Retorne EXCLUSIVAMENTE um JSON:
       return first.length > max ? `${first.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : first;
     }
 
+    // A frase curta da correta precisa dizer o porquê. Justificativa que abre
+    // repetindo o caso ("Na doença de Lyme em humanos... infecção persistente")
+    // mostra a frase seguinte. Vale também para as questões já salvas.
+    function quizWhyReason(text, stemText, max = 240) {
+      const plain = String(text || '').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
+      if (!plain || !stemText) return quizShortReason(plain, max);
+      const words = value => [...new Set(String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ').split(' ').filter(word => word.length >= 4).map(word => word.replace(/(?:oes|aes|es|s)$/, '')))];
+      const stemWords = new Set(words(stemText));
+      const sentences = plain.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g) || [plain];
+      const echoes = sentence => {
+        const own = words(sentence);
+        return own.length >= 4 && own.filter(word => stemWords.has(word)).length / own.length >= 0.6;
+      };
+      const pick = sentences.find(sentence => !echoes(sentence)) || sentences[0];
+      return quizShortReason(pick.trim(), max);
+    }
+
     function clearQuizInlineFeedback(qId) {
       document.getElementById(`quizIdea_${qId}`)?.remove();
       document.querySelectorAll(`#quizOptions_${CSS.escape(String(qId))} .quiz-opt-why`).forEach(node => node.remove());
@@ -26324,7 +26343,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         chosenIndex: chosenWrong ? optIdx : null,
         isCorrect,
         idea: ideaText,
-        correctShort: quizShortReason(correctReason),
+        correctShort: quizWhyReason(correctReason, item.question || item.front || ''),
         chosenShort: quizShortReason(chosenReason)
       });
 

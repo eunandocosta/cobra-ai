@@ -21,7 +21,7 @@ const EXPLANATION_SCHEMA_PROPERTIES = {
   },
   justificativa: {
     type: SchemaType.STRING,
-    description: 'Explicação didática de 3 a 5 frases curtas que ENSINA o porquê: o raciocínio passo a passo (mecanismo → consequência, estrutura → função) que leva à resposta correta. Não repita o enunciado nem a alternativa. Proibido justificar com "segundo o material", "conforme a aula", "o texto diz", "o texto destaca", "a fonte aponta" ou "está correto porque": explique a medicina.'
+    description: 'Explicação didática de 3 a 5 frases curtas que ENSINA o porquê. A 1ª frase já diz por que a resposta certa é a certa (o mecanismo que a liga ao caso ou à pergunta), porque ela aparece sozinha embaixo da alternativa: nunca abra repetindo o caso ou o enunciado. Depois, o raciocínio passo a passo (mecanismo → consequência, estrutura → função) que leva à resposta correta. Não repita o enunciado nem a alternativa. Proibido justificar com "segundo o material", "conforme a aula", "o texto diz", "o texto destaca", "a fonte aponta" ou "está correto porque": explique a medicina.'
   },
   perola_clinica: {
     type: SchemaType.STRING,

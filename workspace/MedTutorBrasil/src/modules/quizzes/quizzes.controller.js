@@ -262,8 +262,8 @@ class QuizzesController {
         headers['X-Premium-Quota-Limit'] = String(quota.limit);
         headers['X-Premium-Quota-Remaining'] = String(Math.max(0, quota.remaining - (Number(data?.premiumQuestionCount) || 0)));
       }
-      const items = Array.isArray(data) ? data : (Array.isArray(data?.questions) ? data.questions : []);
-      if (external?.byConcept?.size) creditExternalConceptItems(items, external.byConcept);
+      let items = Array.isArray(data) ? data : (Array.isArray(data?.questions) ? data.questions : []);
+      if (external?.byConcept?.size) items = creditExternalConceptItems(items, external.byConcept);
       const evidenceArticles = Array.isArray(payload.evidenceArticles) ? payload.evidenceArticles : [];
       const responseData = items.map(item => creditQuestion(item, evidenceArticles)).map((item, index) => index === 0 && data?.generationDiagnostics
         ? { ...item, __quizGenerationDiagnostics: data.generationDiagnostics }
