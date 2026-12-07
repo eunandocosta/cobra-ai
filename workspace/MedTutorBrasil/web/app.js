@@ -44972,6 +44972,7 @@ function escapeHtmlText(str) {
       menu.hidden = true;
       const item = (icon, label, action, hint = '', cls = '') => `<button type="button" role="menuitem" class="fc-focus-menu-item ${cls}" data-focus-action="${action}"><span class="material-symbol-font" aria-hidden="true">${icon}</span><span>${label}${hint ? `<small>${hint}</small>` : ''}</span></button>`;
       menu.innerHTML = `<div class="fc-focus-menu-grab" aria-hidden="true"></div>
+        ${item('add_circle', 'Gerar questões', 'generate', 'Mais desta aula, do que errei ou por temas')}
         ${item('auto_awesome', 'Pergunta com contexto', 'derived', 'Nova questão sobre o mesmo trecho da aula')}
         ${item('edit_note', 'Anotar', 'note')}
         ${item('info', 'Detalhes do card', 'details', 'Nível, eixo, modelo e curadoria')}
@@ -44987,6 +44988,7 @@ function escapeHtmlText(str) {
         const action = button.dataset.focusAction;
         closeFlashcardFocusMenu();
         if (action === 'derived') openDerivedQuestionModalFromCurrentFlashcard();
+        else if (action === 'generate' && typeof window.openQuickGenerateMenu === 'function') window.openQuickGenerateMenu('fc');
         else if (action === 'note') editCurrentCardNote();
         else if (action === 'details') deck.classList.toggle('fc-show-details');
         else if (action === 'filters') setFlashcardFocus(false);
