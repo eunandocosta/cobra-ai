@@ -78,3 +78,10 @@ assert.ok(app.includes('partial: true,') && app.includes('matéria(s) não carre
 assert.ok(app.includes('search.searchTopicList(items, materials, { expansions })'), 'seções vão junto para a busca');
 
 console.log('✅ ai_material_search_objectives: roteiro com títulos, objetivos longos, siglas e carregamento');
+
+// JSON quebrado do Flash-Lite (aspas faltando) não pode virar erro 500.
+{
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'modules', 'relatorios', 'consulta.service.js'), 'utf8');
+  if (src.includes('responseSchema:') || !src.includes('[[1, 0], [2, 0.3]]') || !src.includes("return { topics: [], model: null };")) throw new Error('expandTopics tenta de novo e não devolve 500');
+  console.log('Sinônimos com JSON quebrado: ok');
+}
