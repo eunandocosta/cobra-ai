@@ -193,11 +193,19 @@ console.log('✅ Níveis especiais validados.');
   const coinWav = path.join(web, 'assets/audio/gamification/coin.wav');
   assert.ok(fs.existsSync(coinWav) && fs.statSync(coinWav).size < 30_000, 'som da moeda existe e é leve');
   assert.ok(app.includes("coin: '/assets/audio/gamification/coin.wav'") && app.includes('COIN_SOUND_RATES'), 'plim da moeda registrado, com tom pelo valor');
-  assert.ok(app.includes('function showCoinFly(') && app.includes("showCoinFly(anchor, award.coins, award.coinBalance)"), 'moedas voam da resposta até o saldo');
+  assert.ok(app.includes('function showCoinFly(') && app.includes("showCoinFly(anchor, gainedCoins, award.coinBalance)"), 'moedas voam da resposta até o saldo');
   assert.ok(!/showCoinFly[\s\S]{0,4000}MedTutorAvatar\.render/.test(app), 'sem personagem na animação por enquanto');
   const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
   assert.ok(html.includes('id="topbarCoinChip"') && html.includes('id="topbarCoinBalance"') && html.includes('id="avatarCoinBalance"'), 'saldo no topo e no menu');
   assert.ok(app.includes('purchase(item, price)') && app.includes('setWish(item, price, name)') && app.includes('function renderWishHomeLine('), 'compra e item desejado passam pela gamificação');
   assert.ok(app.includes("normalized.kind !== 'purchase' && normalized.kind !== 'wish'"), 'comprar não conta como dia de estudo');
   console.log('✅ Moeda do acerto, saldo e loja ligados.');
+}
+
+{
+  // Missões do dia e baú no Hoje (2026-12-07)
+  assert.ok(app.includes('function renderMissionsCard(') && app.includes("id = 'homeMissionsCard'") && app.includes('MedTutorGamificationRules.missionStatus('), 'cartão das missões no Hoje');
+  assert.ok(app.includes('function showMissionToast(') && app.includes('award.chestOpened'), 'aviso de missão cumprida e do baú');
+  assert.ok(app.includes('Math.min(coins, 6)'), 'muitas moedas voam no máximo 6 de cada vez');
+  console.log('✅ Missões do dia e baú ligados.');
 }
