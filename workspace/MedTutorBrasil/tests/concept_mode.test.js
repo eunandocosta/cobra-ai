@@ -227,6 +227,12 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   assert.strictEqual(ok.valid, true, JSON.stringify(ok.reasons));
   assert.strictEqual(svcSiglas.isQuestionGroundedInMaterial('Qual subtipo de linfócito produz interferon gama e ativa macrófagos?', 'Th1', '', index).valid, true);
   assert.strictEqual(svcSiglas.isQuestionGroundedInMaterial('Qual anticorpo pentamérico surge primeiro na resposta primária?', 'IgA', '', index).valid, false, 'sigla que a aula não traz continua recusada');
+  // Nome de molécula com uma maiúscula só ("Fc", "Fab"), log de 07/12.
+  const fcIndex = svcSiglas.buildGroundingIndex('A porção Fc é formada pelos domínios CH2 e CH3 das duas cadeias pesadas e executa as funções efetoras. O Fab liga o antígeno.');
+  const fc = svcSiglas.isQuestionGroundedInMaterial('Na estrutura dos anticorpos IgG, qual região é formada pelos domínios CH2 e CH3 das duas cadeias pesadas e executa as funções efetoras?', 'Fc', '', fcIndex);
+  assert.strictEqual(fc.valid, true, JSON.stringify(fc.reasons));
+  assert.strictEqual(svcSiglas.isQuestionGroundedInMaterial('Qual região liga o antígeno?', 'Fab', '', fcIndex).valid, true);
+  assert.strictEqual(svcSiglas.isQuestionGroundedInMaterial('Na estrutura dos anticorpos, qual região executa as funções efetoras?', 'Na', '', fcIndex).valid, false, 'palavra comum curta não vira termo');
   console.log('Resposta em sigla ancorada na aula: ok');
 }
 
