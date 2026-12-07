@@ -46,7 +46,7 @@
   const CLOTH_COLORS = ['#5BB8F0', '#2B8FD6', '#53C29B', '#1FA39A', '#E85D5D', '#F2B635', '#8E6CE0', '#F47FB0', '#3B3F4F', '#F5F8FC'];
   const HAIRS = [
     ['rabo', 'Rabo de cavalo'], ['chanel', 'Chanel'], ['coque', 'Coque'], ['liso_longo', 'Liso longo'], ['cacheado_longo', 'Cacheado longo'],
-    ['trancas', 'Tranças'], ['black_power', 'Black power'], ['raspado', 'Raspado'], ['longo', 'Longo'], ['franja', 'Franja de lado'],
+    ['trancas', 'Tranças'], ['black_power', 'Black power'], ['afro_puffs', 'Afro puffs'], ['afro_curto', 'Afro curto'], ['raspado', 'Raspado'], ['longo', 'Longo'], ['franja', 'Franja de lado'],
     ['presilha', 'Presilha'], ['tigela', 'Tigela'], ['espetado', 'Espetado'], ['volumoso', 'Volumoso'], ['curto', 'Curto'], ['', 'Sem cabelo']
   ];
   const BEARDS = [['', 'Sem barba'], ['cavanhaque', 'Cavanhaque'], ['cheia', 'Cheia'], ['bigode', 'Bigode'], ['bigode_cav', 'Bigode e cavanhaque'], ['circular', 'Circular'], ['pinta', 'Só o queixo']];
