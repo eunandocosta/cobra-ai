@@ -20097,6 +20097,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     function toggleStudyTagGroup(tagId) {
       if (studyGroupLoading) return;
+      studyTagBoxOpen = false;
+      studyTagBoxQuery = '';
       if (studyMaterialGroup?.kind === 'tag' && studyMaterialGroup.tagId === tagId) { clearStudyMaterialGroup(); return; }
       studyGroupLoading = true;
       showStudyGroupLoading(tagId);
@@ -20335,6 +20337,38 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       return `<div class="study-recent-panel" role="region" aria-label="Geradas recentemente">${rows}</div>`;
     }
 
+    var studyTagBoxOpen = false;
+    var studyTagBoxQuery = '';
+    function toggleStudyTagBox(event) {
+      if (event) event.stopPropagation();
+      studyTagBoxOpen = !studyTagBoxOpen;
+      if (!studyTagBoxOpen) studyTagBoxQuery = '';
+      renderStudyGroupBars();
+      if (studyTagBoxOpen) [...document.querySelectorAll('.study-tag-box-search')].find(el => el.offsetParent)?.focus();
+    }
+    function filterStudyTagBox(value) {
+      studyTagBoxQuery = String(value || '');
+      const caret = document.activeElement?.selectionStart;
+      renderStudyGroupBars();
+      // Redesenhar troca o campo: devolve o foco e o cursor para continuar digitando.
+      const fresh = [...document.querySelectorAll('.study-tag-box-search')].find(el => el.offsetParent);
+      if (fresh) { fresh.focus(); if (caret != null) fresh.setSelectionRange(caret, caret); }
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('click', event => {
+        if (!studyTagBoxOpen || event.target.closest?.('.study-tag-box-wrap')) return;
+        studyTagBoxOpen = false;
+        studyTagBoxQuery = '';
+        renderStudyGroupBars();
+      });
+      document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !studyTagBoxOpen) return;
+        studyTagBoxOpen = false;
+        studyTagBoxQuery = '';
+        renderStudyGroupBars();
+      });
+    }
+
     let studyGroupTagsLoading = false;
     function renderStudyGroupBars() {
       if (!window.MaterialTags) return;
@@ -20384,14 +20418,27 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         }
         html += exit;
       } else {
-        const chips = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]).map(tag => {
+        const usable = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]);
+        const query = window.MaterialTags.nameKey(studyTagBoxQuery);
+        const shown = query ? usable.filter(tag => window.MaterialTags.nameKey(tag.name).includes(query)) : usable;
+        const chips = shown.map(tag => {
           const parts = [counts[tag.id] ? studyGroupPlural(counts[tag.id], 'aula', 'aulas') : '', questionCounts[tag.id] ? studyGroupPlural(questionCounts[tag.id], 'questão', 'questões') : ''].filter(Boolean);
           const short = [counts[tag.id] ? `${counts[tag.id]}` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]}q` : ''].filter(Boolean).join(' + ');
           return `<button type="button" class="mt-tag-chip" data-tag-id="${tag.id}" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar ${parts.join(' e ')} com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${short}</button>`;
         }).join('');
-        // Sem grupo ativo, Estudar mostra as tags que já existem e "Geradas
-        // recentemente". "Buscar com IA" fica no Opções › Material e em Matérias.
-        html = `${chips ? `<span class="mt-tag-bar-label">Tags:</span>${chips}` : ''}
+        // Com muitas tags a fileira tomava a tela: um botão "Tags" abre uma
+        // caixa com todas (busca a partir de 8). "Buscar com IA" fica no
+        // Opções › Material e em Matérias.
+        const box = studyTagBoxOpen ? `<div class="study-tag-box" role="dialog" aria-label="Estudar por tag">
+            <div class="study-tag-box-head"><strong>Estudar por tag</strong><small>${usable.length} ${usable.length === 1 ? 'tag' : 'tags'} · toque para juntar as aulas e questões</small></div>
+            ${usable.length > 8 ? `<input type="search" class="study-tag-box-search" placeholder="Buscar tag" value="${escapeHtml(studyTagBoxQuery)}" oninput="filterStudyTagBox(this.value)" aria-label="Buscar tag">` : ''}
+            <div class="study-tag-box-list">${chips || '<span class="mt-tag-bar-label">Nenhuma tag com esse nome.</span>'}</div>
+          </div>` : '';
+        const toggle = usable.length ? `<span class="study-tag-box-wrap">
+            <button type="button" class="btn-outline-action study-tag-box-toggle${studyTagBoxOpen ? ' is-on' : ''}" aria-expanded="${studyTagBoxOpen}" onclick="toggleStudyTagBox(event)"><span class="material-symbol-font" aria-hidden="true">sell</span>Tags <b>${usable.length}</b><span aria-hidden="true">▾</span></button>
+            ${box}
+          </span>` : '';
+        html = `${toggle}
           <button type="button" class="btn-outline-action study-group-recent${studyRecentOpen ? ' is-on' : ''}" aria-expanded="${studyRecentOpen}" onclick="toggleStudyRecentPanel()"><span class="material-symbol-font" aria-hidden="true">history</span>Geradas recentemente</button>
           ${studyRecentOpen ? renderStudyRecentPanel() : ''}`;
       }
@@ -20416,6 +20463,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.toggleStudyGroupBucket = toggleStudyGroupBucket;
     window.toggleStudyGroupFilterList = toggleStudyGroupFilterList;
     window.toggleStudyRecentPanel = toggleStudyRecentPanel;
+    window.toggleStudyTagBox = toggleStudyTagBox;
+    window.filterStudyTagBox = filterStudyTagBox;
     window.studyRecentBatch = studyRecentBatch;
     window.tagRecentBatch = tagRecentBatch;
     window.openStudyAiSearch = openStudyAiSearch;
