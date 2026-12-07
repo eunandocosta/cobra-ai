@@ -49,12 +49,25 @@ function questionTokenSet(value) {
     .filter(token => token.length >= 4 && !['qual', 'sobre', 'para', 'como', 'essa', 'este', 'com', 'uma', 'entre'].includes(token)));
 }
 
+// Siglas curtas ("IgM", "Th1", "HPV", "C3a", "CD4") são o termo técnico mais
+// específico de muitas respostas do modo conceitos. Com o corte de 4 letras
+// elas sumiam, e a questão cuja resposta é "IgM" era recusada como genérica
+// e sem apoio na aula. Agora entram quando têm dígito ou duas maiúsculas.
+function shortAcronymTokens(value) {
+  return String(value || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .split(/[^A-Za-z0-9]+/)
+    .filter(token => token.length >= 2 && token.length <= 3 && (/\d/.test(token) ? /[A-Za-z]/.test(token) : (token.match(/[A-Z]/g) || []).length >= 2))
+    .map(token => token.toLowerCase());
+}
+
 function normalizedSourceTokens(value) {
-  return new Set(String(value || '')
+  const words = String(value || '')
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/)
     .map(token => token.length > 4 && token.endsWith('s') ? token.slice(0, -1) : token)
-    .filter(token => token.length >= 4 && !['qual', 'quais', 'como', 'esse', 'essa', 'isso', 'este', 'esta', 'para', 'pela', 'pelo', 'com', 'uma', 'seu', 'sua', 'sobre', 'entre', 'cada', 'deve', 'podem', 'quando', 'onde', 'porque', 'qualquer', 'mais', 'menos', 'apenas', 'tambem', 'cada'].includes(token)));
+    .filter(token => token.length >= 4 && !['qual', 'quais', 'como', 'esse', 'essa', 'isso', 'este', 'esta', 'para', 'pela', 'pelo', 'com', 'uma', 'seu', 'sua', 'sobre', 'entre', 'cada', 'deve', 'podem', 'quando', 'onde', 'porque', 'qualquer', 'mais', 'menos', 'apenas', 'tambem', 'cada'].includes(token));
+  return new Set([...words, ...shortAcronymTokens(value)]);
 }
 
 function splitGroundingSegments(materialText) {
@@ -2724,3 +2737,5 @@ module.exports.quizModelsFor = quizModelsFor;
 module.exports.alternativeCountAccepted = alternativeCountAccepted;
 module.exports.isVignetteRepeatedInQuestion = isVignetteRepeatedInQuestion;
 module.exports.vignetteUnlessRepeated = vignetteUnlessRepeated;
+module.exports.isQuestionGroundedInMaterial = isQuestionGroundedInMaterial;
+module.exports.buildGroundingIndex = buildGroundingIndex;
