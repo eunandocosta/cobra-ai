@@ -20333,12 +20333,14 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const tag = MaterialTagStore.state.catalog[tagId];
         if (!tag || tag.deleted) return false;
         label = tag.name;
-        materialIds = Object.entries(MaterialTagStore.state.assign).filter(([, list]) => list.includes(tagId)).map(([id]) => id);
+        // A tag no Estudar é da questão (Fernando, 2026-12-07): a tag posta na
+        // aula só organiza a lista de aulas e não traz as questões dela.
+        materialIds = [];
         taggedQuestions = new Set(Object.entries(MaterialTagStore.state.qassign || {}).filter(([, list]) => list.includes(tagId)).map(([id]) => id));
       }
       const materials = all.filter(item => materialIds.includes(String(item.id)));
       if (!materials.length && !taggedQuestions.size) {
-        if (!silent) showToast(kind === 'tag' ? 'Nenhuma aula com esta tag.' : 'Marque pelo menos uma matéria.');
+        if (!silent) showToast(kind === 'tag' ? 'Nenhuma questão com esta tag.' : 'Marque pelo menos uma matéria.');
         return false;
       }
       if (activeQuizSet?.kind === 'topic') activeQuizSet = null;
@@ -20347,7 +20349,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         kind, tagId, label,
         hex: kind === 'tag' ? window.MaterialTags.colorHex(MaterialTagStore.state.catalog[tagId].color) : '',
         materialIds: materials.map(item => String(item.id)),
-        subjects: [...new Set(materials.map(item => item.subject || 'Sem disciplina'))],
+        subjects: kind === 'tag'
+          ? [...new Set(sharedQuestionsBank.filter(question => taggedQuestions.has(String(question?.id))).map(question => question.subject || 'Sem disciplina'))]
+          : [...new Set(materials.map(item => item.subject || 'Sem disciplina'))],
         questionCount: taggedQuestions.size,
         matches: (() => {
           const byMaterial = buildStudyMaterialMatcher(materials);
@@ -20418,9 +20422,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     function showStudyGroupLoading(tagId) {
       const tag = MaterialTagStore.state.catalog[tagId];
       if (!tag) return;
-      const materials = Object.values(MaterialTagStore.state.assign || {}).filter(list => list.includes(tagId)).length;
       const questions = Object.values(MaterialTagStore.state.qassign || {}).filter(list => list.includes(tagId)).length;
-      const scope = [materials ? studyGroupPlural(materials, 'aula', 'aulas') : '', questions ? studyGroupPlural(questions, 'questão marcada', 'questões marcadas') : ''].filter(Boolean).join(' e ');
+      const scope = questions ? studyGroupPlural(questions, 'questão marcada', 'questões marcadas') : '';
       const hex = window.MaterialTags?.colorHex ? window.MaterialTags.colorHex(tag.color) : '';
       document.body.classList.add('is-study-group-loading');
       // Mesmo desenho da barra do grupo pronta; as matérias aparecem como
@@ -20774,19 +20777,20 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         }
         html += exit;
       } else {
-        const usable = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]);
+        // Só questões marcadas: tag de aula não entra no Estudar.
+        const usable = tags.filter(tag => questionCounts[tag.id]);
         const query = window.MaterialTags.nameKey(studyTagBoxQuery);
         const shown = query ? usable.filter(tag => window.MaterialTags.nameKey(tag.name).includes(query)) : usable;
         const chips = shown.map(tag => {
-          const parts = [counts[tag.id] ? studyGroupPlural(counts[tag.id], 'aula', 'aulas') : '', questionCounts[tag.id] ? studyGroupPlural(questionCounts[tag.id], 'questão', 'questões') : ''].filter(Boolean);
-          const short = [counts[tag.id] ? `${counts[tag.id]}` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]}q` : ''].filter(Boolean).join(' + ');
+          const parts = [studyGroupPlural(questionCounts[tag.id], 'questão', 'questões')];
+          const short = `${questionCounts[tag.id]}q`;
           return `<button type="button" class="mt-tag-chip" data-tag-id="${tag.id}" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar ${parts.join(' e ')} com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${short}</button>`;
         }).join('');
         // Com muitas tags a fileira tomava a tela: um botão "Tags" abre uma
         // caixa com todas (busca a partir de 8). "Buscar com IA" fica no
         // Opções › Material e em Matérias.
         const box = studyTagBoxOpen ? `<div class="study-tag-box" role="dialog" aria-label="Estudar por tag">
-            <div class="study-tag-box-head"><strong>Estudar por tag</strong><small>${usable.length} ${usable.length === 1 ? 'tag' : 'tags'} · toque para juntar as aulas e questões</small></div>
+            <div class="study-tag-box-head"><strong>Estudar por tag</strong><small>${usable.length} ${usable.length === 1 ? 'tag' : 'tags'} · toque para estudar as questões marcadas</small></div>
             ${usable.length > 8 ? `<input type="search" class="study-tag-box-search" placeholder="Buscar tag" value="${escapeHtml(studyTagBoxQuery)}" oninput="filterStudyTagBox(this.value)" aria-label="Buscar tag">` : ''}
             <div class="study-tag-box-list">${chips || '<span class="mt-tag-bar-label">Nenhuma tag com esse nome.</span>'}</div>
           </div>` : '';

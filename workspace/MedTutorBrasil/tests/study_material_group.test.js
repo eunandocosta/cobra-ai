@@ -93,3 +93,13 @@ console.log('study_material_group (tags após login) OK');
   assert(css.includes('.study-tag-box{position:absolute') && /@media \(max-width:640px\)\{\s*\.study-tag-box\{position:fixed/.test(css), 'caixa flutua; no celular vira folha de baixo');
   console.log('study_material_group (caixa de tags) OK');
 }
+
+// Tag no Estudar é só da questão (2026-12-07): tag de aula não traz as questões da aula.
+{
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  const start = src.indexOf("if (kind === 'tag') {\n        const tag = MaterialTagStore.state.catalog[tagId];");
+  const block = src.slice(start, start + 900);
+  require('assert').ok(block.includes('materialIds = [];') && !block.includes('MaterialTagStore.state.assign'), 'grupo da tag usa só qassign');
+  require('assert').ok(src.includes('const usable = tags.filter(tag => questionCounts[tag.id]);'));
+  console.log('Tag do Estudar só com questões marcadas: ok');
+}
