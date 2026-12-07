@@ -20535,7 +20535,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           const material = materials.find(entry => String(entry.id) === String(item.id));
           const fullText = String(material?.text || '');
           if (fullText.trim().length < 30) { failures.push(`${item.name}: sem texto`); continue; }
-          const indexes = item.topics.map(hit => hit.index).filter(index => Number.isInteger(index));
+          // Só os temas de que a aula trata de verdade (principal); os citados de
+          // passagem viravam questões de outro assunto. Sem principal, usa todos.
+          const mainHits = item.topics.filter(hit => hit.strength === 'principal');
+          const usedHits = mainHits.length ? mainHits : item.topics;
+          const indexes = usedHits.map(hit => hit.index).filter(index => Number.isInteger(index));
           const focus = search?.extractTopicPassages
             ? search.extractTopicPassages(fullText, items, { expansions, topicIndexes: indexes })
             : { text: '' };
@@ -20543,7 +20547,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           // fazia o mapa cobrir a aula inteira.
           if (focus.text.length < 300) { failures.push(`${item.name}: não achei trecho dos temas`); continue; }
           const text = focus.text;
-          const labels = [...new Set(item.topics.map(hit => hit.fullTopic || hit.topic))];
+          const labels = [...new Set(usedHits.map(hit => hit.fullTopic || hit.topic))];
           const customInstructions = `Gere as questões e os flashcards somente sobre estes temas ou objetivos da prova: ${labels.join('; ')}. Distribua entre eles, use apenas o texto enviado (trechos da aula sobre esses temas) e não pergunte sobre outros assuntos.`;
           try {
             await generateUnifiedStudyForMaterial(material.name || item.name, subject, count, {

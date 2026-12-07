@@ -451,6 +451,11 @@
         const concepts = fromAi ? aiConcepts : fallbackObjectiveConcepts(label, sections[position] || '')
           .map(concept => ({ ...concept, matchers: uniqueMatchers([topicTermMatcher(concept.label)]) }))
           .filter(concept => concept.matchers.length);
+        // Assunto do objetivo (da IA): a aula precisa tratar dele.
+        // As siglas do próprio objetivo (SUS, HIV) também valem como assunto.
+        const subjectMatchers = fromAi && expansion?.subject?.label
+          ? uniqueMatchers([expansion.subject.label, ...(expansion.subject.terms || []), ...properTokens(label)].map(term => topicTermMatcher(term, { fromAi: true })))
+          : [];
         const count = concepts.length;
         // Com a IA, 2 conceitos no mesmo trecho bastam; sem ela, as palavras
         // soltas são mais vagas e pedimos ~40% delas juntas.
@@ -460,6 +465,7 @@
           label,
           title: String(expansion?.title || '').trim() || shortTitle(label),
           concepts,
+          subjectMatchers,
           required,
           matchers: concepts.flatMap(concept => concept.matchers),
           terms: concepts.map(concept => concept.label)
@@ -472,7 +478,7 @@
   }
 
   /** Objetivo: um trecho conta quando reúne os conceitos pedidos (e todas as siglas). */
-  function matchObjective(topic, prepared, titleRaw, titleNormalized) {
+  function matchObjective(topic, prepared, titleRaw, titleNormalized, { checkSubject = true } = {}) {
     const titleHits = topic.concepts.map(concept => countMatches(concept.matchers, titleRaw, titleNormalized) > 0);
     let strong = 0;
     let best = 0;
@@ -486,6 +492,15 @@
       if (mustOk && covered >= topic.required) strong += 1;
     });
     const inTitle = titleHits.some(Boolean);
+    // Assunto do objetivo: a aula precisa tratar dele (no título ou em 2+
+    // trechos). Sem ele, só vale a aula que reúne os conceitos em 3+ trechos;
+    // assim "pneumotórax" + "infecção" numa aula de dor torácica não contam
+    // como "complicações da punção venosa central".
+    if (checkSubject && strong && strong < 3 && topic.subjectMatchers?.length) {
+      const inTitleSubject = countMatches(topic.subjectMatchers, titleRaw, titleNormalized) > 0;
+      const withSubject = inTitleSubject ? 2 : prepared.filter(passage => countMatches(topic.subjectMatchers, passage.raw, passage.normalized) > 0).length;
+      if (withSubject < 2) return { strong: 0, best, inTitle: false };
+    }
     return { strong, best, inTitle };
   }
 
@@ -509,7 +524,7 @@
       .filter(Boolean).map(item => typeof item === 'string' ? { label: item, section: '' } : item);
     const topicMatchers = buildTopicMatchers(items.map(item => item.label), expansions, items.map(item => item.section || ''));
     const list = (Array.isArray(materials) ? materials : []).filter(material => String(material?.text || '').trim());
-    const results = list.map(material => {
+    let results = list.map(material => {
       const passages = splitPassages(material.text);
       const prepared = passages.map(passage => ({ raw: passage.text, normalized: ` ${normalizeText(passage.text)} ` }));
       const titleRaw = String(material.name || '');
@@ -549,18 +564,34 @@
         if (!inTitle && !mentions) return null;
         // Principal: está no título da matéria, tem seção própria ou a aula volta
         // ao tema muitas vezes. Citada: aparece de passagem (diagnóstico diferencial etc.).
-        const main = inTitle || mentions >= 6 || (inHeading && mentions >= 2);
+        // Volta ao tema em 3+ menções espalhadas por 2+ trechos também é
+        // principal: em 27 aulas reais, todas essas ensinavam o tema; com 1 ou 2
+        // menções a aula só citava de passagem.
+        const main = inTitle || mentions >= 6 || (inHeading && mentions >= 2) || (mentions >= 3 && passagesWith >= 2);
         return { topic: topic.title, fullTopic: topic.label, kind: 'tema', index, strength: main ? 'principal' : 'citada', mentions, passages: passagesWith, inTitle, inHeading };
       }).filter(Boolean);
-      const mainCount = hits.filter(hit => hit.strength === 'principal').length;
-      return {
-        id: material.id || '',
-        name: material.name || 'Matéria sem título',
-        topics: hits,
-        hasMain: mainCount > 0,
-        score: mainCount * 1000 + hits.reduce((sum, hit) => sum + hit.mentions, 0)
-      };
-    }).filter(item => item.topics.length)
+      return { id: material.id || '', name: material.name || 'Matéria sem título', topics: hits };
+    });
+    // A aula que mais trata de um tema é a principal dele, mesmo sem passar do
+    // corte fixo (o objetivo "Evolução do SUS" na própria aula do SUS ficava
+    // como "citada" e a aula não vinha marcada).
+    topicMatchers.forEach((topic, index) => {
+      let best = 0;
+      results.forEach(item => item.topics.forEach(hit => { if (hit.index === index) best = Math.max(best, hit.mentions); }));
+      if (best < (topic.kind === 'objetivo' ? 1 : 2)) return;
+      results.forEach(item => item.topics.forEach(hit => {
+        // Tema: precisa voltar a ele em 2+ trechos (um parágrafo só é citação).
+        if (hit.index !== index || hit.mentions !== best || (topic.kind !== 'objetivo' && hit.passages < 2)) return;
+        hit.strength = 'principal';
+        hit.best = true;
+      }));
+    });
+    results.forEach(item => {
+      const mainCount = item.topics.filter(hit => hit.strength === 'principal').length;
+      item.hasMain = mainCount > 0;
+      item.score = mainCount * 1000 + item.topics.reduce((sum, hit) => sum + hit.mentions, 0);
+    });
+    results = results.filter(item => item.topics.length)
       .sort((a, b) => (b.score - a.score) || a.name.localeCompare(b.name, 'pt-BR'));
 
     const byTopic = topicMatchers.map((topic, index) => ({
@@ -592,25 +623,39 @@
       .filter((topic, index) => (!wanted || wanted.has(index)) && topic.matchers.length);
     const passages = splitPassages(text);
     if (!topics.length || !passages.length) return { text: '', passages: 0, total: passages.length };
-    const keep = new Set();
-    passages.forEach((passage, index) => {
+    // Peso do trecho: menções dos temas (objetivo com os conceitos juntos vale 3).
+    const weights = passages.map(passage => {
       const prepared = { raw: passage.text, normalized: ` ${normalizeText(passage.text)} ` };
-      const hit = topics.some(topic => {
-        if (topic.kind !== 'objetivo') return countMatches(topic.matchers, prepared.raw, prepared.normalized) > 0;
-        return matchObjective(topic, [prepared], '', ' ').strong > 0;
-      });
-      if (!hit) return;
+      return topics.reduce((sum, topic) => {
+        if (topic.kind !== 'objetivo') return sum + countMatches(topic.matchers, prepared.raw, prepared.normalized);
+        return sum + (matchObjective(topic, [prepared], '', ' ', { checkSubject: false }).strong > 0 ? 3 : 0);
+      }, 0);
+    });
+    const keep = new Map();
+    weights.forEach((weight, index) => {
+      if (!weight) return;
+      keep.set(index, Math.max(keep.get(index) || 0, weight));
       for (let offset = -neighbors; offset <= neighbors; offset += 1) {
-        if (index + offset >= 0 && index + offset < passages.length) keep.add(index + offset);
+        const other = index + offset;
+        if (offset && other >= 0 && other < passages.length && !keep.has(other)) keep.set(other, 0);
       }
     });
-    const chosen = [...keep].sort((a, b) => a - b);
+    // Acima do limite, ficam os trechos que mais tratam dos temas (antes iam os
+    // primeiros da aula e o fim era cortado), e o texto sai na ordem da aula.
+    let budget = 0;
+    const picked = new Set();
+    [...keep.entries()].sort((a, b) => (b[1] - a[1]) || (a[0] - b[0])).forEach(([index]) => {
+      const size = passages[index].text.length + 8;
+      if (budget + size > maxChars) return;
+      budget += size;
+      picked.add(index);
+    });
+    const chosen = [...picked].sort((a, b) => a - b);
     let out = '';
     let used = 0;
     let previous = -2;
     for (const index of chosen) {
       const piece = passages[index].text;
-      if (out.length + piece.length + 8 > maxChars) break;
       out += (out ? (index === previous + 1 ? '\n\n' : '\n\n[…]\n\n') : '') + piece;
       previous = index;
       used += 1;
