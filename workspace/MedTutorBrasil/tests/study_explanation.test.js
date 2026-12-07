@@ -146,3 +146,19 @@ const article = {
 
   console.log('study_explanation: ok');
 })().catch(error => { console.error(error); process.exit(1); });
+
+// "Certa." mostra o porquê: justificativa que abre repetindo o caso pula para a frase seguinte.
+{
+  const appSource = require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  const grab = name => appSource.match(new RegExp(`    function ${name}\\([\\s\\S]*?\\n    }\\n`))[0];
+  const ctx = {};
+  require('vm').runInNewContext(`${grab('quizShortReason')}${grab('quizWhyReason')}; this.quizWhyReason = quizWhyReason;`, ctx);
+  const stem = 'Homem de 38 anos com doença de Lyme confirmada, infecção persistente por Borrelia burgdorferi após picada de carrapato Ixodes, embora haja controle da carga bacteriana. Qual achado é esperado na resposta humoral?';
+  const why = ctx.quizWhyReason('Na doença de Lyme em humanos, a infecção persistente por Borrelia burgdorferi surge após a picada do carrapato Ixodes. A bactéria induz plasmablastos extrafoliculares e impede centros germinativos funcionais. Por isso o controle é parcial.', stem);
+  require('assert').ok(why.startsWith('A bactéria induz plasmablastos'), why);
+  require('assert').strictEqual(ctx.quizWhyReason('O bloqueio duplo atenua a fibrose. Mais.', 'Por que usar IECA?'), 'O bloqueio duplo atenua a fibrose.');
+  require('assert').ok(appSource.includes("correctShort: quizWhyReason(correctReason, item.question || item.front || '')"));
+  const explanationSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'modules', 'quizzes', 'explanation.js'), 'utf8');
+  require('assert').ok(explanationSrc.includes('A 1ª frase já diz por que a resposta certa é a certa'));
+  console.log('Porquê da correta sem repetir o caso: ok');
+}

@@ -56,4 +56,19 @@ function sharesDistinctiveTerms(correct, distractors, stemWords) {
   return shared.length >= 2 && shared.length / answerWords.length > 0.5;
 }
 
-module.exports = { correctAnswerEchoesStem, contentWords };
+// "Eliminação imediata", "depuração completa", "falência total" nas erradas e
+// nada disso na correta: o aluno acerta pela palavra, sem saber o conteúdo.
+// Recusa quando ao menos 2 erradas, e todas menos uma, usam absolutos.
+const ABSOLUTE_RE = /(?:^|[^a-z])(complet[ao]s?|completamente|tota(?:l|is)|totalmente|imediat[ao]s?|imediatamente|sempre|nunca|exclusivamente|definitiv[ao]s?|definitivamente|irrestrit[ao]s?|absolut[ao]s?|nenhum[a]?|qualquer)(?![a-z])/;
+const hasAbsolute = value => ABSOLUTE_RE.test(String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+
+function onlyDistractorsAreAbsolute(question) {
+  const options = Array.isArray(question?.alternativas) ? question.alternativas.map(String) : [];
+  const correctIndex = ['A', 'B', 'C', 'D', 'E'].indexOf(String(question?.gabarito || '').toUpperCase());
+  if (correctIndex < 0 || correctIndex >= options.length || hasAbsolute(options[correctIndex])) return false;
+  const wrong = options.filter((_, index) => index !== correctIndex);
+  const absolute = wrong.filter(hasAbsolute).length;
+  return absolute >= 2 && absolute >= wrong.length - 1;
+}
+
+module.exports = { correctAnswerEchoesStem, onlyDistractorsAreAbsolute, hasAbsolute, contentWords };
