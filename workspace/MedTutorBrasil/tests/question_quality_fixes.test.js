@@ -3,6 +3,8 @@
 // Correções vindas do teste de qualidade com o material M007 (30 gerações reais):
 // rótulos de estudo no enunciado, pedaços de pergunta, erros de OCR, menções ao
 // material, dados de caso, pista de tamanho na alternativa correta e aula sem texto.
+// O teste simula só o Gemini: sem isso, as chaves da OpenAI/Anthropic do ambiente fazem a cadeia chamar a API real.
+for (const key of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'HAIKU_API_KEY']) delete process.env[key];
 const assert = require('assert');
 const service = require('../src/modules/quizzes/quizzes.service');
 const { repairPdfLigatures } = require('../src/modules/quizzes/pdf-ligature.repair');
