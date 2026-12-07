@@ -77,16 +77,34 @@ function run() {
   for (let index = 0; index < 30; index += 1) {
     outcome = rules.applyEvent(state, { eventId: `combo-${index}`, dayKey: '2026-10-02', kind: 'quiz', difficulty: 'easy' }, 2_000_000 + index * 1_000);
     state = outcome.state;
-    comboResults.push(outcome.award.comboBonus);
+    comboResults.push(outcome.award);
   }
-  // Bônus só nos degraus 3, 5, 10, 20 e 30.
-  assert.deepStrictEqual(comboResults.map((bonus, index) => bonus ? `${index + 1}:${bonus}` : null).filter(Boolean), ['3:2', '5:4', '10:8', '20:8', '30:8']);
-  assert.strictEqual(comboResults.reduce((sum, points) => sum + points, 0), 30);
+  // Multiplicador da sequência (2026-12-07): 3 ×1,5; 5 ×1,75; 10+ ×2. Sem bônus fixo.
+  assert.deepStrictEqual(comboResults.slice(0, 11).map(a => a.comboMultiplier), [1, 1, 1.5, 1.5, 1.75, 1.75, 1.75, 1.75, 1.75, 2, 2]);
+  assert.ok(comboResults.every(a => a.comboBonus === 0), 'bônus fixo dos degraus saiu');
+  assert.deepStrictEqual(comboResults.map((a, i) => a.multiplierUp ? i + 1 : null).filter(Boolean), [3, 5, 10], 'animação ao subir de multiplicador');
+  // A cada 10 acertos no dia: ×3 (vale o maior, não soma com a sequência).
+  assert.deepStrictEqual(comboResults.map((a, i) => a.jackpot ? i + 1 : null).filter(Boolean), [10, 20, 30]);
+  assert.deepStrictEqual(comboResults.map(a => a.streakMultiplier).slice(8, 12), [1.75, 3, 2, 2]);
+  // Quiz fácil vale 5: 3º acerto 5×1,5 = 8 (7,5 arredondado); 10º 5×1,1 (dia) ×3 = 17.
+  assert.strictEqual(comboResults[2].earnedXp, 8);
+  assert.strictEqual(comboResults[9].earnedXp, Math.round(5 * 1.1 * 3));
+  assert.strictEqual(comboResults[10].earnedXp, Math.round(5 * 1.1 * 2));
+  assert.strictEqual(state.correctToday, 30);
 
-  outcome = rules.applyEvent(state, { eventId: 'new-day', dayKey: '2026-10-03', kind: 'quiz', difficulty: 'easy' }, 2_001_000);
-  assert.strictEqual(outcome.award.combo, 1);
+  // A sequência atravessa o dia e pausas longas: só o erro zera (2026-12-07).
+  outcome = rules.applyEvent(state, { eventId: 'new-day', dayKey: '2026-10-03', kind: 'quiz', difficulty: 'easy' }, 2_000_000 + 3 * 86_400_000);
+  assert.strictEqual(outcome.award.combo, 31, 'sequência continua no dia seguinte');
   assert.strictEqual(outcome.award.comboBonus, 0);
-  assert.strictEqual(outcome.state.comboBonusAwardedToday, 0);
+  const afterNewDay = outcome.state;
+  const wrong = rules.applyEvent(afterNewDay, { eventId: 'wrong-after-pause', dayKey: '2026-10-03', kind: 'quiz', difficulty: 'easy', outcome: 'incorrect' }, 2_000_000 + 3 * 86_400_000 + 1_000);
+  assert.strictEqual(wrong.state.combo, 0, 'erro zera a sequência');
+  // Dois aparelhos: vale a sequência do que respondeu por último.
+  const otherDevice = rules.normalizeState({ ...afterNewDay, combo: 4, lastActivityAt: 1 });
+  assert.strictEqual(rules.mergeStates(otherDevice, afterNewDay).combo, 31);
+  assert.strictEqual(rules.mergeStates(afterNewDay, wrong.state).combo, 0);
+  assert.strictEqual(outcome.state.correctToday, 1, 'contagem de acertos do dia recomeça');
+  assert.strictEqual(outcome.award.streakMultiplier, 2, 'sequência de 31 segue ×2 no dia seguinte');
 
   state = rules.normalizeState({
     totalXp: 100,
