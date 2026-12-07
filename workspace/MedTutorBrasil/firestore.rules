@@ -239,6 +239,13 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
+      // 7. Marcações de leitura do Tratado (marca-texto, sublinhado e nota).
+      // O app grava pelo servidor; a regra só deixa o próprio aluno ler.
+      match /marcacoes_leitura/{docId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+
       // 6. Histórico de Chats com a Dra. Sofia
       match /historico_chats/{chatId} {
         allow read: if isOwner(userId);

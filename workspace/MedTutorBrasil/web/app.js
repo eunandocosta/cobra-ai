@@ -30,6 +30,8 @@
     let supabaseStorageUnavailableReason = '';
     const firestoreSyncIssueCooldowns = new Map();
     let disciplineQuestionBankCache = {};
+    // Estilo "Como meu professor": perfil de redação extraído de uma prova enviada, por disciplina.
+    let professorStyleProfileCache = {};
 
     // Quando o portão por cupom estiver ativo, as chamadas ao backend levam o
     // token Firebase da sessão atual. Nenhum dado de credencial Admin chega ao browser.
@@ -228,6 +230,30 @@
       return list;
     }
 
+    // Ao enviar um PDF, cada página vira uma foto em base64 (~180 KB) para achar as
+    // figuras. Depois que a foto sobe para a nuvem, a cópia em base64 não serve mais
+    // (a tela usa imageUrl), mas ficava na aula: na memória e no IndexedDB. Com dezenas
+    // de aulas isso passava de 200 MB e o Safari recarregava a página. Solta essas
+    // cópias ao ler e ao gravar as aulas; imagens sem link na nuvem ficam como estão.
+    function dropUploadedImageCopies(list) {
+      if (!Array.isArray(list)) return 0;
+      let dropped = 0;
+      list.forEach(material => {
+        if (!material || typeof material !== 'object') return;
+        ['clinicalImages', 'figuras_clinicas'].forEach(field => {
+          const images = material[field];
+          if (!Array.isArray(images)) return;
+          images.forEach(image => {
+            if (!image || typeof image !== 'object' || typeof image.src !== 'string' || !image.src.startsWith('data:')) return;
+            if (!/^https?:\/\//i.test(String(image.imageUrl || image.thumbnailUrl || ''))) return;
+            delete image.src;
+            dropped += 1;
+          });
+        });
+      });
+      return dropped;
+    }
+
     const MedTutorLocalDB = {
       dbName: 'MedTutorLocalStore_v1',
       version: 1,
@@ -267,6 +293,7 @@
             const req = tx.objectStore(storeName).get(key);
             req.onsuccess = () => {
               const data = req.result ? req.result.data : null;
+              if (storeName === 'materials') dropUploadedImageCopies(data);
               resolve(storeName === 'materials' ? unpackMaterialTextAliases(data) : data);
             };
             req.onerror = () => resolve(null);
@@ -282,6 +309,7 @@
         return new Promise((resolve) => {
           try {
             const tx = db.transaction(storeName, 'readwrite');
+            if (storeName === 'materials') dropUploadedImageCopies(data);
             const stored = storeName === 'materials' ? packMaterialTextAliases(data) : data;
             const req = tx.objectStore(storeName).put({ id: key, data: stored, updatedAt: Date.now() });
             req.onsuccess = () => resolve(true);
@@ -314,7 +342,7 @@
           try {
             const tx = db.transaction(storeName, 'readonly');
             const req = tx.objectStore(storeName).getAll();
-            req.onsuccess = () => resolve(req.result ? req.result.map(r => storeName === 'materials' ? unpackMaterialTextAliases(r.data) : r.data) : []);
+            req.onsuccess = () => resolve(req.result ? req.result.map(r => { if (storeName === 'materials') dropUploadedImageCopies(r.data); return storeName === 'materials' ? unpackMaterialTextAliases(r.data) : r.data; }) : []);
             req.onerror = () => resolve([]);
           } catch (e) {
             resolve([]);
@@ -1024,7 +1052,10 @@
           : (parts[0] ? parts[0].slice(0, 2).toUpperCase() : 'MD');
 
         const topInitials = document.getElementById('topbarUserAvatarInitials');
-        if (topInitials) topInitials.textContent = initials;
+        if (topInitials) {
+          topInitials.textContent = initials;
+          if (typeof window.renderGamificationProfileFrame === 'function') window.renderGamificationProfileFrame();
+        }
         const topName = document.getElementById('topbarUserName');
         if (topName) topName.textContent = name;
         const topPeriod = document.getElementById('topbarUserPeriod');
@@ -1129,13 +1160,13 @@
         const badge = document.getElementById('firebaseStatusBadge');
         if (badge) {
           if (isFirebaseCloudActive && firebaseAuth?.currentUser?.uid && this.authMode === 'firebase') {
-            badge.textContent = '🟢 Nuvem Conectada & Sincronizada';
-            badge.style.background = 'rgba(var(--accent-rgb, 0, 255, 102), 0.15)';
-            badge.style.color = 'var(--neon)';
+            badge.textContent = 'Conectada';
+            badge.className = 'mt-chip mt-chip--ok';
+            badge.removeAttribute('style');
           } else {
-            badge.textContent = '🟢 Modo Local (Anti-F5 Ativo)';
-            badge.style.background = 'rgba(var(--accent-rgb, 0, 229, 255), 0.15)';
-            badge.style.color = 'var(--cyan-ink, #00e5ff)';
+            badge.textContent = 'Só no aparelho';
+            badge.className = 'mt-chip mt-chip--quiet';
+            badge.removeAttribute('style');
           }
         }
       }
@@ -1707,7 +1738,11 @@
         // 2. Persistência no Cloud Firestore se conectado
         if (firestoreDb && isFirebaseCloudActive && MedTutorAuthService.accessGranted === true) {
           try {
-            await firestoreDb.collection('users').doc(uid).set(profileData, { merge: true });
+            // O progresso das molduras só é gravado pela transação que junta
+            // aparelho e nuvem (commitFrameProgressMerge); uma cópia antiga
+            // aqui apagaria o que outro aparelho já salvou.
+            const { molduras_progresso: _frameProgress, ...cloudProfile } = profileData;
+            await firestoreDb.collection('users').doc(uid).set(cloudProfile, { merge: true });
           } catch (e) {
             console.warn('[Firestore] Erro ao salvar perfil na nuvem:', e);
           }
@@ -1742,6 +1777,40 @@
           const result = MedTutorGamificationRules.applyEvent(remoteState, event, Number(event.createdAt) || Date.now());
           if (!result.duplicate) transaction.update(profileRef, { gamification: result.state });
           return result;
+        }));
+      },
+
+      // Leva para a nuvem o que só este aparelho tem (XP, tempo, dias de meta),
+      // sempre pelo maior valor. Só grava quando o aparelho está à frente.
+      async commitGamificationMerge(uid, localState) {
+        if (!this.hasAuthenticatedCloudSession(uid)) throw new Error('Sessão em nuvem indisponível.');
+        const profileRef = firestoreDb.collection('users').doc(uid);
+        return this.queueGamificationWrite(() => firestoreDb.runTransaction(async transaction => {
+          const snapshot = await transaction.get(profileRef);
+          if (!snapshot.exists) throw new Error('Perfil em nuvem não encontrado para salvar o progresso.');
+          const remoteState = MedTutorGamificationRules.normalizeState(snapshot.data()?.gamification);
+          if (!MedTutorGamificationRules.hasProgressBeyond(localState, remoteState)) return { state: remoteState, changed: false };
+          const merged = MedTutorGamificationRules.mergeStates(remoteState, localState);
+          transaction.update(profileRef, { gamification: merged });
+          return { state: merged, changed: true };
+        }));
+      },
+
+      // Progresso das molduras (contagens, louros, dias, combos): junta o do
+      // aparelho com o da nuvem numa transação e grava o resultado.
+      async commitFrameProgressMerge(uid, localProgress) {
+        if (!this.hasAuthenticatedCloudSession(uid)) throw new Error('Sessão em nuvem indisponível.');
+        const profileRef = firestoreDb.collection('users').doc(uid);
+        return this.queueGamificationWrite(() => firestoreDb.runTransaction(async transaction => {
+          const snapshot = await transaction.get(profileRef);
+          if (!snapshot.exists) throw new Error('Perfil em nuvem não encontrado para salvar as molduras.');
+          const remote = MedTutorFrameCatalog.normalizeProgress(snapshot.data()?.molduras_progresso);
+          const merged = MedTutorFrameCatalog.mergeProgress(localProgress, remote);
+          const { comboRun: _remoteRun, ...remoteKey } = remote;
+          const { comboRun: _mergedRun, ...mergedKey } = merged;
+          const changed = JSON.stringify(mergedKey) !== JSON.stringify(remoteKey);
+          if (changed) transaction.update(profileRef, { molduras_progresso: { ...merged, comboRun: 0 } });
+          return { progress: merged, changed };
         }));
       },
 
@@ -2333,6 +2402,46 @@
           console.info(`[Banco didático] ${Object.keys(profiles).length} perfil(is) de disciplina salvo(s) no Firestore.`);
         } catch (error) {
           console.warn('[Banco didático] Não foi possível salvar os perfis de questões:', error);
+        }
+      },
+
+      // O perfil de estilo mora no mesmo documento da disciplina (perfis_didaticos),
+      // num campo à parte: ele descreve a forma das questões, não o conteúdo delas.
+      async getProfessorStyleProfile(subjectName) {
+        const id = getDisciplineQuestionBankId(subjectName);
+        if (!Object.keys(professorStyleProfileCache).length) {
+          try { professorStyleProfileCache = JSON.parse(localStorage.getItem('medtutor_professor_style_v1') || '{}') || {}; } catch (e) {}
+        }
+        if (professorStyleProfileCache[id]) return professorStyleProfileCache[id];
+        const uid = this.getUserId();
+        if (!this.hasAuthenticatedCloudSession(uid)) return null;
+        try {
+          const snapshot = await firestoreDb.collection('users').doc(uid).collection('perfis_didaticos').doc(id).get();
+          const profile = snapshot.exists ? (snapshot.data() || {}).perfil_estilo : null;
+          if (profile) {
+            professorStyleProfileCache[id] = profile;
+            try { localStorage.setItem('medtutor_professor_style_v1', JSON.stringify(professorStyleProfileCache)); } catch (e) {}
+          }
+          return profile || null;
+        } catch (error) {
+          console.warn('[Estilo do professor] Perfil remoto indisponível:', error);
+          return null;
+        }
+      },
+
+      async saveProfessorStyleProfile(subjectName, profile) {
+        const id = getDisciplineQuestionBankId(subjectName);
+        professorStyleProfileCache[id] = profile;
+        try { localStorage.setItem('medtutor_professor_style_v1', JSON.stringify(professorStyleProfileCache)); } catch (e) {}
+        const uid = this.getUserId();
+        if (!this.hasAuthenticatedCloudSession(uid)) return false;
+        try {
+          await firestoreDb.collection('users').doc(uid).collection('perfis_didaticos').doc(id)
+            .set({ disciplina: resolveCanonicalCurriculumSubjectName(subjectName), perfil_estilo: profile, atualizadoEm: new Date().toISOString() }, { merge: true });
+          return true;
+        } catch (error) {
+          console.warn('[Estilo do professor] Não foi possível salvar o perfil:', error);
+          return false;
         }
       },
 
@@ -3882,7 +3991,7 @@
         this.lastCloudSyncAt = Date.now();
         this.syncPromise = MedTutorFirebaseService.commitStudyTime(session.uid, session.id, session.cumulativeSeconds)
           .then(result => {
-            MedTutorGamification.state = MedTutorGamificationRules.normalizeState(result.state);
+            MedTutorGamification.state = MedTutorGamificationRules.mergeStates(result.state, MedTutorGamification.state);
             MedTutorGamification.saveLocalState();
             MedTutorGamification.render();
           })
@@ -3916,11 +4025,14 @@
         activityEvents.forEach(type => window.addEventListener(type, () => this.markActive(), { passive: true }));
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'hidden') this.flush({ force: true });
-          else this.markActive();
+          else {
+            this.markActive();
+            MedTutorGamification.refreshFromCloudIfStale();
+          }
         });
         window.addEventListener('pagehide', () => this.flush({ force: true }));
         window.addEventListener('focus', () => this.markActive());
-        window.addEventListener('online', () => this.flush({ force: true }));
+        window.addEventListener('online', () => { MedTutorGamification.refreshFromCloudIfStale(0); this.flush({ force: true }); });
         this.intervalId = setInterval(() => this.tick(), this.tickMs);
       }
     };
@@ -4043,27 +4155,60 @@
 
       writePending(pending, uid = this.uid) {
         try {
-          if (pending.length) localStorage.setItem(this.pendingKey(uid), JSON.stringify(pending.slice(-300)));
+          if (pending.length) localStorage.setItem(this.pendingKey(uid), JSON.stringify(pending.slice(-1500)));
           else localStorage.removeItem(this.pendingKey(uid));
         } catch (error) {}
       },
 
-      async hydrate(uid = 'local') {
-        this.uid = uid || 'local';
-        this.state = this.readLocalState(this.uid);
+      // Antes (até 2026-12-06) o progresso da nuvem substituía o do aparelho ao
+      // entrar: o XP que não tinha chegado à nuvem sumia e o aparelho que ficou
+      // para trás "voltava" o nível do outro. Agora os dois se juntam.
+      hydrate(uid = 'local') {
+        const task = this.queue.then(() => this.processHydrate(uid));
+        this.queue = task.catch(() => null);
+        return task;
+      },
+
+      async processHydrate(uid = 'local') {
+        const nextUid = uid || 'local';
+        const sameUser = nextUid === this.uid;
+        this.uid = nextUid;
+        const stored = this.readLocalState(this.uid);
+        this.state = sameUser ? MedTutorGamificationRules.mergeStates(stored, this.state) : stored;
+        this.saveLocalState();
         this.render();
         MedTutorStudyTimeTracker.loadSession(this.uid);
         if (this.uid === 'local' || !MedTutorFirebaseService.hasAuthenticatedCloudSession(this.uid)) return;
         try {
-          const remote = await MedTutorFirebaseService.loadGamificationProgress(this.uid);
-          if (remote) this.state = MedTutorGamificationRules.normalizeState(remote);
-          this.saveLocalState();
-          this.render();
-          await this.syncPending();
+          await this.reconcileWithCloud();
           MedTutorStudyTimeTracker.flush({ force: true });
         } catch (error) {
           console.info('[Gamificação] Progresso local mantido até a sincronização em nuvem ficar disponível.');
         }
+      },
+
+      // 1) envia os eventos que ficaram na fila (soma, sem duplicar: cada
+      // evento tem id); 2) se ainda assim o aparelho tiver mais que a nuvem,
+      // leva o maior valor para lá; 3) mostra o que estiver na nuvem.
+      async reconcileWithCloud() {
+        this.lastCloudCheckAt = Date.now();
+        if (!await this.syncPending()) return false;
+        const result = await MedTutorFirebaseService.commitGamificationMerge(this.uid, this.state);
+        const previousState = MedTutorGamificationRules.normalizeState(this.state);
+        this.state = MedTutorGamificationRules.mergeStates(result.state, this.state);
+        this.saveLocalState();
+        this.render({ transitionFromState: previousState });
+        return true;
+      },
+
+      // Voltar para a aba depois de estudar no outro aparelho traz o nível de lá.
+      refreshFromCloudIfStale(minIntervalMs = 60000) {
+        if (this.uid === 'local' || !MedTutorFirebaseService.hasAuthenticatedCloudSession(this.uid)) return null;
+        if (Date.now() - (this.lastCloudCheckAt || 0) < minIntervalMs) return null;
+        this.lastCloudCheckAt = Date.now();
+        const task = this.queue.then(() => this.reconcileWithCloud());
+        this.queue = task.catch(() => null);
+        return task;
       },
 
       async syncPending() {
@@ -4074,7 +4219,7 @@
         for (const event of pending) {
           try {
             const result = await MedTutorFirebaseService.commitGamificationEvent(this.uid, event);
-            this.state = MedTutorGamificationRules.normalizeState(result.state);
+            this.state = MedTutorGamificationRules.mergeStates(result.state, this.state);
           } catch (error) {
             remaining.push(event, ...pending.slice(pending.indexOf(event) + 1));
             break;
@@ -4087,12 +4232,31 @@
       },
 
       award(event, { quiet = false, anchor = null } = {}) {
-        const task = this.queue.then(() => this.processAward(event, quiet, anchor));
+        // Efeito e som saem já no clique, com o XP previsto pelas mesmas regras;
+        // a nuvem continua sendo a contagem oficial (processAward abaixo).
+        const instant = quiet ? null : this.showInstantReward(event, anchor);
+        const task = this.queue.then(() => this.processAward(event, quiet, anchor, instant));
         this.queue = task.catch(() => null);
         return task;
       },
 
-      async processAward(event, quiet, anchor = null) {
+      showInstantReward(event, anchor) {
+        if (!anchor || !event?.eventId || this.state.recentEventIds.includes(event.eventId)) return null;
+        try {
+          // Cópia dos baralhos do dia: a prévia não pode marcar bônus no estado real.
+          const draft = { ...this.state, dailyDecks: JSON.parse(JSON.stringify(this.state.dailyDecks || {})) };
+          const preview = MedTutorGamificationRules.applyEvent(draft, { ...event, dayKey: event.dayKey || getLocalDateKey() }, Date.now());
+          const award = preview?.award;
+          if (preview?.duplicate || !award || !(Number(award.earnedXp) > 0) || award.levelUp) return null;
+          const fx = MedTutorGamificationPreferences.enabled('alerts') ? showAnswerHit(anchor, award) : false;
+          MedTutorGamificationPreferences.play('correct', { rate: comboSoundRate(award.combo) }).catch(() => false);
+          return { fx, sound: true };
+        } catch (error) {
+          return null;
+        }
+      },
+
+      async processAward(event, quiet, anchor = null, instant = null) {
         const normalized = { ...event, dayKey: event.dayKey || getLocalDateKey(), createdAt: Number(event.createdAt) || Date.now() };
         if (!normalized.eventId || this.state.recentEventIds.includes(normalized.eventId)) return null;
         const previousState = MedTutorGamificationRules.normalizeState(this.state);
@@ -4109,12 +4273,20 @@
           }
         } else {
           result = MedTutorGamificationRules.applyEvent(this.state, normalized, normalized.createdAt);
+          // Logado, mas a nuvem ainda não confirmou a sessão (abrindo o app,
+          // conferindo o acesso): o evento entra na fila em vez de ficar só aqui.
+          if (this.uid !== 'local' && !result.duplicate) {
+            const pending = this.readPending();
+            if (!pending.some(item => item.eventId === normalized.eventId)) pending.push(normalized);
+            this.writePending(pending);
+          }
         }
-        this.state = MedTutorGamificationRules.normalizeState(result.state);
+        this.state = MedTutorGamificationRules.mergeStates(result.state, this.state);
         this.saveLocalState();
         recordFrameCatalogActiveDay(normalized.dayKey);
         this.render({ transitionFromState: previousState });
-        if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp, { anchor });
+        if (!result.duplicate && typeof MedTutorTurma !== 'undefined') MedTutorTurma.recordAward(normalized, result.award);
+        if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp, { anchor, instant });
         return result;
       },
 
@@ -4143,27 +4315,28 @@
         const modalHours = document.getElementById('gamificationModalStudyTime');
         if (modalHours) modalHours.textContent = formatGamificationStudyTime(this.state.totalStudySeconds);
         const timeTotal = document.getElementById('levelUpTotalXp');
-        const timeRemaining = document.getElementById('levelUpXpRemaining');
         const timeStudy = document.getElementById('levelUpStudyTime');
         if (timeTotal) timeTotal.textContent = `${this.state.totalXp.toLocaleString('pt-BR')} XP`;
-        if (timeRemaining) timeRemaining.textContent = `${(level.xpToNextLevel - level.xpIntoLevel).toLocaleString('pt-BR')} XP`;
         if (timeStudy) timeStudy.textContent = formatGamificationStudyTime(this.state.totalStudySeconds);
         renderGamificationProfile();
         renderComboStrips(this.state);
       },
 
-      showReward(award, event, previousTotalXp = this.state.totalXp - (Number(award?.earnedXp) || 0), { anchor = null } = {}) {
+      showReward(award, event, previousTotalXp = this.state.totalXp - (Number(award?.earnedXp) || 0), { anchor = null, instant = null } = {}) {
         if (!award) return;
         // Errar não tira XP nem toca som: a tela fica neutra e o combo zera.
         const gained = Number(award.earnedXp) > 0;
         if (award.fast) showFastAnswerHint();
         if (award.combo !== undefined) renderComboStrips(this.state, { milestone: award.comboBonus > 0, gain: gained ? award : null, previousTotalXp });
         const soundType = award.levelUp ? 'levelUp' : (gained ? 'correct' : null);
-        const comboStep = award.combo >= 10 ? 3 : (award.combo >= 5 ? 2 : (award.combo >= 3 ? 1 : 0));
-        const playSound = () => { if (soundType) MedTutorGamificationPreferences.play(soundType, { rate: soundType === 'correct' ? [1, 1.06, 1.12, 1.19][comboStep] : 1 }).catch(() => false); };
+        // Cada acerto seguido sobe uma nota (até uma oitava no 10º). Se o som
+        // do acerto já tocou no clique, não repete.
+        const playSound = () => {
+          if (!soundType || (soundType === 'correct' && instant?.sound)) return;
+          MedTutorGamificationPreferences.play(soundType, { rate: soundType === 'correct' ? comboSoundRate(award.combo) : 1 }).catch(() => false);
+        };
         if (award.levelUp) {
           document.getElementById('gamificationRewardCard')?.remove();
-          if (award.mistakeWon && MedTutorGamificationPreferences.enabled('alerts')) showMistakeWonBanner(award);
           showLevelUpModal(award, previousTotalXp);
           // Dispara no mesmo ciclo visual, depois de ativar o modal.
           playSound();
@@ -4176,15 +4349,12 @@
           playSound();
           return;
         }
-        if (award.mistakeWon) showMistakeWonBanner(award);
-        if (award.kind !== 'writing') showComboEdgeFire(award.combo);
-        const strip = findVisibleComboStrip();
-        if (anchor?.isConnected && anchor.getClientRects().length) {
-          showFloatingXp(anchor, award, strip);
+        // O efeito já saiu no clique; senão, sai agora no lugar da resposta.
+        if (instant?.fx || (anchor && showAnswerHit(anchor, award))) {
           playSound();
           return;
         }
-        if (strip) {
+        if (findVisibleComboStrip()) {
           // O XP já entrou na faixa do combo: nada por cima da questão.
           playSound();
           return;
@@ -4330,65 +4500,12 @@
       live.textContent = award.mistakeWon ? `Erro vencido! Você ganhou ${award.earnedXp} XP, o dobro.` : `Você ganhou ${award.earnedXp} XP.`;
     }
 
-    // "+7 XP" sobe da própria alternativa certa (ou do botão usado).
     function findVisibleComboStrip() {
       return Array.from(document.querySelectorAll('[data-combo-strip]')).find(strip => {
         if (strip.hidden || !strip.getClientRects().length) return false;
         const rect = strip.getBoundingClientRect();
         return rect.bottom > 0 && rect.top < window.innerHeight;
       }) || null;
-    }
-
-    function showFloatingXp(anchor, award, strip = null) {
-      const rect = anchor.getBoundingClientRect();
-      const float = document.createElement('div');
-      float.className = `xp-float${award.mistakeWon ? ' is-double' : ''}${award.comboBonus > 0 ? ' is-combo' : ''}`;
-      float.setAttribute('aria-hidden', 'true');
-      float.innerHTML = `<strong>+${Number(award.earnedXp).toLocaleString('pt-BR')} XP</strong>${award.comboBonus > 0 ? `<small>combo ${award.combo}</small>` : ''}`;
-      float.style.left = `${Math.round(Math.min(window.innerWidth - 16, Math.max(16, rect.right - 18)))}px`;
-      float.style.top = `${Math.round(Math.max(70, rect.top + 4))}px`;
-      document.body.appendChild(float);
-      const target = strip?.querySelector('.xp-combo-gain') || strip?.querySelector('.xp-combo-level');
-      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (target && !reduced && typeof float.animate === 'function') {
-        // Sobe da resposta e voa até a faixa do combo, onde o XP fica.
-        const end = target.getBoundingClientRect();
-        const dx = Math.round(end.left + end.width - parseFloat(float.style.left));
-        const dy = Math.round(end.top + end.height / 2 - parseFloat(float.style.top));
-        float.classList.add('is-flying');
-        strip.classList.add('is-awaiting-xp');
-        const flight = float.animate([
-          { transform: 'translate(-100%,-50%) scale(.7)', opacity: 0 },
-          { transform: 'translate(-100%,-110%) scale(1.1)', opacity: 1, offset: 0.28 },
-          { transform: `translate(calc(-100% + ${dx}px), calc(-50% + ${dy}px)) scale(.6)`, opacity: 0.2 }
-        ], { duration: 900, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
-        flight.onfinish = () => {
-          float.remove();
-          strip.classList.remove('is-awaiting-xp');
-          strip.classList.remove('is-xp-landed');
-          void strip.offsetWidth;
-          strip.classList.add('is-xp-landed');
-        };
-        setTimeout(() => { float.remove(); strip.classList.remove('is-awaiting-xp'); }, 1400);
-        return;
-      }
-      setTimeout(() => float.remove(), 1500);
-    }
-
-    function showMistakeWonBanner(award) {
-      document.getElementById('xpMistakeWon')?.remove();
-      const banner = document.createElement('div');
-      banner.id = 'xpMistakeWon';
-      banner.className = 'xp-mistake-won';
-      banner.setAttribute('aria-hidden', 'true');
-      banner.innerHTML = `<span class="xp-mistake-won-spark s1">✦</span><span class="xp-mistake-won-spark s2">✦</span><span class="xp-mistake-won-spark s3">✦</span><span class="xp-mistake-won-spark s4">✦</span>
-        <span class="material-symbol-font xp-mistake-won-icon">military_tech</span>
-        <strong>Erro vencido!</strong>
-        <small>Saiu do Caderno de Erros</small>
-        <em>+${Number(award.earnedXp).toLocaleString('pt-BR')} XP · ×2</em>`;
-      document.body.appendChild(banner);
-      setTimeout(() => banner.classList.add('is-leaving'), 2100);
-      setTimeout(() => banner.remove(), 2500);
     }
 
     function ensureAppNotificationStack() {
@@ -4412,21 +4529,30 @@
       const previousLevel = MedTutorGamificationRules.getLevel(previousTotalXp);
       const currentLevel = MedTutorGamificationRules.getLevel(MedTutorGamification.state.totalXp);
       const levelLabel = document.getElementById('levelUpNewLevel');
-      const transition = document.getElementById('levelUpTransition');
-      const progressLabel = document.getElementById('levelUpProgressLabel');
       const progressValue = document.getElementById('levelUpProgressValue');
       const progressTrack = document.getElementById('levelUpProgressTrack');
       const progressFill = document.getElementById('levelUpProgressFill');
       const totalXp = document.getElementById('levelUpTotalXp');
-      const remainingXp = document.getElementById('levelUpXpRemaining');
       const finalProgress = Math.max(0, Math.min(100, (currentLevel.xpIntoLevel / currentLevel.xpToNextLevel) * 100));
       if (levelLabel) levelLabel.textContent = String(award.level || currentLevel.level);
-      if (transition) transition.innerHTML = `Nível ${previousLevel.level} <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span> Nível ${currentLevel.level}`;
-      if (progressLabel) progressLabel.textContent = `Progresso para o nível ${currentLevel.level + 1}`;
-      if (progressValue) progressValue.textContent = `${currentLevel.xpIntoLevel.toLocaleString('pt-BR')} / ${currentLevel.xpToNextLevel.toLocaleString('pt-BR')} XP`;
+      // Nível de ouro (a cada 5) e coroa de louros (a cada 10): fundo e cor próprios.
+      const tier = typeof MedTutorGamificationRules.levelUpTier === 'function' ? MedTutorGamificationRules.levelUpTier(award.level || currentLevel.level) : 'normal';
+      modal.classList.toggle('lvx-gold', tier !== 'normal');
+      modal.classList.toggle('lvx-laurel', tier === 'laurel');
+      const kicker = document.getElementById('levelUpKicker');
+      if (kicker) kicker.textContent = tier === 'laurel' ? 'Coroa de louros' : tier === 'gold' ? 'Nível de ouro' : 'Subiu de nível';
+      modal.querySelector('.level-up-emblem svg')?.setAttribute('viewBox', tier === 'laurel' ? '-28 -28 206 206' : '0 0 150 150');
+      const rain = document.getElementById('levelUpRain');
+      if (rain && tier !== 'normal' && !rain.childElementCount) {
+        rain.innerHTML = Array.from({ length: 46 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${((i * .23) % 3.2).toFixed(2)}s;--t:${2.6 + (i % 5) * .5}s;--w:${4 + (i % 3) * 2}px;--h:${6 + (i % 4) * 3}px;--r:${(i % 2 ? 1 : -1) * (300 + i * 20)}deg"></i>`).join('');
+      }
+      if (progressValue) progressValue.textContent = `${currentLevel.xpIntoLevel.toLocaleString('pt-BR')} de ${currentLevel.xpToNextLevel.toLocaleString('pt-BR')} XP para o nível ${currentLevel.level + 1}`;
       if (progressTrack) progressTrack.setAttribute('aria-valuenow', String(Math.round(finalProgress)));
-      if (remainingXp) remainingXp.textContent = `${(currentLevel.xpToNextLevel - currentLevel.xpIntoLevel).toLocaleString('pt-BR')} XP`;
       if (totalXp) totalXp.textContent = `${previousTotalXp.toLocaleString('pt-BR')} XP`;
+      const streakEl = document.getElementById('levelUpStreak');
+      if (streakEl) { try { streakEl.textContent = String(getGoalStreakInfo().streak || 0); } catch (error) { streakEl.textContent = '0'; } }
+      const goldEl = document.getElementById('levelUpGoldMedals');
+      if (goldEl) goldEl.textContent = String((sharedQuestionsBank || []).filter(item => getQuestionMedalLevel(item) >= 3).length);
       if (progressFill) {
         progressFill.style.transition = 'none';
         progressFill.style.width = '0%';
@@ -4447,7 +4573,7 @@
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           if (progressFill) {
-            progressFill.style.transition = 'width 1.65s cubic-bezier(.16,.72,.2,1)';
+            progressFill.style.transition = 'width 1s cubic-bezier(.16,.72,.2,1) 1.3s';
             progressFill.style.width = `${finalProgress}%`;
           }
         });
@@ -4517,34 +4643,51 @@
       const course = [profile.faculdade, profile.periodo_atual].filter(Boolean).join(' · ') || 'Medicina';
       return { profile, name, initials: initials.toUpperCase(), course };
     }
-    function getGamificationFrameCounts() {
-      const counts = Array(12).fill(0);
-      const seen = new Set();
-      const curriculum = typeof getOfficialCurriculumDisciplineList === 'function' ? getOfficialCurriculumDisciplineList() : [];
+    // Período (1 a 12) de uma questão: pelo campo de período, pelo nome da
+    // disciplina ou pela ementa.
+    function laurelPeriodOfQuestion(question) {
       const numberFromLabel = value => {
         const label = String(value || '');
         if (!/(per[ií]odo|semestre|fase|termo|etapa)/i.test(label)) return 0;
         const number = Number(label.match(/(?:^|\D)(1[0-2]|[1-9])(?:\D|$)/)?.[1] || 0);
         return number >= 1 && number <= 12 ? number : 0;
       };
+      let period = numberFromLabel(question?.period || question?.periodo || question?.semester || question?.fullPeriod);
+      if (!period) period = numberFromLabel(question?.subject || question?.disciplina);
+      const subject = question?.subject || question?.disciplina;
+      if (!period && subject) {
+        const curriculum = typeof getOfficialCurriculumDisciplineList === 'function' ? getOfficialCurriculumDisciplineList() : [];
+        const match = curriculum.find(item => typeof isSameCurriculumSubject === 'function'
+          ? isSameCurriculumSubject(item.name, subject)
+          : String(item.name).trim().toLowerCase() === String(subject).trim().toLowerCase());
+        period = numberFromLabel(match?.period || match?.fullPeriod);
+      }
+      return period;
+    }
+    function isCuratedForLaurel(question) {
+      return Boolean(question?.curated) || (typeof isInstitutionCuratedQuestion === 'function' && isInstitutionCuratedQuestion(question?.id));
+    }
+    // Louros: só questões da curadoria contam. Junta o que ficou gravado no
+    // progresso das molduras (respostas da curadoria por período) com as
+    // questões da curadoria que estão no banco local.
+    function getGamificationFrameCounts() {
+      const sets = Array.from({ length: 12 }, () => new Set());
+      const stored = typeof MedTutorFrameCatalog !== 'undefined' ? readFrameCatalogProgress().laurelIds || {} : {};
+      Object.entries(stored).forEach(([period, ids]) => (ids || []).forEach(id => sets[Number(period) - 1]?.add(String(id))));
       (Array.isArray(sharedQuestionsBank) ? sharedQuestionsBank : []).forEach(question => {
-        if (!question || !question.id || seen.has(String(question.id))) return;
-        const stats = question.quizStats || {};
-        const answered = Number(stats.attempts) > 0 || stats.answered === true || (stats.lastStatus && stats.lastStatus !== 'unanswered');
-        if (!answered) return;
-        seen.add(String(question.id));
-        let period = numberFromLabel(question.period || question.periodo || question.semester || question.fullPeriod);
-        if (!period) period = numberFromLabel(question.subject || question.disciplina);
-        if (!period && (question.subject || question.disciplina)) {
-          const subject = question.subject || question.disciplina;
-          const match = curriculum.find(item => typeof isSameCurriculumSubject === 'function'
-            ? isSameCurriculumSubject(item.name, subject)
-            : String(item.name).trim().toLowerCase() === String(subject).trim().toLowerCase());
-          period = numberFromLabel(match?.period || match?.fullPeriod);
-        }
-        if (period) counts[period - 1] += 1;
+        if (!question?.id || !isCuratedForLaurel(question) || !MedTutorFrameCatalog.isAnsweredForLaurel(question)) return;
+        const period = laurelPeriodOfQuestion(question);
+        if (period) sets[period - 1].add(String(question.id));
       });
-      return counts;
+      return sets.map(set => set.size);
+    }
+    function recordLaurelCuratedAnswer(item) {
+      if (typeof MedTutorFrameCatalog === 'undefined' || !item?.id || !isCuratedForLaurel(item)) return;
+      const period = laurelPeriodOfQuestion(item);
+      if (!period) return;
+      writeFrameCatalogProgress(MedTutorFrameCatalog.recordLaurelAnswer(readFrameCatalogProgress(), { questionId: item.id, period }));
+      gamificationFrameCountsCache = null;
+      return true;
     }
     function gamificationFrameRequirement(frameId, counts, studySeconds) {
       if (typeof MedTutorFrameCatalog !== 'undefined' && MedTutorFrameCatalog.isCatalogFrame(frameId)) {
@@ -4556,14 +4699,9 @@
         requirement: 'Acumule 1 hora de prática ativa nas áreas de estudo. O tempo é registrado com a página visível e interação recente.'
       };
       const period = Number(String(frameId).match(/^laurel-(\d{1,2})$/)?.[1] || 0);
-      if (!period || period > 12) return { unlocked: false, requirement: 'Esta moldura ainda não está disponível.' };
-      const missingPeriod = counts.findIndex((count, index) => index < period && count < 50) + 1;
-      return {
-        unlocked: missingPeriod === 0,
-        requirement: missingPeriod
-          ? `Responda 50 questões em cada período, em ordem. Primeiro conclua 50 do ${missingPeriod}º período; há ${counts[missingPeriod - 1]} de 50.`
-          : `Responda pelo menos 50 questões únicas em cada período do 1º ao ${period}º. A sequência é obrigatória.`
-      };
+      // Louro já conquistado (inclusive pela regra antiga) continua liberado.
+      const alreadyUnlocked = (readFrameCatalogProgress().legacySeen || []).includes(String(frameId));
+      return MedTutorFrameCatalog.laurelRequirement(period, counts, { alreadyUnlocked });
     }
     function buildGamificationFrameSvg(frameId) {
       if (typeof MedTutorFrameCatalog !== 'undefined' && MedTutorFrameCatalog.isCatalogFrame(frameId)) return MedTutorFrameCatalog.buildSvg(frameId);
@@ -4601,6 +4739,47 @@
       avatar.dataset.renderKey = renderKey;
       avatar.innerHTML = `${frameId ? buildGamificationFrameSvg(frameId) : ''}<span class="profile-frame-initials">${initials}</span>`;
     }
+    // A moldura equipada também vai para o avatar do topo, que aparece em
+    // todas as telas. Sem moldura, o avatar volta a ser só as iniciais.
+    function renderTopbarAvatarFrame(frame, initials = getGamificationProfileInfo().initials) {
+      ['topbarUserAvatarInitials', 'sidebarProfileAvatar'].forEach(id => renderAvatarFrameInto(document.getElementById(id), frame, initials));
+      renderSidebarProfileCard(frame);
+    }
+    // Cartão do estudante no pé da barra lateral (só aparece no computador).
+    function renderSidebarProfileCard(frame) {
+      const card = document.getElementById('sidebarProfileCard');
+      if (!card) return;
+      const { name } = getGamificationProfileInfo();
+      card.hidden = false;
+      const nameEl = document.getElementById('sidebarProfileName');
+      if (nameEl) nameEl.textContent = name;
+      const frameEl = document.getElementById('sidebarProfileFrame');
+      if (frameEl) frameEl.textContent = frame?.title || 'Escolha uma moldura';
+      const state = typeof MedTutorGamification !== 'undefined' ? MedTutorGamification.state : null;
+      if (!state || typeof MedTutorGamificationRules === 'undefined') return;
+      const level = MedTutorGamificationRules.getLevel(state.totalXp);
+      const levelEl = document.getElementById('sidebarProfileLevel');
+      if (levelEl) levelEl.textContent = `Nível ${level.level}`;
+      const fill = document.getElementById('sidebarProfileFill');
+      if (fill) fill.style.width = `${Math.max(0, Math.min(100, level.xpIntoLevel / level.xpToNextLevel * 100))}%`;
+    }
+    function renderAvatarFrameInto(avatar, frame, initials) {
+      if (!avatar) return;
+      if (!avatar.querySelector('.profile-frame-initials')) delete avatar.dataset.renderKey;
+      if (!frame) {
+        avatar.classList.remove('has-frame');
+        avatar.removeAttribute('title');
+        delete avatar.dataset.renderKey;
+        avatar.dataset.frame = 'none';
+        avatar.textContent = initials;
+        return;
+      }
+      avatar.classList.add('has-frame');
+      avatar.title = frame.title;
+      applyGamificationAvatarFrame(avatar, frame.id, frame.colors, initials);
+    }
+    window.renderTopbarAvatarFrame = renderTopbarAvatarFrame;
+    window.renderGamificationProfileFrame = () => { try { renderGamificationProfile(); } catch (error) {} };
     function getGamificationFrameDefinitions() {
       const catalog = typeof MedTutorFrameCatalog !== 'undefined'
         ? MedTutorFrameCatalog.getDefinitions({ unlockedIds: Object.keys(readFrameCatalogProgress().unlocked) }).map(item => ({ ...item, type: 'catalog' }))
@@ -4621,7 +4800,10 @@
       if (typeof MedTutorFrameCatalog === 'undefined') return { unlocked: {} };
       let stored = null;
       try { stored = JSON.parse(localStorage.getItem(frameCatalogProgressKey()) || 'null'); } catch (error) { stored = null; }
-      const progress = MedTutorFrameCatalog.normalizeProgress(stored);
+      let progress = MedTutorFrameCatalog.normalizeProgress(stored);
+      // A nuvem guarda o progresso de todos os aparelhos: entra sempre na conta.
+      const cloudProgress = MedTutorAuthService?.userProfile?.molduras_progresso;
+      if (cloudProgress && typeof cloudProgress === 'object') progress = MedTutorFrameCatalog.mergeProgress(progress, cloudProgress);
       const fromProfile = MedTutorAuthService?.userProfile?.molduras_conquistadas;
       if (Array.isArray(fromProfile)) {
         fromProfile.forEach(id => { if (MedTutorFrameCatalog.isCatalogFrame(id) && !progress.unlocked[id]) progress.unlocked[id] = 1; });
@@ -4630,6 +4812,46 @@
     }
     function writeFrameCatalogProgress(progress) {
       try { localStorage.setItem(frameCatalogProgressKey(), JSON.stringify(progress)); } catch (error) {}
+      scheduleFrameProgressCloudSync();
+    }
+    // Sobe o progresso das molduras para a nuvem (junto com o que já estiver
+    // lá). Sem nuvem no momento, fica marcado e sobe na próxima chance.
+    // var: o perfil pode sincronizar molduras antes deste trecho ser executado.
+    var frameProgressCloudTimer = null;
+    var frameProgressCloudPending = false;
+    var frameProgressFirstSyncDone = false;
+    function scheduleFrameProgressCloudSync(delayMs = 2500) {
+      frameProgressCloudPending = true;
+      clearTimeout(frameProgressCloudTimer);
+      frameProgressCloudTimer = setTimeout(() => { syncFrameProgressWithCloud(); }, delayMs);
+    }
+    async function syncFrameProgressWithCloud() {
+      const uid = MedTutorAuthService?.currentUser?.uid;
+      if (!uid || typeof MedTutorFrameCatalog === 'undefined' || !MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(uid)) return false;
+      try {
+        let local = null;
+        try { local = JSON.parse(localStorage.getItem(frameCatalogProgressKey()) || 'null'); } catch (error) { local = null; }
+        const result = await MedTutorFirebaseService.commitFrameProgressMerge(uid, MedTutorFrameCatalog.normalizeProgress(local));
+        frameProgressCloudPending = false;
+        if (MedTutorAuthService.userProfile) MedTutorAuthService.userProfile.molduras_progresso = result.progress;
+        try { localStorage.setItem(frameCatalogProgressKey(), JSON.stringify(result.progress)); } catch (error) {}
+        gamificationFrameCountsCache = null;
+        return true;
+      } catch (error) {
+        console.warn('[Molduras] Progresso não sincronizado com a nuvem; nova tentativa depois:', error);
+        return false;
+      }
+    }
+    if (typeof window !== 'undefined') {
+      // Voltar para a aba ou para a rede traz o que o outro aparelho fez.
+      let frameProgressLastPull = 0;
+      const pullFrameProgress = force => {
+        if (!force && Date.now() - frameProgressLastPull < 60000 && !frameProgressCloudPending) return;
+        frameProgressLastPull = Date.now();
+        syncFrameProgressWithCloud();
+      };
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pullFrameProgress(false); });
+      window.addEventListener('online', () => pullFrameProgress(true));
     }
     function isNeuroQuestion(item) {
       return /nervos|neuro/i.test([item?.subject, item?.disciplina, item?.topic, item?.period].filter(Boolean).join(' '));
@@ -4722,6 +4944,8 @@
       }
 
       const signedIn = Boolean(MedTutorAuthService?.currentUser?.uid && MedTutorAuthService?.userProfile);
+      // Na primeira leitura com conta, sobe o que este aparelho já tinha.
+      if (signedIn && !frameProgressFirstSyncDone) { frameProgressFirstSyncDone = true; scheduleFrameProgressCloudSync(1500); }
       const missingInProfile = signedIn && Object.keys(progress.unlocked).some(id => !(MedTutorAuthService.userProfile.molduras_conquistadas || []).includes(id));
       if (JSON.stringify(progress) !== JSON.stringify(stored)) writeFrameCatalogProgress(progress);
       if (newlyUnlocked.length || missingInProfile) saveFrameCatalogUnlocksToProfile(progress);
@@ -4755,7 +4979,7 @@
     }
     function frameUnlockReason(frame) {
       const rule = frame?.rule;
-      if (frame?.type === 'laurel') return `Por responder 50 questões em cada período até o ${frame.period}º.`;
+      if (frame?.type === 'laurel') return `Por responder 50 questões da curadoria do ${frame.period}º período.`;
       if (frame?.type === 'neon') return 'Por acumular 1 hora de prática ativa.';
       if (!rule) return '';
       const n = Number(rule.min).toLocaleString('pt-BR');
@@ -4862,6 +5086,7 @@
         dayKey: getLocalDateKey()
       });
       writeFrameCatalogProgress(progress);
+      recordLaurelCuratedAnswer(item);
       syncFrameCatalogUnlocks();
     }
     function recordFrameCatalogActiveDay(dayKey) {
@@ -4890,6 +5115,7 @@
       const avatar = document.getElementById('gamificationProfileAvatar');
       const colors = frame?.colors || ['var(--neon)','#b2ffd2','#07552d'];
       applyGamificationAvatarFrame(avatar, frame?.id || '', colors, initials);
+      renderTopbarAvatarFrame(frame, initials);
       const frameLabel = document.getElementById('gamificationEquippedFrame');
       if (frameLabel) frameLabel.textContent = frame?.title || 'Escolha uma moldura na coleção';
       const level = MedTutorGamificationRules.getLevel(MedTutorGamification.state.totalXp);
@@ -5005,7 +5231,7 @@
         const label = state.unlocked ? frame.title : 'Bloqueado';
         const selected = state.unlocked && equipped === frame.id;
         const accessible = state.unlocked ? `Selecionar moldura ${frame.title}${selected ? ', equipada' : ''}` : `Moldura bloqueada. ${state.requirement}`;
-        return `${heading}<button type="button" class="gamification-frame-option${selected ? ' is-selected' : ''}" data-frame-id="${frame.id}" aria-label="${accessible}" aria-disabled="${state.unlocked ? 'false' : 'true'}" aria-pressed="${selected ? 'true' : 'false'}">${frameOptionMarkup(frame.id, frame.colors, initials, true)}<span class="${state.unlocked ? 'frame-option-name' : 'frame-option-lock'}">${label}</span><span class="gamification-frame-tooltip" role="tooltip">${state.requirement}</span></button>`;
+        return `${heading}<button type="button" class="gamification-frame-option${selected ? ' is-selected' : ''}" data-frame-id="${frame.id}" aria-label="${accessible}" aria-disabled="${state.unlocked ? 'false' : 'true'}" aria-pressed="${selected ? 'true' : 'false'}">${selected ? '<span class="frame-option-equipped">Equipada</span>' : ''}${frameOptionMarkup(frame.id, frame.colors, initials, true)}<span class="${state.unlocked ? 'frame-option-name' : 'frame-option-lock'}">${label}</span><span class="gamification-frame-tooltip" role="tooltip">${state.requirement}</span></button>`;
       }).join('');
       grid.querySelectorAll('.gamification-frame-option').forEach(button => {
         const showLater = () => {
@@ -5084,6 +5310,14 @@
       modal.setAttribute('aria-hidden', 'false');
     }
 
+    // Atalho das Configurações e da busca: abre o Perfil direto na Coleção de molduras.
+    function openProfileFrameCollection() {
+      closeModals();
+      openGamificationModal();
+      setGamificationModalView('collection');
+    }
+    window.openProfileFrameCollection = openProfileFrameCollection;
+
     function closeGamificationModal() {
       const modal = document.getElementById('gamificationModal');
       if (!modal) return;
@@ -5106,6 +5340,7 @@
       return {
         eventId: makeGamificationEventId('mistake-won', `${item.id}@${wrongAt}`),
         kind: 'mistake-won',
+        questionId: String(item.id),
         sourceKind: sourceKind === 'flashcard' ? 'flashcard' : 'quiz',
         outcome: 'correct',
         difficulty: item.difficultyLevel || item.nivel_dificuldade || item.cognitiveLevel || getFlashcardDifficultyLabel(item)
@@ -5117,6 +5352,7 @@
       const event = mistakeWon ? makeMistakeWonEvent(item, 'quiz') : {
         eventId: makeGamificationEventId('quiz', item.id),
         kind: 'quiz',
+        questionId: String(item.id),
         ...(outcome ? { outcome } : {}),
         difficulty: item.difficultyLevel || item.nivel_dificuldade || item.cognitiveLevel || getFlashcardDifficultyLabel(item)
       };
@@ -5162,6 +5398,7 @@
         eventId: makeGamificationEventId('flashcard', item.id, dayKey),
         dayKey,
         kind: 'flashcard',
+        questionId: String(item.id),
         outcome: 'correct',
         difficulty: item.difficultyLevel || item.nivel_dificuldade || item.cognitiveLevel || getFlashcardDifficultyLabel(item),
         reviewStatus: bucket === 'overdue' ? 'overdue' : 'today',
@@ -6133,10 +6370,31 @@
       return 0;
     }
 
-    function renderGoalWeekDots(week) {
+    // ---- Carimbo do dia (2026-12-06) ----
+    // A semana em 7 blocos: o de hoje enche conforme as respostas e ganha o
+    // carimbo de fogo ao bater a meta; dia coberto por congelamento vira gelo.
+    const GOAL_WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+    const GOAL_STAMP_SEEN_KEY = 'medtutor_goal_stamp_seen';
+    function goalWeekdayName(dayKey) {
+      return GOAL_WEEKDAYS[new Date(`${dayKey}T12:00:00`).getDay()] || 'dia';
+    }
+
+    function renderGoalStampTiles(week, { done, goal, animateStamp = false } = {}) {
       const letters = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
-      const names = { done: 'meta batida', protected: 'protegido', today: 'hoje', missed: 'sem meta', future: '' };
-      return week.map((entry, index) => `<span class="home-streak-day is-${entry.status}" title="${entry.day.split('-').reverse().slice(0, 2).join('/')}${names[entry.status] ? ` · ${names[entry.status]}` : ''}">${entry.status === 'protected' ? '<span class="material-symbol-font" aria-hidden="true">shield</span>' : letters[index]}</span>`).join('');
+      const icon = name => `<span class="material-symbol-font" aria-hidden="true">${name}</span>`;
+      return week.map((entry, index) => {
+        const date = entry.day.split('-').reverse().slice(0, 2).join('/');
+        if (entry.status === 'today') {
+          const pct = Math.min(100, Math.round(done / Math.max(1, goal) * 100));
+          return `<div class="goal-stamp-tile is-today" title="${date} · hoje: ${done} de ${goal}"><span class="goal-stamp-fill" style="height:${pct}%"></span><span class="goal-stamp-num">${done}/${goal}</span><span class="goal-stamp-label">Hoje</span></div>`;
+        }
+        if (entry.status === 'done' && entry.today) {
+          return `<div class="goal-stamp-tile is-stamp${animateStamp ? ' is-stamping' : ''}" title="${date} · meta batida hoje"><span class="goal-stamp-ok">${icon('check')}</span>${icon('local_fire_department')}<span class="goal-stamp-label">Hoje</span></div>`;
+        }
+        const names = { done: 'meta batida', protected: 'congelado', missed: 'sem meta', future: '' };
+        const glyph = entry.status === 'done' ? icon('local_fire_department') : entry.status === 'protected' ? icon('ac_unit') : '';
+        return `<div class="goal-stamp-tile is-${entry.status}" title="${date}${names[entry.status] ? ` · ${names[entry.status]}` : ''}">${glyph}<span class="goal-stamp-label">${letters[index]}</span></div>`;
+      }).join('');
     }
 
     function renderDailyGoalCard() {
@@ -6144,27 +6402,39 @@
       if (!card) return;
       const { settings, done, goal, reached } = getDailyGoalStatus();
       const info = getGoalStreakInfo();
-      let title;
-      let hint;
-      if (info.streak > 0) {
-        title = `${info.streak} ${info.streak === 1 ? 'dia seguido' : 'dias seguidos'}`;
-        hint = info.todayDone ? 'Meta de hoje feita.' : `Bata a meta hoje para ir a ${info.streak + 1}.`;
-        if (!info.todayDone && info.protectorAvailable) hint += ' 1 protetor nesta semana.';
-      } else if (info.total > 0) {
-        // Quebrou: mostra o que já foi feito, nunca "você perdeu".
-        title = `${info.total} ${info.total === 1 ? 'dia' : 'dias'} de meta no total`;
-        hint = 'Bata a meta hoje para acender uma nova sequência.';
-      } else {
-        title = 'Sua sequência começa hoje';
-        hint = `Bata a meta de ${goal} para acender o fogo.`;
+      const todayKey = localDayKey(new Date());
+      const weekday = goalWeekdayName(todayKey);
+      const tomorrow = goalWeekdayName(localDayKey(new Date(Date.now() + 86400000)));
+      const stamped = info.todayDone || reached;
+      const week = info.week.map(entry => entry.day === todayKey ? { ...entry, status: stamped ? 'done' : 'today', today: true } : entry);
+      let animateStamp = false;
+      if (stamped) {
+        try {
+          animateStamp = localStorage.getItem(GOAL_STAMP_SEEN_KEY) !== todayKey;
+          if (animateStamp) localStorage.setItem(GOAL_STAMP_SEEN_KEY, todayKey);
+        } catch (error) { animateStamp = false; }
       }
-      if (settings.reminderEnabled) hint += ` Lembrete às ${settings.reminderTime}.`;
-      card.classList.toggle('is-reached', reached);
-      card.innerHTML = `${renderComboFlameHtml(info.streak, { tier: streakFlameTier(info.streak) }).replace('class="xp-flame', `class="xp-flame${info.streak ? '' : ' is-off'}`)}
-        <div class="home-streak-copy"><strong>${title}</strong><small>${escapeHtml(hint)}</small></div>
-        <div class="home-streak-days" aria-label="Semana: dias com a meta batida">${renderGoalWeekDots(info.week)}</div>
-        <button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()" title="Ajustar meta e lembrete" aria-label="Ajustar meta e lembrete"><span class="material-symbol-font" aria-hidden="true">more_horiz</span></button>`;
+      const missing = Math.max(0, goal - done);
+      const title = stamped ? `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} carimbado!` : `Meta do dia: ${goal} questões`;
+      let hint = stamped
+        ? `${done} ${done === 1 ? 'resposta' : 'respostas'} hoje. Volte amanhã para carimbar ${tomorrow === 'sábado' || tomorrow === 'domingo' ? 'o' : 'a'} ${tomorrow}.`
+        : `Faltam ${missing} para carimbar ${weekday === 'sábado' || weekday === 'domingo' ? 'o' : 'a'} ${weekday}. Quiz e flashcard contam.`;
+      if (settings.reminderEnabled && !stamped) hint += ` Lembrete às ${settings.reminderTime}.`;
+      const streakDays = info.streak + (stamped && !info.todayDone ? 1 : 0);
+      const fireChip = streakDays > 0
+        ? `<span class="goal-stamp-chip is-fire" title="Dias seguidos com a meta batida"><span class="material-symbol-font" aria-hidden="true">local_fire_department</span>${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'}</span>`
+        : info.total > 0 ? `<span class="goal-stamp-chip is-fire" title="Dias com a meta batida">${info.total} ${info.total === 1 ? 'dia' : 'dias'} de meta</span>` : '';
+      const left = info.protectorsLeft ?? (info.protectorAvailable ? 1 : 0);
+      const iceChip = `<span class="goal-stamp-chip is-ice${left ? '' : ' is-empty'}" title="Cada congelamento cobre 1 dia sem estudo sem quebrar a sequência. Você ganha 1 por semana (segunda a domingo).">
+          <span class="material-symbol-font" aria-hidden="true">ac_unit</span>${left} ${left === 1 ? 'congelamento' : 'congelamentos'}</span>`;
+      card.classList.toggle('is-reached', stamped);
+      card.innerHTML = `<div class="goal-stamp-head">
+          <div class="home-streak-copy"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(hint)}</small></div>
+          <div class="goal-stamp-chips">${fireChip}${iceChip}<button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()" title="Ajustar meta e lembrete" aria-label="Ajustar meta e lembrete"><span class="material-symbol-font" aria-hidden="true">more_horiz</span></button></div>
+        </div>
+        <div class="goal-stamp-week" aria-label="Semana: dias com a meta batida">${renderGoalStampTiles(week, { done, goal, animateStamp })}</div>`;
       renderHomeGoalButton({ done, goal, reached });
+      if (typeof renderTurmaHomeLine === 'function') renderTurmaHomeLine();
     }
 
     // A meta do dia mora dentro do botão Continuar.
@@ -6261,124 +6531,597 @@
       requestAnimationFrame(step);
     }
 
-    // Fogo nas bordas no combo: 3 (laranja), 5 (vermelho) e 10 (azul); depois, a
-    // animação do 10 volta em 20, 30... (pedido do Fernando, 2026-12-06).
-    function comboEdgeFireLevel(combo) {
+    // Explosão na alternativa a cada acerto (opção A, Fernando, 2026-12-06):
+    // estrelas e faíscas saem da resposta certa e crescem com o combo; a cor muda
+    // no 3 e no 5, e o destaque "N seguidas!" vem no 3, 5, 10 e a cada 5 depois.
+    const COMBO_SOUND_STEPS = [0, 2, 4, 5, 7, 8, 9, 10, 11, 12];
+    function comboSoundRate(combo) {
+      const n = Math.max(1, Math.floor(Number(combo) || 1));
+      return Math.pow(2, COMBO_SOUND_STEPS[Math.min(n, 10) - 1] / 12);
+    }
+    // Destaque "N seguidas!" no 3, no 5, no 10 e depois a cada 5 (Fernando, 2026-12-06).
+    function isComboHighlight(combo) {
       const n = Math.floor(Number(combo) || 0);
-      if (n >= 10) return n % 10 === 0 ? 1 : 0;
-      // Só nos degraus 3 e 5 antes do 10 (pedido do Fernando).
-      return n === 5 ? .75 : n === 3 ? .45 : 0;
+      return n === 3 || n === 5 || (n >= 10 && n % 5 === 0);
     }
-    function showComboEdgeFire(combo) {
-      const level = comboEdgeFireLevel(combo);
-      if (!level || document.getElementById('goalFireOverlay')) return;
-      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-      document.getElementById('comboEdgeFire')?.remove();
-      const layer = document.createElement('div');
-      layer.id = 'comboEdgeFire';
-      layer.className = `combo-edge-fire${level >= 1 ? ' is-peak' : ''}`;
-      layer.setAttribute('aria-hidden', 'true');
-      const canvas = document.createElement('canvas');
-      canvas.className = 'goal-fire-canvas';
-      layer.appendChild(canvas);
-      if (level >= 1) {
-        const title = document.createElement('div');
-        title.className = 'combo-edge-fire-title';
-        title.innerHTML = `${renderComboFlameHtml(combo, { tier: 3 })}<strong>${Number(combo)} seguidas!</strong>`;
-        layer.appendChild(title);
+    // Acerto no lugar do clique (Fernando, 2026-12-06): uma camada criada uma
+    // vez (brilho, 2 anéis, 28 partículas e o selo "+XP"), posicionada no ponto
+    // do clique e animada só com transform/opacity. Nada cobre o resto da tela
+    // e nada mede o layout quando há um clique recente.
+    const ANSWER_HIT_PARTS = 28;
+    const ANSWER_HIT_COLORS = {
+      't1': ['#16A34A', '#22C55E', '#F5B400', '#FF5FA2', '#3BC8FF'],
+      't2': ['#FF7A1A', '#FFB020', '#16A34A', '#FF5FA2', '#3BC8FF'],
+      't3': ['#E8361C', '#FF7A1A', '#FFB020', '#FF3B6B', '#8B5CF6'],
+      't4': ['#2F6BFF', '#3BC8FF', '#8B5CF6', '#FFB020', '#FF5FA2'],
+      gold: ['#E7B84A', '#B7791F', '#FFD166', '#16A34A', '#FF7A1A']
+    };
+    const answerHitFx = { root: null, parts: [], value: null, tag: null, flip: false, timer: 0, pointer: null };
+    if (typeof document !== 'undefined') {
+      // Guarda só o último ponto tocado: o efeito nasce ali, sem ler o layout.
+      document.addEventListener('pointerdown', event => {
+        answerHitFx.pointer = { x: event.clientX, y: event.clientY, at: Date.now() };
+      }, { capture: true, passive: true });
+    }
+    function ensureAnswerHitFx() {
+      if (answerHitFx.root?.isConnected) return answerHitFx;
+      if (typeof document === 'undefined' || !document.body) return null;
+      const root = document.createElement('div');
+      root.className = 'xp-hit';
+      root.setAttribute('aria-hidden', 'true');
+      root.innerHTML = '<i class="xp-hit-glow"></i><i class="xp-hit-ring"></i><i class="xp-hit-ring is-second"></i><span class="xp-hit-parts"></span><span class="xp-hit-chip"><span class="xp-hit-value"></span><em></em></span>';
+      const host = root.querySelector('.xp-hit-parts');
+      answerHitFx.parts = Array.from({ length: ANSWER_HIT_PARTS }, (_, index) => {
+        const part = document.createElement('i');
+        part.className = `xp-hit-p${index % 3 === 0 ? ' is-star' : index % 3 === 1 ? ' is-confetti' : ''}`;
+        host.appendChild(part);
+        return part;
+      });
+      answerHitFx.value = root.querySelector('.xp-hit-value');
+      answerHitFx.tag = root.querySelector('.xp-hit-chip em');
+      document.body.appendChild(root);
+      answerHitFx.root = root;
+      return answerHitFx;
+    }
+    // Monta a camada com o app parado, para o 1º acerto não pagar a criação.
+    if (typeof window !== 'undefined') {
+      const prepareAnswerHit = () => (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(() => ensureAnswerHitFx());
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepareAnswerHit, { once: true });
+      else prepareAnswerHit();
+    }
+    function answerHitPoint(anchor) {
+      const pointer = answerHitFx.pointer;
+      if (pointer && Date.now() - pointer.at < 1200) return pointer;
+      if (!anchor?.isConnected || !anchor.getClientRects().length) return null;
+      const rect = anchor.getBoundingClientRect();
+      return { x: rect.left + Math.min(rect.width / 2, 160), y: rect.top + rect.height / 2 };
+    }
+    function showAnswerHit(anchor, award) {
+      if (document.getElementById('goalFireOverlay')) return false;
+      const point = answerHitPoint(anchor);
+      const fx = point && ensureAnswerHitFx();
+      if (!fx) return false;
+      const combo = Math.max(1, Math.floor(Number(award?.combo) || 1));
+      const won = Boolean(award?.mistakeWon);
+      const highlight = award?.kind !== 'writing' && isComboHighlight(combo);
+      const big = highlight || won;
+      const tier = won ? 'gold' : combo >= 10 ? 't4' : combo >= 5 ? 't3' : combo >= 3 ? 't2' : 't1';
+      const palette = ANSWER_HIT_COLORS[tier];
+      const count = big ? ANSWER_HIT_PARTS : 18;
+      const reach = big ? 150 : 105;
+      fx.parts.forEach((part, index) => {
+        if (index >= count) { part.style.cssText = 'display:none'; return; }
+        const angle = (index / count) * Math.PI * 2 + Math.random() * 0.4;
+        const distance = reach * (0.45 + Math.random() * 0.6);
+        part.style.cssText = `--x:${Math.round(Math.cos(angle) * distance)}px;--y:${Math.round(Math.sin(angle) * distance * 0.8 - 20)}px;--g:${Math.round(30 + Math.random() * 40)}px;--r:${Math.round(Math.random() * 540 - 270)}deg;--t:${(0.75 + Math.random() * 0.4).toFixed(2)}s;--pc:${palette[index % palette.length]}`;
+      });
+      fx.value.textContent = `+${Number(award.earnedXp).toLocaleString('pt-BR')} XP${won ? ' ×2' : ''}`;
+      fx.tag.textContent = won ? 'Erro vencido!' : highlight ? `🔥 ${combo} seguidas!` : '';
+      // O selo nunca sai da tela: largura estimada pelo texto, sem medir.
+      const half = (fx.value.textContent.length + fx.tag.textContent.length) * (big ? 7.6 : 6.6) + (fx.tag.textContent ? 40 : 16);
+      const width = window.innerWidth;
+      const shift = Math.min(0, width - 8 - half - point.x) + Math.max(0, 8 + half - point.x);
+      fx.flip = !fx.flip;
+      fx.root.className = `xp-hit is-on is-${tier} ${fx.flip ? 'is-a' : 'is-b'}${big ? ' is-big' : ''}`;
+      fx.root.style.cssText = `transform:translate3d(${Math.round(point.x)}px,${Math.round(point.y)}px,0);--rs:${big ? 1.9 : 1.3};--cx:${Math.round(shift)}px`;
+      if (anchor?.classList && award?.kind !== 'writing') {
+        anchor.classList.remove('xp-hit-pop');
+        requestAnimationFrame(() => anchor.classList.add('xp-hit-pop'));
       }
-      document.body.appendChild(layer);
-      runComboEdgeFireCanvas(canvas, level, () => layer.remove());
+      clearTimeout(fx.timer);
+      fx.timer = setTimeout(() => {
+        fx.root.className = 'xp-hit';
+        anchor?.classList?.remove('xp-hit-pop');
+      }, 1400);
+      return true;
     }
-    function runComboEdgeFireCanvas(canvas, level, onDone) {
-      const ctx = canvas.getContext('2d');
-      const W = canvas.width = window.innerWidth;
-      const H = canvas.height = window.innerHeight;
-      // Em tela grande as chamas crescem junto (no PC o 10 ficava modesto).
-      const SC = Math.min(3, Math.max(1, W / 390));
-      const peak = level >= 1;
-      const boost = peak ? 1 + (SC - 1) * .45 : 1;
-      const duration = peak ? 2.4 : 1 + .8 * level;
-      // Laranja no começo, vermelho a partir do 6, azul no 10.
-      const palette = level >= 1
-        ? [[160, 240, 255], [90, 170, 255], [109, 75, 255], [60, 20, 160]]
-        : level >= .5 ? [[255, 190, 90], [245, 90, 20], [200, 30, 10], [110, 10, 5]]
-          : [[255, 214, 110], [255, 150, 30], [235, 70, 10], [150, 20, 5]];
-      const MAX_PARTICLES = 650;
-      let parts = [];
-      const started = performance.now();
-      const color = k => {
-        const i = Math.min(palette.length - 1.001, k * (palette.length - 1));
-        const a = palette[Math.floor(i)], b = palette[Math.ceil(i)], f = i - Math.floor(i);
-        return a.map((v, j) => Math.round(v + (b[j] - v) * f));
-      };
-      const spawn = (x, y, o) => {
-        if (parts.length >= MAX_PARTICLES) return;
-        parts.push({ x, y, vx: (Math.random() - .5) * .6, vy: -o.speed * (.6 + Math.random() * .8), r: o.size * (.6 + Math.random() * .7), life: 0, max: o.life * (.7 + Math.random() * .6), ember: o.ember });
-      };
-      const step = now => {
-        const e = (now - started) / 1000;
-        const f = Math.min(1, e / .25) * Math.max(0, Math.min(1, (duration - .6 - e) / .5));
-        const k = level * f;
-        if (k > 0) {
-          for (let i = 0; i < (10 + W / 90) * k * (peak ? 1.6 : 1); i++) spawn(Math.random() * W, H + 4, { size: (16 + 16 * level) * boost * (peak ? 1.35 : 1), speed: (2 + 2.4 * level) * boost * (peak ? 1.5 : 1), life: (40 + 30 * level) * (peak ? 1.3 : 1) });
-          for (let i = 0; i < 5 * k * (peak ? SC * 1.5 : 1); i++) {
-            const y = H - Math.random() * H * (peak ? 1 : .35 + .6 * level);
-            spawn(-4 + Math.random() * 8, y, { size: (14 + 8 * level) * boost * (peak ? 1.4 : 1), speed: 1.4, life: 36 });
-            spawn(W - 4 + Math.random() * 8, y, { size: (14 + 8 * level) * boost * (peak ? 1.4 : 1), speed: 1.4, life: 36 });
-          }
-          const embers = peak ? 3 * k * SC : (Math.random() < .25 * k ? 1 : 0);
-          for (let i = 0; i < embers; i++) spawn(Math.random() * W, H - Math.random() * H * (peak ? .5 : 0), { ember: true, speed: 3.5, life: 90, size: 2 });
-        }
-        ctx.clearRect(0, 0, W, H);
-        ctx.globalCompositeOperation = 'lighter';
-        parts = parts.filter(p => p.life < p.max);
-        for (const p of parts) {
-          p.life++;
-          const q = p.life / p.max;
-          p.x += p.vx + Math.sin((p.life + p.y) * .08) * .4;
-          p.y += p.vy;
-          p.vy *= p.ember ? .99 : .985;
-          const r = p.ember ? 2.2 * (1 - q) + .6 : p.r * (1 - q * .75);
-          const [R, G, B] = color(q);
-          const alpha = (1 - q) * (p.ember ? 1 : .26);
-          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-          g.addColorStop(0, `rgba(${R},${G},${B},${alpha})`);
-          g.addColorStop(1, `rgba(${R},${G},${B},0)`);
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, r, 0, 7);
-          ctx.fill();
-        }
-        ctx.globalCompositeOperation = 'source-over';
-        if (e < duration && canvas.isConnected) requestAnimationFrame(step);
-        else {
-          parts = [];
-          canvas.width = canvas.height = 0; // libera a memória do desenho
-          onDone?.();
-        }
-      };
-      requestAnimationFrame(step);
+    // Faz fn depois que a tela pintar o clique (o efeito sai antes do trabalho pesado).
+    function runAfterNextPaint(fn) {
+      let done = false;
+      const run = () => { if (!done) { done = true; fn(); } };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(run, 0));
+      setTimeout(run, 150);
     }
 
+    // Semana com o dia de hoje já carimbado (mesma regra do cartão da Home).
+    function goalStampWeek(info, todayKey = localDayKey(new Date())) {
+      return info.week.map(entry => entry.day === todayKey ? { ...entry, status: 'done', today: true } : entry);
+    }
+
+    function goalStampTitle(todayKey = localDayKey(new Date())) {
+      const weekday = goalWeekdayName(todayKey);
+      return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} carimbado!`;
+    }
+
+    // Sem avisos na tela: o carimbo aparece pequeno no topo, em qualquer página.
+    function showGoalStampToast(status, info) {
+      document.getElementById('goalStampToast')?.remove();
+      const streakDays = Math.max(1, info.streak);
+      const toast = document.createElement('div');
+      toast.id = 'goalStampToast';
+      toast.className = 'goal-stamp-toast';
+      toast.setAttribute('role', 'status');
+      toast.innerHTML = `<span class="goal-stamp-toast-seal" aria-hidden="true"><span class="material-symbol-font">local_fire_department</span><span class="goal-stamp-ok"><span class="material-symbol-font">check</span></span></span>
+        <span class="goal-stamp-toast-copy"><strong>${escapeHtml(goalStampTitle())}</strong><small>${status.done} de ${status.goal} questões · ${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'} · +${MedTutorGamificationRules.GOAL_DAY_XP || 20} XP</small></span>`;
+      document.body.appendChild(toast);
+      requestAnimationFrame(() => toast.classList.add('is-on'));
+      setTimeout(() => { toast.classList.remove('is-on'); setTimeout(() => toast.remove(), 400); }, 4500);
+    }
+
+    // ===============================================================
+    // Desafio semanal da Turma por tag (Fernando, 2026-12-06)
+    // Estado em users/{uid}.turma (legível por quem está logado): tags em que
+    // a pessoa entrou e o XP/acertos da semana em cada uma. Amigos vêm de
+    // users/{uid}/colegas. Cada aparelho calcula o grupo e dá o próprio bônus.
+    // ===============================================================
+    const MedTutorTurma = {
+      state: null,
+      friends: [],
+      friendsLoadedAt: 0,
+      friendsTask: null,
+      saveTimer: null,
+      selectedTag: '',
+      tagMatcherCache: { source: null, map: null },
+      storageKey() { return `medtutor_turma_v1_${MedTutorGamification.uid || 'local'}`; },
+      rules() { return MedTutorGamificationRules; },
+      week() { return this.rules().turmaWeekKey(new Date()); },
+      load() {
+        if (this.state && this.state.weekly.week === this.week() && this.loadedFor === this.storageKey()) return this.state;
+        let raw = null;
+        try { raw = JSON.parse(localStorage.getItem(this.storageKey()) || 'null'); } catch (error) { raw = null; }
+        this.loadedFor = this.storageKey();
+        this.state = this.rules().normalizeTurmaState(raw, this.week());
+        return this.state;
+      },
+      cloudReady() {
+        const uid = MedTutorGamification.uid;
+        return !!(uid && uid !== 'local' && firestoreDb && MedTutorFirebaseService.hasAuthenticatedCloudSession(uid));
+      },
+      save({ cloud = true } = {}) {
+        try { localStorage.setItem(this.storageKey(), JSON.stringify(this.state)); } catch (error) {}
+        if (!cloud || !this.cloudReady()) return;
+        clearTimeout(this.saveTimer);
+        this.saveTimer = setTimeout(() => {
+          firestoreDb.collection('users').doc(MedTutorGamification.uid).update({ turma: this.state })
+            .catch(error => console.info('[Turma] progresso da semana fica no aparelho até sincronizar.', error?.message || error));
+        }, 1500);
+      },
+      // Na primeira vez no aparelho, traz o que já está na nuvem (outro aparelho).
+      async hydrateFromCloud() {
+        if (!this.cloudReady() || this.hydratedFor === MedTutorGamification.uid) return;
+        this.hydratedFor = MedTutorGamification.uid;
+        try {
+          const snap = await firestoreDb.collection('users').doc(MedTutorGamification.uid).get();
+          const remote = this.rules().normalizeTurmaState(snap.data()?.turma, this.week());
+          const local = this.load();
+          const pick = (a, b) => {
+            const out = { week: a.week || b.week, xp: { ...a.xp }, correct: { ...a.correct } };
+            if (a.week && b.week && a.week !== b.week) return a;
+            Object.entries(b.xp).forEach(([k, v]) => { out.xp[k] = Math.max(out.xp[k] || 0, v); });
+            Object.entries(b.correct).forEach(([k, v]) => { out.correct[k] = Math.max(out.correct[k] || 0, v); });
+            return out;
+          };
+          this.state = {
+            joined: [...new Set([...remote.joined, ...local.joined])].slice(0, 12),
+            weekly: pick(local.weekly, remote.weekly),
+            prev: pick(local.prev, remote.prev),
+            won: [...new Set([...remote.won, ...local.won])].slice(-30)
+          };
+          this.save();
+        } catch (error) { this.hydratedFor = ''; }
+      },
+      // Nomes das tags de uma questão: a tag da própria questão e a da aula dela.
+      tagNamesForQuestion(questionId) {
+        if (!window.MaterialTags || typeof MaterialTagStore === 'undefined' || !questionId) return [];
+        const store = MaterialTagStore.state || {};
+        const names = new Set(window.MaterialTags.tagsOf(store, questionId, 'qassign').map(tag => tag.name));
+        const item = (sharedQuestionsBank || []).find(entry => String(entry.id) === String(questionId));
+        if (item) {
+          if (this.tagMatcherCache.source !== store) {
+            const materials = getAllMaterialsForTags();
+            const map = window.MaterialTags.activeTags(store).map(tag => {
+              const ids = Object.entries(store.assign || {}).filter(([, list]) => list.includes(tag.id)).map(([id]) => id);
+              const tagged = materials.filter(material => ids.includes(String(material.id)));
+              return tagged.length ? { name: tag.name, matches: buildStudyMaterialMatcher(tagged) } : null;
+            }).filter(Boolean);
+            this.tagMatcherCache = { source: store, map };
+          }
+          this.tagMatcherCache.map.forEach(entry => { try { if (entry.matches(item)) names.add(entry.name); } catch (error) {} });
+        }
+        return [...names];
+      },
+      recordAward(event, award) {
+        try {
+          if (!award || !(Number(award.earnedXp) > 0) || !event?.questionId) return;
+          if (!['quiz', 'flashcard', 'mistake-won'].includes(String(event.kind))) return;
+          const state = this.load();
+          if (!state.joined.length) return;
+          const tags = this.tagNamesForQuestion(event.questionId);
+          if (!tags.length) return;
+          this.state = this.rules().addTurmaProgress(state, tags, { xp: award.earnedXp, correct: 1, week: this.week() });
+          this.save();
+          this.refreshViews();
+          clearTimeout(this.checkTimer);
+          this.checkTimer = setTimeout(() => this.checkRewards(), 2500);
+        } catch (error) { console.info('[Turma] não foi possível contar o XP da semana.', error?.message || error); }
+      },
+      // Tags que a pessoa tem (catálogo), com quantos amigos usam o mesmo nome.
+      availableTags() {
+        if (!window.MaterialTags || typeof MaterialTagStore === 'undefined') return [];
+        const R = this.rules();
+        return window.MaterialTags.activeTags(MaterialTagStore.state || {}).map(tag => ({
+          name: tag.name,
+          friends: this.friends.filter(f => R.normalizeTurmaState(f.turma, '').joined.some(n => R.turmaTagKey(n) === R.turmaTagKey(tag.name))).length
+        }));
+      },
+      async loadFriends(force = false) {
+        if (!this.cloudReady()) return this.friends;
+        if (!force && Date.now() - this.friendsLoadedAt < 120000) return this.friends;
+        if (this.friendsTask) return this.friendsTask;
+        this.friendsTask = (async () => {
+          const uid = MedTutorGamification.uid;
+          const uids = new Set();
+          try {
+            const snap = await firestoreDb.collection('users').doc(uid).collection('colegas').get();
+            snap.forEach(doc => { const v = doc.data()?.uid; if (v && v !== uid) uids.add(String(v)); });
+          } catch (error) {}
+          (MedTutorClassmatesService?.addedClassmatesCache || []).forEach(item => { if (item && typeof item === 'object' && item.uid && item.uid !== uid) uids.add(String(item.uid)); });
+          const list = await Promise.all([...uids].slice(0, 40).map(async friendUid => {
+            try {
+              const doc = await firestoreDb.collection('users').doc(friendUid).get();
+              if (!doc.exists) return null;
+              const d = doc.data() || {};
+              return { uid: friendUid, name: String(d.nome || d.displayName || (d.email || '').split('@')[0] || 'Amigo').split(' ')[0], turma: d.turma || null };
+            } catch (error) { return null; }
+          }));
+          this.friends = list.filter(Boolean);
+          this.friendsLoadedAt = Date.now();
+          return this.friends;
+        })().finally(() => { this.friendsTask = null; });
+        return this.friendsTask;
+      },
+      members() {
+        const profile = MedTutorAuthService?.userProfile || {};
+        return [{ uid: MedTutorGamification.uid, name: 'Você', me: true, myName: String(profile.nome || '').split(' ')[0], turma: this.load() }, ...this.friends];
+      },
+      summary(tagName, week = this.week()) { return this.rules().turmaGroupSummary(tagName, this.members(), week); },
+      setJoined(tagName, on) {
+        const state = this.load();
+        const key = this.rules().turmaTagKey(tagName);
+        const rest = state.joined.filter(name => this.rules().turmaTagKey(name) !== key);
+        state.joined = on ? [...rest, tagName].slice(0, 12) : rest;
+        if (on) this.selectedTag = tagName;
+        else if (this.rules().turmaTagKey(this.selectedTag) === key) this.selectedTag = state.joined[0] || '';
+        this.save();
+        this.refreshViews();
+      },
+      refreshViews() {
+        renderTurmaChallengeCard();
+        renderTurmaHomeLine();
+      },
+      // Meta batida na semana: troféu + caminhão de XP (uma vez por tag e semana).
+      // Semana nova: quem participou da anterior e a turma não bateu ganha +50.
+      async checkRewards() {
+        const state = this.load();
+        if (!state.joined.length) return;
+        await this.loadFriends();
+        const R = this.rules();
+        const week = this.week();
+        for (const tag of state.joined) {
+          const now = this.summary(tag, week);
+          if (now.hit && R.turmaBonusFor(now) === 'hit') {
+            const eventId = `turma:${week}:${now.key}`;
+            if (!MedTutorGamification.state.recentEventIds.includes(eventId)) {
+              if (!state.won.includes(`${week}:${now.key}`)) { state.won = [...state.won, `${week}:${now.key}`].slice(-30); this.save(); }
+              await this.giveBonus(eventId, 'hit', now);
+              return;
+            }
+          }
+          const prevWeek = state.prev.week;
+          if (prevWeek) {
+            const before = this.summary(tag, prevWeek);
+            const bonus = R.turmaBonusFor(before);
+            const eventId = `turma:${prevWeek}:${before.key}`;
+            if (bonus && !MedTutorGamification.state.recentEventIds.includes(eventId)) {
+              if (bonus === 'hit' && !state.won.includes(`${prevWeek}:${before.key}`)) { state.won = [...state.won, `${prevWeek}:${before.key}`].slice(-30); this.save(); }
+              await this.giveBonus(eventId, bonus, before);
+              return;
+            }
+          }
+        }
+      },
+      async giveBonus(eventId, bonus, summary) {
+        const before = MedTutorGamification.state.totalXp;
+        const result = await MedTutorGamification.award({ eventId, kind: 'turma-bonus', bonus }, { quiet: true });
+        if (!result || result.duplicate) return;
+        if (bonus === 'hit') showTurmaTrophy(summary, result.award, before);
+        else if (typeof showToast === 'function') showToast(`Você participou do desafio ${summary.tag} da semana passada: +${result.award.earnedXp} XP.`);
+        this.refreshViews();
+      }
+    };
+    window.MedTutorTurma = MedTutorTurma;
+
+    function turmaColor(index) { return ['#7FA6FF', '#FFD54A', '#8BE3B0', '#F3A5C8', '#FFB37A', '#B9A6FF', '#7FE7FF', '#FF9A9A'][index % 8]; }
+    function turmaEndsLabel() {
+      const now = new Date();
+      const left = (7 - ((now.getDay() + 6) % 7)) - 1; // dias até domingo
+      return left <= 0 ? 'termina hoje<br>23h59' : `termina domingo<br>${left === 1 ? 'amanhã é o último dia' : `faltam ${left} dias`}`;
+    }
+
+    async function renderTurmaChallengeCard() {
+      const host = document.getElementById('turmaChallengeHost');
+      if (!host) return;
+      const T = MedTutorTurma;
+      const state = T.load();
+      if (!T.selectedTag || !state.joined.some(n => T.rules().turmaTagKey(n) === T.rules().turmaTagKey(T.selectedTag))) T.selectedTag = state.joined[0] || '';
+      const chips = `<div class="turma-tag-chips">${state.joined.map(name => `<button type="button" class="turma-chip${T.rules().turmaTagKey(name) === T.rules().turmaTagKey(T.selectedTag) ? ' is-on' : ''}" data-turma-tag="${escapeHtml(name)}">${escapeHtml(name)} · ${T.summary(name).people.length}</button>`).join('')}<button type="button" class="turma-chip" data-turma-open-tags><span class="material-symbol-font" aria-hidden="true">add</span>${state.joined.length ? 'Entrar com outra tag' : 'Entrar num desafio'}</button></div>`;
+      if (!state.joined.length) {
+        host.innerHTML = `<section class="turma-hero is-empty"><h2><span class="material-symbol-font" aria-hidden="true">emoji_events</span>Desafio da semana</h2><p>Escolha uma tag (como AV2) e some XP com os amigos que estudam a mesma tag. Meta de ${T.rules().TURMA_GOAL_PER_MEMBER} XP por pessoa; batendo, cada um ganha +${T.rules().TURMA_HIT_XP} XP.</p><button type="button" class="turma-hero-btn" data-turma-open-tags>Escolher tags</button></section>`;
+      } else {
+        const s = T.summary(T.selectedTag);
+        const pct = value => Math.min(100, (value / s.goal) * 100);
+        const people = s.people.map((p, i) => ({ ...p, color: p.me ? '#FFD54A' : turmaColor(i + (i >= 1 ? 1 : 0)) }));
+        const bar = people.map(p => `<i style="width:${pct(p.xp)}%;background:${p.color}"></i>`).join('');
+        const legend = people.map(p => `<span class="${p.me ? 'is-me' : ''}"><b style="background:${p.color}"></b>${escapeHtml(p.name)} ${p.xp}</span>`).join('');
+        const position = s.people.length < 2
+          ? 'Só você nesta tag por enquanto. Convide amigos pelo botão Amigos para somar.'
+          : s.myRank === 1 ? `Você está em <b>1º</b> no grupo.` : `Você está em <b>${s.myRank}º</b> no grupo. Faltam <b>${s.gapToAbove} XP</b> para subir.`;
+        host.innerHTML = `<section class="turma-hero">
+          <h2><span class="material-symbol-font" aria-hidden="true">emoji_events</span>Desafio da semana <span class="turma-hero-tag">${escapeHtml(s.tag)}</span><span class="turma-hero-ends">${turmaEndsLabel()}</span></h2>
+          <p class="turma-hero-lbl">Meta da turma ${escapeHtml(s.tag)} · ${s.people.length} ${s.people.length === 1 ? 'pessoa' : 'pessoas'} · ${T.rules().TURMA_GOAL_PER_MEMBER} XP cada</p>
+          <p class="turma-hero-big">${s.total.toLocaleString('pt-BR')} <small>de ${s.goal.toLocaleString('pt-BR')} XP</small></p>
+          <div class="turma-hero-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${s.goal}" aria-valuenow="${s.total}">${bar}</div>
+          <div class="turma-hero-legend">${legend}</div>
+          <p class="turma-hero-pos">${position}</p>
+          <div class="turma-hero-row"><span>${s.hit ? `<b>Meta batida!</b> Quem fez ${T.rules().TURMA_MIN_CONTRIBUTION}+ XP ganhou +${T.rules().TURMA_HIT_XP} XP.` : `Faltam <b>${(s.goal - s.total).toLocaleString('pt-BR')} XP</b> para a turma bater.<br>Batendo, quem fez ${T.rules().TURMA_MIN_CONTRIBUTION}+ XP ganha +${T.rules().TURMA_HIT_XP} XP.`}</span><button type="button" class="turma-hero-btn" data-turma-study="${escapeHtml(s.tag)}">Estudar ${escapeHtml(s.tag)}</button></div>
+        </section>`;
+      }
+      host.insertAdjacentHTML('beforeend', chips + renderTurmaWeeksHtml());
+      if (!host.dataset.bound) {
+        host.dataset.bound = '1';
+        host.addEventListener('click', event => {
+          const tagBtn = event.target.closest('[data-turma-tag]');
+          if (tagBtn) { MedTutorTurma.selectedTag = tagBtn.dataset.turmaTag; renderTurmaChallengeCard(); return; }
+          if (event.target.closest('[data-turma-open-tags]')) { openTurmaTagSheet(); return; }
+          const study = event.target.closest('[data-turma-study]');
+          if (study) studyTurmaTag(study.dataset.turmaStudy);
+        });
+      }
+      if (MedTutorTurma.cloudReady() && Date.now() - MedTutorTurma.friendsLoadedAt > 120000 && !MedTutorTurma.friendsTask) {
+        MedTutorTurma.hydrateFromCloud().then(() => MedTutorTurma.loadFriends()).then(() => { renderTurmaChallengeCard(); renderTurmaHomeLine(); MedTutorTurma.checkRewards(); });
+      }
+    }
+
+    function renderTurmaWeeksHtml() {
+      const state = MedTutorTurma.load();
+      if (!state.joined.length) return '';
+      const R = MedTutorTurma.rules();
+      const weeks = [];
+      for (let i = 4; i >= 0; i -= 1) {
+        const d = new Date(); d.setDate(d.getDate() - i * 7);
+        const key = R.turmaWeekKey(d);
+        const monday = new Date(d); monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+        weeks.push({ key, label: i === 0 ? 'esta' : `${String(monday.getDate()).padStart(2, '0')}/${String(monday.getMonth() + 1).padStart(2, '0')}`, won: state.won.some(w => w.startsWith(`${key}:`)), current: i === 0 });
+      }
+      const count = state.won.length;
+      return `<section class="turma-weeks"><h3>Suas semanas</h3><div class="turma-weeks-row">${weeks.map(w => `<div class="turma-week${w.won ? ' is-won' : ''}${w.current && !w.won ? ' is-current' : ''}"><span class="material-symbol-font" aria-hidden="true">${w.won ? 'emoji_events' : (w.current ? 'hourglass_top' : '')}</span><small>${w.label}</small></div>`).join('')}</div><p>${count ? `${count} ${count === 1 ? 'troféu' : 'troféus'} da turma.` : 'O primeiro troféu da turma aparece aqui.'} Semana sem meta fica em branco, sem aviso de perda.</p></section>`;
+    }
+
+    function studyTurmaTag(tagName) {
+      if (!window.MaterialTags || typeof MaterialTagStore === 'undefined') return;
+      const R = MedTutorTurma.rules();
+      const tag = window.MaterialTags.activeTags(MaterialTagStore.state || {}).find(item => R.turmaTagKey(item.name) === R.turmaTagKey(tagName));
+      if (!tag) { showToast(`Você ainda não tem a tag "${tagName}" nas suas aulas ou questões.`); return; }
+      navigateTab('quizzes');
+      startStudyMaterialGroup({ kind: 'tag', tagId: tag.id });
+    }
+
+    function openTurmaTagSheet() {
+      document.getElementById('turmaTagSheet')?.remove();
+      const T = MedTutorTurma;
+      const R = T.rules();
+      const tags = T.availableTags();
+      const joined = new Set(T.load().joined.map(R.turmaTagKey));
+      const sheet = document.createElement('div');
+      sheet.id = 'turmaTagSheet';
+      sheet.className = 'turma-sheet-wrap';
+      sheet.innerHTML = `<div class="turma-sheet-scrim" data-turma-close></div><section class="turma-sheet" role="dialog" aria-modal="true" aria-labelledby="turmaSheetTitle">
+        <h3 id="turmaSheetTitle">Em quais tags você entra?</h3>
+        <p>Seus amigos veem só o nome da tag, o seu XP e os seus acertos da semana nela.</p>
+        <div class="turma-sheet-list">${tags.length ? tags.map(tag => `<label class="turma-sheet-item"><span class="material-symbol-font" aria-hidden="true">sell</span><span><strong>${escapeHtml(tag.name)}</strong><small>${tag.friends ? `${tag.friends} ${tag.friends === 1 ? 'amigo' : 'amigos'} com a mesma tag` : 'nenhum amigo ainda: você pode convidar'}</small></span><input type="checkbox" class="turma-switch" data-turma-join="${escapeHtml(tag.name)}"${joined.has(R.turmaTagKey(tag.name)) ? ' checked' : ''}></label>`).join('') : '<p class="turma-sheet-empty">Você ainda não tem tags. Crie uma em Matérias (ex.: AV2) e marque as aulas da prova.</p>'}</div>
+        <div class="turma-sheet-actions"><button type="button" class="turma-sheet-btn" data-turma-invite>Convidar amigo</button><button type="button" class="turma-sheet-btn is-primary" data-turma-close>Pronto</button></div>
+      </section>`;
+      document.body.appendChild(sheet);
+      const close = () => { sheet.remove(); document.removeEventListener('keydown', onKey, true); };
+      const onKey = event => { if (event.key === 'Escape') close(); };
+      document.addEventListener('keydown', onKey, true);
+      sheet.addEventListener('change', event => {
+        const input = event.target.closest('[data-turma-join]');
+        if (input) T.setJoined(input.dataset.turmaJoin, input.checked);
+      });
+      sheet.addEventListener('click', event => {
+        if (event.target.closest('[data-turma-close]')) close();
+        if (event.target.closest('[data-turma-invite]')) { close(); if (typeof openClassmatesModal === 'function') openClassmatesModal(); }
+      });
+      sheet.querySelector('input, button')?.focus();
+      T.loadFriends().then(() => {
+        if (!sheet.isConnected) return;
+        sheet.querySelectorAll('[data-turma-join]').forEach(input => {
+          const tag = T.availableTags().find(item => item.name === input.dataset.turmaJoin);
+          const small = input.closest('label')?.querySelector('small');
+          if (tag && small) small.textContent = tag.friends ? `${tag.friends} ${tag.friends === 1 ? 'amigo' : 'amigos'} com a mesma tag` : 'nenhum amigo ainda: você pode convidar';
+        });
+      });
+    }
+
+    function renderTurmaHomeLine() {
+      const goalCard = document.getElementById('homeGoalCard');
+      if (!goalCard) return;
+      let line = document.getElementById('turmaHomeLine');
+      const state = MedTutorTurma.load();
+      if (!state.joined.length) { line?.remove(); return; }
+      if (!line) {
+        line = document.createElement('button');
+        line.type = 'button';
+        line.id = 'turmaHomeLine';
+        line.className = 'turma-home-line';
+        line.addEventListener('click', () => navigateTab('challenges'));
+        goalCard.insertAdjacentElement('afterend', line);
+      }
+      const s = MedTutorTurma.summary(MedTutorTurma.selectedTag || state.joined[0]);
+      const pct = Math.min(100, Math.round((s.total / s.goal) * 100));
+      line.innerHTML = `<span class="material-symbol-font" aria-hidden="true">emoji_events</span><span><b>${escapeHtml(s.tag)}</b> · ${s.hit ? 'meta da turma batida!' : `turma em ${pct}%`}</span><span class="turma-home-bar"><i style="width:${pct}%"></i></span><span class="material-symbol-font" aria-hidden="true">chevron_right</span>`;
+      line.setAttribute('aria-label', `Desafio da semana ${s.tag}: turma em ${pct}%. Abrir a Turma.`);
+      if (MedTutorTurma.cloudReady() && Date.now() - MedTutorTurma.friendsLoadedAt > 120000 && !MedTutorTurma.friendsTask) {
+        MedTutorTurma.hydrateFromCloud().then(() => MedTutorTurma.loadFriends()).then(() => { renderTurmaHomeLine(); MedTutorTurma.checkRewards(); });
+      }
+    }
+
+    // Troféu da turma (opção C): amigos girando em cima do anel, com nome, XP e
+    // acertos, e o "caminhão de XP" caindo no contador.
+    function showTurmaTrophy(summary, award, previousTotalXp) {
+      document.getElementById('turmaTrophy')?.remove();
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const people = summary.contributors.length ? summary.contributors : summary.people;
+      const R = MedTutorTurma.rules();
+      const wins = MedTutorTurma.load().won.filter(w => w.endsWith(`:${summary.key}`)).length;
+      const overlay = document.createElement('div');
+      overlay.id = 'turmaTrophy';
+      overlay.className = 'turma-trophy';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('aria-labelledby', 'turmaTrophyTitle');
+      overlay.innerHTML = `<canvas class="turma-trophy-canvas" aria-hidden="true"></canvas>
+        <p class="turma-trophy-kick">Turma ${escapeHtml(summary.tag)} · meta batida</p>
+        <div class="turma-trophy-orbit" aria-hidden="true"><div class="turma-trophy-ring"></div><div class="turma-trophy-cup"><span class="material-symbol-font">emoji_events</span></div>
+          ${people.map((p, i) => `<div class="turma-trophy-p" data-i="${i}"><div class="turma-trophy-av${p.me ? ' is-me' : ''}" style="background:${p.me ? '#FFD54A' : turmaColor(i + 1)}">${escapeHtml((p.me ? 'V' : p.name || '?').slice(0, 1).toUpperCase())}</div><div class="turma-trophy-tag">${escapeHtml(p.name)}<small>${p.xp} XP · ${p.correct} ${p.correct === 1 ? 'acerto' : 'acertos'}</small></div></div>`).join('')}
+        </div>
+        <h2 id="turmaTrophyTitle" class="turma-trophy-title">Troféu da turma!</h2>
+        <p class="turma-trophy-sub">Vocês somaram ${summary.total.toLocaleString('pt-BR')} XP em ${escapeHtml(summary.tag)} nesta semana${wins > 1 ? ` · ${wins}º troféu` : ''}</p>
+        <div class="turma-trophy-truck"><small>Caminhão de XP</small><strong class="turma-trophy-num">+0 XP</strong></div>
+        <ul class="sr-only"><li>${people.map(p => `${escapeHtml(p.name)}: ${p.xp} XP, ${p.correct} acertos`).join('</li><li>')}</li></ul>
+        <button type="button" class="turma-trophy-btn">Continuar</button>`;
+      document.body.appendChild(overlay);
+      const previousFocus = document.activeElement;
+      const close = () => { overlay.classList.add('is-leaving'); setTimeout(() => overlay.remove(), 220); document.removeEventListener('keydown', onKey, true); previousFocus?.focus?.(); };
+      const onKey = event => { if (event.key === 'Escape' || event.key === 'Enter') { event.preventDefault(); close(); } };
+      document.addEventListener('keydown', onKey, true);
+      overlay.querySelector('.turma-trophy-btn').addEventListener('click', close);
+      requestAnimationFrame(() => overlay.querySelector('.turma-trophy-btn')?.focus());
+      const target = Number(award?.earnedXp) || R.TURMA_HIT_XP;
+      const num = overlay.querySelector('.turma-trophy-num');
+      if (MedTutorGamificationPreferences.enabled('sounds')) MedTutorGamificationPreferences.play('levelUp').catch(() => false);
+      if (reduce) {
+        num.textContent = `+${target} XP`;
+        requestAnimationFrame(() => {
+          const r0 = overlay.querySelector('.turma-trophy-ring').getBoundingClientRect().width / 2;
+          overlay.querySelectorAll('.turma-trophy-p').forEach((node, i, all) => {
+            const ang = (i / all.length) * Math.PI * 2 - Math.PI / 2;
+            node.style.transform = `translate(${Math.cos(ang) * r0}px, ${Math.sin(ang) * r0}px)`;
+          });
+        });
+        return;
+      }
+      // Órbita: cada avatar anda exatamente em cima do anel (círculo).
+      const orbit = overlay.querySelector('.turma-trophy-orbit');
+      const nodes = [...overlay.querySelectorAll('.turma-trophy-p')];
+      const started = performance.now();
+      const radius = () => orbit.querySelector('.turma-trophy-ring').getBoundingClientRect().width / 2;
+      const spin = now => {
+        if (!overlay.isConnected) return;
+        const t = (now - started) / 1000;
+        const R0 = radius();
+        nodes.forEach((node, i) => {
+          const k = Math.max(0, Math.min(1, (t - .9 - i * .18) / .7));
+          const e = 1 - Math.pow(1 - k, 3);
+          const ang = (i / nodes.length) * Math.PI * 2 - Math.PI / 2 + t * .45;
+          const r = R0 + (1 - e) * Math.max(window.innerWidth, window.innerHeight) * .6;
+          node.style.transform = `translate(${Math.cos(ang) * r}px, ${Math.sin(ang) * r}px)`;
+          node.style.opacity = k > 0 ? '1' : '0';
+        });
+        requestAnimationFrame(spin);
+      };
+      requestAnimationFrame(spin);
+      // Caminhão de XP: moedas caem no contador.
+      const canvas = overlay.querySelector('.turma-trophy-canvas');
+      const ctx = canvas.getContext('2d');
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const W = window.innerWidth, H = window.innerHeight;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const coins = [];
+      let current = 0;
+      const perCoin = Math.max(1, Math.round(target / 120));
+      const mobile = W < 600;
+      const coinLoop = now => {
+        if (!overlay.isConnected) { canvas.width = canvas.height = 0; return; }
+        const t = (now - started) / 1000;
+        ctx.clearRect(0, 0, W, H);
+        const box = num.getBoundingClientRect();
+        if (t > 2.7 && t < 4.9 && current + coins.length * perCoin < target) {
+          for (let i = 0; i < (mobile ? 2 : 4); i += 1) coins.push({ x: W / 2 + (Math.random() - .5) * W * .9, y: -20, p: 0, d: .7 + Math.random() * .4, c: Math.random() < .5 ? '#FFD54A' : '#FFB020' });
+        }
+        for (let i = coins.length - 1; i >= 0; i -= 1) {
+          const c = coins[i];
+          c.p += 1 / 60 / c.d;
+          const k = Math.min(1, c.p), e = k * k;
+          const x = c.x + (box.left + box.width / 2 - c.x) * e, y = c.y + (box.top + box.height / 2 - c.y) * e;
+          ctx.fillStyle = c.c; ctx.beginPath(); ctx.arc(x, y, mobile ? 5 : 6, 0, 7); ctx.fill();
+          ctx.fillStyle = '#8A5A00'; ctx.font = `800 ${mobile ? 6 : 7}px Sora, sans-serif`; ctx.textAlign = 'center'; ctx.fillText('XP', x, y + 2.5);
+          if (k >= 1) { coins.splice(i, 1); current = Math.min(target, current + perCoin); num.textContent = `+${current} XP`; }
+        }
+        if (t > 5.6 && current < target) { current = target; num.textContent = `+${target} XP`; }
+        if (t < 7 || coins.length) requestAnimationFrame(coinLoop);
+        else { canvas.width = canvas.height = 0; }
+      };
+      requestAnimationFrame(coinLoop);
+    }
+    window.showTurmaTrophy = showTurmaTrophy;
+
     function celebrateDailyGoal(status) {
+      const info = getGoalStreakInfo();
+      const todayKey = localDayKey(new Date());
+      // O carimbo já foi visto aqui: a Home não repete a animação.
+      try { localStorage.setItem(GOAL_STAMP_SEEN_KEY, todayKey); } catch (error) {}
       if (!MedTutorGamificationPreferences.enabled('alerts')) {
-        showToast(`🎯 Meta do dia batida: ${status.done} de ${status.goal}! Pode parar aqui ou seguir no bônus.`);
+        showGoalStampToast(status, info);
         if (MedTutorGamificationPreferences.enabled('sounds')) preloadGoalFireSound()?.play?.().catch(() => {});
         return;
       }
       document.getElementById('goalFireOverlay')?.remove();
-      const info = getGoalStreakInfo();
       const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const streakDays = Math.max(1, info.streak);
       const overlay = document.createElement('div');
       overlay.id = 'goalFireOverlay';
       overlay.className = 'goal-fire-overlay';
       overlay.innerHTML = `<div class="goal-fire-dim"></div>
         ${reduceMotion ? '' : '<canvas class="goal-fire-canvas" aria-hidden="true"></canvas>'}
-        <div class="goal-fire-title" aria-hidden="true">${renderComboFlameHtml(status.done, { tier: 2 })}<strong>Meta do dia batida!</strong><span>${status.done} de ${status.goal} questões e cards</span></div>
+        <div class="goal-fire-title" aria-hidden="true">
+          <span class="goal-fire-seal"><span class="material-symbol-font">local_fire_department</span><span class="goal-stamp-ok"><span class="material-symbol-font">check</span></span><b>Hoje</b></span>
+          <strong>${escapeHtml(goalStampTitle(todayKey))}</strong><span>${status.done} de ${status.goal} questões · ${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'} · +${MedTutorGamificationRules.GOAL_DAY_XP || 20} XP</span></div>
         <div class="goal-fire-card" role="dialog" aria-modal="true" aria-labelledby="goalFireCardTitle" hidden>
-          <div class="goal-fire-days">${renderGoalWeekDots(info.week)}</div>
-          <h3 id="goalFireCardTitle">Meta feita${info.streak > 1 ? `. ${info.streak} dias seguidos!` : '!'}</h3>
+          <div class="goal-stamp-week goal-fire-week" aria-label="Semana: dias com a meta batida">${renderGoalStampTiles(goalStampWeek(info, todayKey), { done: status.done, goal: status.goal, animateStamp: true })}</div>
+          <h3 id="goalFireCardTitle">Meta feita${streakDays > 1 ? `. ${streakDays} dias seguidos!` : '!'}</h3>
           <p>Pode parar aqui com a consciência tranquila. Se quiser seguir, tudo agora é bônus.</p>
           <div class="goal-fire-actions"><button type="button" class="btn-outline-action" data-goal-fire="bonus">Seguir no bônus</button><button type="button" class="btn-outline-action primary" data-goal-fire="end">Encerrar por hoje</button></div>
         </div>`;
@@ -6670,6 +7413,7 @@
           renderSceBars();
         } else if (tabId === 'challenges' && typeof MedTutorChallengesService !== 'undefined') {
           MedTutorChallengesService.initChallengesTab();
+          if (typeof renderTurmaChallengeCard === 'function') renderTurmaChallengeCard();
         } else if (tabId === 'flashcards' && typeof renderSharedStudyItems === 'function') {
           // A sessão começa pelo que vence primeiro; sem pendências, libera os inéditos de hoje.
           const queueCounts = !options.preserveStudyContext && typeof getSrsQueueCounts === 'function' ? getSrsQueueCounts(getFilteredQuestions()) : null;
@@ -6738,6 +7482,7 @@
       { label: 'Caderno de Dúvidas', hint: 'Suas anotações e dúvidas', icon: 'edit_note', run: () => openDoubtsDrawer() },
       { label: 'Ementa da faculdade', hint: 'Importar a grade da sua faculdade', icon: 'description', run: () => openSyllabusModal() },
       { label: 'Nível e XP', hint: 'Seu progresso e como pontuar', icon: 'military_tech', run: () => openGamificationModal() },
+      { label: 'Moldura do perfil', hint: 'Escolher a moldura do seu avatar', icon: 'account_circle', run: () => openProfileFrameCollection() },
       { label: 'Conversor para PDF', hint: 'Transformar arquivos em PDF', icon: 'print', run: () => openPdfConverterModal() },
       { label: 'Configurações', hint: 'Conta, aparência e preferências', icon: 'settings', run: () => openConfigModal() },
       { label: 'Suporte', hint: 'Falar com a equipe', icon: 'support_agent', run: () => openSupportModal() }
@@ -9024,8 +9769,10 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
           item?.sourceImageId === image.id ||
           (Number.isFinite(Number(item?.sourcePage)) && Number(item.sourcePage) === Number(image.page))
         ) || null;
+        // Sem a cópia em base64 (src): a página já está na nuvem em imageUrl.
+        const { src: _uploadedCopy, ...imageWithoutCopy } = image;
         uploadedImages.push({
-          ...image,
+          ...imageWithoutCopy,
           imageUrl: url,
           thumbnailUrl: url,
           title: association?.title || image.title,
@@ -9570,6 +10317,61 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
     function appPrompt(title, value = '', { message = '', confirmLabel = 'Salvar', cancelLabel = 'Cancelar', maxLength = 250, multiline = false } = {}) {
       return appDialog({ title, message, confirmLabel, cancelLabel, input: { value, maxLength, label: title, multiline } });
     }
+    // Aviso padrão do visual novo (.mt-toast). Os textos antigos começam com
+    // um emoji; ele vira o ícone Material e a cor do tipo (erro, atenção,
+    // pronto, informação) e sai do texto. Quem quiser mais controle passa
+    // { tone, icon, text, tagHex, action: { label, onClick } }.
+    const MT_TOAST_ICONS = [
+      ['❌', 'error', 'bad'], ['⚠', 'warning', 'warn'], ['✅', 'check_circle', 'ok'], ['✓', 'check_circle', 'ok'],
+      ['🎉', 'celebration', 'ok'], ['💾', 'save', 'ok'], ['✨', 'auto_awesome', 'ok'], ['⚡', 'bolt', 'info'],
+      ['🗑', 'delete', 'info'], ['📋', 'content_copy', 'info'], ['⏳', 'hourglass_top', 'info'], ['⌛', 'hourglass_top', 'info'],
+      ['📄', 'description', 'info'], ['📝', 'edit_note', 'info'], ['📖', 'menu_book', 'info'], ['📘', 'menu_book', 'info'],
+      ['🖼', 'image', 'info'], ['📥', 'move_to_inbox', 'info'], ['🔁', 'refresh', 'info'], ['🔄', 'refresh', 'info'],
+      ['↩', 'undo', 'info'], ['👋', 'waving_hand', 'info'], ['⏹', 'square', 'info'], ['✏', 'edit', 'info'], ['✍', 'edit', 'info'],
+      ['🖨', 'print', 'info'], ['🩺', 'stethoscope', 'info'], ['🔔', 'notifications', 'info'], ['🎯', 'gps_fixed', 'info'],
+      ['🧠', 'psychology', 'info'], ['🛡', 'shield', 'info'], ['🔎', 'search', 'info'], ['🔍', 'search', 'info'],
+      ['🎲', 'casino', 'info'], ['🔑', 'key', 'info'], ['🔐', 'lock', 'info'], ['🗂', 'folder', 'info'], ['📁', 'folder', 'info'],
+      ['🧭', 'explore', 'info'], ['⚔', 'sports_martial_arts', 'info'], ['🏛', 'account_balance', 'info'], ['☁', 'cloud', 'info'],
+      ['⭐', 'star', 'info'], ['🏷', 'sell', 'info'], ['🧑', 'school', 'info'], ['🎓', 'school', 'info'], ['🏁', 'flag', 'info'],
+      ['📊', 'analytics', 'info'], ['🧹', 'cleaning_services', 'info'], ['👥', 'groups', 'info'], ['ℹ', 'info', 'info']
+    ];
+    const MT_TOAST_TONE_ICON = { bad: 'error', warn: 'warning', ok: 'check_circle', info: 'info', tag: 'sell' };
+    function parseMtToastMessage(message) {
+      let text = String(message ?? '').trim();
+      let icon = '';
+      let tone = '';
+      const hit = MT_TOAST_ICONS.find(([emoji]) => text.startsWith(emoji));
+      if (hit) {
+        [, icon, tone] = hit;
+        // Tira o emoji e os modificadores que vêm com ele (variação, ZWJ, segundo símbolo).
+        text = text.replace(/^(?:[\p{Extended_Pictographic}ℹ✓←-⇿⌀-⏿☀-➿️‍]|\p{Emoji_Modifier})+\s*/u, '').trim();
+      }
+      if (/^(erro|falha|falhou|não foi possível|nao foi possivel)/i.test(text)) { tone = 'bad'; icon = 'error'; }
+      return { text, icon, tone: tone || 'info' };
+    }
+    function renderMtToast(el, message, opts = {}) {
+      const parsed = parseMtToastMessage(message);
+      const tone = opts.tone || parsed.tone;
+      const icon = opts.icon || (opts.tone ? MT_TOAST_TONE_ICON[opts.tone] : parsed.icon) || MT_TOAST_TONE_ICON[tone] || 'info';
+      el.className = `mt-toast mt-toast--${tone}${el.id === 'appUndoToast' ? ' app-undo-toast' : ' toast-popup'}`;
+      el.setAttribute('role', tone === 'bad' ? 'alert' : 'status');
+      if (opts.tagHex) el.style.setProperty('--tag', opts.tagHex); else el.style.removeProperty('--tag');
+      el.innerHTML = `<span class="mt-toast__icon" aria-hidden="true"><span class="material-symbol-font">${icon}</span></span>
+        <div class="mt-toast__body"><div class="mt-toast__title"></div>${opts.text ? '<div class="mt-toast__text"></div>' : ''}</div>
+        ${opts.action ? '<button type="button" class="mt-toast__act"></button>' : ''}
+        <button type="button" class="mt-toast__x" aria-label="Fechar aviso"><span class="material-symbol-font" aria-hidden="true">close</span></button>
+        <span class="mt-toast__bar" aria-hidden="true"></span>`;
+      el.querySelector('.mt-toast__title').textContent = parsed.text;
+      if (opts.text) el.querySelector('.mt-toast__text').textContent = opts.text;
+      const bar = el.querySelector('.mt-toast__bar');
+      bar.style.animationDuration = `${opts.durationMs || 3200}ms`;
+      return el;
+    }
+    function animateMtToastOut(el, done) {
+      el.classList.add('is-leaving');
+      setTimeout(() => { el.classList.remove('visible', 'is-leaving'); done?.(); }, 180);
+    }
+
     // Toast com ação "Desfazer" para exclusões que podem ser revertidas localmente.
     var appUndoToastTimer = null;
     function showUndoToast(message, onUndo, durationMs = 6000, actionLabel = 'Desfazer') {
@@ -9577,30 +10379,38 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       if (!toast) {
         toast = document.createElement('div');
         toast.id = 'appUndoToast';
-        toast.className = 'app-undo-toast';
-        toast.setAttribute('role', 'status');
-        toast.innerHTML = '<span class="app-undo-toast-message"></span><button type="button" class="app-undo-toast-button">Desfazer</button>';
         document.body.appendChild(toast);
       }
       clearTimeout(appUndoToastTimer);
-      toast.querySelector('.app-undo-toast-message').textContent = message;
-      const button = toast.querySelector('.app-undo-toast-button');
+      const parsed = parseMtToastMessage(message);
+      renderMtToast(toast, message, { icon: parsed.icon && parsed.icon !== 'info' ? parsed.icon : 'delete', tone: 'info', action: true, durationMs });
+      const button = toast.querySelector('.mt-toast__act');
       button.textContent = actionLabel;
-      const hide = () => { clearTimeout(appUndoToastTimer); toast.classList.remove('visible'); button.onclick = null; };
+      const hide = () => { clearTimeout(appUndoToastTimer); animateMtToastOut(toast); button.onclick = null; };
       button.onclick = () => { hide(); onUndo(); };
+      toast.querySelector('.mt-toast__x').onclick = hide;
       toast.classList.add('visible');
       appUndoToastTimer = setTimeout(hide, durationMs);
     }
 
-    function showToast(msg) {
+    var appToastTimer = null;
+    function showToast(msg, opts = {}) {
       const t = document.getElementById('toast');
-      document.getElementById('toastMsg').textContent = msg;
-      t.classList.remove('is-leaving');
+      if (!t) return;
+      const durationMs = opts.durationMs || (opts.action ? 6000 : 3200);
+      clearTimeout(appToastTimer);
+      renderMtToast(t, msg, { ...opts, durationMs });
+      const hide = () => { clearTimeout(appToastTimer); animateMtToastOut(t); };
+      if (opts.action) {
+        const button = t.querySelector('.mt-toast__act');
+        button.textContent = opts.action.label;
+        button.onclick = () => { hide(); opts.action.onClick?.(); };
+      }
+      t.querySelector('.mt-toast__x').onclick = hide;
+      t.classList.remove('is-leaving', 'visible');
+      void t.offsetWidth;
       t.classList.add('visible');
-      setTimeout(() => {
-        t.classList.add('is-leaving');
-        setTimeout(() => t.classList.remove('visible', 'is-leaving'), 180);
-      }, 3200);
+      appToastTimer = setTimeout(hide, durationMs);
     }
 
     // Feedback único para chamadas feitas pelo estudante. O diagnóstico guarda
@@ -9630,7 +10440,21 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       // (modelos, status de acesso, anúncios). Elas só mostram o cartão se
       // demorarem e não exibem "concluída" ao terminar; falhas continuam visíveis.
       isQuiet(url, method) {
+        if (this.hasOwnWait(url)) return true;
         return method === 'GET' && !Object.prototype.hasOwnProperty.call(this.routeLabels, url.pathname);
+      },
+
+      // Rotas cuja espera já aparece no lugar do clique (cartão, etapas ou
+      // cartão de progresso). Nelas este aviso só aparece se der erro.
+      ownWaitPrefixes: [
+        '/api/tutor/', '/api/chat/', '/api/quizzes/gerar', '/api/quizzes/flashcards/corrigir',
+        '/api/quizzes/conferir-escrita', '/api/quizzes/explicar', '/api/quizzes/mapa-conceitos',
+        '/api/quizzes/recomendacao', '/api/quizzes/curadoria', '/api/relatorios/', '/api/imagens/buscar',
+        '/api/imagens/ilustrar', '/api/imagens/tarja-resposta', '/api/access/'
+      ],
+
+      hasOwnWait(url) {
+        return this.ownWaitPrefixes.some(prefix => url.pathname.startsWith(prefix));
       },
 
       render({ state = 'working', title, message, showSupport = false }) {
@@ -9660,6 +10484,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         this.last = { requestId, route, endpoint: url.pathname, method, status: 'em andamento', at: new Date().toISOString(), error: '' };
         const showWorking = () => this.render({ state: 'working', title: route, message: `Solicitação ${requestId} em andamento.` });
         window.clearTimeout(this.quietTimer);
+        if (this.hasOwnWait(url)) return requestId;
         if (this.isQuiet(url, method)) this.quietTimer = window.setTimeout(() => { if (this.active > 0) showWorking(); }, 800);
         else showWorking();
         return requestId;
@@ -9720,6 +10545,11 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
 
       fail(requestId, url, method, error) {
         this.active = Math.max(0, this.active - 1);
+        // O aluno parou a espera (ex.: "Parar" no tutor): não é falha de conexão.
+        if (error?.name === 'AbortError') {
+          if (this.active === 0) { window.clearTimeout(this.quietTimer); this.dismiss(); }
+          return;
+        }
         this.last = {
           requestId,
           route: this.describePath(url.pathname),
@@ -9786,6 +10616,119 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         fallback.remove();
         showToast('✅ Relatório técnico copiado. Envie-o para o suporte do MedTutor.');
       }
+    }
+
+
+    // =========================================================================
+    // Esperas visíveis (estudo de 2026-12-06): toda ação que chama a IA mostra
+    // a espera no lugar do clique. A = cartão com linhas pulsando onde a
+    // resposta vai aparecer; B = etapas reais (tutor); C = cartão de progresso
+    // que não trava a tela (geração e relatórios). O M do logo desenha o ECG.
+    // =========================================================================
+    const MT_WAIT_ECG = '<svg data-material-converted="1" class="mt-wait-ecg ecg-trace" viewBox="0 0 24 24" aria-hidden="true"><path class="ecg-trace-base" d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/><path class="ecg-trace-line" pathLength="1" d="M3.2 15.5h2.4V8.25l6.4 8.25 6.4-8.25v7.25h2.4"/></svg>';
+    let mtWaitTicker = null;
+
+    function mtWaitFormatSeconds(ms) {
+      const seconds = Math.max(0, Math.floor(ms / 1000));
+      if (seconds < 60) return `${seconds} s`;
+      const minutes = Math.floor(seconds / 60);
+      return `${minutes} min ${String(seconds % 60).padStart(2, '0')} s`;
+    }
+
+    // Um relógio só para todas as esperas da tela; para sozinho quando não há nenhuma.
+    function mtWaitStartTicker() {
+      if (mtWaitTicker) return;
+      mtWaitTicker = window.setInterval(() => {
+        const clocks = document.querySelectorAll('[data-mt-wait-since]');
+        if (!clocks.length) { window.clearInterval(mtWaitTicker); mtWaitTicker = null; return; }
+        const now = Date.now();
+        clocks.forEach(clock => { clock.textContent = mtWaitFormatSeconds(now - Number(clock.dataset.mtWaitSince || now)); });
+      }, 1000);
+    }
+
+    // A: cartão no lugar da resposta. steps (opcional) vira a lista da opção B.
+    function mtWaitHtml({ title = 'Carregando', hint = '', steps = null, lines = 3, since = Date.now() } = {}) {
+      mtWaitStartTicker();
+      const stepList = Array.isArray(steps) && steps.length
+        ? `<ol class="mt-wait-steps">${steps.map(step => `<li class="is-${escapeHtml(step.state || 'todo')}"><span class="mt-wait-dot" aria-hidden="true">${step.state === 'done' ? '✓' : ''}</span>${escapeHtml(step.label || '')}</li>`).join('')}</ol>`
+        : '';
+      const skeleton = lines > 0 ? `<div class="mt-wait-skel" aria-hidden="true">${'<i></i>'.repeat(Math.min(4, lines))}</div>` : '';
+      return `<div class="mt-wait" role="status" aria-live="polite">
+        <div class="mt-wait-head">${MT_WAIT_ECG}<span class="mt-wait-title">${escapeHtml(title)}</span><span class="mt-wait-time" data-mt-wait-since="${Number(since) || Date.now()}">${mtWaitFormatSeconds(Date.now() - since)}</span></div>
+        ${stepList}${skeleton}${hint ? `<div class="mt-wait-hint">${escapeHtml(hint)}</div>` : ''}
+      </div>`;
+    }
+
+    // Botão que disparou a espera: vira um círculo girando (com texto, se couber).
+    function mtWaitButton(button, label = '') {
+      if (!button) return;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      const iconOnly = button.classList.contains('mt-dock-send');
+      button.innerHTML = `<span class="mt-wait-ring" aria-hidden="true"></span>${iconOnly ? `<span class="sr-only">${escapeHtml(label)}</span>` : `<span>${escapeHtml(label)}</span>`}`;
+      button.closest('.mt-answer-dock')?.classList.add('is-waiting');
+    }
+
+    function mtWaitButtonDone(button) {
+      if (!button) return;
+      button.removeAttribute('aria-busy');
+      button.closest('.mt-answer-dock')?.classList.remove('is-waiting');
+    }
+
+    // C: cartão de progresso no canto. Não escurece nem trava a tela; "Esconder"
+    // recolhe numa pílula no topo e um toque nela devolve o cartão.
+    let mtProgressHidden = false;
+
+    function mtProgressEnsure() {
+      let card = document.getElementById('studyGenerationOverlay');
+      if (card) return card;
+      card = document.createElement('div');
+      card.id = 'studyGenerationOverlay';
+      card.className = 'mt-progress-card';
+      card.setAttribute('role', 'status');
+      card.setAttribute('aria-live', 'polite');
+      card.innerHTML = `
+        <div class="mt-progress-head"><span class="mt-progress-mark">${MT_WAIT_ECG}</span><div class="mt-progress-text"><strong id="studyGenerationTitle">Preparando…</strong><span id="studyGenerationDetail"></span></div><button type="button" class="mt-progress-hide" data-progress-hide aria-label="Esconder o progresso" title="Esconder"><span class="material-symbol-font" aria-hidden="true">expand_more</span></button></div>
+        <div class="mt-progress-bar"><i id="studyGenerationProgressBar"></i></div>
+        <div class="mt-progress-meta"><span id="studyGenerationCount"></span><span id="studyGenerationElapsed">0 s</span></div>
+        <div class="mt-progress-actions" id="studyGenerationActions" hidden><button id="studyGenerationActionPrimary" type="button" class="mt-progress-btn is-primary"></button><button id="studyGenerationActionSecondary" type="button" class="mt-progress-btn"></button></div>`;
+      card.querySelector('[data-progress-hide]').addEventListener('click', () => mtProgressSetHidden(true));
+      document.body.appendChild(card);
+      let pill = document.getElementById('mtProgressPill');
+      if (!pill) {
+        pill = document.createElement('button');
+        pill.type = 'button';
+        pill.id = 'mtProgressPill';
+        pill.className = 'mt-progress-pill';
+        pill.hidden = true;
+        pill.innerHTML = '<span class="mt-wait-ring" aria-hidden="true"></span><span id="mtProgressPillText">Gerando…</span>';
+        pill.addEventListener('click', () => mtProgressSetHidden(false));
+        document.body.appendChild(pill);
+      }
+      return card;
+    }
+
+    function mtProgressSetHidden(hidden) {
+      mtProgressHidden = Boolean(hidden);
+      const card = document.getElementById('studyGenerationOverlay');
+      const pill = document.getElementById('mtProgressPill');
+      if (card) card.classList.toggle('is-hidden', mtProgressHidden);
+      if (pill) pill.hidden = !mtProgressHidden || !card;
+    }
+
+    function mtProgressRemove() {
+      document.getElementById('studyGenerationOverlay')?.remove();
+      const pill = document.getElementById('mtProgressPill');
+      if (pill) pill.hidden = true;
+      mtProgressHidden = false;
+    }
+
+    // Agora a tela não trava durante a geração: impede começar outra por cima.
+    function mtLongTaskBusy() {
+      if (!document.getElementById('studyGenerationOverlay')) return false;
+      mtProgressSetHidden(false);
+      showToast('Espere a geração em andamento terminar. O progresso está no canto da tela.');
+      return true;
     }
 
     function installRequestFeedbackMonitor() {
@@ -10063,12 +11006,12 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       if (list.length === 0) {
         container.innerHTML = `
           <div style="text-align: center; padding: 40px 20px; color: var(--text-secondary);">
-            <div style="font-size: 32px; margin-bottom: 8px;">⭐</div>
+            <div class="mt-icontile" style="margin: 0 auto 10px;" aria-hidden="true"><span class="material-symbol-font">star</span></div>
             <div style="font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px;">
               ${term ? 'Nenhuma pérola encontrada para a busca.' : 'Nenhuma pérola clínica salva ainda.'}
             </div>
             <div style="font-size: 12px; max-width: 380px; margin: 0 auto; line-height: 1.5;">
-              ${term ? 'Tente pesquisar por outros termos médicos ou diretrizes.' : 'Durante seus estudos nos Quizzes e no Chat Clínico, clique no botão ⭐ Salvar Pérola para criar seu resumo de véspera de prova e plantão.'}
+              ${term ? 'Tente pesquisar por outros termos médicos ou diretrizes.' : 'Durante seus estudos nos Quizzes e no Chat Clínico, clique em Salvar pérola para criar seu resumo de véspera de prova e plantão.'}
             </div>
           </div>
         `;
@@ -11375,17 +12318,17 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
           } else if (pct >= 80) {
             progressBarEl.style.background = '#ffbb00';
           } else {
-            progressBarEl.style.background = 'linear-gradient(90deg, #00e5ff, var(--neon, #00ff66))';
+            progressBarEl.style.background = 'var(--mt-brand, var(--neon, #00ff66))';
           }
         }
 
         if (statusBadgeEl) {
           if (this.isBudgetCapExceeded()) {
-            statusBadgeEl.innerHTML = '🛡️ <strong style="color: var(--danger-ink, #ff4444);">Teto Atingido: Redirecionado para Motor Local 100% gratuito</strong>';
+            statusBadgeEl.innerHTML = '<strong style="color: var(--mt-bad, var(--danger-ink, #ff4444));">Teto atingido: usando o modo gratuito</strong>';
           } else if (pct >= 80) {
-            statusBadgeEl.innerHTML = '⚠️ <strong style="color: var(--warn-ink, #ffbb00);">Atenção: Teto quase atingido (' + pct.toFixed(0) + '%)</strong>';
+            statusBadgeEl.innerHTML = '<strong style="color: var(--mt-warn, var(--warn-ink, #ffbb00));">Teto quase atingido (' + pct.toFixed(0) + '%)</strong>';
           } else {
-            statusBadgeEl.innerHTML = '🟢 <span style="color: var(--neon, #00FF66);">Dentro do limite (Gemini Flash-Lite ativo)</span>';
+            statusBadgeEl.innerHTML = '<span>Dentro do limite</span>';
           }
         }
       },
@@ -11753,24 +12696,22 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         }
       }
       if (state.batchDone) state = { ...state, done: true };
-      let overlay = document.getElementById('studyGenerationOverlay');
       if (state.done) {
-        if (overlay) overlay.remove();
+        mtProgressRemove();
         if (studyProcessingTimer) window.clearInterval(studyProcessingTimer);
         studyProcessingTimer = null;
         studyProcessingStartedAt = 0;
         return;
       }
-      if (!overlay) {
+      // Cartão de progresso no canto (opção C): o aluno segue estudando enquanto gera.
+      if (!document.getElementById('studyGenerationOverlay')) {
         studyProcessingStartedAt = Date.now();
-        overlay = document.createElement('div');
-        overlay.id = 'studyGenerationOverlay';
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:var(--notice-overlay, rgba(4,12,24,.72));backdrop-filter:blur(4px);';
-        overlay.innerHTML = `<div role="status" aria-live="polite" style="width:min(420px,calc(100vw - 40px));padding:26px;border:1px solid var(--notice-border, rgba(var(--accent-rgb,0,229,255),.38));border-radius:16px;background:var(--notice-bg, #101b2d);color:var(--notice-ink, #f4f8ff);box-shadow:var(--notice-shadow, 0 20px 70px rgba(0,0,0,.4));text-align:center;"><div class="loader-spinner" style="width:36px;height:36px;margin:0 auto 16px;border:3px solid var(--notice-spinner-track, rgba(255,255,255,.22));border-top-color:var(--cyan-ink, #00e5ff);border-radius:50%;animation:spin .8s linear infinite;"></div><strong id="studyGenerationTitle">Preparando…</strong><p id="studyGenerationDetail" style="margin:9px 0 8px;color:var(--notice-muted, #b8c6dc);font-size:13px;"></p><small id="studyGenerationElapsed" style="display:block;margin-bottom:14px;color:var(--notice-faint, #8292aa);font-size:11px;">Tempo decorrido: 0 s</small><div style="height:7px;background:var(--notice-track, #26354d);border-radius:8px;overflow:hidden;"><div id="studyGenerationProgressBar" style="height:100%;width:0;background:var(--notice-bar, linear-gradient(90deg,#00e5ff,#00ff9d));transition:width .25s ease;"></div></div><div id="studyGenerationActions" style="display:none;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:16px;"><button id="studyGenerationActionPrimary" type="button" style="padding:9px 14px;border:1px solid var(--cyan-ink, #00e5ff);border-radius:8px;background:var(--notice-btn-bg, #10283a);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button><button id="studyGenerationActionSecondary" type="button" style="padding:9px 14px;border:1px solid var(--notice-btn2-border, #52657a);border-radius:8px;background:var(--notice-btn2-bg, #172131);color:var(--notice-ink, #eaf8ff);font:inherit;font-size:12px;font-weight:700;cursor:pointer;"></button></div></div>`;
-        document.body.appendChild(overlay);
+        mtProgressEnsure();
+        mtProgressSetHidden(mtProgressHidden);
+        if (studyProcessingTimer) window.clearInterval(studyProcessingTimer);
         studyProcessingTimer = window.setInterval(() => {
           const elapsed = document.getElementById('studyGenerationElapsed');
-          if (elapsed && studyProcessingStartedAt) elapsed.textContent = `Tempo decorrido: ${Math.max(1, Math.floor((Date.now() - studyProcessingStartedAt) / 1000))} s`;
+          if (elapsed && studyProcessingStartedAt) elapsed.textContent = mtWaitFormatSeconds(Date.now() - studyProcessingStartedAt);
         }, 1000);
       }
       const total = Math.max(1, state.total || 1);
@@ -11778,10 +12719,17 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       const title = document.getElementById('studyGenerationTitle');
       const detail = document.getElementById('studyGenerationDetail');
       const bar = document.getElementById('studyGenerationProgressBar');
+      const count = document.getElementById('studyGenerationCount');
       const actions = document.getElementById('studyGenerationActions');
-      if (title) title.textContent = state.title || `Gerando questão ${current} de ${total}`;
+      const titleText = state.title || `Gerando questão ${current} de ${total}`;
+      if (title) title.textContent = titleText;
       if (detail) detail.textContent = state.detail || 'Planejando, redigindo e comparando com as questões anteriores.';
-      if (bar) bar.style.width = `${Math.round((current / total) * 100)}%`;
+      if (bar) bar.style.width = `${Math.max(4, Math.round((current / total) * 100))}%`;
+      if (count) count.textContent = total > 1 ? `${current} de ${total}` : '';
+      const pillText = document.getElementById('mtProgressPillText');
+      if (pillText) pillText.textContent = total > 1 ? `${current}/${total}` : 'Em andamento';
+      const pill = document.getElementById('mtProgressPill');
+      if (pill) pill.setAttribute('aria-label', `${titleText}. Toque para ver o progresso.`);
       const buttons = [
         document.getElementById('studyGenerationActionPrimary'),
         document.getElementById('studyGenerationActionSecondary')
@@ -11790,11 +12738,13 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       buttons.forEach((button, index) => {
         const action = visibleActions[index];
         if (!button) return;
-        button.style.display = action ? 'inline-flex' : 'none';
+        button.hidden = !action;
         button.textContent = action?.label || '';
         button.onclick = action?.onClick || null;
       });
-      if (actions) actions.style.display = visibleActions.length ? 'flex' : 'none';
+      if (actions) actions.hidden = !visibleActions.length;
+      // Uma pergunta (ex.: continuar sem limite) não pode ficar escondida na pílula.
+      if (visibleActions.length && !batch) mtProgressSetHidden(false);
     }
 
     function buildQuestionContext(materialText, evidence) {
@@ -11904,6 +12854,32 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       return null;
     }
 
+    // Geração em segundo plano (ENARE avançado no modo flex pode levar minutos):
+    // consulta o servidor a cada 8 s e devolve algo com a forma de uma resposta HTTP.
+    async function waitForQuizGenerationJob(startResponse, { intervalMs = 8000, maxWaitMs = 15 * 60 * 1000 } = {}) {
+      const { jobId } = await startResponse.json().catch(() => ({}));
+      const asResponse = (status, body, headers = {}) => ({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: { get: name => headers[name] ?? headers[String(name).toLowerCase()] ?? null },
+        json: async () => body
+      });
+      if (!jobId) return asResponse(502, { code: 'QUIZ-JOB-MISSING', details: 'O servidor não devolveu a tarefa de geração.' });
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < maxWaitMs) {
+        await new Promise(resolve => setTimeout(resolve, intervalMs));
+        try {
+          const poll = await fetch(`/api/quizzes/gerar/tarefa/${encodeURIComponent(jobId)}`, { cache: 'no-store' });
+          const payload = await poll.json().catch(() => ({}));
+          if (poll.status === 404) return asResponse(404, payload);
+          if (poll.ok && payload.state === 'done') return asResponse(Number(payload.status) || 500, payload.body, payload.headers || {});
+        } catch (error) {
+          console.warn('[Questões] Falha ao consultar a geração em segundo plano; tentando de novo.', error);
+        }
+      }
+      return asResponse(504, { code: 'QUIZ-JOB-TIMEOUT', details: 'A geração das questões avançadas demorou demais.' });
+    }
+
     async function generateQuestionsViaBackend(materialText, metadata, config = {}, count = 1) {
       window.__MEDTUTOR_QUIZ_LAST_ERROR__ = null;
       const acceptedStudyItems = config.acceptedStudyItems || [];
@@ -11943,7 +12919,8 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
             targetSubject: metadata.subjectName || '',
             quantidade: count,
             difficulty: requestedDifficulty,
-            examStyle: ['enare', 'enamed'].includes(config.examStyle) ? config.examStyle : 'bloom',
+            examStyle: ['enare', 'enamed', 'professor'].includes(config.examStyle) ? config.examStyle : 'bloom',
+            ...(config.examStyle === 'professor' && config.professorStyleProfile ? { professorStyleProfile: config.professorStyleProfile } : {}),
             validateWithEvidence: isBetaEvidenceRequested(),
             previousQuestions,
             previousQuestionAnswers,
@@ -11963,14 +12940,17 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
             sectionOffset: Number.isSafeInteger(Number(config.sectionOffset)) && Number(config.sectionOffset) >= 0 ? Number(config.sectionOffset) : 0,
             targetConcept: config.targetConcept || '',
             focusExcerpt: config.focusExcerpt || '',
-            customInstructions: config.customInstructions || ''
+            customInstructions: config.customInstructions || '',
+            skipAdvanced: config.skipAdvanced === true,
+            asyncJob: config.asyncJob === true
           })
         });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || !Array.isArray(data)) {
+        const finalResponse = response.status === 202 ? await waitForQuizGenerationJob(response) : response;
+        const data = await finalResponse.json().catch(() => ({}));
+        if (!finalResponse.ok || !Array.isArray(data)) {
           const failure = {
-            code: data?.code || (response.status === 422 ? 'QUIZ-BACKEND-VALIDATION-FAILED' : 'QUIZ-BACKEND-REQUEST-FAILED'),
-            status: response.status,
+            code: data?.code || (finalResponse.status === 422 ? 'QUIZ-BACKEND-VALIDATION-FAILED' : 'QUIZ-BACKEND-REQUEST-FAILED'),
+            status: finalResponse.status,
             details: data?.details || data?.error || 'Resposta inválida',
             retryable: data?.retryable !== false,
             diagnostics: data?.diagnostics || null
@@ -11981,10 +12961,10 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
           logQuizCandidateAudit(failure.diagnostics?.candidates);
           return null;
         }
-        const premiumRemaining = response.headers.get('X-Premium-Quota-Remaining');
+        const premiumRemaining = finalResponse.headers.get('X-Premium-Quota-Remaining');
         if (premiumRemaining === '0' && !window.__MEDTUTOR_PREMIUM_QUOTA_NOTICE__ && typeof showToast === 'function') {
           window.__MEDTUTOR_PREMIUM_QUOTA_NOTICE__ = true;
-          showToast(`Cota semanal de ${response.headers.get('X-Premium-Quota-Limit') || ''} questões avançadas ENARE/ENAMED no modelo avançado atingida. As próximas usam o modelo padrão.`);
+          showToast(`Cota semanal de ${finalResponse.headers.get('X-Premium-Quota-Limit') || ''} questões avançadas ENARE/ENAMED no modelo avançado atingida. As próximas usam o modelo padrão.`);
         }
         const generationDiagnostics = data[0]?.__quizGenerationDiagnostics || null;
         lastQuizCandidateAudit = Array.isArray(generationDiagnostics?.candidates) ? generationDiagnostics.candidates : [];
@@ -12093,7 +13073,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         if (!items.length) {
           window.__MEDTUTOR_QUIZ_LAST_ERROR__ = {
             code: 'QUIZ-CLIENT-ALL-ITEMS-REJECTED',
-            status: response.status,
+            status: finalResponse.status,
             received: data.length,
             rejectionCounts
           };
@@ -12617,7 +13597,8 @@ ${cleanText}
         const list = byConcept.get(concept.id) || [];
         const status = list.some(item => isInMistakeNotebook(item)) ? 'bad'
           : list.some(item => item.quizStats?.lastStatus === 'correct' || (item.quizStats?.correct || 0) > 0) ? 'ok' : 'todo';
-        return { ...concept, status };
+        const trophy = typeof MedTutorGamificationRules !== 'undefined' && typeof getQuestionMedalLevel === 'function' ? MedTutorGamificationRules.conceptTrophyLevel(list.map(getQuestionMedalLevel)) : 0;
+        return { ...concept, status, trophy };
       });
     }
 
@@ -12633,9 +13614,15 @@ ${cleanText}
       const done = coverage.filter(concept => concept.status === 'ok').length;
       const bad = coverage.filter(concept => concept.status === 'bad').length;
       const label = { ok: 'acertou', bad: 'no Caderno de Erros', todo: 'falta' };
+      const trophyNames = ['', 'troféu de bronze', 'troféu de prata', 'troféu de ouro'];
+      const trophies = [3, 2, 1].map(level => ({ level, count: coverage.filter(concept => concept.trophy === level).length })).filter(entry => entry.count);
+      const trophyRow = `<div class="qm-trophy-row">${trophies.length
+        ? trophies.map(entry => `<span class="qm-trophy-count">${renderTrophyIconHtml(entry.level)}<b>${entry.count}</b> ${['', 'bronze', 'prata', 'ouro'][entry.level]}</span>`).join('')
+        : `<span class="qm-trophy-count is-empty">${renderTrophyIconHtml(0)}Acerte todas as questões de um conceito para o troféu de bronze</span>`}</div>`;
       return `<div class="concept-coverage" data-concept-map="${escapeHtml(mapId)}">
         <div class="concept-coverage-head"><strong>Cobertura${record?.map?.theme ? `: ${escapeHtml(record.map.theme)}` : ''}</strong><span>${done} de ${coverage.length} conceitos${bad ? ` · ${bad} para revisar` : ''}</span></div>
-        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}" title="${escapeHtml(concept.name)}: ${label[concept.status]}"></i>`).join('')}</div>
+        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}${concept.trophy ? ` has-trophy-${concept.trophy}` : ''}" title="${escapeHtml(concept.name)}: ${label[concept.status]}${concept.trophy ? ` · ${trophyNames[concept.trophy]}` : ''}"></i>`).join('')}</div>
+        ${trophyRow}
         <div class="concept-coverage-foot">
           <span class="concept-coverage-legend"><span class="is-ok">acertou</span><span class="is-bad">Caderno de Erros</span><span class="is-todo">falta</span></span>
           <span class="concept-coverage-actions">
@@ -12899,9 +13886,39 @@ ${cleanText}
           : 'Lendo o material e preparando questões por seções…'
       });
 
+      // ENARE/ENAMED equilibrado: as questões avançadas (Gemini 4 Hydrogen) do deck
+      // inteiro saem num pedido à parte, até 5 por chamada, em segundo plano.
+      // Uma chamada para 5 custa quase o mesmo que para 1 e varia mais os casos;
+      // antes o servidor chamava o Hydrogen para 1 questão a cada lote de 10.
+      const groupedAdvanced = ['enare', 'enamed'].includes(config.examStyle)
+        && (config.difficulty || 'balanced') === 'balanced'
+        && total >= 5;
+      const advancedTotal = groupedAdvanced ? Math.max(1, Math.round(total * 0.1)) : 0;
+      const baseTotal = total - advancedTotal;
+      const advancedPromise = groupedAdvanced ? (async () => {
+        const advancedItems = [];
+        for (let offset = 0; offset < advancedTotal; offset += 5) {
+          const amount = Math.min(5, advancedTotal - offset);
+          const generated = await generateQuestionsWithGemini(materialText, metadata, {
+            ...config,
+            difficulty: 'avancado',
+            asyncJob: true,
+            sectionOffset: normalizeStudyQuestionCount(config.sectionOffset, 0) + baseTotal + offset,
+            sourceQuestions: authoredSourceQuestions.slice(0, 12),
+            disciplineQuestionBank,
+            acceptedStudyItems: [...existingItems, ...advancedItems]
+          }, amount).catch(error => {
+            console.warn('[Questões] Falha nas questões avançadas do deck:', error);
+            return null;
+          });
+          if (Array.isArray(generated)) advancedItems.push(...generated);
+        }
+        return advancedItems;
+      })() : null;
+
       try {
-        while (accepted.length < total) {
-          const needed = Math.min(batchSize, total - accepted.length);
+        while (accepted.length < baseTotal) {
+          const needed = Math.min(batchSize, baseTotal - accepted.length);
           setStudyGenerationProgress({
             current: accepted.length + 1,
             total,
@@ -12909,6 +13926,7 @@ ${cleanText}
           });
           const generated = await generateQuestionsWithGemini(materialText, metadata, {
             ...config,
+            skipAdvanced: groupedAdvanced,
             sectionOffset: normalizeStudyQuestionCount(config.sectionOffset, 0) + accepted.length,
             sourceQuestions: ['curated', 'science_based'].includes(config.generationMode)
               ? authoredSourceQuestions.filter(sourceQuestion => ![...existingItems, ...accepted].some(existing =>
@@ -12941,7 +13959,7 @@ ${cleanText}
           }
           consecutiveEmptyBatches = 0;
           for (const item of unique) {
-            if (accepted.length >= total) break;
+            if (accepted.length >= baseTotal) break;
             const acceptedItem = applyMaterialBasedStudyItem(item, item.difficultyLevel || config.difficulty);
             accepted.push(acceptedItem);
             setStudyGenerationProgress({
@@ -12949,6 +13967,20 @@ ${cleanText}
               total,
               detail: `Questão ${accepted.length} de ${total} validada (${acceptedItem.difficultyLevel}).`
             });
+          }
+        }
+
+        if (advancedPromise) {
+          setStudyGenerationProgress({
+            current: accepted.length,
+            total,
+            detail: 'Terminando os casos clínicos avançados (podem levar alguns minutos)…'
+          });
+          const advancedItems = await advancedPromise;
+          const uniqueAdvanced = filterUniqueStudyItems(advancedItems, [...existingItems, ...accepted]);
+          for (const item of uniqueAdvanced) {
+            if (accepted.length >= total) break;
+            accepted.push(applyMaterialBasedStudyItem(item, item.difficultyLevel || 'avancado'));
           }
         }
 
@@ -13808,7 +14840,7 @@ ${cleanText}
       }
 
       if (!targetMat) {
-        showToast('⚠️ Nenhum material/slide vinculado nesta disciplina para mover.');
+        showToast('Nenhum material/slide vinculado nesta disciplina para mover.');
         return;
       }
 
@@ -17243,6 +18275,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     async function openAcademicReportForSubject(subjectName) {
+      if (mtLongTaskBusy()) return;
       const targetSubject = subjectName || currentStudySubject;
       const mats = (typeof getMaterialsForSubject === 'function') ? getMaterialsForSubject(targetSubject) : [];
       if (!mats.length) {
@@ -17667,7 +18700,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }));
 
       if (button) { button.disabled = true; button.textContent = '⏳ Gerando revisão…'; }
-      if (statusEl) statusEl.textContent = `⏳ Analisando ${materials.length} documento(s) da disciplina e preparando uma revisão ancorada no texto escolhido…`;
+      if (statusEl) statusEl.innerHTML = mtWaitHtml({ title: 'Gerando a revisão da disciplina', hint: `Lendo ${materials.length} documento(s) e preparando uma revisão ancorada no texto escolhido. Costuma levar de 30 s a 2 min.`, lines: 2 });
       console.info('[Revisão MedTutor] Solicitação de geração', {
         disciplina: subject,
         arquivoBase: sourceName,
@@ -17791,7 +18824,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (statusEl) {
           statusEl.textContent = topicReportContext.materials.length
             ? `✅ ${topicReportContext.materials.length} matéria(s) carregada(s). Escreva o que você precisa e toque em Buscar.`
-            : '⚠️ Nenhuma matéria com texto foi encontrada nesta disciplina.';
+            : 'Nenhuma matéria com texto foi encontrada nesta disciplina.';
         }
         if (searchButton) searchButton.disabled = !topicReportContext.materials.length;
       } catch (error) {
@@ -17911,7 +18944,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         .filter(material => material && material.passages.length);
       if (!selected.length) { updateTopicReportSelectionSummary(); return; }
       if (button) { button.disabled = true; button.textContent = '⏳ Gerando relatório…'; }
-      if (statusEl) statusEl.textContent = `⏳ Lendo os trechos de ${selected.length} matéria(s) e montando o relatório. Pode levar alguns minutos.`;
+      if (statusEl) statusEl.innerHTML = mtWaitHtml({ title: 'Montando o relatório', hint: `Lendo os trechos de ${selected.length} matéria(s). Pode levar alguns minutos.`, lines: 2 });
       try {
         const response = await fetch('/api/relatorios/consulta', {
           method: 'POST',
@@ -18001,7 +19034,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (statusEl) {
           const failed = aiMaterialSearchContext.failedMaterials;
           statusEl.textContent = !aiMaterialSearchContext.materials.length
-            ? `⚠️ Nenhuma matéria com texto foi carregada.${failed.length ? ` ${failed.length} não responderam; tente de novo.` : ''}`
+            ? `Nenhuma matéria com texto foi carregada.${failed.length ? ` ${failed.length} não responderam; tente de novo.` : ''}`
             : failed.length
               ? `⚠️ ${failed.length} matéria(s) não carregaram (${failed.map(item => item.name).join(', ')}). A busca usa as outras ${aiMaterialSearchContext.materials.length}.`
               : 'Cole os temas ou objetivos, um por linha, e toque em Buscar.';
@@ -18230,14 +19263,14 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const total = result?.materials?.length || 0;
       const selected = result ? [...getAiMaterialSelection()] : [];
       const toGenerate = selected.filter(id => reportStatus[id] !== 'pronto').length;
-      if (selectedButton) { selectedButton.disabled = aiMaterialDownloadRunning || !selected.length; selectedButton.textContent = `⬇ Baixar marcados (${selected.length})`; }
-      if (allButton) { allButton.disabled = aiMaterialDownloadRunning || !total; allButton.textContent = `⬇ Baixar todos (${total})`; }
+      if (selectedButton) { selectedButton.disabled = aiMaterialDownloadRunning || !selected.length; selectedButton.textContent = `Baixar marcados (${selected.length})`; }
+      if (allButton) { allButton.disabled = aiMaterialDownloadRunning || !total; allButton.textContent = `Baixar todos (${total})`; }
       const generateButton = document.getElementById('btnAiMaterialGenerate');
-      if (generateButton) { generateButton.disabled = aiMaterialDownloadRunning || !selected.length; generateButton.textContent = `⚡ Gerar quiz e flashcards (${selected.length})`; }
+      if (generateButton) { generateButton.disabled = aiMaterialDownloadRunning || !selected.length; generateButton.textContent = `Gerar quiz e flashcards (${selected.length})`; }
       const studyButton = document.getElementById('btnAiMaterialStudy');
-      if (studyButton) { studyButton.disabled = !selected.length; studyButton.textContent = `▶ Estudar marcadas (${selected.length})`; }
+      if (studyButton) { studyButton.disabled = !selected.length; studyButton.textContent = `Estudar marcadas (${selected.length})`; }
       const tagButton = document.getElementById('btnAiMaterialTag');
-      if (tagButton) { tagButton.disabled = !selected.length; tagButton.textContent = `🏷 Marcar com tag (${selected.length})`; }
+      if (tagButton) { tagButton.disabled = !selected.length; tagButton.textContent = `Marcar com tag (${selected.length})`; }
       if (summaryEl && aiMaterialSearchContext.origin === 'study') {
         const perMaterial = Number(document.getElementById('aiMaterialStudyCount')?.value) || 5;
         summaryEl.textContent = !result ? '' : !selected.length
@@ -18251,6 +19284,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     async function downloadAiMaterialReports(mode) {
+      if (mtLongTaskBusy()) return;
       const { subject, result, reportStatus } = aiMaterialSearchContext;
       if (!result || aiMaterialDownloadRunning) return;
       const ids = mode === 'all' ? result.materials.map(item => String(item.id)) : [...getAiMaterialSelection()];
@@ -18802,14 +19836,15 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             chip.insertAdjacentHTML('afterbegin', '<span class="study-group-spinner" aria-hidden="true"></span>');
           }
         });
-        if (!row.parentElement.querySelector('.study-group-loading')) {
-          row.insertAdjacentHTML('afterend', `<div class="study-group-loading" role="status" aria-live="polite">
-            <div class="study-group-progress"><b></b></div>
-            <span class="mt-tag-bar-label">Separando as questões…</span>
-            <div class="study-group-skeleton" aria-hidden="true"><i style="width:35%"></i><i style="width:95%"></i><i style="width:78%"></i><i class="is-option"></i><i class="is-option"></i><i class="is-option"></i></div>
-          </div>`);
-        }
       });
+      // A barra do grupo fica igual; só a questão vira esqueleto no lugar dela.
+      document.querySelectorAll('.study-group-active').forEach(active => {
+        if (active.querySelector('.study-group-loading')) return;
+        // A contagem dá lugar ao aviso, para os chips não andarem.
+        active.querySelectorAll(':scope > span:not(.mt-tag-pill)').forEach(count => { count.hidden = true; });
+        active.insertAdjacentHTML('beforeend', '<span class="study-group-loading" role="status" aria-live="polite"><span class="study-group-spinner" aria-hidden="true"></span>Separando…</span>');
+      });
+      showStudyDeckSkeleton();
       const run = () => {
         try {
           if (!studyMaterialGroup) return;
@@ -18878,9 +19913,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       renderSharedStudyItems();
       if (!silent) {
         const total = getFilteredQuestions().length;
-        showToast(total
-          ? `🏷 Estudando "${label}": ${materials.length} aula(s), ${total} questão(ões) e cartão(ões).`
-          : `🏷 "${label}" ainda não tem questões. Gere estudo nas aulas do grupo.`);
+        const subjectCount = studyMaterialGroup.subjects.length;
+        const tagTone = kind === 'tag' ? { tone: 'tag', tagHex: studyMaterialGroup.hex } : { icon: 'auto_awesome' };
+        showToast(total ? `Estudando ${label}` : `${label} ainda não tem questões`, total
+          ? { ...tagTone, text: [materials.length ? studyGroupPlural(materials.length, 'aula', 'aulas') : '', studyGroupPlural(total, 'questão ou cartão', 'questões e cartões') + (subjectCount > 1 ? `, de ${subjectCount} matérias` : '')].filter(Boolean).join(' · ') }
+          : { ...tagTone, text: 'Gere estudo nas aulas do grupo.' });
       }
       return true;
     }
@@ -18898,36 +19935,67 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     // Abrir uma tag junta questões de várias disciplinas e redesenha quiz e
-    // flashcard. Mostra o carregamento (botão girando, barra e questão em
-    // esqueleto) antes de começar, para a tela não parecer travada.
+    // flashcard. Enquanto junta, a tela já fica com o desenho da tela pronta:
+    // a barra do grupo (tag, contagem, faixa das matérias) e um esqueleto no
+    // lugar da questão, para nada pular de lugar quando os dados chegam.
     var studyGroupLoading = false;
+    function studyGroupPlural(count, one, many) {
+      return `${count} ${count === 1 ? one : many}`;
+    }
+
+    // Esqueleto com o formato da questão (navegação + cartão com enunciado à
+    // esquerda e alternativas à direita) ou do flashcard.
+    function showStudyDeckSkeleton() {
+      const line = width => `<i style="width:${width}%"></i>`;
+      const quiz = `<div class="study-deck-skeleton" aria-hidden="true">
+          <div class="study-deck-skeleton-nav"><i></i><span><i></i><i></i></span><i></i></div>
+          <div class="study-deck-skeleton-card">
+            <div class="study-deck-skeleton-meta"><i></i><i></i><i></i></div>
+            <div class="study-deck-skeleton-body">
+              <div class="study-deck-skeleton-stem">${line(96)}${line(92)}${line(88)}${line(60)}</div>
+              <div class="study-deck-skeleton-options"><i></i><i></i><i></i><i></i></div>
+            </div>
+          </div>
+        </div>`;
+      const flash = `<div class="study-deck-skeleton is-flashcard" aria-hidden="true">
+          <div class="study-deck-skeleton-card">
+            <div class="study-deck-skeleton-meta"><i></i><i></i></div>
+            <div class="study-deck-skeleton-stem">${line(90)}${line(82)}${line(55)}</div>
+          </div>
+        </div>`;
+      const quizDeck = document.getElementById('quizDeck');
+      if (quizDeck && !quizDeck.previousElementSibling?.classList.contains('study-deck-skeleton')) quizDeck.insertAdjacentHTML('beforebegin', quiz);
+      const flashBox = document.getElementById('flashcardBox');
+      if (flashBox && !flashBox.previousElementSibling?.classList.contains('study-deck-skeleton')) flashBox.insertAdjacentHTML('beforebegin', flash);
+    }
+
     function showStudyGroupLoading(tagId) {
       const tag = MaterialTagStore.state.catalog[tagId];
       if (!tag) return;
       const materials = Object.values(MaterialTagStore.state.assign || {}).filter(list => list.includes(tagId)).length;
       const questions = Object.values(MaterialTagStore.state.qassign || {}).filter(list => list.includes(tagId)).length;
-      const scope = [materials ? `${materials} matéria(s)` : '', questions ? `${questions} questão(ões) marcada(s)` : ''].filter(Boolean).join(' e ');
+      const scope = [materials ? studyGroupPlural(materials, 'aula', 'aulas') : '', questions ? studyGroupPlural(questions, 'questão marcada', 'questões marcadas') : ''].filter(Boolean).join(' e ');
+      const hex = window.MaterialTags?.colorHex ? window.MaterialTags.colorHex(tag.color) : '';
       document.body.classList.add('is-study-group-loading');
-      document.querySelectorAll('.study-group-bar').forEach(bar => {
-        bar.querySelectorAll('.mt-tag-chip').forEach(chip => { chip.disabled = true; });
-        const chip = bar.querySelector(`.mt-tag-chip[data-tag-id="${tagId}"]`);
-        if (chip) {
-          chip.classList.add('is-loading');
-          chip.innerHTML = `<span class="study-group-spinner" aria-hidden="true"></span>${escapeHtml(tag.name)} · carregando`;
-        }
-        if (!bar.querySelector('.study-group-loading')) {
-          bar.insertAdjacentHTML('beforeend', `<div class="study-group-loading" role="status" aria-live="polite">
-            <div class="study-group-progress"><b></b></div>
-            <span class="mt-tag-bar-label">Juntando as questões${scope ? ` de ${scope}` : ''}…</span>
-            <div class="study-group-skeleton" aria-hidden="true"><i style="width:35%"></i><i style="width:95%"></i><i style="width:78%"></i><i class="is-option"></i><i class="is-option"></i><i class="is-option"></i></div>
-          </div>`);
-        }
+      // Mesmo desenho da barra do grupo pronta; as matérias aparecem como
+      // chips vazios até a lista ficar pronta.
+      const html = `<span class="study-group-active"><span class="mt-tag-pill" style="--tag:${escapeHtml(hex)}">${escapeHtml(tag.name)}</span><span class="study-group-loading" role="status" aria-live="polite"><span class="study-group-spinner" aria-hidden="true"></span>Juntando ${scope || 'as questões'}…</span></span>
+        <div class="study-group-filter study-group-skeleton" aria-hidden="true"><i style="width:56px"></i><i></i><i></i><i></i><i style="width:150px"></i></div>
+        <span class="study-group-skeleton" aria-hidden="true"><i style="width:104px"></i></span>`;
+      document.querySelectorAll('.unified-study-control-card').forEach(card => {
+        const bar = card.querySelector('.study-group-bar');
+        if (!bar) return;
+        card.classList.add('has-study-group');
+        bar.classList.add('is-active');
+        bar.hidden = false;
+        bar.innerHTML = html;
       });
+      showStudyDeckSkeleton();
     }
 
     function hideStudyGroupLoading() {
       document.body.classList.remove('is-study-group-loading');
-      document.querySelectorAll('.study-group-loading').forEach(el => el.remove());
+      document.querySelectorAll('.study-group-loading, .study-deck-skeleton').forEach(el => el.remove());
     }
 
     function toggleStudyTagGroup(tagId) {
@@ -18987,6 +20055,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     async function generateAiMaterialStudy() {
+      if (mtLongTaskBusy()) return;
       const { subject, result, materials, items, expansions } = aiMaterialSearchContext;
       if (!result || aiMaterialDownloadRunning) return;
       const ids = [...getAiMaterialSelection()];
@@ -19219,7 +20288,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         html += exit;
       } else {
         const chips = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]).map(tag => {
-          const parts = [counts[tag.id] ? `${counts[tag.id]} aula(s)` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]} questão(ões)` : ''].filter(Boolean);
+          const parts = [counts[tag.id] ? studyGroupPlural(counts[tag.id], 'aula', 'aulas') : '', questionCounts[tag.id] ? studyGroupPlural(questionCounts[tag.id], 'questão', 'questões') : ''].filter(Boolean);
           const short = [counts[tag.id] ? `${counts[tag.id]}` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]}q` : ''].filter(Boolean).join(' + ');
           return `<button type="button" class="mt-tag-chip" data-tag-id="${tag.id}" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar ${parts.join(' e ')} com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${short}</button>`;
         }).join('');
@@ -19476,21 +20545,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
     }
 
+    // Tema da leitura do Tratado: o modo leitura (reader-mode.js) cuida das cores.
     function toggleReaderTheme() {
-      const content = document.getElementById('readerModalContent');
-      const btn = document.getElementById('btnToggleReaderTheme');
-      if (!content) return;
-      if (content.classList.contains('academic-theme-dark')) {
-        content.classList.remove('academic-theme-dark');
-        content.style.background = '#ffffff';
-        content.style.color = '#111827';
-        if (btn) btn.textContent = '📄 Papel A4';
-      } else {
-        content.classList.add('academic-theme-dark');
-        content.style.background = 'var(--bg-surface)';
-        content.style.color = 'var(--text-primary)';
-        if (btn) btn.textContent = '🌙 Escuro';
-      }
+      if (window.MedTutorReader) window.MedTutorReader.toggleTheme();
     }
 
     function selectTdahQuizOption(el, isCorrect, explanation) {
@@ -20013,26 +21070,26 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
       // Estratégia de geração
       let suggestedMode = 'sections';
-      let suggestedModeLabel = '📄 Cobertura por Seções / Páginas';
+      let suggestedModeLabel = 'Cobertura por Seções / Páginas';
       let modeRationale = '';
 
       if (isGuidelinesOrEvidence || (charCount > 10000 && isClinicalCondition)) {
         suggestedMode = 'science_based';
-        suggestedModeLabel = '🧪 Science Based (Progressão por Evidências)';
+        suggestedModeLabel = 'Science Based (Progressão por Evidências)';
         modeRationale = 'Estrutura o aprendizado em progressão rigorosa (fundamentos → correlações → aplicação prática), ideal para diretrizes e temas aprofundados.';
       } else if (isClinicalCondition) {
         suggestedMode = 'curated';
-        suggestedModeLabel = '🧠 Curadoria Integral (50% Base • 30% Reconhecimento • 20% Conduta)';
+        suggestedModeLabel = 'Curadoria Integral (50% Base • 30% Reconhecimento • 20% Conduta)';
         modeRationale = 'Distribui as perguntas de forma equilibrada entre mecanismos biológicos, reconhecimento semiológico e conduta terapêutica.';
       } else {
         suggestedMode = 'sections';
-        suggestedModeLabel = '📄 Cobertura por Seções / Páginas';
+        suggestedModeLabel = 'Cobertura por Seções / Páginas';
         modeRationale = 'Varre uniformemente cada página ou divisão temática do material garantindo que nenhum tópico seja ignorado.';
       }
 
       // Estilo de prova
       let suggestedExamStyle = isClinicalCondition ? 'enare' : (isBasicScience ? 'bloom' : 'bloom');
-      let suggestedExamStyleLabel = suggestedExamStyle === 'enare' ? '🏥 Padrão ENARE (Casos Clínicos / Residência)' : '🎓 Acadêmico (Taxonomia de Bloom)';
+      let suggestedExamStyleLabel = suggestedExamStyle === 'enare' ? 'Padrão ENARE (Casos Clínicos / Residência)' : 'Acadêmico (Taxonomia de Bloom)';
 
       return {
         charCount,
@@ -20109,13 +21166,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const generationMode = rec.suggestedMode || rec.generationMode;
       const examStyle = rec.suggestedExamStyle || rec.examStyle;
       const modes = {
-        sections: ['📄 Cobertura por seções/páginas', 'Organiza a geração por trechos e distribui a cobertura pelo material.'],
-        curated: ['🧠 Curadoria integral do arquivo', 'Prioriza os conceitos de maior rendimento e os eixos presentes no material.'],
-        science_based: ['🧪 Progressão Science Based', 'Ordena os objetivos do conhecimento prévio à integração e aplicação.']
+        sections: ['Cobertura por seções/páginas', 'Organiza a geração por trechos e distribui a cobertura pelo material.'],
+        curated: ['Curadoria integral do arquivo', 'Prioriza os conceitos de maior rendimento e os eixos presentes no material.'],
+        science_based: ['Progressão Science Based', 'Ordena os objetivos do conhecimento prévio à integração e aplicação.']
       };
       return {
         mode: modes[generationMode] || modes.sections,
-        style: examStyle === 'enare' ? '🏥 Padrão ENARE (casos clínicos)' : '🎓 Acadêmico (Taxonomia de Bloom)'
+        style: examStyle === 'enare' ? 'Padrão ENARE (casos clínicos)' : 'Acadêmico (Taxonomia de Bloom)'
       };
     }
 
@@ -20125,8 +21182,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!badgeEl || !contentEl) return;
 
       const statsText = rec.charCount > 0 
-        ? `📊 ~${rec.wordCount.toLocaleString('pt-BR')} palavras • ${rec.charCount.toLocaleString('pt-BR')} caracteres`
-        : `📚 Material do Drive`;
+        ? `~${rec.wordCount.toLocaleString('pt-BR')} palavras • ${rec.charCount.toLocaleString('pt-BR')} caracteres`
+        : `Material do Drive`;
       badgeEl.textContent = statsText;
       const labels = getStudyRecommendationLabels(rec);
       const rationale = rec.rationale || rec.modeRationale || 'A estratégia foi selecionada conforme o conteúdo e a diversidade observados.';
@@ -20139,7 +21196,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             <!-- Quantidade Recomendada -->
             <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.25)); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.2); border-left: 3px solid var(--neon); border-radius: 8px; padding: 8px 10px;">
               <div style="font-size: 10px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">
-                🎯 Quantidade Recomendada:
+                Quantidade Recomendada:
               </div>
               <div style="font-size: 14px; font-weight: 800; color: var(--neon); margin: 2px 0;">
                 ${rec.suggestedCount} Questões
@@ -20152,7 +21209,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             <!-- Estratégia Recomendada -->
             <div style="background: var(--soft-surface, rgba(0, 0, 0, 0.25)); border: 1px solid rgba(var(--accent-rgb, 0, 255, 102), 0.2); border-left: 3px solid var(--neon, #00ff66); border-radius: 8px; padding: 8px 10px;">
               <div style="font-size: 10px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">
-                ⚙️ Estratégia Recomendada:
+                Estratégia Recomendada:
               </div>
               <div style="font-size: 12.5px; font-weight: 800; color: var(--neon, #00FF66); margin: 2px 0;">
                 ${safe(rec.suggestedModeLabel || labels.mode[0])}
@@ -20164,7 +21221,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           </div>
 
           <div style="font-size: 11px; color: var(--text-secondary); background: rgba(255, 255, 255, 0.02); padding: 5px 8px; border-radius: 6px; border: 1px dashed rgba(255, 255, 255, 0.1);">
-            💡 <strong>Estilo de Avaliação Sugerido:</strong> <span style="color: var(--text-primary); font-weight: 600;">${safe(rec.suggestedExamStyleLabel || labels.style)}</span>
+            <strong>Estilo de Avaliação Sugerido:</strong> <span style="color: var(--text-primary); font-weight: 600;">${safe(rec.suggestedExamStyleLabel || labels.style)}</span>
             ${Number.isFinite(Number(rec.confidence)) ? `<span style="color: var(--text-muted);"> • confiança da análise: ${Math.max(0, Math.min(100, Number(rec.confidence)))}%</span>` : ''}
           </div>
         </div>
@@ -20265,7 +21322,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (difficultySelect && rec.suggestedDifficulty) difficultySelect.value = rec.suggestedDifficulty;
 
       if (typeof showToast === 'function') {
-        showToast(`✨ Sugestão aplicada: ${rec.suggestedCount} questões com ${rec.suggestedModeLabel}`);
+        showToast(`Sugestão aplicada: ${rec.suggestedCount} questões com ${rec.suggestedModeLabel}`);
       }
     }
 
@@ -20278,10 +21335,10 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const titleEl = document.getElementById('generateStudyModalTitle');
       const targetEl = document.getElementById('generateStudyModalTargetName');
       if (titleEl) {
-        titleEl.textContent = materialName ? '⚡ Gerar Estudo (Gemini 3.5 Flash-Lite)' : `⚡ Gerar Estudo: ${targetSubj} (Gemini 3.5 Flash-Lite)`;
+        titleEl.textContent = materialName ? 'Gerar estudo' : `Gerar estudo: ${targetSubj}`;
       }
       if (targetEl) {
-        targetEl.textContent = materialName ? `📄 ${materialName} (${targetSubj})` : `📚 Disciplina Integral: ${targetSubj}`;
+        targetEl.textContent = materialName ? `${materialName} (${targetSubj})` : `Disciplina Integral: ${targetSubj}`;
       }
 
       // Calcula e exibe a sugestão de quantidade e estratégia baseada no documento
@@ -20313,6 +21370,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const style = document.getElementById('generateStudyExamStyleSelect')?.value || 'bloom';
       const difficulty = document.getElementById('generateStudyDifficultySelect')?.value || 'balanced';
       const clinical = style === 'enare' || style === 'enamed';
+      refreshProfessorStyleBox();
+      if (style === 'professor') {
+        note.innerHTML = '🧑‍🏫 <strong>Estilo da prova do professor (Gemini 3.5 Flash-Lite):</strong> enunciado longo com achados, pergunta de interpretação e alternativas no formato da prova que você enviou. O conteúdo continua vindo só da aula.';
+        return;
+      }
       const advanced = difficulty === 'avancado' || difficulty === 'super_dificil';
       let text = '🛡️ <strong>Motor de questões (Gemini 3.5 Flash-Lite):</strong> ancoragem estrita no material do professor, com custo baixo por questão.';
       if (clinical && advanced) {
@@ -20324,6 +21386,116 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }
       note.innerHTML = text;
     }
+
+    // ===== Estilo "Como meu professor" =====
+    // A prova enviada vira um perfil de redação por disciplina. Se o PDF for
+    // escaneado (sem texto), as páginas vão como imagem para a leitura.
+    let professorStyleProfileLoading = false;
+
+    function describeProfessorStyleProfile(profile) {
+      if (!profile) return 'Nenhuma prova enviada ainda.';
+      const partes = [`${profile.numero_alternativas || 4} alternativas`];
+      if (profile.caracteres_enunciado) partes.push(`enunciado de ~${profile.caracteres_enunciado} caracteres`);
+      if (Array.isArray(profile.tipos_de_distrator) && profile.tipos_de_distrator.length) partes.push(`${profile.tipos_de_distrator.length} pegadinhas mapeadas`);
+      const data = profile.atualizadoEm ? new Date(profile.atualizadoEm).toLocaleDateString('pt-BR') : '';
+      return `✅ Estilo lido${data ? ` em ${data}` : ''}: ${partes.join(' • ')}. Enviar outra prova substitui este perfil.`;
+    }
+
+    async function refreshProfessorStyleBox() {
+      const box = document.getElementById('generateStudyProfessorStyleBox');
+      const statusEl = document.getElementById('generateStudyProfessorStyleStatus');
+      if (!box) return;
+      const selected = document.getElementById('generateStudyExamStyleSelect')?.value || 'bloom';
+      box.style.display = selected === 'professor' ? 'block' : 'none';
+      if (selected !== 'professor' || !statusEl || professorStyleProfileLoading) return;
+      const subject = pendingGenerateStudyContext?.subjectName || currentStudySubject || '';
+      const profile = await MedTutorFirebaseService.getProfessorStyleProfile(subject);
+      statusEl.textContent = describeProfessorStyleProfile(profile);
+    }
+
+    async function professorExamPartsFromFiles(files) {
+      let text = '';
+      const images = [];
+      for (const file of files.slice(0, 6)) {
+        if (/^image\//i.test(file.type)) {
+          images.push(await fileToInlineImage(file));
+          continue;
+        }
+        const extracted = await extractTextFromFile(file);
+        if (extracted && extracted.trim().length >= 400) {
+          text += `${text ? '\n\n' : ''}${extracted.trim()}`;
+          continue;
+        }
+        // PDF escaneado (foto da prova): cada página vira imagem para a leitura.
+        const pages = await pdfPagesToInlineImages(file, 8 - images.length);
+        pages.forEach(page => images.push(page));
+      }
+      return { text, images: images.slice(0, 8) };
+    }
+
+    function fileToInlineImage(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve({ mimeType: file.type || 'image/jpeg', data: String(reader.result || '').replace(/^data:[^;]+;base64,/, '') });
+        reader.onerror = () => reject(new Error('Não foi possível ler a imagem enviada.'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function pdfPagesToInlineImages(file, maxPages = 8) {
+      if (typeof file.arrayBuffer !== 'function') return [];
+      await ensurePdfJsLoaded();
+      if (!window.pdfjsLib) return [];
+      if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+      const buffer = await file.arrayBuffer();
+      const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
+      const total = Math.min(pdf.numPages || 1, Math.max(1, maxPages));
+      const pages = [];
+      for (let pageNumber = 1; pageNumber <= total; pageNumber += 1) {
+        const page = await pdf.getPage(pageNumber);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = Math.min(2, 1400 / Math.max(baseViewport.width, baseViewport.height));
+        const viewport = page.getViewport({ scale });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        pages.push({ mimeType: 'image/jpeg', data: canvas.toDataURL('image/jpeg', 0.72).replace(/^data:[^;]+;base64,/, '') });
+      }
+      return pages;
+    }
+
+    async function handleProfessorExamUpload(input) {
+      const files = Array.from(input?.files || []);
+      input.value = '';
+      if (!files.length) return;
+      const statusEl = document.getElementById('generateStudyProfessorStyleStatus');
+      const subject = pendingGenerateStudyContext?.subjectName || currentStudySubject || '';
+      professorStyleProfileLoading = true;
+      if (statusEl) statusEl.textContent = '⏳ Lendo a prova e descrevendo o estilo...';
+      try {
+        const { text, images } = await professorExamPartsFromFiles(files);
+        if (!text && !images.length) throw new Error('Não deu para ler este arquivo. Tente um PDF ou uma foto nítida da prova.');
+        const response = await fetch('/api/quizzes/perfil-professor', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subject, examText: text, images })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.profile) throw new Error(data.error || 'Não foi possível ler o estilo desta prova.');
+        await MedTutorFirebaseService.saveProfessorStyleProfile(subject, data.profile);
+        if (statusEl) statusEl.textContent = describeProfessorStyleProfile(data.profile);
+        if (typeof showToast === 'function') showToast('🧑‍🏫 Estilo da prova salvo para esta disciplina.');
+      } catch (error) {
+        console.error('[Estilo do professor] Falha ao ler a prova:', error);
+        if (statusEl) statusEl.textContent = `⚠️ ${error.message || 'Não foi possível ler esta prova.'}`;
+      } finally {
+        professorStyleProfileLoading = false;
+      }
+    }
+    window.handleProfessorExamUpload = handleProfessorExamUpload;
 
     function setGenerateStudyCount(n) {
       const inputEl = document.getElementById('generateStudyQuestionsCountInput');
@@ -20609,7 +21781,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         ? '<span>☁️ Fonte obrigatória do relatório: Cloud Firestore (<code>materiais_estudo</code>)</span>'
         : '<span>☁️ Fonte Obrigatória e Exclusiva: Cloud Firestore (<code>materiais_estudo</code>)</span>';
       if (configEl) {
-        const styleMap = { bloom: 'Acadêmico (Bloom)', enare: 'FGV / ENARE', enamed: 'ENAMED / DCNs' };
+        const styleMap = { bloom: 'Acadêmico (Bloom)', enare: 'FGV / ENARE', enamed: 'ENAMED / DCNs', professor: 'Como meu professor' };
         const diffMap = { balanced: 'Balanceado', iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' };
         configEl.textContent = isReportValidation
           ? '📄 Relatório acadêmico • conteúdo auditável'
@@ -20798,6 +21970,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     async function executeValidatedGeneration() {
       if (!pendingValidatedStudyContext) return;
+      if (mtLongTaskBusy()) return;
       const textareaEl = document.getElementById('validateModalTextarea');
       const validatedText = (textareaEl ? textareaEl.value : '').trim();
 
@@ -20993,7 +22166,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
     window.startMaterialRename = startMaterialRename;
 
-    function confirmGenerateStudyCount() {
+    async function confirmGenerateStudyCount() {
       const inputEl = document.getElementById('generateStudyQuestionsCountInput');
       const countValue = inputEl ? Number(inputEl.value) : 5;
       if (!Number.isSafeInteger(countValue) || countValue < 1) {
@@ -21013,10 +22186,22 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         : '';
 
       const { materialName, subjectName } = pendingGenerateStudyContext || {};
+
+      // Estilo do professor: sem a prova lida não há o que imitar.
+      let professorStyleProfile = null;
+      if (examStyle === 'professor') {
+        professorStyleProfile = await MedTutorFirebaseService.getProfessorStyleProfile(subjectName || currentStudySubject || '');
+        if (!professorStyleProfile) {
+          const statusEl = document.getElementById('generateStudyProfessorStyleStatus');
+          if (statusEl) statusEl.textContent = '⚠️ Envie uma prova desta disciplina antes de usar este estilo.';
+          await refreshProfessorStyleBox();
+          return;
+        }
+      }
       closeModals();
 
       // Transição direta e obrigatória para a tela de validação do texto original do Firestore
-      openMaterialTextValidationModal(materialName, subjectName, count, { examStyle, difficulty, generationMode, customInstructions });
+      openMaterialTextValidationModal(materialName, subjectName, count, { examStyle, difficulty, generationMode, customInstructions, professorStyleProfile });
     }
 
     function renderSharedStudyItems() {
@@ -21054,13 +22239,13 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (fcPendingBanner) {
           fcPendingBanner.style.display = 'block';
           if (fcPendingDesc) {
-            fcPendingDesc.textContent = `A disciplina "${currentStudySubject}" possui ${matCount} ${matCount === 1 ? 'aula disponível' : 'aulas disponíveis'} salvas no Drive. Clique abaixo para gerar Flashcards e Quizzes sob demanda com o MedCopilot AI.`;
+            fcPendingDesc.textContent = `${currentStudySubject} tem ${matCount} ${matCount === 1 ? 'aula salva' : 'aulas salvas'} no Drive. Gere quiz e flashcards quando quiser.`;
           }
         }
         if (qzPendingBanner) {
           qzPendingBanner.style.display = 'block';
           if (qzPendingDesc) {
-            qzPendingDesc.textContent = `A disciplina "${currentStudySubject}" possui ${matCount} ${matCount === 1 ? 'aula disponível' : 'aulas disponíveis'} salvas no Drive. Clique abaixo para gerar Flashcards e Quizzes sob demanda com o MedCopilot AI.`;
+            qzPendingDesc.textContent = `${currentStudySubject} tem ${matCount} ${matCount === 1 ? 'aula salva' : 'aulas salvas'} no Drive. Gere quiz e flashcards quando quiser.`;
           }
         }
         if (fcDeck) fcDeck.style.display = 'none';
@@ -21522,6 +22707,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (difficultyBadge) {
         difficultyBadge.style.display = 'inline-block';
         difficultyBadge.textContent = getFlashcardDifficultyLabel(item);
+        document.getElementById('fcMedalBadge')?.remove();
+        difficultyBadge.insertAdjacentHTML('afterend', renderFlashcardMedalHolder(item));
       }
       if (learningAxisBadge) {
         const axisLabels = { base: 'Base', reconhecimento: 'Reconhecimento', tratamento: 'Tratamento' };
@@ -21881,7 +23068,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const container = document.getElementById('derivedContextsListContainer');
       if (!modal || !refText || !container) return;
 
-      const stem = item.vignette || item.question || item.pergunta || item.flashcard?.front || '';
+      const stem = studyFullStemText(item);
       const exp = item.tripartite?.correctReason || item.explanation || item.answer || item.flashcard?.back || 'Conceito norteado pelas diretrizes clínicas oficiais.';
 
       let mistakeText = customMistakeInfo || '';
@@ -22064,13 +23251,16 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (typeof showToast === 'function') showToast('⚠️ Pergunta de referência não encontrada.');
         return;
       }
-      if (button) { button.disabled = true; button.innerHTML = '⏳ Desenvolvendo...'; }
+      if (button) mtWaitButton(button, 'Desenvolvendo…');
+      textarea.readOnly = true;
+      textarea.insertAdjacentHTML('afterend', mtWaitHtml({ title: 'Desenvolvendo o contexto', hint: 'Transformando sua ideia num caso clínico. Costuma levar de 8 a 20 segundos.', lines: 2 }));
+      const waitCard = textarea.nextElementSibling;
       try {
         const response = await fetch('/api/quizzes/gerar-derivada', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            originalQuestion: item.vignette || item.question || item.pergunta || item.flashcard?.front || '',
+            originalQuestion: studyFullStemText(item),
             originalExplanation: item.tripartite?.correctReason || item.explanation || item.answer || item.flashcard?.back || '',
             contexts: [note],
             subject: item.subject || 'Clínica Médica',
@@ -22095,7 +23285,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         console.warn('[Pergunta com contexto] Não foi possível desenvolver o contexto:', error);
         if (typeof showToast === 'function') showToast(`⚠️ Não foi possível desenvolver: ${error.message || 'erro desconhecido'}`);
       } finally {
-        if (button) { button.disabled = false; button.innerHTML = '✨ Desenvolver'; }
+        if (waitCard?.classList.contains('mt-wait')) waitCard.remove();
+        textarea.readOnly = false;
+        if (button) { mtWaitButtonDone(button); button.disabled = false; button.innerHTML = '✨ Desenvolver'; }
       }
     }
 
@@ -22111,6 +23303,99 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           if (lbl) lbl.textContent = `📌 Novo Contexto Clínico / Variante #${idx + 1}:`;
         });
       }
+    }
+
+    // Confere, normaliza e guarda no banco uma questão derivada (quiz + flashcard).
+    // Usada pela janela "Nova pergunta com contexto" e pelo "Virar treino" do tutor.
+    function storeDerivedQuestion(newQuestionData, { subject = '', topic = '', contexts = [], original = null } = {}) {
+      if (newQuestionData && (typeof newQuestionData.question === 'string' || typeof newQuestionData.pergunta === 'string')) {
+        const safeDerivedStem = removeUnsupportedVisualLocator(newQuestionData.question || newQuestionData.pergunta);
+        const safeDerivedFront = removeUnsupportedVisualLocator(newQuestionData.flashcard?.front || safeDerivedStem || '');
+        if (!safeDerivedStem || !safeDerivedFront || !isSharedQuestionStemValid(safeDerivedStem)) {
+          console.warn('[Pergunta derivada] Questão descartada: o enunciado depende de um recurso visual não vinculado ao card.');
+          newQuestionData = null;
+        } else {
+          newQuestionData.question = safeDerivedStem;
+          newQuestionData.pergunta = safeDerivedStem;
+          newQuestionData.flashcard = { ...(newQuestionData.flashcard || {}), front: safeDerivedFront };
+        }
+      }
+
+      if (!newQuestionData || !(typeof newQuestionData.question === 'string' || typeof newQuestionData.pergunta === 'string')) return null;
+      if (!newQuestionData.id) newQuestionData.id = `deriv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const rawOpts = (Array.isArray(newQuestionData.quizOptions) && newQuestionData.quizOptions.length >= 2)
+        ? newQuestionData.quizOptions
+        : ((Array.isArray(newQuestionData.alternativas) && newQuestionData.alternativas.length >= 2)
+          ? newQuestionData.alternativas
+          : ((Array.isArray(newQuestionData.options) && newQuestionData.options.length >= 2)
+            ? newQuestionData.options
+            : [
+              'Conduta diagnóstica de primeira escolha',
+              'Exame complementar de alta sensibilidade',
+              'Manejo terapêutico farmacológico inicial',
+              'Acompanhamento e estratificação de risco'
+            ]));
+
+      const cleanOpts = rawOpts.map((o, idx) =>
+        String(o || '').replace(/^[A-Da-d][\)\.\:\-]\s*/, '').trim() || `Alternativa ${String.fromCharCode(65 + idx)}`
+      );
+      newQuestionData.quizOptions = cleanOpts;
+      newQuestionData.alternativas = cleanOpts;
+      newQuestionData.options = cleanOpts;
+
+      let cIdx = 0;
+      if (typeof newQuestionData.correctIndex === 'number' && newQuestionData.correctIndex >= 0 && newQuestionData.correctIndex < cleanOpts.length) {
+        cIdx = Math.floor(newQuestionData.correctIndex);
+      } else if (typeof newQuestionData.correctIndex === 'string' && /^[0-3]$/.test(newQuestionData.correctIndex.trim())) {
+        cIdx = parseInt(newQuestionData.correctIndex.trim(), 10);
+      } else if (newQuestionData.gabarito && /^[A-D]$/i.test(String(newQuestionData.gabarito).trim())) {
+        cIdx = String(newQuestionData.gabarito).trim().toUpperCase().charCodeAt(0) - 65;
+      }
+
+      const safeLetter = String.fromCharCode(65 + cIdx);
+      const correctText = cleanOpts[cIdx] || '';
+
+      newQuestionData.correctIndex = cIdx;
+      newQuestionData.gabarito = safeLetter;
+      newQuestionData.correctLetter = safeLetter;
+      newQuestionData.correctAnswerText = correctText;
+      newQuestionData.resposta_correta = correctText;
+      newQuestionData.answer = correctText;
+      newQuestionData.reference_answer = correctText;
+      newQuestionData.pergunta = newQuestionData.question || newQuestionData.pergunta;
+
+      if (!newQuestionData.flashcard) {
+        newQuestionData.flashcard = {
+          front: newQuestionData.question,
+          back: correctText,
+          keyConcepts: contexts
+        };
+      } else {
+        newQuestionData.flashcard = {
+          ...newQuestionData.flashcard,
+          front: newQuestionData.flashcard.front || newQuestionData.question,
+          back: newQuestionData.flashcard.back || correctText,
+          keyConcepts: contexts
+        };
+      }
+      if (!newQuestionData.subject) newQuestionData.subject = subject;
+      if (!newQuestionData.topic) newQuestionData.topic = topic;
+      if (original) inheritDerivedQuestionTraits(newQuestionData, original);
+      if (!newQuestionData.quizStats) {
+        newQuestionData.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
+      }
+      if (!newQuestionData.srs) {
+        newQuestionData.srs = { interval: 0, easeFactor: 2.5, reps: 0, dueDate: null, lastReviewed: null, state: 'new' };
+      }
+      
+      sharedQuestionsBank.unshift(newQuestionData);
+      saveSharedQuestionsBank();
+      console.info('[Pergunta derivada] Pergunta salva no banco:', newQuestionData.id, newQuestionData.subject);
+
+      if (typeof syncAllDataToFirebaseCloud === 'function') {
+        syncAllDataToFirebaseCloud();
+      }
+      return newQuestionData;
     }
 
     async function submitDerivedQuestionWithContext() {
@@ -22136,11 +23421,23 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const derivedModal = document.getElementById('derivedQuestionModal');
       if (derivedModal) derivedModal.dataset.busy = 'true';
       if (btnSubmit) {
-        btnSubmit.disabled = true;
-        btnSubmit.innerHTML = '⏳ Gerando Pergunta com Novo Contexto...';
+        mtWaitButton(btnSubmit, 'Gerando a pergunta…');
+        const footer = btnSubmit.parentElement;
+        if (footer && !footer.previousElementSibling?.classList.contains('mt-wait')) {
+          footer.insertAdjacentHTML('beforebegin', mtWaitHtml({
+            title: 'Gerando a pergunta com o novo contexto',
+            steps: [
+              { label: 'Lendo a pergunta original e a explicação', state: 'done' },
+              { label: `Escrevendo ${contexts.length > 1 ? `${contexts.length} variantes` : 'a nova pergunta'}`, state: 'now' },
+              { label: 'Conferindo alternativas e resposta', state: 'todo' }
+            ],
+            lines: 0,
+            hint: 'Costuma levar de 10 a 30 segundos. Deixe esta janela aberta.'
+          }));
+        }
       }
 
-      const originalQuestion = item.vignette || item.question || item.pergunta || item.flashcard?.front || '';
+      const originalQuestion = studyFullStemText(item);
       const originalExplanation = item.tripartite?.correctReason || item.explanation || item.answer || item.flashcard?.back || '';
       const subject = item.subject || 'Clínica Médica';
       const topic = item.topic || item.disease || item.flashcardTitle || '';
@@ -22213,7 +23510,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
                 topic: parsed.flashcardTitle || topic || 'Pergunta Derivada com Contexto',
                 flashcardTitle: parsed.flashcardTitle || topic || 'Pergunta Derivada',
                 question: parsed.question,
-                vignette: parsed.vignette || '',
+                vignette: isVignetteRepeatedInQuestion(parsed.vignette || '', parsed.question) ? '' : (parsed.vignette || ''),
                 quizOptions: options,
                 correctIndex: cIdx,
                 answer: options[cIdx] || '',
@@ -22237,98 +23534,16 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       }
 
       if (btnSubmit) {
+        mtWaitButtonDone(btnSubmit);
+        const waitCard = btnSubmit.parentElement?.previousElementSibling;
+        if (waitCard?.classList.contains('mt-wait')) waitCard.remove();
         btnSubmit.disabled = false;
         btnSubmit.innerHTML = '⚡ Gerar Pergunta com Novo Contexto';
       }
       if (derivedModal) delete derivedModal.dataset.busy;
 
-      if (newQuestionData && (typeof newQuestionData.question === 'string' || typeof newQuestionData.pergunta === 'string')) {
-        const safeDerivedStem = removeUnsupportedVisualLocator(newQuestionData.question || newQuestionData.pergunta);
-        const safeDerivedFront = removeUnsupportedVisualLocator(newQuestionData.flashcard?.front || safeDerivedStem || '');
-        if (!safeDerivedStem || !safeDerivedFront || !isSharedQuestionStemValid(safeDerivedStem)) {
-          console.warn('[Pergunta derivada] Questão descartada: o enunciado depende de um recurso visual não vinculado ao card.');
-          newQuestionData = null;
-        } else {
-          newQuestionData.question = safeDerivedStem;
-          newQuestionData.pergunta = safeDerivedStem;
-          newQuestionData.flashcard = { ...(newQuestionData.flashcard || {}), front: safeDerivedFront };
-        }
-      }
-
-      if (newQuestionData && (typeof newQuestionData.question === 'string' || typeof newQuestionData.pergunta === 'string')) {
-        if (!newQuestionData.id) newQuestionData.id = `deriv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-        const rawOpts = (Array.isArray(newQuestionData.quizOptions) && newQuestionData.quizOptions.length >= 2)
-          ? newQuestionData.quizOptions
-          : ((Array.isArray(newQuestionData.alternativas) && newQuestionData.alternativas.length >= 2)
-            ? newQuestionData.alternativas
-            : ((Array.isArray(newQuestionData.options) && newQuestionData.options.length >= 2)
-              ? newQuestionData.options
-              : [
-                'Conduta diagnóstica de primeira escolha',
-                'Exame complementar de alta sensibilidade',
-                'Manejo terapêutico farmacológico inicial',
-                'Acompanhamento e estratificação de risco'
-              ]));
-
-        const cleanOpts = rawOpts.map((o, idx) =>
-          String(o || '').replace(/^[A-Da-d][\)\.\:\-]\s*/, '').trim() || `Alternativa ${String.fromCharCode(65 + idx)}`
-        );
-        newQuestionData.quizOptions = cleanOpts;
-        newQuestionData.alternativas = cleanOpts;
-        newQuestionData.options = cleanOpts;
-
-        let cIdx = 0;
-        if (typeof newQuestionData.correctIndex === 'number' && newQuestionData.correctIndex >= 0 && newQuestionData.correctIndex < cleanOpts.length) {
-          cIdx = Math.floor(newQuestionData.correctIndex);
-        } else if (typeof newQuestionData.correctIndex === 'string' && /^[0-3]$/.test(newQuestionData.correctIndex.trim())) {
-          cIdx = parseInt(newQuestionData.correctIndex.trim(), 10);
-        } else if (newQuestionData.gabarito && /^[A-D]$/i.test(String(newQuestionData.gabarito).trim())) {
-          cIdx = String(newQuestionData.gabarito).trim().toUpperCase().charCodeAt(0) - 65;
-        }
-
-        const safeLetter = String.fromCharCode(65 + cIdx);
-        const correctText = cleanOpts[cIdx] || '';
-
-        newQuestionData.correctIndex = cIdx;
-        newQuestionData.gabarito = safeLetter;
-        newQuestionData.correctLetter = safeLetter;
-        newQuestionData.correctAnswerText = correctText;
-        newQuestionData.resposta_correta = correctText;
-        newQuestionData.answer = correctText;
-        newQuestionData.reference_answer = correctText;
-        newQuestionData.pergunta = newQuestionData.question || newQuestionData.pergunta;
-
-        if (!newQuestionData.flashcard) {
-          newQuestionData.flashcard = {
-            front: newQuestionData.question,
-            back: correctText,
-            keyConcepts: contexts
-          };
-        } else {
-          newQuestionData.flashcard = {
-            ...newQuestionData.flashcard,
-            front: newQuestionData.flashcard.front || newQuestionData.question,
-            back: newQuestionData.flashcard.back || correctText,
-            keyConcepts: contexts
-          };
-        }
-        if (!newQuestionData.subject) newQuestionData.subject = subject;
-        if (!newQuestionData.topic) newQuestionData.topic = topic;
-        inheritDerivedQuestionTraits(newQuestionData, item);
-        if (!newQuestionData.quizStats) {
-          newQuestionData.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
-        }
-        if (!newQuestionData.srs) {
-          newQuestionData.srs = { interval: 0, easeFactor: 2.5, reps: 0, dueDate: null, lastReviewed: null, state: 'new' };
-        }
-        
-        sharedQuestionsBank.unshift(newQuestionData);
-        saveSharedQuestionsBank();
-        console.info('[Pergunta com contexto] Pergunta salva no banco:', newQuestionData.id, newQuestionData.subject);
-
-        if (typeof syncAllDataToFirebaseCloud === 'function') {
-          syncAllDataToFirebaseCloud();
-        }
+      const storedDerived = storeDerivedQuestion(newQuestionData, { subject, topic, contexts, original: item });
+      if (storedDerived) {
 
         if (typeof closeModals === 'function') closeModals();
 
@@ -22648,13 +23863,10 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
 
       const evalBtn = document.getElementById(options.buttonId || 'btnEvaluateAnswer');
       const feedbackBanner = document.getElementById(options.feedbackId || 'aiEvaluationFeedback');
-      if (evalBtn) {
-        evalBtn.disabled = true;
-        evalBtn.innerHTML = '⏳ Corrigindo...';
-      }
+      if (evalBtn) mtWaitButton(evalBtn, 'Corrigindo…');
       if (feedbackBanner) {
         feedbackBanner.style.display = 'block';
-        feedbackBanner.innerHTML = '<div style="display: flex; align-items: center; gap: 8px;"><span class="spinner" style="width: 14px; height: 14px; border: 2px solid var(--neon); border-top-color: transparent; border-radius: 50%; display: inline-block; animation: spin 0.8s linear infinite;"></span><em>🩺 MedCopilot AI: Corrigindo resposta...</em></div>';
+        feedbackBanner.innerHTML = mtWaitHtml({ title: 'Corrigindo sua resposta', hint: 'Comparando com a resposta da aula. Costuma levar de 5 a 10 segundos.' });
       }
 
       const questionText = item.flashcard?.front || item.question || '';
@@ -22764,6 +23976,7 @@ Retorne EXCLUSIVAMENTE um JSON:
             feedbackBanner.innerHTML = '<div role="status"><strong>Não foi possível avaliar com segurança.</strong> A correção por IA está indisponível e a verificação local não reconhece sinônimos ou respostas alternativas. Sua resposta não foi marcada como errada nem pontuada; tente novamente quando a IA estiver disponível.</div>';
           }
           if (evalBtn?.isConnected) {
+            mtWaitButtonDone(evalBtn);
             evalBtn.disabled = false;
             evalBtn.innerHTML = '<span>✨ Corrigir com IA</span>';
           }
@@ -22833,7 +24046,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const isActiveSceCard = options.inSceDeck
         ? sameCard(sceReviewState?.cards[sceReviewState.index]?.question)
         : sameCard(getSrsFilteredList(getFilteredQuestions())[currentCardIndex]);
-      if (!isActiveSceCard && feedbackBanner?.querySelector('.spinner')) {
+      if (!isActiveSceCard && feedbackBanner?.querySelector('.spinner, .mt-wait')) {
         // O card mudou: o aviso de "Corrigindo..." não pode ficar girando sobre outro card.
         feedbackBanner.style.display = 'none';
         feedbackBanner.innerHTML = '';
@@ -22854,6 +24067,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
 
       if (evalBtn?.isConnected) {
+        mtWaitButtonDone(evalBtn);
         evalBtn.disabled = false;
         evalBtn.innerHTML = '<span>✨ Corrigir com IA</span>';
         // Se o aluno já está em outro card do Caderno de Erros, mantém a trava dele.
@@ -23254,6 +24468,84 @@ Retorne EXCLUSIVAMENTE um JSON:
       const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const history = Array.isArray(item.quizStats.history) ? item.quizStats.history : [];
       item.quizStats.history = history.concat([{ d: day, ok: Boolean(isCorrect) }]).slice(-20);
+      if (typeof recordQuestionMedal === 'function') recordQuestionMedal(item, isCorrect, now);
+    }
+
+    // ---- Medalhas por questão e troféu do conceito (2026-12-06) ----------
+    // Bronze no 1º acerto, prata ao acertar de novo 1 dia depois, ouro 7 dias
+    // depois da prata. Fica em quizStats.medal (sobe junto para a nuvem); o
+    // histórico curto preenche medalhas de questões antigas.
+    function getQuestionMedalLevel(item) {
+      const stored = Number(item?.quizStats?.medal?.lv) || 0;
+      const fromHistory = MedTutorGamificationRules.medalFromHistory(item?.quizStats?.history)?.lv || 0;
+      return Math.max(stored, fromHistory);
+    }
+    function recordQuestionMedal(item, isCorrect, now = new Date()) {
+      if (!item || !isCorrect) return 0;
+      // Acerto com o gabarito fresco (menos de 2 min do erro) é treino: não vale medalha.
+      if (typeof getMistakeRetryRemainingMs === 'function' && getMistakeRetryRemainingMs(item) > 0) return 0;
+      if (!item.quizStats) item.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
+      const before = getQuestionMedalLevel(item);
+      const current = item.quizStats.medal || (before ? { lv: before, at: MedTutorGamificationRules.medalFromHistory(item.quizStats.history)?.at } : null);
+      const next = MedTutorGamificationRules.nextQuestionMedal(current, localDayKey(now), true);
+      item.quizStats.medal = next;
+      const after = Number(next?.lv) || 0;
+      if (after > before) setTimeout(() => showMedalUp(item, after), 450);
+      // Prata +5 XP e ouro +15 XP (uma vez por questão e medalha).
+      const medalXp = MedTutorGamificationRules.MEDAL_XP?.[after] || 0;
+      if (after > before && medalXp && typeof MedTutorGamification !== 'undefined') {
+        MedTutorGamification.award({ eventId: `medal:${encodeURIComponent(String(item.id)).slice(0, 150)}:${after}`, kind: 'medal', medal: after, questionId: String(item.id) }, { quiet: true }).catch(() => null);
+      }
+      return after > before ? after : 0;
+    }
+    function renderMedalIconHtml(level, { size = '' } = {}) {
+      if (!level) return '';
+      return `<span class="qm-medal is-lv-${level}${size ? ` is-${size}` : ''}" aria-hidden="true"><i class="qm-medal-ribbon"></i><i class="qm-medal-disc"></i></span>`;
+    }
+    function renderQuestionMedalBadge(item) {
+      const level = getQuestionMedalLevel(item);
+      if (!level) return '';
+      const name = MedTutorGamificationRules.MEDAL_NAMES[level];
+      return `<span class="qm-badge is-lv-${level}" title="Medalha ${name} nesta questão">${renderMedalIconHtml(level, { size: 'sm' })}${name}</span>`;
+    }
+    function renderTrophyIconHtml(level, { size = '' } = {}) {
+      return `<span class="qm-trophy is-lv-${level}${size ? ` is-${size}` : ''}" aria-hidden="true"><i class="qm-trophy-cup"></i><i class="qm-trophy-stem"></i><i class="qm-trophy-base"></i></span>`;
+    }
+    function medalUpHint(level) {
+      if (level === 1) return 'Acerte de novo amanhã para a prata.';
+      if (level === 2) return 'Acerte de novo daqui a 7 dias para o ouro.';
+      return 'Está na memória de longo prazo.';
+    }
+    function showMedalUp(item, level) {
+      if (!MedTutorGamificationPreferences.enabled('alerts')) return;
+      document.getElementById('qmMedalPop')?.remove();
+      const safeId = window.CSS?.escape ? CSS.escape(String(item?.id || '')) : String(item?.id || '');
+      const anchor = document.querySelector(`[id^="opt_${safeId}_"].correct`) || document.querySelector('#flashcardBox:not([hidden])') || document.querySelector('#quizDeck');
+      const pop = document.createElement('div');
+      pop.id = 'qmMedalPop';
+      pop.className = `qm-medal-pop is-lv-${level}`;
+      pop.setAttribute('role', 'status');
+      const medalXp = MedTutorGamificationRules.MEDAL_XP?.[level] || 0;
+      pop.innerHTML = `${renderMedalIconHtml(level, { size: 'lg' })}<span><strong>${MedTutorGamificationRules.MEDAL_NAMES[level]}!${medalXp ? ` +${medalXp} XP` : ''}</strong><small>${medalUpHint(level)}</small></span>`;
+      document.body.appendChild(pop);
+      const rect = anchor?.getBoundingClientRect?.();
+      if (rect && rect.width && rect.bottom > 0 && rect.top < window.innerHeight) {
+        const width = pop.offsetWidth;
+        pop.style.left = `${Math.round(Math.max(12, Math.min(window.innerWidth - width - 12, rect.right - width - 8)))}px`;
+        pop.style.top = `${Math.round(Math.max(72, Math.min(window.innerHeight - pop.offsetHeight - 12, rect.bottom + 8)))}px`;
+      } else pop.classList.add('is-floating');
+      setTimeout(() => pop.classList.add('is-leaving'), 3200);
+      setTimeout(() => pop.remove(), 3600);
+      refreshVisibleMedalBadges(item);
+    }
+    function refreshVisibleMedalBadges(item) {
+      const holder = document.getElementById('fcMedalBadge');
+      if (holder && String(holder.dataset.itemId) === String(item?.id)) holder.outerHTML = renderFlashcardMedalHolder(item);
+      const quizHolder = document.querySelector(`[data-medal-for="${window.CSS?.escape ? CSS.escape(String(item?.id || '')) : item?.id}"]`);
+      if (quizHolder) quizHolder.innerHTML = renderQuestionMedalBadge(item);
+    }
+    function renderFlashcardMedalHolder(item) {
+      return `<span id="fcMedalBadge" data-item-id="${escapeHtml(String(item?.id || ''))}">${renderQuestionMedalBadge(item)}</span>`;
     }
 
     function renderActiveQuizSetBanner(setItems) {
@@ -23362,13 +24654,17 @@ Retorne EXCLUSIVAMENTE um JSON:
         const quizBox = document.createElement('div');
         quizBox.className = 'quiz-box';
         quizBox.id = `quizBox_${item.id}`;
+        quizDeck.appendChild(quizBox);
+        // A caixa entra vazia e só é montada quando a questão aparece (ou é vizinha
+        // da atual). Montar centenas de questões de uma vez pesava na memória do Safari.
+        quizBox.__mtBuildQuiz = () => {
 
         const areaClass = item.area || 'clinica';
         const areaLabel = item.areaLabel || 'Clínica Médica';
         const correctIndex = resolveQuizCorrectIndex(item);
         const isCuratedForInstitution = isInstitutionCuratedQuestion(item.id);
 
-        const styleLabel = item.examStyle === 'enare' ? 'ENARE / FGV' : (item.examStyle === 'enamed' ? 'ENAMED / MEC' : 'Taxonomia Bloom');
+        const styleLabel = item.examStyle === 'enare' ? 'ENARE / FGV' : (item.examStyle === 'enamed' ? 'ENAMED / MEC' : (item.examStyle === 'professor' ? 'Estilo do professor' : 'Taxonomia Bloom'));
         const diffLabel = getFlashcardDifficultyLabel(item);
 
         const tutorChoice = quizTutorChoices[item.id];
@@ -23384,6 +24680,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           <div class="quiz-card-topbar">
             <div class="quiz-card-metadata">
               <span class="area-badge area-${areaClass}">${areaLabel}</span>
+              <span class="qm-badge-slot" data-medal-for="${escapeHtml(String(item.id))}">${renderQuestionMedalBadge(item)}</span>
               ${isCuratedForInstitution ? `
                 <span class="resource-badge-tag partner" title="Questão Curada da Instituição">
                   🏛️ Curadoria ${institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id))?.curatedInstitution ? `• ${escapeHtml(institutionCuratedStudyQuestions.find(question => String(question.id) === String(item.id)).curatedInstitution)}` : ''}
@@ -23437,12 +24734,10 @@ Retorne EXCLUSIVAMENTE um JSON:
             </div>
           </div>
 
-          ${item.vignette ? `
-            <div class="quiz-vignette-box" style="margin-bottom: 8px;">
-              <strong style="color: var(--neon); font-size: 11px; text-transform: uppercase; display: block; margin-bottom: 4px;">
-                📋 Caso Clínico & Determinantes de Saúde:
-              </strong>
-              ${formatStudyRichText(item.vignette)}
+          ${studyVignetteText(item) ? `
+            <div class="quiz-vignette-box">
+              <span class="quiz-vignette-label"><span class="material-symbol-font" aria-hidden="true">stethoscope</span>Caso clínico</span>
+              ${formatStudyRichText(studyVignetteText(item))}
             </div>
           ` : ''}
 
@@ -23476,19 +24771,19 @@ Retorne EXCLUSIVAMENTE um JSON:
 
           <div class="ai-feedback-banner" id="quizFeedback_${item.id}" style="${isRevealed && hasChoice ? 'display: block;' : 'display: none;'} margin-top: 14px;"></div>
         `;
-        quizDeck.appendChild(quizBox);
 
         // Se estiver em modo revelado e com escolha feita, monta o feedback imediatamente
         if (isRevealed && hasChoice) {
           renderQuizFeedbackHtml(item, currentChoice === correctIndex, currentChoice);
         }
+        };
       });
       setupQuizCarousel(quizDeck, list);
     }
 
     // Quiz em carrossel: uma questão por vez, com setas, contador, teclado
-    // (← →) e gesto de deslizar. Todas continuam no DOM, para que resposta,
-    // feedback, curadoria e impressão sigam funcionando como antes.
+    // (← →) e gesto de deslizar. Todas as caixas ficam no DOM (com o id de sempre),
+    // mas o conteúdo só é montado quando a questão aparece (hydrateQuizBox).
     var quizCarouselIndex = 0;
     var quizCarouselSignature = '';
     var quizCarouselTouchStart = null;
@@ -23515,10 +24810,16 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
       updateQuizNavStuck();
     }
+    function hydrateQuizBox(box) {
+      const build = box?.__mtBuildQuiz;
+      if (typeof build !== 'function') return;
+      delete box.__mtBuildQuiz;
+      build();
+    }
     function setupQuizCarousel(deck, list) {
       const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
       deck.classList.toggle('quiz-carousel', boxes.length > 1);
-      if (boxes.length <= 1) return;
+      if (boxes.length <= 1) { boxes.forEach(hydrateQuizBox); return; }
       const signature = [typeof currentStudySubject !== 'undefined' ? currentStudySubject : '', quizStudyMode, list.length, list[0]?.id, list[list.length - 1]?.id].join('|');
       if (signature !== quizCarouselSignature) {
         quizCarouselSignature = signature;
@@ -23560,6 +24861,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
       if (!boxes.length) return;
       quizCarouselIndex = Math.max(0, Math.min(index, boxes.length - 1));
+      // Monta a atual e as vizinhas (a próxima já fica pronta para o clique).
+      [quizCarouselIndex, quizCarouselIndex + 1, quizCarouselIndex - 1].forEach(i => { if (boxes[i]) hydrateQuizBox(boxes[i]); });
       if (quizExplainPanelState?.id && boxes[quizCarouselIndex]?.id !== `quizBox_${quizExplainPanelState.id}`) closeQuizExplainPanel();
       boxes.forEach((box, boxIndex) => {
         const active = boxIndex === quizCarouselIndex;
@@ -23681,12 +24984,8 @@ Retorne EXCLUSIVAMENTE um JSON:
         mistakeWon = true;
         if (!MedTutorGamificationPreferences.enabled('alerts')) showToast('✅ Erro vencido! A questão saiu do Caderno de Erros e valeu XP dobrado.');
       }
-      saveSharedQuestionsBank();
-      updateMistakeNotebookCount();
-      recordFrameCatalogQuizAnswer(item, isCorrect);
-      refreshGamificationFramesAfterQuiz();
-      showQuizCarouselItem(quizCarouselIndex, { scroll: false });
-      renderSceBars();
+      // Prêmio primeiro: o efeito e o som saem no próprio clique. Salvar e
+      // redesenhar ficam para depois que a tela pintar o acerto.
       awardQuizGamification(item, {
         outcome: isCorrect ? 'correct' : 'incorrect',
         fast: answeredTooFast,
@@ -23694,14 +24993,22 @@ Retorne EXCLUSIVAMENTE um JSON:
         anchor: document.getElementById(`opt_${qId}_${correctIndex}`)
       });
 
-      renderQuizFeedbackHtml(item, isCorrect, optIdx);
+      runAfterNextPaint(() => {
+        saveSharedQuestionsBank();
+        updateMistakeNotebookCount();
+        recordFrameCatalogQuizAnswer(item, isCorrect);
+        refreshGamificationFramesAfterQuiz();
+        showQuizCarouselItem(quizCarouselIndex, { scroll: false });
+        renderSceBars();
+        renderQuizFeedbackHtml(item, isCorrect, optIdx);
 
-      if (typeof AppExpenseTracker !== 'undefined') {
-        AppExpenseTracker.recordAction({
-          actionName: `Resposta de Questão: ${item.disease || item.subject || 'Quiz Clínico'}`,
-          isLocal: true
-        });
-      }
+        if (typeof AppExpenseTracker !== 'undefined') {
+          AppExpenseTracker.recordAction({
+            actionName: `Resposta de Questão: ${item.disease || item.subject || 'Quiz Clínico'}`,
+            isLocal: true
+          });
+        }
+      });
     }
 
     function syncItemCorrectIndexMetadata(item, correctIdx, options) {
@@ -23982,7 +25289,10 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
       const buttons = slot.querySelectorAll('.study-written-actions button, .mt-dock-send');
       buttons.forEach(button => { button.disabled = true; });
-      if (result) result.innerHTML = '<em>Conferindo…</em>';
+      const dockSend = slot.querySelector('.mt-dock-send');
+      const dockSendHtml = dockSend?.innerHTML || '';
+      if (dockSend) mtWaitButton(dockSend, 'Conferindo…');
+      if (result) result.innerHTML = mtWaitHtml({ title: 'Conferindo sua explicação', hint: 'Vendo se a ideia central está na sua escrita. Costuma levar de 5 a 10 segundos.', lines: 2 });
       try {
         const correctIndex = resolveQuizCorrectIndex(item);
         const response = await fetch('/api/quizzes/conferir-escrita', {
@@ -24009,6 +25319,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         saveSharedQuestionsBank();
         if (result) result.innerHTML = '<div class="study-written-ok">Não deu para conferir agora, mas sua escrita foi salva.</div>';
       } finally {
+        if (dockSend) { mtWaitButtonDone(dockSend); dockSend.innerHTML = dockSendHtml; }
         buttons.forEach(button => { button.disabled = false; });
       }
       awardWritingXp(item, text, input, result);
@@ -24053,7 +25364,18 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (!item || studyExplainInFlight.has(String(itemId))) return;
       studyExplainInFlight.add(String(itemId));
       const buttons = [...document.querySelectorAll('[data-explain-for]')].filter(button => button.dataset.explainFor === String(itemId));
-      buttons.forEach(button => { button.disabled = true; button.textContent = '⏳ Explicando…'; });
+      buttons.forEach(button => {
+        mtWaitButton(button, 'Explicando…');
+        const box = button.closest('.study-explain-upgrade');
+        if (box && !box.nextElementSibling?.classList.contains('mt-wait')) {
+          box.insertAdjacentHTML('afterend', mtWaitHtml({ title: 'Escrevendo a explicação completa', hint: 'Lendo o trecho da aula e cada alternativa. Costuma levar de 10 a 20 segundos.' }));
+        }
+      });
+      const clearWaitCards = () => buttons.forEach(button => {
+        mtWaitButtonDone(button);
+        const next = button.closest('.study-explain-upgrade')?.nextElementSibling;
+        if (next?.classList.contains('mt-wait')) next.remove();
+      });
       try {
         const correctIndex = resolveQuizCorrectIndex(item);
         const response = await fetch('/api/quizzes/explicar', {
@@ -24071,11 +25393,13 @@ Retorne EXCLUSIVAMENTE um JSON:
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
         applyExplanationToItem(item, data);
         saveSharedQuestionsBank();
+        clearWaitCards();
         rerenderStudyExplanation(item);
         showToast('✨ Explicação atualizada.');
       } catch (error) {
         console.warn('[Explicação] Falha ao explicar:', error);
         showToast('Não foi possível explicar agora. Tente de novo em instantes.');
+        clearWaitCards();
         buttons.forEach(button => { button.disabled = false; button.textContent = '✨ Explicar melhor'; });
       } finally {
         studyExplainInFlight.delete(String(itemId));
@@ -24226,6 +25550,8 @@ Retorne EXCLUSIVAMENTE um JSON:
     function openQuizExplainPanel(qId) {
       const id = String(qId);
       if (!quizExplainFullHtml.has(id)) return;
+      // Um painel lateral por vez: a explicação fecha o tutor.
+      if (typeof closeTutorPanel === 'function') closeTutorPanel();
       const panel = ensureQuizExplainPanel();
       quizExplainPanelState.id = id;
       renderQuizExplainPanel();
@@ -24771,7 +26097,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       questions.forEach((item, index) => {
         const qNum = String(index + 1).padStart(2, '0');
         const areaLabel = item.areaLabel || (item.area === 'clinica' ? 'Clínica Médica' : (item.area || 'Clínica Médica'));
-        const styleLabel = item.examStyle === 'enare' ? 'ENARE / FGV' : (item.examStyle === 'enamed' ? 'ENAMED' : 'Avaliação Médica');
+        const styleLabel = item.examStyle === 'enare' ? 'ENARE / FGV' : (item.examStyle === 'enamed' ? 'ENAMED' : (item.examStyle === 'professor' ? 'Estilo do professor' : 'Avaliação Médica'));
         const diffLabel = (typeof getFlashcardDifficultyLabel === 'function') ? getFlashcardDifficultyLabel(item) : 'Intermediário';
 
         html += `
@@ -24782,10 +26108,11 @@ Retorne EXCLUSIVAMENTE um JSON:
             </div>
         `;
 
-        if (item.vignette) {
+        const printVignette = studyVignetteText(item);
+        if (printVignette) {
           html += `
             <div class="quiz-print-vignette">
-              <strong>Caso Clínico:</strong> ${(typeof formatStudyRichText === 'function') ? formatStudyRichText(item.vignette) : escapeHtml(item.vignette)}
+              <strong>Caso Clínico:</strong> ${(typeof formatStudyRichText === 'function') ? formatStudyRichText(printVignette) : escapeHtml(printVignette)}
             </div>
           `;
         }
@@ -26044,7 +27371,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const btn = document.getElementById('materialSelectionDeleteBtn');
       if (btn) {
         btn.disabled = count === 0;
-        btn.textContent = `🗑️ Excluir ${count}`;
+        btn.textContent = `Excluir ${count}`;
       }
       const all = document.getElementById('materialSelectionAll');
       const boxes = document.querySelectorAll('#modalSubjectMaterialsList .material-select-box');
@@ -28052,14 +29379,14 @@ DIRETRIZES CIRÚRGICAS:
       if (progressContainer) {
         if (total > 1) {
           progressContainer.style.display = 'block';
-          if (counterLabel) counterLabel.textContent = `📋 Processando Material ${index + 1} de ${total}`;
+          if (counterLabel) counterLabel.textContent = `Processando Material ${index + 1} de ${total}`;
           const pct = Math.round(((index + 1) / total) * 100);
           if (percentLabel) percentLabel.textContent = `${pct}%`;
           if (progressBar) progressBar.style.width = `${pct}%`;
           if (btnSkip) btnSkip.style.display = 'inline-flex';
           if (btnAllQueue) {
             btnAllQueue.style.display = 'inline-flex';
-            btnAllQueue.textContent = `⚡ Alocar Todos (${remaining})`;
+            btnAllQueue.textContent = `Alocar Todos (${remaining})`;
           }
           if (btnSuggestedAll) {
             btnSuggestedAll.style.display = 'inline-flex';
@@ -28077,7 +29404,7 @@ DIRETRIZES CIRÚRGICAS:
       if (semesterBadge) {
         if (targetSemester) {
           semesterBadge.style.display = 'inline-flex';
-          semesterBadge.textContent = `🎓 Restrito ao ${targetSemester}`;
+          semesterBadge.textContent = `Restrito ao ${targetSemester}`;
         } else {
           semesterBadge.style.display = 'none';
         }
@@ -28165,7 +29492,7 @@ DIRETRIZES CIRÚRGICAS:
 
       if (confBadge) {
         if (analysis.isGeminiClassified) {
-          confBadge.textContent = `✨ ${analysis.confidencePercent}% Confiança (Gemini)`;
+          confBadge.textContent = `${analysis.confidencePercent}% Confiança (Gemini)`;
           confBadge.style.color = 'var(--neon, #00ff66)';
           confBadge.style.background = 'rgba(var(--accent-rgb, 0, 255, 102), 0.15)';
         } else {
@@ -28240,8 +29567,8 @@ DIRETRIZES CIRÚRGICAS:
         btnProceed.disabled = false;
         const isLast = (index + 1) === total;
         btnProceed.innerHTML = isLast
-          ? `✓ Prosseguir com Destino Sugerido`
-          : `✓ Prosseguir com Este Destino (${index + 1}/${total}) ➔`;
+          ? `Prosseguir com Destino Sugerido`
+          : `Prosseguir com Este Destino (${index + 1}/${total}) ➔`;
       }
 
       // Abre a tela de confirmação já com todos os dados renderizados instantaneamente
@@ -28712,6 +30039,7 @@ DIRETRIZES CIRÚRGICAS:
     }
 
     async function generateImportedMaterialReports(materialIds) {
+      if (mtLongTaskBusy()) return;
       const uniqueIds = [...new Set((materialIds || []).filter(Boolean))];
       if (!uniqueIds.length) return;
       showToast(`📄 Gerando ${uniqueIds.length} relatório${uniqueIds.length > 1 ? 's' : ''}, um por material...`, 3000);
@@ -29318,7 +30646,7 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
           <div style="font-size: 11px; font-weight: 700; color: var(--neon); text-transform: uppercase; margin-bottom: 6px;">
             Questão ${roundIdx + 1} • ${escapeHtml(q.disease || q.topic || pvpBattleState.subject)}
           </div>
-          ${q.vignette ? `<div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; font-style: italic;">${escapeHtml(q.vignette)}</div>` : ''}
+          ${studyVignetteText(q) ? `<div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; font-style: italic;">${escapeHtml(studyVignetteText(q))}</div>` : ''}
           ${escapeHtml(q.question)}
         `;
       }
@@ -30565,7 +31893,7 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
               
               <div class="drive-file-text">
                 <span class="drive-file-name" title="${file.name}">
-                  ${file.folderPath && file.folderPath !== '/' ? `<span style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-right: 6px; font-weight: 600; display: inline-block;">📁 ${file.folderPath}</span>` : ''}
+                  ${file.folderPath && file.folderPath !== '/' ? `<span style="background: rgba(var(--accent-rgb, 0, 229, 255), 0.12); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.3); font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-right: 6px; font-weight: 600; display: inline-block;">${file.folderPath}</span>` : ''}
                   ${file.name} 
                   <strong style="color: var(--text-muted); font-size: 11px;">(${file.sizeStr} • ${file.disease || file.date})</strong>
                 </span>
@@ -30592,7 +31920,7 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
         if (selectedCount === 0) {
           importBtn.textContent = 'Selecione ao menos 1 aula';
         } else {
-          importBtn.innerHTML = `📥 Sincronizar Flashcards & Quizzes (${selectedCount})`;
+          importBtn.innerHTML = `Sincronizar Flashcards & Quizzes (${selectedCount})`;
         }
       }
     }
@@ -30757,12 +32085,12 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
 
       const select = document.getElementById('driveSemesterSelect');
       if (select) {
-        select.innerHTML = '<option value="">🔍 Não indicar agora (Mapeamento Livre por IA em toda a grade)</option>';
+        select.innerHTML = '<option value="">Não indicar agora (Mapeamento Livre por IA em toda a grade)</option>';
         const periods = getOfficialCurriculumPeriodList();
         periods.forEach(p => {
           const opt = document.createElement('option');
           opt.value = p.periodClean || p.rawPeriod;
-          opt.textContent = `🎓 ${p.rawPeriod} (${p.subjectCount} disciplinas)`;
+          opt.textContent = `${p.rawPeriod} (${p.subjectCount} disciplinas)`;
           select.appendChild(opt);
         });
         if (window.activeBatchTargetSemester) {
@@ -30772,7 +32100,7 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
 
       const btnAll = document.getElementById('btnConfirmDriveSemesterAll');
       if (btnAll) {
-        btnAll.innerHTML = `<span>⚡</span> Alocar Todos (${selectedFiles.length}) de Uma Vez`;
+        btnAll.innerHTML = `<span></span> Alocar Todos (${selectedFiles.length}) de Uma Vez`;
       }
 
       closeModals();
@@ -32288,12 +33616,12 @@ ${rawText}`;
         ? `Data de criação do arquivo original${fileOrigin ? ` (${fileOrigin})` : ''}`
         : 'O arquivo não trazia data de criação';
       const fileLabel = fileDate
-        ? `📅 Aula de <b style="color: var(--text-secondary);">${fileDate}</b>`
-        : '📅 Aula sem data';
+        ? `Aula de <b style="color: var(--text-secondary);">${fileDate}</b>`
+        : 'Aula sem data';
       const uploadLabel = uploadDate
-        ? `<span title="Quando você enviou o arquivo ao MedTutor">⬆️ Enviado em <b style="color: var(--text-secondary);">${uploadDate}</b></span>`
+        ? `<span title="Quando você enviou o arquivo ao MedTutor">Enviado em <b style="color: var(--text-secondary);">${uploadDate}</b></span>`
         : '';
-      return `<div class="material-card-dates" style="display: flex; gap: 4px 12px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-muted); margin-top: 3px;">
+      return `<div class="material-card-dates" style="display: flex; gap: 4px 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-muted); margin-top: 3px;">
         <span title="${escapeHtml(fileTitle)}">${fileLabel}</span>
         ${uploadLabel}
       </div>`;
@@ -33402,61 +34730,61 @@ ${rawText}`;
       }
 
       const titleEl = document.getElementById('modalSubjectDetailTitle');
-      const periodEl = document.getElementById('modalSubjectPeriodBadge');
-      const cycleEl = document.getElementById('modalSubjectCycleBadge');
-      const matBadge = document.getElementById('modalSubjectMaterialsBadge');
+      const eyebrowEl = document.getElementById('modalSubjectEyebrow');
+      const summaryEl = document.getElementById('modalSubjectSummary');
+      const kpisEl = document.getElementById('modalSubjectKpis');
       const descText = document.getElementById('modalSubjectDescText');
       const topicsList = document.getElementById('modalSubjectTopicsList');
-      const fcBtn = document.getElementById('modalSubjectFlashcardsBtn');
-      const qzBtn = document.getElementById('modalSubjectQuizzesBtn');
 
+      const periodLabel = foundPeriod || (foundObj && foundObj.period) || '';
       if (titleEl) titleEl.textContent = subjectName;
-      if (periodEl) periodEl.textContent = foundPeriod || (foundObj && foundObj.period) || 'Matéria Curricular';
-      if (cycleEl) cycleEl.textContent = foundCycleName || (foundObj && foundObj.cycleName) || 'Ciclo da Graduação';
+      if (eyebrowEl) eyebrowEl.textContent = periodLabel ? `Disciplina · ${periodLabel}` : 'Disciplina';
 
-      const matCount = getDisciplineMaterialsCount(subjectName);
-      if (matBadge) {
-        matBadge.textContent = matCount > 0 ? `🟢 ${matCount} ${matCount === 1 ? 'Aula Ativa' : 'Aulas Ativas'}` : 'Nenhuma aula anexada';
-        matBadge.style.color = matCount > 0 ? 'var(--neon, #00ff66)' : 'var(--text-secondary)';
+      const materials = getMaterialsForSubject(subjectName);
+      const matCount = materials.length || getDisciplineMaterialsCount(subjectName);
+      const questionCounts = countSubjectQuestionsByMaterial(subjectName, materials);
+      const withoutQuestions = materials.filter(m => !questionCounts.byMaterial.get(String(m.id || m.name))).length;
+      const plural = (n, one, many) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
+
+      if (summaryEl) {
+        summaryEl.textContent = [periodLabel, plural(matCount, 'aula', 'aulas'), plural(questionCounts.total, 'questão', 'questões')]
+          .filter(Boolean).join(' · ');
       }
+      if (kpisEl) {
+        kpisEl.innerHTML = [
+          [matCount, matCount === 1 ? 'aula' : 'aulas'],
+          [questionCounts.total, questionCounts.total === 1 ? 'questão' : 'questões'],
+          [withoutQuestions, withoutQuestions === 1 ? 'aula sem questões' : 'aulas sem questões']
+        ].map(([n, label]) => `<div class="subj-kpi"><b>${Number(n).toLocaleString('pt-BR')}</b><small>${label}</small></div>`).join('');
+      }
+      const tabCount = document.getElementById('modalSubjectTabCount');
+      if (tabCount) tabCount.textContent = matCount ? String(matCount) : '';
+      const listCount = document.getElementById('modalSubjectMaterialsCount');
+      if (listCount) listCount.textContent = matCount ? `· ${matCount}` : '';
 
-      const desc = (foundObj && foundObj.description) ? foundObj.description : 'Ementa e conteúdo programático da disciplina a serem desenvolvidos nas aulas.';
-      if (descText) descText.textContent = desc;
+      const desc = (foundObj && foundObj.description) ? foundObj.description : '';
+      if (descText) {
+        descText.textContent = desc || 'A ementa desta disciplina ainda não foi importada. Em Matérias, toque no ⋯ e escolha Importar ementa.';
+        descText.classList.toggle('is-empty', !desc);
+      }
 
       const topics = (foundObj && Array.isArray(foundObj.topics) && foundObj.topics.length > 0)
         ? foundObj.topics
         : [];
       if (topicsList) {
-        topicsList.innerHTML = '';
-        if (topics.length > 0) {
-          topics.forEach(t => {
-            const chip = document.createElement('span');
-            chip.style.cssText = 'font-size: 10px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); color: var(--neon); padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.2);';
-            chip.textContent = t;
-            topicsList.appendChild(chip);
-          });
-        } else {
-          topicsList.innerHTML = '<span style="font-size: 11px; color: var(--text-muted);">Nenhum tópico individual cadastrado.</span>';
-        }
+        topicsList.innerHTML = topics.length
+          ? topics.map(t => `<span class="mt-chip mt-chip--quiet">${escapeHtml(t)}</span>`).join('')
+          : '<p class="subj-muted">Nenhum tópico mapeado ainda.</p>';
       }
 
-      // Renderiza as Matérias Específicas / Slides vinculados com o Botão Único de Geração
-      const materialsContainer = document.getElementById('modalSubjectMaterialsContainer');
+      // Aulas da disciplina: uma linha por aula, ações extras no menu ⋯
       const materialsList = document.getElementById('modalSubjectMaterialsList');
-      const materials = getMaterialsForSubject(subjectName);
+      const materialsEmpty = document.getElementById('modalSubjectMaterialsEmpty');
+      subjectDetailMaterialsCache = { subject: subjectName, materials, counts: questionCounts.byMaterial };
 
-      if (materialsContainer && materialsList) {
+      if (materialsList) {
         if (materials.length > 0) {
-          materialsContainer.style.display = 'block';
-
-          const isAiSequenced = materials.some(m => m.aiSequenced === true);
-          const headerStatusBadge = document.getElementById('modalSubjectLearningOrderBadge');
-          if (headerStatusBadge) {
-            headerStatusBadge.innerHTML = isAiSequenced
-              ? '✨ Motor IA Free Tier Ativo (Gemini 2.5 Flash)'
-              : '⚡ Motor Local Free Tier (Custo Zero)';
-          }
-
+          if (materialsEmpty) materialsEmpty.hidden = true;
           const selection = subjectMaterialSelection && isSameCurriculumSubject(subjectMaterialSelection.subject, subjectName)
             ? subjectMaterialSelection : null;
           if (!selection) subjectMaterialSelection = null;
@@ -33465,130 +34793,174 @@ ${rawText}`;
             [...selection.ids].forEach(id => { if (!visibleIds.has(id)) selection.ids.delete(id); });
           }
           const selectionBar = selection ? `
-            <div class="material-selection-bar" style="position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid rgba(255, 82, 82, 0.45); border-radius: 10px; background: var(--bg-surface);">
-              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; cursor: pointer;">
-                <input type="checkbox" id="materialSelectionAll" onchange="selectAllSubjectMaterials(this.checked)" style="width: 18px; height: 18px;"> Todas
-              </label>
-              <span id="materialSelectionCount" style="font-size: 12px; color: var(--text-secondary); flex: 1 1 auto;">${selection.ids.size} aula(s) selecionada(s)</span>
-              <button type="button" class="btn-outline-action" style="padding: 4px 10px; font-size: 11px;" onclick="cancelSubjectMaterialSelection()">Cancelar</button>
-              <button type="button" id="materialSelectionDeleteBtn" class="btn-outline-action danger" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="deleteSelectedSubjectMaterials()" ${selection.ids.size ? '' : 'disabled'}>🗑️ Excluir ${selection.ids.size}</button>
+            <div class="material-selection-bar subj-selection">
+              <label><input type="checkbox" id="materialSelectionAll" onchange="selectAllSubjectMaterials(this.checked)"> Todas</label>
+              <span id="materialSelectionCount">${selection.ids.size} aula(s) selecionada(s)</span>
+              <button type="button" class="mt-btn mt-btn--outline" onclick="cancelSubjectMaterialSelection()">Cancelar</button>
+              <button type="button" id="materialSelectionDeleteBtn" class="mt-btn subj-btn-danger" onclick="deleteSelectedSubjectMaterials()" ${selection.ids.size ? '' : 'disabled'}>Excluir ${selection.ids.size}</button>
             </div>` : '';
           materialsList.innerHTML = selectionBar + materials.map((m, idx) => {
             const step = m.learningOrder || (idx + 1);
             const total = materials.length;
-            const icon = m.pedagogicalIcon || '📄';
-            const phase = m.pedagogicalPhaseName || 'Conteúdo Programático';
+            const phase = m.pedagogicalPhaseName || '';
             const rationale = m.pedagogicalRationale || 'Etapa sequencial do roteiro de estudo';
             const contentDescription = getMaterialContentDescription(m);
             const isQO = m.materialType === 'questions_only';
             const safeMatId = (m.id || m.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            const safeSubj = subjectName.replace(/'/g, "\\'");
-            const safeName = m.name.replace(/'/g, "\\'");
-            const borderStyle = isQO
-              ? 'border: 1px solid rgba(255, 230, 0, 0.35);'
-              : 'border: 1px solid var(--border);';
+            const safeSubj = subjectName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const safeName = m.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const selectionKey = String(m.id || m.name);
+            const qCount = questionCounts.byMaterial.get(selectionKey) || 0;
             const selectionBox = selection
-              ? `<input type="checkbox" class="material-select-box" data-material-id="${escapeHtml(selectionKey)}" ${selection.ids.has(selectionKey) ? 'checked' : ''} onchange="toggleSubjectMaterialSelection(this.dataset.materialId, this.checked)" aria-label="Selecionar ${escapeHtml(m.name)}" style="width: 20px; height: 20px; flex-shrink: 0; cursor: pointer;">`
+              ? `<input type="checkbox" class="material-select-box" data-material-id="${escapeHtml(selectionKey)}" ${selection.ids.has(selectionKey) ? 'checked' : ''} onchange="toggleSubjectMaterialSelection(this.dataset.materialId, this.checked)" aria-label="Selecionar ${escapeHtml(m.name)}">`
               : '';
+            const pcMeta = [isQO ? 'Banco de questões' : phase, m.sizeStr].filter(Boolean).map(v => escapeHtml(v)).join(' · ') || 'Aula';
+            const phoneMeta = [qCount ? plural(qCount, 'questão', 'questões') : 'Sem questões ainda', m.sizeStr].filter(Boolean).map(v => escapeHtml(v)).join(' · ');
+            const status = qCount
+              ? `<span class="mt-chip mt-chip--ok mt-only-pc">${plural(qCount, 'questão', 'questões')}</span>`
+              : `<span class="mt-chip mt-chip--quiet mt-only-pc">Sem questões</span><button type="button" class="mt-chip mt-chip--quiet subj-create mt-only-phone" onclick="closeModals(); openGenerateStudyModal('${safeName}', '${safeSubj}')">Criar</button>`;
+            const mainAction = qCount
+              ? `<button type="button" class="mt-btn mt-btn--soft" onclick="closeModals(); openSubjectInTab('${safeSubj}', 'quizzes'); handleSlideSelectChange('${safeName}')"><span class="material-symbol-font" aria-hidden="true">play_arrow</span> Estudar aula</button>`
+              : `<button type="button" class="mt-btn mt-btn--soft" onclick="closeModals(); openGenerateStudyModal('${safeName}', '${safeSubj}')"><span class="material-symbol-font" aria-hidden="true">auto_awesome</span> Criar questões</button>`;
             return `
-            <div class="learning-step-card ${isQO ? 'questions-only-item' : ''}" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: var(--bg-surface); ${borderStyle} border-radius: 10px; gap: 10px; flex-wrap: wrap; transition: all 0.2s ease;">
-              <div style="display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 150px;">
+            <div class="learning-step-card subj-aula${isQO ? ' questions-only-item' : ''}">
+              <div class="subj-aula__top">
                 ${selectionBox}
-                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 8px; background: rgba(var(--accent-rgb, 0, 229, 255), 0.1); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.25); color: var(--neon); font-weight: 800; font-size: 13px; flex-shrink: 0;" title="Etapa ${step} de ${total} na sequência pedagógica">
-                  ${step}
-                </div>
-                <div style="flex: 1; min-width: 0;">
-                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 2px;">
-                    <span style="font-size: 10px; background: rgba(255, 255, 255, 0.06); color: var(--neon); padding: 1px 6px; border-radius: 4px; font-weight: 700;">${icon} ${phase}</span>
-                    <span style="font-size: 10px; color: var(--text-muted);">Passo ${step} de ${total}</span>
-                    ${isQO ? `<span class="questions-only-tag">📋 Banco de Questões</span>` : ''}
-                  </div>
-                  <div style="font-size: 12.5px; font-weight: 700; color: var(--text-primary); word-break: break-word;">
-                    <span
-                      class="material-name-editable"
-                      title="Clique para renomear"
-                      onclick="event.stopPropagation(); startMaterialRename('${safeMatId}', this)"
-                    >${escapeHtml(m.name)}</span>
-                  </div>
-                  <div style="font-size: 10.5px; color: var(--text-secondary); margin-top: 1px;" title="${escapeHtml(rationale)}">
-                    ${escapeHtml(contentDescription)} ${m.sizeStr ? '• ' + m.sizeStr : ''}
-                  </div>
+                <span class="subj-aula__num" title="Etapa ${step} de ${total} na ordem de estudo">${step}</span>
+                <div class="subj-aula__text">
+                  <strong class="material-name-editable" data-material-name-for="${escapeHtml(selectionKey)}" title="Clique para renomear" onclick="event.stopPropagation(); startMaterialRename('${safeMatId}', this)">${escapeHtml(m.name)}</strong>
+                  <small class="mt-only-pc" title="${escapeHtml(rationale)}">${pcMeta}</small>
+                  ${contentDescription ? `<small class="subj-aula__desc mt-only-pc" title="${escapeHtml(contentDescription)}">${escapeHtml(contentDescription)}</small>` : ''}
+                  <small class="mt-only-phone">${phoneMeta}</small>
                   ${renderMaterialCardDates(m)}
-                  <span class="mt-tag-pills" data-material-tags="${escapeHtml(String(m.id || m.name))}">${typeof renderMaterialTagPillsHtml === 'function' ? renderMaterialTagPillsHtml(m.id || m.name) : ''}</span>
+                  <span class="mt-tag-pills" data-material-tags="${escapeHtml(selectionKey)}">${typeof renderMaterialTagPillsHtml === 'function' ? renderMaterialTagPillsHtml(m.id || m.name) : ''}</span>
                 </div>
+                ${status}
+                <button type="button" class="subj-aula__more" aria-label="Mais ações de ${escapeHtml(m.name)}" aria-haspopup="menu" aria-expanded="false" onclick="event.stopPropagation(); openSubjectMaterialMenu(this, ${idx})"><span class="material-symbol-font" aria-hidden="true">more_vert</span></button>
               </div>
-              <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                <!-- BOTÃO DE RELATÓRIO ACADÊMICO FORMAL (ARTIGO & PROVA) -->
-                <button class="btn-outline-action primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="closeModals(); openAcademicReportForMaterial('${safeMatId}', '${safeSubj}', '${safeName}')" title="Gerar e Ler Relatório exclusivo deste arquivo">
-                  📄 Relatório Acadêmico
-                </button>
-                ${MedTutorAuthService?.adminMenuIsAdmin === true && typeof window.adminImageRepairPendingCount === 'function' && window.adminImageRepairPendingCount(m) > 0 ? `
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px; border-color: var(--neon); color: var(--neon);" onclick="window.runAdminImageRepairForMaterial && window.runAdminImageRepairForMaterial('${safeMatId}')" title="Somente admin: gera a descrição das figuras deste material que ainda não têm">
-                  🛠️ Descrever figuras <span style="font-size: 9px; opacity: .8;">ADM</span>
-                </button>` : ''}
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openGenerateStudyModal('${safeName}', '${safeSubj}')" title="Gerar Quiz e Flashcard direcionados deste slide">
-                  ⚡ Quizzes &amp; Cards
-                </button>
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openSubjectInTab('${safeSubj}', 'quizzes'); handleSlideSelectChange('${safeName}')" title="Ver Quizzes deste slide">
-                  📝 Quiz
-                </button>
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openSubjectInTab('${safeSubj}', 'flashcards'); handleSlideSelectChange('${safeName}')" title="Ver Flashcards deste slide">
-                  🗂️ Card
-                </button>
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="openMaterialTagModal(['${safeMatId}'])" title="Marcar esta aula com uma tag (nome e cor que você escolhe)">
-                  + Tag
-                </button>
-                <button class="btn-outline-action" style="padding: 4px 8px; font-size: 11px;" onclick="closeModals(); openChangeMaterialDisciplineModal('${safeName}', '${safeSubj}')" title="Mover este slide para outra disciplina da grade">
-                  🔄 Mover
-                </button>
-                <button class="btn-outline-action danger" style="padding: 4px 8px; font-size: 11px;" onclick="startSubjectMaterialSelection('${safeMatId}', '${safeSubj}')" title="Selecionar aulas para excluir">
-                  🗑️ Excluir
-                </button>
+              <div class="subj-aula__acts mt-only-pc">
+                ${mainAction}
+                <button type="button" class="mt-btn mt-btn--outline" onclick="closeModals(); openAcademicReportForMaterial('${safeMatId}', '${safeSubj}', '${safeName}')"><span class="material-symbol-font" aria-hidden="true">description</span> Relatório</button>
               </div>
             </div>
             `;
           }).join('');
           if (selection) updateSubjectMaterialSelectionBar();
         } else {
-          materialsContainer.style.display = 'none';
+          materialsList.innerHTML = '';
+          if (materialsEmpty) materialsEmpty.hidden = false;
         }
       }
 
-      if (fcBtn) {
-        if (matCount > 0) {
-          fcBtn.style.display = 'inline-flex';
-          fcBtn.onclick = () => { closeModals(); openSubjectInTab(subjectName, 'flashcards'); };
-        } else {
-          fcBtn.style.display = 'none';
-        }
-      }
-
-      if (qzBtn) {
-        if (matCount > 0) {
-          qzBtn.style.display = 'inline-flex';
-          qzBtn.onclick = () => { closeModals(); openSubjectInTab(subjectName, 'quizzes'); };
-        } else {
-          qzBtn.style.display = 'none';
-        }
-      }
+      document.querySelectorAll('#subjectDetailModal [data-subj-study]').forEach(btn => {
+        btn.style.display = matCount > 0 ? '' : 'none';
+        btn.onclick = () => { closeModals(); openSubjectInTab(subjectName, btn.dataset.subjStudy); };
+      });
 
       const delAllBtn = document.getElementById('modalSubjectDeleteAllBtn');
       if (delAllBtn) {
-        delAllBtn.style.display = (matCount > 0) ? 'inline-flex' : 'none';
+        delAllBtn.style.display = (matCount > 0) ? '' : 'none';
         delAllBtn.onclick = () => deleteSubjectAllMaterials(subjectName);
       }
       const reviewNamesBtn = document.getElementById('modalSubjectReviewNamesBtn');
       if (reviewNamesBtn) reviewNamesBtn.style.display = (matCount > 0 && isBetaDeveloperUser()) ? 'inline-flex' : 'none';
       const delAllHeaderBtn = document.getElementById('modalSubjectDeleteAllHeaderBtn');
       if (delAllHeaderBtn) {
-        delAllHeaderBtn.style.display = (matCount > 0) ? 'inline-flex' : 'none';
+        delAllHeaderBtn.style.display = (matCount > 0) ? '' : 'none';
         delAllHeaderBtn.onclick = () => deleteSubjectAllMaterials(subjectName);
       }
 
       const modal = document.getElementById('subjectDetailModal');
-      if (modal) modal.classList.add('active');
+      if (modal) {
+        if (!modal.classList.contains('active')) setSubjectDetailTab('aulas');
+        modal.classList.add('active');
+      }
     }
+
+    // Janela da Disciplina: dados das aulas abertas (para o menu ⋯ de cada uma)
+    let subjectDetailMaterialsCache = { subject: '', materials: [], counts: new Map() };
+
+    // Conta as questões de cada aula da disciplina numa passada só pelo banco.
+    function countSubjectQuestionsByMaterial(subjectName, materials) {
+      const byMaterial = new Map();
+      const byId = new Map();
+      const byName = new Map();
+      (materials || []).forEach(m => {
+        const key = String(m.id || m.name);
+        byMaterial.set(key, 0);
+        if (m.id) byId.set(String(m.id), key);
+        [m.name, m.originalFileName, m.id].forEach(v => { if (v) byName.set(normalizeStudyComparisonText(v), key); });
+      });
+      let total = 0;
+      (sharedQuestionsBank || []).forEach(q => {
+        if (!isSameCurriculumSubject(q.subject || q.disciplina, subjectName)) return;
+        total++;
+        const ids = [q.materialId, q.material_id, q.sourceMaterialId].filter(Boolean).map(String);
+        let key = ids.map(id => byId.get(id)).find(Boolean);
+        if (!key) {
+          const slide = normalizeStudyComparisonText(q.slideName || q.materialName || '');
+          if (slide) key = byName.get(slide);
+        }
+        if (key) byMaterial.set(key, byMaterial.get(key) + 1);
+      });
+      return { total, byMaterial };
+    }
+
+    function setSubjectDetailTab(tab) {
+      const modal = document.getElementById('subjectDetailModal');
+      if (!modal) return;
+      modal.querySelectorAll('[data-subj-tab]').forEach(btn => {
+        const on = btn.dataset.subjTab === tab;
+        btn.classList.toggle('is-on', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      modal.querySelectorAll('[data-subj-panel]').forEach(panel => panel.classList.toggle('is-on', panel.dataset.subjPanel === tab));
+      const body = modal.querySelector('.mt-sheet__body');
+      if (body) body.scrollTop = 0;
+    }
+
+    function openSubjectMaterialMenu(trigger, idx) {
+      const { subject, materials, counts } = subjectDetailMaterialsCache;
+      const m = materials[idx];
+      if (!m) return;
+      const id = String(m.id || m.name);
+      const qCount = counts.get(id) || 0;
+      const isAdminRepair = MedTutorAuthService?.adminMenuIsAdmin === true && typeof window.adminImageRepairPendingCount === 'function' && window.adminImageRepairPendingCount(m) > 0;
+      openMtPopMenu(trigger, [
+        qCount && { icon: 'play_arrow', label: 'Estudar esta aula', run: () => { closeModals(); openSubjectInTab(subject, 'quizzes'); handleSlideSelectChange(m.name); } },
+        qCount && { icon: 'style', label: 'Flashcards desta aula', run: () => { closeModals(); openSubjectInTab(subject, 'flashcards'); handleSlideSelectChange(m.name); } },
+        { icon: 'auto_awesome', label: qCount ? 'Gerar mais questões' : 'Criar questões', run: () => { closeModals(); openGenerateStudyModal(m.name, subject); } },
+        { icon: 'description', label: 'Relatório da aula', run: () => { closeModals(); openAcademicReportForMaterial(m.id || m.name, subject, m.name); } },
+        { icon: 'edit', label: 'Renomear', run: () => {
+          const nameEl = [...document.querySelectorAll('#modalSubjectMaterialsList [data-material-name-for]')].find(el => el.dataset.materialNameFor === id);
+          if (nameEl) startMaterialRename(m.id || m.name, nameEl);
+        } },
+        { icon: 'sell', label: 'Tag', run: () => openMaterialTagModal([m.id || m.name]) },
+        { icon: 'swap_horiz', label: 'Mover para outra disciplina', run: () => { closeModals(); openChangeMaterialDisciplineModal(m.name, subject); } },
+        isAdminRepair && { icon: 'image', label: 'Descrever figuras (admin)', run: () => window.runAdminImageRepairForMaterial && window.runAdminImageRepairForMaterial(m.id || m.name) },
+        { sep: true },
+        { icon: 'delete', label: 'Excluir aulas…', danger: true, run: () => startSubjectMaterialSelection(m.id || m.name, subject) }
+      ]);
+    }
+
+    function openSubjectOrderMenu(trigger) {
+      const canReviewNames = getDisciplineMaterialsCount(currentDetailedSubjectName) > 0 && isBetaDeveloperUser();
+      openMtPopMenu(trigger, [
+        { icon: 'auto_awesome', label: 'Reordenar com IA', run: () => reoptimizeCurrentSubjectWithAiFreeTier('cronologica') },
+        { icon: 'format_list_numbered', label: 'Só a ordem pedagógica', run: () => reoptimizeCurrentSubjectWithAiFreeTier('pedagogica') },
+        canReviewNames && { icon: 'edit', label: 'Revisar nomes (admin)', run: () => reviewSubjectMaterialNamesWithAi() }
+      ]);
+    }
+    window.setSubjectDetailTab = setSubjectDetailTab;
+    window.openSubjectMaterialMenu = openSubjectMaterialMenu;
+    window.openSubjectOrderMenu = openSubjectOrderMenu;
+    // Janelas novas (mt-sheet) fecham com Esc, como as demais janelas do visual novo.
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (!document.querySelector('.modal-overlay.mt-sheet.active')) return;
+      if (document.activeElement?.classList?.contains('material-name-input')) return;
+      closeModals();
+    });
 
     function renderCurriculumGrid() {
       const empty = document.getElementById('curriculumEmptyState');
@@ -34936,10 +36308,15 @@ ${rawText}`;
         gamificationEvent = makeMistakeWonEvent(item, 'flashcard');
       }
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
+      if (Number(rating) >= 2) recordQuestionMedal(item, true);
+      if (recordLaurelCuratedAnswer(item)) syncFrameCatalogUnlocks();
       const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');
-      saveSharedQuestionsBank();
-      if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
+      // Prêmio primeiro (efeito e som no clique); salvar fica para depois da pintura.
       if (gamificationEvent) MedTutorGamification.award(gamificationEvent, { anchor: ratingAnchor });
+      runAfterNextPaint(() => {
+        saveSharedQuestionsBank();
+        if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
+      });
       const ratingNames = { 1: 'Repetir', 2: 'Difícil', 3: 'Bom', 4: 'Fácil' };
       showToast(`🧠 ${ratingNames[rating]}: Próxima revisão em ${item.srs.interval} dia${item.srs.interval > 1 ? 's' : ''}.`);
       if (typeof AppExpenseTracker !== 'undefined') {
@@ -36677,6 +38054,41 @@ ${rawText}`;
       s = s.replace(/(<\/a>)\s*(?:(?:\)+|\]+|\)\s*\]+))(?=[,\.;:!\s]|$)/gi, '$1');
 
       return s;
+    }
+
+    // O caso clínico (vignette) aparece num bloco logo acima do enunciado. Algumas
+    // questões geradas contam o caso de novo no enunciado; aí o bloco vira uma cópia
+    // quase igual e é escondido. Repetido = metade ou mais das palavras do caso
+    // reaparecem no enunciado (mesma regra do servidor, isVignetteRepeatedInQuestion).
+    function vignetteCompareWords(text) {
+      return String(text || '')
+        .toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .split(' ')
+        .filter(word => word.length >= 4);
+    }
+
+    function isVignetteRepeatedInQuestion(vignette, question) {
+      const caseWords = [...new Set(vignetteCompareWords(vignette))];
+      if (caseWords.length === 0) return false;
+      const questionWords = new Set(vignetteCompareWords(question));
+      const repeated = caseWords.filter(word => questionWords.has(word)).length;
+      return repeated / caseWords.length >= 0.5;
+    }
+
+    // Caso clínico a mostrar acima do enunciado ('' quando não há ou só repete o enunciado).
+    function studyVignetteText(item) {
+      const vignette = String(item?.vignette || '').trim();
+      if (!vignette) return '';
+      const question = item?.question || item?.pergunta || '';
+      return isVignetteRepeatedInQuestion(vignette, question) ? '' : vignette;
+    }
+
+    // Caso + enunciado num texto só, sem repetir o caso (referência da pergunta derivada).
+    function studyFullStemText(item) {
+      const question = String(item?.question || item?.pergunta || item?.flashcard?.front || '').trim();
+      return [studyVignetteText(item), question].filter(Boolean).join('\n\n');
     }
 
     function formatStudyRichText(value) {
@@ -38884,8 +40296,8 @@ Linha 04: __________________________________________________
       }
       if (subEl) {
         subEl.textContent = sourceSection === 'quizzes'
-          ? '⚡ Seção Ativa: Quizzes • Reconhecimento Inteligente por IA'
-          : '🗂️ Seção Ativa: Flashcards • Reconhecimento Inteligente por IA';
+          ? 'Seção Ativa: Quizzes • Reconhecimento Inteligente por IA'
+          : 'Seção Ativa: Flashcards • Reconhecimento Inteligente por IA';
       }
 
       // Popula o seletor de disciplinas
@@ -38908,7 +40320,7 @@ Linha 04: __________________________________________________
             ${escapeHtml(name)}
           </option>
         `).join('') + `
-          <option value="__new__">➕ Criar Nova Disciplina...</option>
+          <option value="__new__">Criar Nova Disciplina...</option>
         `;
       }
 
@@ -38939,7 +40351,7 @@ Linha 04: __________________________________________________
       const btnConfirm = document.getElementById('btnConfirmImportStudy');
       if (btnConfirm) {
         btnConfirm.disabled = false;
-        btnConfirm.textContent = '✨ Processar com IA';
+        btnConfirm.textContent = 'Processar com IA';
       }
 
       const modal = document.getElementById('modalImportStudyMaterial');
@@ -40402,11 +41814,8 @@ ${textSample}
     }
 
     function changeReaderFontSize(delta) {
-      currentReaderFontSize = Math.min(24, Math.max(11, currentReaderFontSize + delta));
-      const content = document.getElementById('readerModalContent');
-      if (content) {
-        content.style.fontSize = currentReaderFontSize + 'px';
-      }
+      // O tamanho do texto do Tratado fica no modo leitura (reader-mode.js).
+      if (window.MedTutorReader) window.MedTutorReader.changeFont(delta);
     }
 
     function copyReaderModalText() {
@@ -40605,6 +42014,13 @@ ${textSample}
         showToast('🧹 Todos os uploads foram zerados! Base 100% limpa para novos testes.');
       }
     }
+
+    // Restaurar a demonstração troca as matérias do aluno: sempre pede confirmação.
+    async function confirmRestoreDemoData() {
+      const ok = await appConfirm('Suas matérias, aulas e questões serão trocadas pelas de exemplo de Dermatologia. Isso não pode ser desfeito.', { title: 'Restaurar demonstração?', confirmLabel: 'Restaurar', tone: 'danger' });
+      if (ok) restoreDemoData();
+    }
+    window.confirmRestoreDemoData = confirmRestoreDemoData;
 
     function restoreDemoData() {
       closeModals();
@@ -41631,13 +43047,10 @@ function escapeHtmlText(str) {
           return;
         }
 
-        if (button) {
-          button.disabled = true;
-          button.innerHTML = '⏳ Corrigindo com IA...';
-        }
+        if (button) mtWaitButton(button, 'Corrigindo…');
         if (feedback) {
           feedback.classList.add('visible');
-          feedback.innerHTML = '🩺 Corrigindo sua resposta com o mesmo motor dos flashcards...';
+          feedback.innerHTML = mtWaitHtml({ title: 'Corrigindo sua resposta', hint: 'Comparando com o gabarito do desafio. Costuma levar de 5 a 10 segundos.' });
         }
 
         let evaluation = null;
@@ -41673,8 +43086,9 @@ function escapeHtmlText(str) {
           result.innerHTML = `🩺 ${summary}`;
           result.classList.add('visible');
         }
+        if (feedback) { feedback.innerHTML = ''; feedback.classList.remove('visible'); }
         if (input) input.disabled = true;
-        if (button) button.style.display = 'none';
+        if (button) { mtWaitButtonDone(button); button.style.display = 'none'; }
         this.revealAnswer();
       },
 
@@ -43576,11 +44990,13 @@ function escapeHtmlText(str) {
       }
 
       const qId = String(quizBox.id || '').replace(/^quizBox_/, '');
+      // A–E marcam a alternativa enquanto a questão está aberta. Sem alternativa E (ou já
+      // respondida), o E segue para a Explicação completa logo abaixo.
       if (/^[a-e]$/.test(key)) {
         const option = document.getElementById(`opt_${qId}_${key.charCodeAt(0) - 97}`);
         const list = option?.parentElement;
-        if (option && list && list.style.pointerEvents !== 'none') { event.preventDefault(); option.click(); }
-        return;
+        if (option && list && list.style.pointerEvents !== 'none') { event.preventDefault(); option.click(); return; }
+        if (key !== 'e') return;
       }
       if (key === 'e') {
         const explain = quizBox.querySelector('.mt-answer-dock [data-dock-action="explain"]');
@@ -43800,7 +45216,7 @@ function escapeHtmlText(str) {
             <div class="mt-tutor-mode" data-tutor-mode hidden></div>
             <div class="mt-dock-field">
               <textarea rows="1" data-tutor-input aria-label="Sua dúvida" placeholder="Escreva sua dúvida…" oninput="autoSizeAnswerDockInput(this)" onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing){event.preventDefault(); submitTutorMessage();}"></textarea>
-              <button type="button" class="mt-dock-send" data-tutor-send onclick="submitTutorMessage()" aria-label="Enviar"><span class="material-symbol-font" aria-hidden="true">arrow_upward</span></button>
+              <button type="button" class="mt-dock-send" data-tutor-send onclick="tutorSendOrStop()" aria-label="Enviar"><span class="material-symbol-font" aria-hidden="true">arrow_upward</span></button>
             </div>
           </footer>
         </div>`;
@@ -43811,7 +45227,7 @@ function escapeHtmlText(str) {
     function tutorRenderKnows(item) {
       const ctx = tutorItemContext(item);
       const knows = [
-        ctx.stem ? 'Esta questão' + (ctx.studentAnswer ? ` e a sua resposta (${escapeHtml(ctx.studentAnswer.slice(0, 2))})` : '') : '',
+        ctx.stem ? 'Esta questão' + (ctx.studentAnswer ? ` e a sua resposta (${escapeHtml(ctx.studentAnswer.slice(0, 1))})` : '') : '',
         tutorState.material ? `Sua aula: ${escapeHtml(tutorState.material.name || 'aula')}` : 'Sem aula ligada a esta questão: o tutor busca em artigos',
       ].filter(Boolean);
       return `<div class="mt-tutor-knows">${knows.map(text => `<div><span class="material-symbol-font" aria-hidden="true">check_circle</span>${text}</div>`).join('')}</div>
@@ -43834,7 +45250,17 @@ function escapeHtmlText(str) {
         mode.hidden = true;
         input.placeholder = 'Escreva sua dúvida…';
       }
-      panel.querySelector('[data-tutor-send]').disabled = tutorState.busy;
+      const send = panel.querySelector('[data-tutor-send]');
+      const showStop = Boolean(tutorState.busy);
+      if (send.classList.contains('is-stop') !== showStop) {
+        send.classList.toggle('is-stop', showStop);
+        send.setAttribute('aria-label', showStop ? 'Parar a resposta' : 'Enviar');
+        send.title = showStop ? 'Parar' : '';
+        send.innerHTML = showStop
+          ? '<span class="mt-tutor-stop-icon" aria-hidden="true"></span><span>Parar</span>'
+          : '<span class="material-symbol-font" aria-hidden="true">arrow_upward</span>';
+      }
+      send.disabled = false;
       body.scrollTop = body.scrollHeight;
     }
 
@@ -43849,7 +45275,8 @@ function escapeHtmlText(str) {
 
     function tutorRenderMessage(message) {
       if (message.role === 'me') return `<div class="mt-tutor-me">${escapeHtml(message.text)}</div>`;
-      if (message.role === 'loading') return `<div class="mt-tutor-loading"><span class="loader-spinner"></span>${escapeHtml(message.text || 'Pensando…')}</div>`;
+      if (message.role === 'loading') return `<div class="mt-tutor-loading">${mtWaitHtml({ title: message.title || 'Tutor pensando', steps: message.steps, lines: 2, since: message.since || Date.now() })}</div>`;
+      if (message.role === 'stopped') return `<div class="mt-tutor-err is-soft"><span class="material-symbol-font" aria-hidden="true">info</span>${escapeHtml(message.text)}</div>`;
       if (message.role === 'error') return `<div class="mt-tutor-err"><span class="material-symbol-font" aria-hidden="true">error</span>${escapeHtml(message.text)}</div>`;
       if (message.role === 'check') {
         const c = message.data;
@@ -43857,7 +45284,7 @@ function escapeHtmlText(str) {
             <h4><span class="material-symbol-font" aria-hidden="true">${c.acertou ? 'check_circle' : 'cancel'}</span>${c.acertou ? 'Isso mesmo' : 'Quase'}</h4>
             <p>${studyRichInline(c.retorno)}</p>
             ${c.para_lembrar ? `<div class="mt-tutor-memo"><b>Para lembrar:</b> ${studyRichInline(c.para_lembrar)}</div>` : ''}
-          </div>`;
+          </div>${!c.acertou && c.ponto_que_errou ? tutorPracticeHtml(message) : ''}`;
       }
       const a = message.data || {};
       if (a.semFonte) return `<div class="mt-tutor-who"><span class="mt-tutor-avatar sm"><span class="material-symbol-font" aria-hidden="true">school</span></span>Tutor</div><div class="mt-tutor-blk is-warn"><p>${escapeHtml(a.mensagem)}</p></div>`;
@@ -43865,12 +45292,90 @@ function escapeHtmlText(str) {
       const chips = (a.fontes || []).map(id => tutorSourceChip(id, message)).join('');
       const articles = (a.artigos || []).map(article => `<a class="mt-tutor-src is-extra" href="${escapeHtml(article.url || '#')}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(article.reference || '')}"><span class="material-symbol-font" aria-hidden="true">article</span>${escapeHtml(article.cite || article.title || 'Artigo')}<i>além da aula</i></a>`).join('');
       return `<div class="mt-tutor-who"><span class="mt-tutor-avatar sm"><span class="material-symbol-font" aria-hidden="true">school</span></span>Tutor${a.coberto === false && !(a.artigos || []).length ? ' · a aula cobre só em parte' : ''}</div>
+        ${a.resposta ? `<div class="mt-tutor-blk is-answer"><p>${studyRichInline(a.resposta)}</p></div>` : ''}
         ${block('', 'settings', 'Mecanismo', a.mecanismo)}
         ${block('', 'trending_flat', 'Consequência', a.consequencia)}
         ${block('is-ex', 'stethoscope', 'No paciente', a.no_paciente)}
         ${block('is-warn', 'error', 'Para não confundir', a.para_nao_confundir)}
         ${(chips || articles) ? `<div class="mt-tutor-srcs">${chips}${articles}</div>` : ''}
         ${a.teste_rapido ? `<div class="mt-tutor-test"><h4><span class="material-symbol-font" aria-hidden="true">quiz</span>Teste rápido</h4><p>${studyRichInline(a.teste_rapido)}</p></div>` : ''}`;
+    }
+
+    // "Virar treino": o ponto errado no teste rápido vira um caso clínico novo + flashcard.
+    function tutorPracticeHtml(message) {
+      const index = tutorState.messages.indexOf(message);
+      const practice = message.practice || {};
+      if (practice.status === 'loading') {
+        // Mesma espera das outras ações com IA (cartão com etapas e tempo).
+        return `<div class="mt-tutor-loading">${mtWaitHtml({
+          title: 'Montando o treino',
+          steps: [
+            { label: 'Lendo o ponto que você errou', state: 'done' },
+            { label: 'Escrevendo o caso clínico e o flashcard', state: 'now' },
+            { label: 'Conferindo alternativas e resposta', state: 'todo' }
+          ],
+          lines: 0,
+          since: practice.since || Date.now(),
+          hint: 'Costuma levar de 10 a 30 segundos.'
+        })}</div>`;
+      }
+      if (practice.status === 'done') {
+        return `<div class="mt-tutor-train is-done"><h4><span class="material-symbol-font" aria-hidden="true">check_circle</span>Treino pronto</h4>
+          <p>Um caso clínico novo e um flashcard sobre esse ponto entraram no seu banco${practice.subject ? `, em ${escapeHtml(practice.subject)}` : ''}. O erro também está no caderno de erros.</p>
+          <button type="button" class="mt-tutor-train-btn" onclick="trainTutorPractice('${escapeHtml(practice.id)}')"><span class="material-symbol-font" aria-hidden="true">fitness_center</span>Treinar agora</button></div>`;
+      }
+      return `<div class="mt-tutor-train"><h4><span class="material-symbol-font" aria-hidden="true">fitness_center</span>Virar treino</h4>
+        <p>Transforme esse erro em um caso clínico novo e um flashcard.${practice.status === 'error' ? ` <span class="mt-tutor-err-inline">${escapeHtml(practice.error || 'Não deu certo agora.')}</span>` : ''}</p>
+        <button type="button" class="mt-tutor-train-btn" onclick="turnTutorMistakeIntoPractice(${index})"><span class="material-symbol-font" aria-hidden="true">bolt</span>${practice.status === 'error' ? 'Tentar de novo' : 'Virar treino'}</button></div>`;
+    }
+
+    function tutorPracticeRequest(item, message) {
+      const c = message.data || {};
+      const test = message.test || {};
+      return {
+        originalQuestion: item?.vignette || item?.question || item?.pergunta || item?.flashcard?.front || test.question || '',
+        originalExplanation: [test.reference, c.retorno, c.para_lembrar].filter(Boolean).join(' '),
+        contexts: [`Ponto que o aluno errou no teste rápido do tutor: ${c.ponto_que_errou}`, `Teste rápido: ${test.question || ''}`],
+        subject: item?.subject || 'Clínica Médica',
+        topic: item?.topic || item?.disease || item?.flashcardTitle || '',
+        studentMistake: message.answer || ''
+      };
+    }
+
+    async function turnTutorMistakeIntoPractice(index) {
+      const state = tutorState;
+      const message = state.messages[index];
+      if (!message || message.role !== 'check' || message.practice?.status === 'loading' || message.practice?.status === 'done') return;
+      message.practice = { status: 'loading', since: Date.now() };
+      tutorRender();
+      const request = tutorPracticeRequest(state.item, message);
+      try {
+        const data = await tutorPostJson('/api/quizzes/gerar-derivada', request);
+        const raw = data && typeof data.question === 'object' ? data.question : data;
+        const stored = storeDerivedQuestion(raw, { subject: request.subject, topic: request.topic, contexts: request.contexts, original: state.item });
+        if (!stored) throw new Error('A questão gerada não passou na checagem. Tente de novo.');
+        stored.origin = 'tutor';
+        if (state.item?.id) stored.derivedFromQuestionId = stored.derivedFromQuestionId || state.item.id;
+        if (typeof saveSharedQuestionsBank === 'function') saveSharedQuestionsBank();
+        tutorRecordCost('Tutor: virar treino', data?.usage);
+        message.practice = { status: 'done', id: stored.id, subject: stored.subject };
+        if (typeof renderSharedStudyItems === 'function') renderSharedStudyItems();
+      } catch (error) {
+        console.warn('[Tutor] Virar treino falhou:', error);
+        message.practice = { status: 'error', error: error.message };
+      }
+      if (tutorState === state) tutorRender();
+    }
+
+    function trainTutorPractice(id) {
+      closeTutorPanel();
+      const tab = document.querySelector('.mobile-nav-btn:nth-child(2)');
+      if (typeof navigateTab === 'function') navigateTab('study', tab);
+      if (typeof handleStudySubmenuSelect === 'function') handleStudySubmenuSelect('quizzes', { preventDefault() {}, stopPropagation() {} });
+      if (typeof renderQuizzesList === 'function') renderQuizzesList();
+      const found = document.getElementById(`quizBox_${id}`);
+      if (found) focusQuizCarouselQuestion(id);
+      else if (typeof showToast === 'function') showToast('O caso novo está no seu banco. Ajuste o filtro de matéria para vê-lo.');
     }
 
     function toggleTutorSource(button) {
@@ -43882,6 +45387,8 @@ function escapeHtmlText(str) {
 
     async function openTutorPanel(item) {
       if (!item) return;
+      // Um painel lateral por vez: o tutor fecha a explicação completa.
+      if (typeof closeQuizExplainPanel === 'function') closeQuizExplainPanel();
       const panel = ensureTutorPanel();
       if (tutorState.item?.id !== item.id) {
         tutorState = { item, material: tutorFindMaterial(item), index: null, messages: [], pendingTest: null, busy: false, summary: '' };
@@ -43919,11 +45426,42 @@ function escapeHtmlText(str) {
       document.querySelector('#tutorPanel [data-tutor-input]')?.focus();
     }
 
-    async function tutorPostJson(url, body) {
-      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    async function tutorPostJson(url, body, signal) {
+      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       return data;
+    }
+
+    // Etapas reais da resposta do tutor (opção B do estudo de carregamento):
+    // índice da aula → busca do trecho → resposta. Cada etapa marca ✓ ao terminar.
+    function tutorLoadingSteps(state, phase) {
+      if (state.pendingTest || phase === 'check') {
+        return { title: 'Conferindo sua resposta', steps: [
+          { label: 'Li sua resposta', state: 'done' },
+          { label: 'Comparando com os trechos da aula', state: 'now' }
+        ] };
+      }
+      const lesson = state.material ? (state.material.name || state.material.nome || 'sua aula') : '';
+      const searchLabel = !lesson
+        ? 'Sem aula ligada: buscando em artigos'
+        : phase === 'articles' ? 'A aula não fala disso: buscando em artigos' : `Procurando em ${lesson}`;
+      return { title: 'Tutor pensando', steps: [
+        { label: 'Entendi sua pergunta', state: 'done' },
+        { label: searchLabel, state: phase === 'search' ? 'now' : 'done' },
+        { label: 'Escrevendo a resposta', state: phase === 'search' ? 'todo' : 'now' }
+      ] };
+    }
+
+    // O botão de enviar vira "Parar" enquanto o tutor responde.
+    function tutorSendOrStop() {
+      if (tutorState.busy) stopTutorMessage();
+      else submitTutorMessage();
+    }
+
+    function stopTutorMessage() {
+      const controller = tutorState.abort;
+      if (controller) controller.abort();
     }
 
     async function submitTutorMessage() {
@@ -43936,21 +45474,29 @@ function escapeHtmlText(str) {
       autoSizeAnswerDockInput(input);
       state.messages.push({ role: 'me', text });
       state.busy = true;
-      const loading = { role: 'loading', text: state.pendingTest ? 'Conferindo…' : 'Buscando na sua aula…' };
+      state.abort = typeof AbortController === 'function' ? new AbortController() : null;
+      const signal = state.abort?.signal;
+      const loading = { role: 'loading', since: Date.now(), ...tutorLoadingSteps(state, state.pendingTest ? 'check' : 'search') };
       state.messages.push(loading);
       tutorRender();
+      const setPhase = phase => {
+        Object.assign(loading, tutorLoadingSteps(state, phase));
+        if (tutorState === state) tutorRender();
+      };
+      const stopped = () => Boolean(signal?.aborted);
       const done = () => {
         state.messages = state.messages.filter(message => message !== loading);
         state.busy = false;
+        state.abort = null;
         if (tutorState === state) tutorRender();
       };
       try {
         if (state.pendingTest) {
           const test = state.pendingTest;
-          const data = await tutorPostJson('/api/tutor/conferir', { teste: test.question, resposta: text, trechos: test.trechos, referencia: test.reference });
+          const data = await tutorPostJson('/api/tutor/conferir', { teste: test.question, resposta: text, trechos: test.trechos, referencia: test.reference }, signal);
           tutorRecordCost('Tutor: conferir teste rápido', data.usage);
           state.pendingTest = null;
-          state.messages.push({ role: 'check', data });
+          state.messages.push({ role: 'check', data, test, answer: text });
           if (!data.acertou && data.ponto_que_errou && state.item) {
             recordWrittenAnswer(state.item, { text, absorbed: false, feedback: `Teste do tutor: ${data.ponto_que_errou}` });
             if (typeof saveSharedQuestionsBank === 'function') saveSharedQuestionsBank();
@@ -43962,30 +45508,35 @@ function escapeHtmlText(str) {
         let foraDaAula = true;
         if (state.material) {
           if (!state.index) state.index = await tutorEnsureIndex(state.material);
+          if (stopped()) throw new DOMException('Parado', 'AbortError');
           if (state.index) {
-            const query = await tutorPostJson('/api/tutor/consulta', { text: `${text} ${state.item?.topic || ''}`.trim() });
+            const query = await tutorPostJson('/api/tutor/consulta', { text: `${text} ${state.item?.topic || ''}`.trim() }, signal);
             tutorRecordCost('Tutor: buscar na aula', query.usage);
             const ranked = tutorRankChunks(state.index, tutorDecodeVector(query.vec));
             foraDaAula = !ranked.length || ranked[0].score < TUTOR_MIN_SCORE;
-            trechos = foraDaAula ? [] : ranked.map(({ id, text: chunk }) => ({ id, text: tutorStripNonText(chunk).trim() }));
+            trechos = foraDaAula ? [] : ranked.map(({ id, text: chunk }) => ({ id, text: chunk }));
           }
         }
-        if (foraDaAula) loading.text = 'A aula não fala disso. Buscando em artigos…';
-        tutorRender();
+        setPhase(foraDaAula && state.material ? 'articles' : 'write');
         const data = await tutorPostJson('/api/tutor/responder', {
           question: text,
           trechos,
           foraDaAula,
           context: { ...tutorItemContext(state.item), summary: state.summary }
-        });
+        }, signal);
         tutorRecordCost('Tutor: responder', data.usage);
         state.messages.push({ role: 'tutor', data, trechos });
         state.summary = `${state.summary} Aluno perguntou: "${text.slice(0, 140)}".`.slice(-600);
         if (data.teste_rapido) {
-          state.pendingTest = { question: data.teste_rapido, trechos: trechos.filter(t => (data.fontes || []).includes(t.id)), reference: [data.mecanismo, data.consequencia].filter(Boolean).join(' ') };
+          state.pendingTest = { question: data.teste_rapido, trechos: trechos.filter(t => (data.fontes || []).includes(t.id)), reference: [data.resposta, data.mecanismo, data.consequencia].filter(Boolean).join(' ') };
         }
         done();
       } catch (error) {
+        if (stopped() || error?.name === 'AbortError') {
+          state.messages.push({ role: 'stopped', text: 'Você parou a resposta. Pode perguntar de novo quando quiser.' });
+          done();
+          return;
+        }
         console.warn('[Tutor] Falha:', error);
         state.messages.push({ role: 'error', text: `O tutor não conseguiu responder agora. ${error.message || ''}`.trim() });
         done();
@@ -43999,5 +45550,5 @@ function escapeHtmlText(str) {
     });
 
     if (typeof window !== 'undefined') {
-      Object.assign(window, { openTutorPanel, closeTutorPanel, submitTutorMessage, askTutorSuggestion, skipTutorQuickTest, toggleTutorSource, openQuestionDiscussion });
+      Object.assign(window, { openTutorPanel, closeTutorPanel, submitTutorMessage, tutorSendOrStop, stopTutorMessage, askTutorSuggestion, skipTutorQuickTest, toggleTutorSource, turnTutorMistakeIntoPractice, trainTutorPractice, openQuestionDiscussion });
     }

@@ -6,6 +6,8 @@ const { resolveBetaAccess } = require('../../shared/beta-access');
 const { loadEvidence, creditQuestion } = require('../evidencias/evidencias.service');
 const { getFirebaseAuth, getFirebaseFirestore } = require('../../shared/firebase-admin');
 const clinicalCaseQuota = require('./clinical-case-quota');
+const clinicalCaseExamples = require('./clinical-case-examples');
+const generationJobs = require('./generation-jobs');
 
 function curatedScopeId(value, prefix = '') {
   const normalized = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -174,7 +176,29 @@ class QuizzesController {
     }
   }
 
+  // Pedidos longos (ENARE avançado no modo flex pode levar minutos) rodam em
+  // segundo plano: o aplicativo recebe um número de tarefa e consulta o resultado.
   async generate(req, res) {
+    const payload = req.body || {};
+    if (payload.asyncJob === true) {
+      const uid = req.authenticatedUser?.uid || '';
+      const jobId = generationJobs.start(uid, () => this.runGeneration(req));
+      return res.status(202).json({ jobId });
+    }
+    const outcome = await this.runGeneration(req);
+    Object.entries(outcome.headers || {}).forEach(([name, value]) => res.set(name, value));
+    return res.status(outcome.status).json(outcome.body);
+  }
+
+  generationStatus(req, res) {
+    const job = generationJobs.get(req.params.jobId, req.authenticatedUser?.uid || '');
+    if (!job) return res.status(404).json({ error: 'Tarefa de geração não encontrada (o servidor pode ter reiniciado).', code: 'QUIZ-JOB-NOT-FOUND', retryable: true });
+    if (job.state === 'pending') return res.json({ state: 'pending' });
+    return res.json({ state: 'done', status: job.outcome.status, headers: job.outcome.headers || {}, body: job.outcome.body });
+  }
+
+  async runGeneration(req) {
+    const headers = {};
     try {
       const payload = req.body || {};
       // Validação em bases científicas: só para desenvolvedores (beta) que pedirem.
@@ -208,7 +232,7 @@ class QuizzesController {
       candidates.sort((a, b) => b.length - a.length);
       const materialText = candidates[0] || '';
       if (typeof materialText !== 'string' || materialText.trim().length < 20) {
-        return res.status(400).json({ error: 'Texto de estudo insuficiente para gerar questões.', details: 'Envie materialText, material_md, conteudo_md ou text com ao menos 20 caracteres.' });
+        return { status: 400, body: { error: 'Texto de estudo insuficiente para gerar questões.', details: 'Envie materialText, material_md, conteudo_md ou text com ao menos 20 caracteres.' } };
       }
       payload.materialText = materialText;
       // Busca em artigos só no modo conceitos e só com a confirmação do aluno.
@@ -221,13 +245,22 @@ class QuizzesController {
         ['avancado', 'super_dificil', 'balanced', undefined, ''].includes(payload.difficulty);
       const quota = usesPremium ? await clinicalCaseQuota.getQuotaStatus(uid, { getDb: getFirebaseFirestore }) : null;
       payload.allowPremiumModel = !quota || quota.remaining > 0;
+      // Casos do Hydrogen já aprovados (desta aula ou da disciplina) servem de
+      // exemplo quando o avançado tiver de sair no Flash-Lite.
+      const examplesContext = { materialId: payload.materialId, materialText, subject: payload.targetSubject || payload.subject || '' };
+      const wantsAdvanced = usesPremium && payload.skipAdvanced !== true;
+      if (wantsAdvanced) payload.clinicalCaseExamples = await clinicalCaseExamples.loadExamples(examplesContext, { getDb: getFirebaseFirestore });
       const data = await quizzesService.generateQuestions(payload);
       if (quota && data?.premiumQuestionCount) {
         await clinicalCaseQuota.recordPremiumQuestions(uid, data.premiumQuestionCount, { getDb: getFirebaseFirestore });
       }
+      if (wantsAdvanced && Array.isArray(data)) {
+        const premiumItems = data.filter(item => item?.generatorModel === 'gemini-4-hydrogen');
+        if (premiumItems.length) await clinicalCaseExamples.saveExamples(examplesContext, premiumItems, { getDb: getFirebaseFirestore });
+      }
       if (quota?.limited) {
-        res.set('X-Premium-Quota-Limit', String(quota.limit));
-        res.set('X-Premium-Quota-Remaining', String(Math.max(0, quota.remaining - (Number(data?.premiumQuestionCount) || 0))));
+        headers['X-Premium-Quota-Limit'] = String(quota.limit);
+        headers['X-Premium-Quota-Remaining'] = String(Math.max(0, quota.remaining - (Number(data?.premiumQuestionCount) || 0)));
       }
       const items = Array.isArray(data) ? data : (Array.isArray(data?.questions) ? data.questions : []);
       if (external?.byConcept?.size) creditExternalConceptItems(items, external.byConcept);
@@ -235,18 +268,18 @@ class QuizzesController {
       const responseData = items.map(item => creditQuestion(item, evidenceArticles)).map((item, index) => index === 0 && data?.generationDiagnostics
         ? { ...item, __quizGenerationDiagnostics: data.generationDiagnostics }
         : item);
-      return res.json(responseData);
+      return { status: 200, headers, body: responseData };
     } catch (err) {
       console.error("❌ Erro capturado no QuizzesController:", err);
       const status = Number.isInteger(err.statusCode) && err.statusCode >= 400 && err.statusCode < 500
         ? err.statusCode : 500;
-      return res.status(status).json({
+      return { status, body: {
         error: status === 422 ? 'As questões geradas não passaram pela validação.' : 'Erro ao gerar questões',
         code: err.code || 'QUIZ-GENERATION-FAILED',
         details: clientErrorMessage(err),
         retryable: err.retryable !== false,
         diagnostics: err.diagnostics || undefined
-      });
+      } };
     }
   }
 
@@ -294,6 +327,17 @@ class QuizzesController {
     } catch (err) {
       console.error('❌ Erro ao montar mapa de conceitos:', err);
       return res.status(err.statusCode || 500).json({ error: clientErrorMessage(err) || 'Não foi possível montar o mapa da aula.', code: err.code || 'CONCEPT-MAP-FAILED' });
+    }
+  }
+
+  // Estilo "Como meu professor": uma prova enviada vira um perfil de estilo,
+  // guardado por disciplina no app, e não um banco de questões copiadas.
+  async buildProfessorStyleProfile(req, res) {
+    try {
+      return res.json(await quizzesService.buildProfessorStyleProfile(req.body || {}));
+    } catch (err) {
+      console.error('❌ Erro ao ler o estilo da prova:', err);
+      return res.status(err.statusCode || 500).json({ error: clientErrorMessage(err) || 'Não foi possível ler o estilo desta prova.', code: err.code || 'PROFESSOR-STYLE-FAILED' });
     }
   }
 

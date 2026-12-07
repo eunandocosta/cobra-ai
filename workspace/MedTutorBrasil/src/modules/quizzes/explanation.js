@@ -205,7 +205,7 @@ async function explainQuestion(payload = {}, deps = {}) {
 Explique a questão abaixo. Base: o trecho da aula (quando houver) e a explicação antiga. Use complemento_fora_da_aula só se a base for curta demais para o aluno entender.
 
 QUESTÃO: ${question}
-${options.map((option, index) => `${'ABCD'[index]}) ${option}${index === correctIndex ? '  ← correta' : ''}`).join('\n')}
+${options.map((option, index) => `${'ABCDE'[index]}) ${option}${index === correctIndex ? '  ← correta' : ''}`).join('\n')}
 ${evidence ? `\nTRECHO DA AULA: ${evidence}` : ''}
 ${payload.previousExplanation ? `\nEXPLICAÇÃO ANTIGA (curta demais): ${clean(payload.previousExplanation, 800)}` : ''}`;
   const generated = await generateWithFallback(genAI, {
@@ -215,9 +215,9 @@ ${payload.previousExplanation ? `\nEXPLICAÇÃO ANTIGA (curta demais): ${clean(p
   const fields = explanationFieldsFromModel(raw);
   const distractorAnalysis = {};
   (Array.isArray(raw.analise_distratores) ? raw.analise_distratores : []).forEach(entry => {
-    const index = 'ABCD'.indexOf(String(entry?.letra || '').toUpperCase());
+    const index = 'ABCDE'.indexOf(String(entry?.letra || '').toUpperCase());
     const text = clean(entry?.explicacao, 500);
-    if (index >= 0 && index < options.length && index !== correctIndex && text) distractorAnalysis['ABCD'[index]] = text;
+    if (index >= 0 && index < options.length && index !== correctIndex && text) distractorAnalysis['ABCDE'[index]] = text;
   });
   const item = { question, ...fields };
   await attachVerifiedComplements([item], deps);

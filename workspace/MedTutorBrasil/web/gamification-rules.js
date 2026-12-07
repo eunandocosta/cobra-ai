@@ -3,10 +3,14 @@
   if (typeof module === 'object' && module.exports) module.exports = rules;
   if (root) root.MedTutorGamificationRules = rules;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function createMedTutorGamificationRules() {
-  const FLASHCARD_XP = { easy: 8, medium: 10, hard: 12 };
-  const QUIZ_XP = { easy: 2, medium: 3, hard: 4 };
+  // Regra de XP (Fernando, 2026-12-06, opção A): quiz vale mais que flashcard,
+  // revisão que fixa (prata/ouro) e meta do dia pagam XP.
+  const FLASHCARD_XP = { easy: 4, medium: 5, hard: 6 };
+  const QUIZ_XP = { easy: 5, medium: 7, hard: 10 };
+  const MEDAL_XP = { 2: 5, 3: 15 };
+  const GOAL_DAY_XP = 20;
   // Errar não tira XP (2026-12-06): o erro só zera o combo.
-  const WRITING_XP = 3;
+  const WRITING_XP = 5;
   const WRITING_MIN_WORDS = 8;
   const MISTAKE_WON_MULTIPLIER = 2;
   // Resposta mais rápida que isso é chute ou pulo: não rende XP nem conta no combo.
@@ -132,8 +136,9 @@
             : day > today ? 'future' : 'missed';
       return { day, status };
     });
-    const protectorUsedThisWeek = protectedDays.some(day => weekStart(day) === start);
-    return { streak, todayDone, total: sorted.length, protectedDays, week, protectorAvailable: !protectorUsedThisWeek };
+    const protectorsUsedThisWeek = protectedDays.filter(day => weekStart(day) === start).length;
+    const protectorsLeft = Math.max(0, protectorsPerWeek - protectorsUsedThisWeek);
+    return { streak, todayDone, total: sorted.length, protectedDays, week, protectorAvailable: protectorsLeft > 0, protectorsLeft };
   }
 
 
@@ -200,6 +205,175 @@
     return { state, duplicate: false, deltaSeconds };
   }
 
+  // Medalha por questão (retenção, não volume): bronze no 1º acerto, prata ao
+  // acertar de novo 1 dia depois do bronze, ouro 7 dias depois da prata.
+  // Errar nunca tira medalha. Nível: 0 nada, 1 bronze, 2 prata, 3 ouro.
+  // Desafio semanal da Turma por tag (Fernando, 2026-12-06): conta o XP e os
+  // acertos das questões com a tag de segunda a domingo. Entram os amigos que
+  // têm uma tag com o mesmo nome. Meta = 250 XP por pessoa. Batendo, quem fez
+  // pelo menos 50 XP ganha +100 XP; quem participou e a turma não bateu, +30.
+  const TURMA_GOAL_PER_MEMBER = 250;
+  const TURMA_MIN_CONTRIBUTION = 50;
+  const TURMA_HIT_XP = 100;
+  const TURMA_PARTICIPATION_XP = 30;
+
+  function turmaWeekKey(date = new Date()) {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const day = (d.getDay() + 6) % 7; // segunda = 0
+    d.setDate(d.getDate() - day + 3); // quinta da mesma semana ISO
+    const firstThursday = new Date(d.getFullYear(), 0, 4);
+    const week = 1 + Math.round(((d - firstThursday) / 86400000 - 3 + ((firstThursday.getDay() + 6) % 7)) / 7);
+    return `${d.getFullYear()}-W${String(week).padStart(2, '0')}`;
+  }
+
+  function turmaTagKey(name) {
+    return String(name || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 60);
+  }
+
+  function emptyTurmaWeek(week) { return { week, xp: {}, correct: {} }; }
+
+  function normalizeTurmaState(raw, week) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const cleanWeek = value => {
+      const w = value && typeof value === 'object' ? value : {};
+      const nums = obj => Object.fromEntries(Object.entries(obj && typeof obj === 'object' ? obj : {})
+        .map(([k, v]) => [turmaTagKey(k), Math.max(0, Math.floor(Number(v) || 0))]).filter(([k]) => k));
+      return { week: String(w.week || ''), xp: nums(w.xp), correct: nums(w.correct) };
+    };
+    const joined = [...new Set((Array.isArray(src.joined) ? src.joined : []).map(n => String(n || '').trim().slice(0, 60)).filter(Boolean))].slice(0, 12);
+    let current = cleanWeek(src.weekly);
+    let prev = cleanWeek(src.prev);
+    if (week && current.week && current.week !== week) {
+      prev = current;
+      current = emptyTurmaWeek(week);
+    } else if (week && !current.week) current = emptyTurmaWeek(week);
+    const won = [...new Set((Array.isArray(src.won) ? src.won : []).map(String))].slice(-30);
+    return { joined, weekly: current, prev, won };
+  }
+
+  function addTurmaProgress(raw, tagNames, { xp = 0, correct = 0, week = turmaWeekKey() } = {}) {
+    const state = normalizeTurmaState(raw, week);
+    const keys = new Set(state.joined.map(turmaTagKey));
+    [...new Set((tagNames || []).map(turmaTagKey))].filter(key => keys.has(key)).forEach(key => {
+      state.weekly.xp[key] = (state.weekly.xp[key] || 0) + Math.max(0, Math.floor(Number(xp) || 0));
+      state.weekly.correct[key] = (state.weekly.correct[key] || 0) + Math.max(0, Math.floor(Number(correct) || 0));
+    });
+    return state;
+  }
+
+  // Resumo do grupo de uma tag numa semana. members: [{ name, me, turma }]
+  // (turma = estado salvo de cada um). Só conta quem entrou na tag.
+  function turmaGroupSummary(tagName, members, week) {
+    const key = turmaTagKey(tagName);
+    const weekData = turma => {
+      const t = normalizeTurmaState(turma, '');
+      if (t.weekly.week === week) return t.weekly;
+      if (t.prev.week === week) return t.prev;
+      return emptyTurmaWeek(week);
+    };
+    const people = (members || []).filter(m => normalizeTurmaState(m.turma, '').joined.some(n => turmaTagKey(n) === key))
+      .map(m => { const w = weekData(m.turma); return { name: String(m.name || ''), uid: m.uid || '', me: !!m.me, xp: w.xp[key] || 0, correct: w.correct[key] || 0 }; });
+    const total = people.reduce((sum, p) => sum + p.xp, 0);
+    const goal = Math.max(1, people.length) * TURMA_GOAL_PER_MEMBER;
+    const sorted = [...people].sort((a, b) => b.xp - a.xp);
+    const meIndex = sorted.findIndex(p => p.me);
+    const me = meIndex >= 0 ? sorted[meIndex] : null;
+    return {
+      tag: tagName, key, week, people, total, goal, hit: people.length > 0 && total >= goal,
+      myRank: meIndex + 1,
+      gapToAbove: meIndex > 0 ? Math.max(0, sorted[meIndex - 1].xp - me.xp + 1) : 0,
+      contributors: people.filter(p => p.xp > 0)
+    };
+  }
+
+  function turmaBonusFor(summary) {
+    const me = summary?.people?.find(p => p.me);
+    if (!me || me.xp < TURMA_MIN_CONTRIBUTION) return null;
+    return summary.hit ? 'hit' : 'participation';
+  }
+
+  // Tela de nível especial (pedido do Fernando, 2026-12-06): coroa de louros
+  // a cada 10 níveis e estrela dourada a cada 5. O resto usa a tela padrão.
+  function levelUpTier(level) {
+    const n = Math.floor(Number(level) || 0);
+    if (n >= 10 && n % 10 === 0) return 'laurel';
+    if (n >= 5 && n % 5 === 0) return 'gold';
+    return 'normal';
+  }
+
+  const MEDAL_NAMES = ['', 'Bronze', 'Prata', 'Ouro'];
+  const MEDAL_WAIT_DAYS = { 1: 1, 2: 7 };
+  function dayKeyToUtc(day) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ''));
+    return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : NaN;
+  }
+  function daysBetweenKeys(from, to) {
+    const a = dayKeyToUtc(from), b = dayKeyToUtc(to);
+    return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 86400000) : 0;
+  }
+  function normalizeMedal(medal) {
+    const lv = Math.max(0, Math.min(3, Math.floor(Number(medal?.lv) || 0)));
+    return lv && medal?.at ? { lv, at: String(medal.at) } : null;
+  }
+  function nextQuestionMedal(previous, dayKey, correct) {
+    const prev = normalizeMedal(previous);
+    if (!correct) return prev;
+    if (!prev) return { lv: 1, at: String(dayKey) };
+    const wait = MEDAL_WAIT_DAYS[prev.lv];
+    if (wait && daysBetweenKeys(prev.at, dayKey) >= wait) return { lv: prev.lv + 1, at: String(dayKey) };
+    return prev;
+  }
+  function medalFromHistory(history) {
+    return (Array.isArray(history) ? history : []).reduce((medal, entry) => (entry?.d ? nextQuestionMedal(medal, entry.d, Boolean(entry.ok)) : medal), null);
+  }
+  // Troféu do conceito: o nível que todas as questões dele já alcançaram.
+  function conceptTrophyLevel(levels) {
+    const list = (Array.isArray(levels) ? levels : []).map(value => Math.max(0, Math.floor(Number(value) || 0)));
+    return list.length ? Math.min(...list) : 0;
+  }
+
+  // Junta dois retratos do mesmo progresso (2026-12-06). O XP na nuvem só
+  // cresce, então um aparelho com mais XP do que ela guarda ganhos que nunca
+  // chegaram lá: fica sempre o maior valor, nunca o do aparelho atrasado.
+  // Usa máximo (e não soma) para ser idempotente: rodar de novo não duplica.
+  function mergeStates(base, other) {
+    const a = normalizeState(base);
+    const b = normalizeState(other);
+    const newer = (Number(b.lastActivityAt) || 0) > (Number(a.lastActivityAt) || 0) ? b : a;
+    const sessions = { ...a.studySessionProgress };
+    Object.entries(b.studySessionProgress).forEach(([id, entry]) => {
+      const current = sessions[id];
+      if (!current || entry.seconds > current.seconds) sessions[id] = entry;
+    });
+    const eventIds = [...new Set([...a.recentEventIds, ...b.recentEventIds])].slice(-MAX_RECENT_EVENTS);
+    return normalizeState({
+      ...a,
+      combo: newer.combo,
+      lastActivityAt: newer.lastActivityAt,
+      lastActivityDay: newer.lastActivityDay,
+      comboBonusDay: newer.comboBonusDay,
+      comboBonusAwardedToday: newer.comboBonusAwardedToday,
+      quizQuestionsDay: newer.quizQuestionsDay,
+      quizQuestionsAnsweredToday: newer.quizQuestionsAnsweredToday,
+      dailyDecks: { ...a.dailyDecks, ...b.dailyDecks },
+      totalXp: Math.max(a.totalXp, b.totalXp),
+      totalStudySeconds: Math.max(a.totalStudySeconds, b.totalStudySeconds),
+      studySessionProgress: sessions,
+      recentEventIds: eventIds,
+      goalDays: [...a.goalDays, ...b.goalDays]
+    });
+  }
+
+  // O aparelho tem algo que a nuvem não tem? (XP, tempo ou dia de meta)
+  function hasProgressBeyond(local, remote) {
+    const l = normalizeState(local);
+    const r = normalizeState(remote);
+    const remoteDays = new Set(r.goalDays);
+    return l.totalXp > r.totalXp
+      || l.totalStudySeconds > r.totalStudySeconds
+      || l.goalDays.some(day => !remoteDays.has(day));
+  }
+
   function xpRequiredForNextLevel(level) {
     const currentLevel = Math.max(1, Math.floor(Number(level) || 1));
     return 80 + (currentLevel - 1) * 5;
@@ -227,13 +401,23 @@
     if (state.recentEventIds.includes(eventId)) return { state, duplicate: true, award: null };
 
     const dateKey = String(event.dayKey || new Date(now).toISOString().slice(0, 10));
-    // Meta do dia batida: só registra o dia (sem XP, sem mexer no combo).
-    if (event.kind === 'goal-day') {
-      state.goalDays = normalizeGoalDays([...state.goalDays, dateKey]);
+    // Bônus fixos, sem mexer no combo: Turma (100 meta batida, 30 participação),
+    // medalha da questão (prata +5, ouro +15) e meta do dia (+20, registra o dia).
+    if (event.kind === 'turma-bonus' || event.kind === 'medal' || event.kind === 'goal-day') {
+      let earnedXp = 0;
+      if (event.kind === 'turma-bonus') earnedXp = event.bonus === 'hit' ? TURMA_HIT_XP : event.bonus === 'participation' ? TURMA_PARTICIPATION_XP : 0;
+      if (event.kind === 'medal') earnedXp = MEDAL_XP[Math.floor(Number(event.medal) || 0)] || 0;
+      if (event.kind === 'goal-day') {
+        earnedXp = GOAL_DAY_XP;
+        state.goalDays = normalizeGoalDays([...state.goalDays, dateKey]);
+      }
+      const previousLevel = getLevel(state.totalXp).level;
+      state.totalXp += earnedXp;
       state.recentEventIds.push(eventId);
       state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
       const level = getLevel(state.totalXp).level;
-      return { state, duplicate: false, award: { base: 0, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: 0, kind: 'goal-day', outcome: 'goal', fast: false, mistakeWon: false, combo: state.combo, level, levelUp: false, goalDay: dateKey } };
+      const outcome = event.kind === 'goal-day' ? 'goal' : 'bonus';
+      return { state, duplicate: false, award: { base: earnedXp, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp, kind: event.kind, outcome, fast: false, mistakeWon: false, combo: state.combo, level, levelUp: level > previousLevel, ...(event.kind === 'goal-day' ? { goalDay: dateKey } : {}) } };
     }
     if (state.quizQuestionsDay !== dateKey) {
       state.quizQuestionsDay = dateKey;
@@ -330,6 +514,8 @@
     DAILY_COMBO_BONUS_CAP,
     COMBO_MILESTONES,
     WRITING_XP,
+    MEDAL_XP,
+    GOAL_DAY_XP,
     WRITING_MIN_WORDS,
     MISTAKE_WON_MULTIPLIER,
     MIN_ANSWER_MS,
@@ -337,11 +523,28 @@
     countWords,
     computeGoalStreak,
     normalizeGoalDays,
+    MEDAL_NAMES,
+    nextQuestionMedal,
+    medalFromHistory,
+    conceptTrophyLevel,
+    levelUpTier,
+    TURMA_GOAL_PER_MEMBER,
+    TURMA_MIN_CONTRIBUTION,
+    TURMA_HIT_XP,
+    TURMA_PARTICIPATION_XP,
+    turmaWeekKey,
+    turmaTagKey,
+    normalizeTurmaState,
+    addTurmaProgress,
+    turmaGroupSummary,
+    turmaBonusFor,
     xpRequiredForNextLevel,
     baseXp,
     getDailyQuizXpMultiplier,
     createInitialState,
     normalizeState,
+    mergeStates,
+    hasProgressBeyond,
     applyStudyTimeProgress,
     getLevel,
     applyEvent

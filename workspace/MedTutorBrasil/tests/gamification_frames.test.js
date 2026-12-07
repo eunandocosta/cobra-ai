@@ -145,3 +145,51 @@ assert(iconScript.includes("svg.closest('.profile-frame-svg"), 'o conversor de �
 console.log('  [PASS] Conversor de ícones preserva o SVG das molduras');
 
 console.log('🎉 Testes do catálogo de molduras concluídos!\n');
+
+// Louros acadêmicos: só a curadoria conta, cada período vale sozinho, Quiz ou flashcard.
+{
+  const counts = Array(12).fill(0);
+  counts[1] = 50; // só o 2º período
+  assert.strictEqual(catalog.laurelRequirement(2, counts).unlocked, true, 'quem começou no 2º período libera o louro do 2º sem ter feito o 1º');
+  assert.strictEqual(catalog.laurelRequirement(1, counts).unlocked, false, 'o louro do 1º continua pedindo questões do 1º');
+  assert(catalog.laurelRequirement(1, counts).requirement.includes('curadoria') && catalog.laurelRequirement(1, counts).requirement.includes('0 de 50'));
+  counts[2] = 49;
+  assert.strictEqual(catalog.laurelRequirement(3, counts).unlocked, false, '49 não basta');
+  assert.strictEqual(catalog.laurelRequirement(3, counts, { alreadyUnlocked: true }).unlocked, true, 'louro já conquistado continua liberado');
+  assert.strictEqual(catalog.laurelRequirement(13, counts).unlocked, false);
+  assert.strictEqual(catalog.isAnsweredForLaurel({ id: 'a', quizStats: { attempts: 1 } }), true, 'quiz respondido conta');
+  assert.strictEqual(catalog.isAnsweredForLaurel({ id: 'b', srs: { lastReviewed: '2026-12-06T10:00:00Z', reps: 0 } }), true, 'flashcard revisado conta');
+  assert.strictEqual(catalog.isAnsweredForLaurel({ id: 'c', quizStats: { attempts: 0, lastStatus: 'unanswered' }, srs: { reps: 0, lastReviewed: null } }), false, 'questão nunca vista não conta');
+  let progress = catalog.createProgress();
+  progress = catalog.recordLaurelAnswer(progress, { questionId: 'q1', period: 2 });
+  progress = catalog.recordLaurelAnswer(progress, { questionId: 'q1', period: 2 });
+  progress = catalog.recordLaurelAnswer(progress, { questionId: 'q2', period: 99 });
+  assert.deepStrictEqual(catalog.normalizeProgress(JSON.parse(JSON.stringify(progress))).laurelIds, { 2: ['q1'] }, 'resposta da curadoria fica gravada uma vez por período');
+  console.log('  [PASS] Louros: só curadoria, período a período, Quiz ou flashcard');
+}
+
+// Progresso das molduras na nuvem: juntar aparelhos não perde nada.
+{
+  let phone = catalog.createProgress();
+  phone = catalog.recordQuizAnswer(phone, { questionId: 'p1', curated: true, dayKey: '2026-12-05' });
+  phone = catalog.recordLaurelAnswer(phone, { questionId: 'p1', period: 2 });
+  phone.legacySeen = ['laurel-2'];
+  let pc = catalog.createProgress();
+  pc = catalog.recordQuizAnswer(pc, { questionId: 'c1', dayKey: '2026-12-06' });
+  pc = catalog.recordLaurelAnswer(pc, { questionId: 'c2', period: 2 });
+  pc.unlocked = { 'laco-1': 5 };
+  const merged = catalog.mergeProgress(phone, pc);
+  assert.deepStrictEqual([...merged.answeredIds].sort(), ['c1', 'p1']);
+  assert.deepStrictEqual(merged.curatedIds, ['p1']);
+  assert.deepStrictEqual([...merged.laurelIds[2]].sort(), ['c2', 'p1'], 'contagem dos louros soma os dois aparelhos');
+  assert.deepStrictEqual(merged.activeDays, ['2026-12-05', '2026-12-06']);
+  assert.strictEqual(merged.bestStreak, 2, 'dias seguidos em aparelhos diferentes formam sequência');
+  assert.deepStrictEqual(merged.legacySeen, ['laurel-2']);
+  assert.deepStrictEqual(JSON.stringify(catalog.mergeProgress(merged, pc)), JSON.stringify(merged), 'juntar de novo não muda nada');
+  assert.strictEqual(catalog.mergeProgress(catalog.createProgress(), catalog.createProgress()).legacySeen, null);
+  const app = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  assert(app.includes('async commitFrameProgressMerge(') && app.includes("transaction.update(profileRef, { molduras_progresso:"), 'progresso das molduras sobe por transação');
+  assert(app.includes('const { molduras_progresso: _frameProgress, ...cloudProfile } = profileData;'), 'salvar o perfil não sobrescreve o progresso das molduras com cópia antiga');
+  assert(app.includes('MedTutorFrameCatalog.mergeProgress(progress, cloudProgress)'), 'a leitura junta o progresso da nuvem');
+  console.log('  [PASS] Progresso das molduras junta aparelho e nuvem');
+}
