@@ -1,3 +1,11 @@
+// Nome legível do modelo que gerou ou corrigiu (claude-haiku-5-5 → "Claude Haiku 5.5").
+function friendlyAiModelName(model) {
+  const id = String(model || '').trim();
+  if (/^claude-haiku-5-5/i.test(id)) return 'Claude Haiku 5.5';
+  if (/^gpt-6-luna/i.test(id)) return 'GPT-6 Luna';
+  if (/^gemini-/i.test(id)) return id.replace(/^gemini-/i, 'Gemini ').replace(/-flash-lite$/i, ' Flash-Lite').replace(/-flash$/i, ' Flash').replace(/-hydrogen$/i, ' Hydrogen');
+  return id || 'IA';
+}
     // O bundle foi baixado e começou a executar. Este sinal acontece antes
     // das renderizações pesadas do app para que navegadores mais lentos não
     // confundam inicialização demorada com falha de carregamento.
@@ -21862,17 +21870,17 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const clinical = style === 'enare' || style === 'enamed';
       refreshProfessorStyleBox();
       if (style === 'professor') {
-        note.innerHTML = '🧑‍🏫 <strong>Estilo da prova do professor (Gemini 3.5 Flash-Lite):</strong> enunciado longo com achados, pergunta de interpretação e alternativas no formato da prova que você enviou. O conteúdo continua vindo só da aula.';
+        note.innerHTML = '🧑‍🏫 <strong>Estilo da prova do professor (Claude Haiku 5.5, com GPT-6 Luna e Gemini 3.5 Flash-Lite de reserva):</strong> enunciado longo com achados, pergunta de interpretação e alternativas no formato da prova que você enviou. O conteúdo continua vindo só da aula.';
         return;
       }
       const advanced = difficulty === 'avancado' || difficulty === 'super_dificil';
-      let text = '🛡️ <strong>Motor de questões (Gemini 3.5 Flash-Lite):</strong> ancoragem estrita no material do professor, com custo baixo por questão.';
+      let text = '🛡️ <strong>Motor de questões (Claude Haiku 5.5, com GPT-6 Luna e Gemini 3.5 Flash-Lite de reserva):</strong> ancoragem estrita no material do professor, com custo baixo por questão.';
       if (clinical && advanced) {
-        text = '🏥 <strong>Motor de casos clínicos (Gemini 4 Hydrogen):</strong> casos clínicos em que o avançado pede diagnóstico, exame ou conduta. Modelo de custo maior, com cota semanal por aluno; esgotada a cota, o padrão assume.';
+        text = '🏥 <strong>Motor de casos clínicos (Gemini 4 Hydrogen):</strong> casos clínicos em que o avançado pede diagnóstico, exame ou conduta. Modelo de custo maior, com cota semanal por aluno; esgotada a cota, o Claude Haiku 5.5 assume.';
       } else if (clinical && difficulty === 'balanced') {
-        text = '🏥 <strong>Motor de casos clínicos:</strong> todos os níveis com caso clínico. Iniciante e intermediário no Gemini 3.5 Flash-Lite; as questões avançadas no Gemini 4 Hydrogen, com cota semanal por aluno.';
+        text = '🏥 <strong>Motor de casos clínicos:</strong> todos os níveis com caso clínico. Iniciante e intermediário no Claude Haiku 5.5 (reserva: GPT-6 Luna e Gemini 3.5 Flash-Lite); as questões avançadas no Gemini 4 Hydrogen, com cota semanal por aluno.';
       } else if (clinical) {
-        text = '🏥 <strong>Motor de casos clínicos (Gemini 3.5 Flash-Lite):</strong> casos clínicos em que o nível muda o tipo de resposta. O modelo avançado só entra no nível avançado.';
+        text = '🏥 <strong>Motor de casos clínicos (Claude Haiku 5.5, com GPT-6 Luna e Gemini 3.5 Flash-Lite de reserva):</strong> casos clínicos em que o nível muda o tipo de resposta. O modelo avançado só entra no nível avançado.';
       }
       note.innerHTML = text;
     }
@@ -23349,8 +23357,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (modelBadge) {
         if (item.generatorModel || item.generatorEngine) {
           modelBadge.style.display = 'inline-block';
-          const modelName = (item.generatorModel && item.generatorModel.includes('3.5-flash-lite'))
-            ? '✨ Gemini 3.5 Flash-Lite'
+          const modelName = item.generatorModel
+            ? `✨ ${friendlyAiModelName(item.generatorModel)}`
             : (item.generatorEngine || '✨ Gemini 3.5 Flash-Lite');
           modelBadge.textContent = modelName;
         } else {
@@ -24212,7 +24220,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
         return;
       }
       const modelName = evalData.model || 'Gemini 3.5 Flash-Lite';
-      const modelLabel = modelName.includes('3.5-flash-lite') ? 'Gemini 3.5 Flash-Lite' : modelName;
+      const modelLabel = friendlyAiModelName(modelName);
 
       feedbackBanner.style.display = 'block';
       feedbackBanner.innerHTML = `
