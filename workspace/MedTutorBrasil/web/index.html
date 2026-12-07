@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=ac_unit,account_balance,account_circle,add,add_circle,analytics,arrow_back,arrow_forward,arrow_upward,article,assignment,attach_file,auto_awesome,balance,biotech,bolt,bookmarks,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,center_focus_strong,chat,chat_bubble,check,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_sync,compare_arrows,content_copy,dark_mode,delete,description,difference,download,edit,edit_note,emergency,emoji_events,error,event,event_repeat,expand_more,explore,fact_check,favorite,fitness_center,flag,flip,folder,folder_copy,folder_open,format_list_numbered,format_underlined,genetics,gps_fixed,groups,help,history,hourglass_top,image,info,ink_highlighter,inventory_2,key,keyboard,library_books,light_mode,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_horiz,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,person_add,photo_camera,play_arrow,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,remove,replay,right_panel_open,rocket_launch,save,school,science,search,sell,settings,shield,shuffle,skip_next,slideshow,smart_toy,south_east,sports_martial_arts,square,star,stethoscope,style,support_agent,swap_horiz,sync,task_alt,text_fields,thumb_down,thumb_up,timer,toc,today,touch_app,trending_flat,tune,undo,upload_file,visibility,warning,waving_hand&display=block" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&icon_names=ac_unit,account_balance,account_circle,add,add_circle,analytics,arrow_back,arrow_forward,arrow_upward,article,assignment,attach_file,auto_awesome,balance,biotech,bolt,bookmarks,cached,calendar_month,campaign,cancel,cardiology,casino,celebration,center_focus_strong,chat,chat_bubble,check,check_circle,chevron_right,child_care,circle,cleaning_services,close,cloud,cloud_off,cloud_sync,cloud_upload,compare_arrows,content_copy,dark_mode,delete,description,difference,download,edit,edit_note,emergency,emoji_events,error,event,event_repeat,expand_more,explore,fact_check,favorite,fit_width,fitness_center,flag,flip,folder,folder_copy,folder_open,format_list_numbered,format_underlined,genetics,gps_fixed,groups,help,history,hourglass_top,image,info,ink_highlighter,inventory_2,key,keyboard,library_books,light_mode,lightbulb,link,local_fire_department,local_hospital,location_on,lock,logout,mail,mark_email_unread,medical_services,medication,menu,menu_book,military_tech,monitoring,more_horiz,more_vert,move_to_inbox,notifications,open_in_new,outbox,payments,person,person_add,photo_camera,picture_as_pdf,play_arrow,print,progress_activity,psychology,public,pulmonology,push_pin,quiz,radiology,refresh,remove,replay,right_panel_open,rocket_launch,save,school,science,search,sell,settings,shield,shuffle,skip_next,slideshow,smart_toy,south_east,sports_martial_arts,square,star,stethoscope,style,support_agent,swap_horiz,sync,task_alt,text_fields,thumb_down,thumb_up,timer,toc,today,touch_app,trending_flat,tune,undo,upload_file,view_list,visibility,warning,waving_hand,zoom_in,zoom_out&display=block" rel="stylesheet">
   <link rel="stylesheet" href="/material-icons.css?v=20261005-material-symbols-v3">
   <!-- PDF.js e Supabase são carregados pelo app.js só quando um PDF é lido ou uma imagem guardada é usada. -->
   <!-- Firebase SDK v10 (Compat) para persistência em nuvem, Firestore, Storage e Auth -->
@@ -140,6 +140,10 @@
           <span class="material-symbol-font icon" aria-hidden="true">event_repeat</span>
           <span class="nav-link-text">Revisões</span>
         </button>
+        <button class="nav-link" id="navLinkPdfs" hidden style="display: none;" onclick="navigateTab('pdfs', this)" title="Meus PDFs: relatórios salvos como PDF" aria-label="Meus PDFs">
+          <span class="material-symbol-font icon" aria-hidden="true">picture_as_pdf</span>
+          <span class="nav-link-text">Meus PDFs</span>
+        </button>
         <button class="nav-link" id="navLinkChallenges" onclick="navigateTab('challenges', this)" title="Turma: desafios, amigos e banco da faculdade" aria-label="Turma">
           <span class="material-symbol-font icon" aria-hidden="true">groups</span>
           <span class="nav-link-text">Turma</span>
@@ -208,6 +212,10 @@
               <button class="user-dropdown-item" type="button" onclick="openMedicalOnboardingModal(true)">
                 <span class="material-symbol-font icon" aria-hidden="true">person</span>
                 <span>Editar perfil médico</span>
+              </button>
+              <button class="user-dropdown-item" type="button" onclick="openMyPdfs()" id="btnOpenMyPdfs" hidden style="display: none;">
+                <span class="material-symbol-font icon" aria-hidden="true">picture_as_pdf</span>
+                <span>Meus PDFs</span>
               </button>
               <button class="user-dropdown-item" type="button" onclick="openPdfConverterModal()">
                 <span class="material-symbol-font icon" aria-hidden="true">print</span>
@@ -1111,6 +1119,11 @@
         <!-- =========================================================
              6. ABA DE DESAFIOS CLÍNICOS & BANCO COLETIVO DA FACULDADE
              ========================================================= -->
+        <!-- Meus PDFs: repositório de PDFs (só admin na fase de testes) -->
+        <section id="tab-pdfs" class="tab-section">
+          <div id="myPdfsMount" class="mtpdf-mount" aria-live="polite"></div>
+        </section>
+
         <section id="tab-challenges" class="tab-section">
           <!-- Desafio semanal da Turma por tag (2026-12-06) -->
           <div class="turma-challenge-host" id="turmaChallengeHost"></div>
@@ -1650,6 +1663,7 @@
           <button type="button" class="rd-btn" data-rd-action="mark" aria-pressed="false" title="Modo marca-texto: o trecho selecionado já fica marcado"><span class="material-symbol-font" aria-hidden="true">ink_highlighter</span>Marcar</button>
           <button type="button" class="rd-btn rd-only-mid" data-rd-action="marks" title="Suas marcações"><span class="material-symbol-font" aria-hidden="true">bookmarks</span>Marcações <b class="rd-count" data-rd-marks-count></b></button>
           <button type="button" class="rd-btn rd-btn--icon" id="btnToggleReaderTheme" onclick="toggleReaderTheme()" aria-label="Alternar leitura clara ou escura" title="Leitura clara ou escura"><span class="material-symbol-font" aria-hidden="true">dark_mode</span></button>
+          <button type="button" class="rd-btn js-save-report-pdf" id="btnSaveReportPdf" hidden style="display: none;" onclick="saveActiveReportToMyPdfs()" title="Salvar este relatório como PDF em Meus PDFs"><span class="material-symbol-font" aria-hidden="true">picture_as_pdf</span><span class="btn-save-report-pdf-label">Salvar em Meus PDFs</span></button>
           <button type="button" class="rd-btn" data-rd-action="export" aria-haspopup="true" aria-expanded="false"><span class="material-symbol-font" aria-hidden="true">download</span>Exportar</button>
         </div>
       </header>
@@ -1675,6 +1689,7 @@
         <button type="button" data-rd-action="aa" aria-haspopup="true" aria-expanded="false"><span class="material-symbol-font" aria-hidden="true">text_fields</span>Aa</button>
         <button type="button" data-rd-action="mark" aria-pressed="false"><span class="material-symbol-font" aria-hidden="true">ink_highlighter</span>Marcar</button>
         <button type="button" data-rd-action="marks"><span class="material-symbol-font" aria-hidden="true">bookmarks</span>Marcações<b class="rd-count" data-rd-marks-count></b></button>
+        <button type="button" class="js-save-report-pdf" id="btnSaveReportPdfBar" hidden style="display: none;" onclick="saveActiveReportToMyPdfs()"><span class="material-symbol-font" aria-hidden="true">picture_as_pdf</span><span class="btn-save-report-pdf-label">Salvar PDF</span></button>
         <button type="button" data-rd-action="export" aria-haspopup="true" aria-expanded="false"><span class="material-symbol-font" aria-hidden="true">download</span>Exportar</button>
       </nav>
       <div class="rd-menu" id="rdMenuAa" hidden>
@@ -4114,7 +4129,7 @@
   <script defer src="/gamification-rules.js?v=20261206-xp-regra-v1"></script>
   <script defer src="/gamification-frames.js?v=20261206-molduras-nuvem-v1"></script>
   <script defer src="/material-icons.js?v=20261206-tela-nivel-v1"></script>
-  <script defer src="/app.min.js?v=20261206-modo-leitura-v4"></script>
+  <script defer src="/app.min.js?v=20261206-meus-pdfs-v2"></script>
   <script defer src="/reader-mode.js?v=20261206-modo-leitura-v4"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
