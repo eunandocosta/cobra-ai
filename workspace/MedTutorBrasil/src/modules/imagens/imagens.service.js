@@ -5,7 +5,7 @@
 const https = require('https');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
-const { IMAGE_FLASH_MODELS, generateContentWithFallback } = require('../../shared/gemini-model-fallback');
+const { IMAGE_FLASH_MODELS, generateContentWithFallback, modelChain } = require('../../shared/gemini-model-fallback');
 const { plainMeta, formatCredit } = require('./ilustracoes.service');
 // Carregado sob demanda para os testes poderem trocar o serviço.
 const ilustracoesService = () => require('./ilustracoes.service');
@@ -68,7 +68,7 @@ Retorne JSON puro com: isVisualStudyMaterial (boolean), title (string curto), vi
     const generated = await generateContentWithFallback(genAI, modelOptions, [
       { text: prompt },
       { inlineData: { mimeType, data } }
-    ], IMAGE_FLASH_MODELS, (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
+    ], modelChain('vision'), (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
     const result = generated.result;
     const raw = result.response.text().replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
     let parsed;
@@ -114,7 +114,7 @@ Arquivo: ${String(fileName).slice(0, 180)} | Disciplina: ${String(subject).slice
 Para CADA página, devolva um objeto, sem omitir páginas. Se houver questão de prova/quiz, transcreva fielmente enunciado, alternativas e gabarito/indicação de resposta quando estiverem visíveis. Também transcreva rótulos legíveis e descreva somente estruturas e relações visíveis com segurança. Não complete lacunas com conhecimento externo. Se uma parte estiver ilegível, marque isso em caution e não a reconstrua. Se a imagem não tiver conteúdo educacional útil, marque isVisualStudyMaterial=false. Não invente numeração, rótulos ou relações anatômicas.
 Retorne JSON puro neste formato: {"items":[{"index":1,"page":1,"isVisualStudyMaterial":true,"title":"...","transcription":"Texto legível da página, incluindo perguntas e alternativas, sem inferências.","visibleStructures":["..."],"association":"Descrição factual concisa, apoiada no que está visível.","caution":"Incerteza, se houver.","studyQuestion":"Pergunta aberta respondível apenas pela página."}]}.
 Índices de entrada: ${JSON.stringify(pageMetadata)}`;
-    const generated = await generateContentWithFallback(genAI, modelOptions, [{ text: prompt }, ...parts], IMAGE_FLASH_MODELS, (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
+    const generated = await generateContentWithFallback(genAI, modelOptions, [{ text: prompt }, ...parts], modelChain('vision'), (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
     const visionResponse = generated.result.response;
     const raw = visionResponse.text().replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
     let parsed;
