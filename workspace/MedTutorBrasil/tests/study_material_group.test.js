@@ -103,3 +103,15 @@ console.log('study_material_group (tags após login) OK');
   require('assert').ok(src.includes('const usable = tags.filter(tag => questionCounts[tag.id]);'));
   console.log('Tag do Estudar só com questões marcadas: ok');
 }
+
+// Tag individual da disciplina: o grupo e as contagens só olham a disciplina aberta.
+{
+  const start = extract('startStudyMaterialGroup');
+  assert(start.includes('const scope = studyTagSubjectScope();') && start.includes('scope.has(id)'), 'grupo da tag só com questões da disciplina aberta');
+  const scopeFn = extract('studyTagSubjectScope');
+  assert(scopeFn.includes('isSameCurriculumSubject(question.subject || question.disciplina'), 'escopo pela disciplina da questão');
+  const bars = extract('renderStudyGroupBars');
+  assert(bars.includes("countByTag(MaterialTagStore.state, studyTagSubjectScope(), 'qassign')"), 'contagem da caixa só da disciplina');
+  assert(bars.includes('getMaterialsForSubject(currentStudySubject)'), 'aulas contadas só da disciplina');
+  console.log('study_material_group (tag por disciplina) OK');
+}
