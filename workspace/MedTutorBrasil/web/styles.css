@@ -13872,3 +13872,9 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-steps{display:none}
 @media (prefers-reduced-motion: reduce){.xp-hit-coins{display:none!important}.xp-combo-strip.is-milestone .xp-combo-mult,.xp-combo-jackpot.is-next,.xp-combo-strip.is-jackpot,.xp-combo-strip::after{animation:none!important}}
 html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 .xp-hit-mult{z-index:2}
+
+/* Correções de tela (2026-12-07) */
+/* A Turma usava --mt-card, que não existia: no modo Noite os botões ficavam brancos com texto claro. */
+:root { --mt-card: var(--mt-surface, var(--bg-card)); }
+.user-role-quick-row { display: flex; justify-content: space-between; align-items: center; cursor: default; }
+.user-role-quick-row[hidden] { display: none !important; }

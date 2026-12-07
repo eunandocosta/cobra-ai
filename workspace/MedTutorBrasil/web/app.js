@@ -3161,9 +3161,7 @@
         }
 
         // 1. Salva no localStorage imediatamente e no IndexedDB
-        try {
-          localStorage.setItem('medtutor_shared_questions_v2', JSON.stringify(questionsArray));
-        } catch (e) {}
+        writeQuestionsLocalCopy(questionsArray);
         await MedTutorLocalDB.set('questions', uid, questionsArray);
 
         // 2. Cloud Firestore. O registro local de sincronização permite apagar
@@ -6255,6 +6253,13 @@
 
     function setUserRole(role) {
       if (!MedTutorAuthService) return;
+      // Só o admin confirmado pelo servidor troca de papel; para os demais o
+      // seletor fica oculto e a chamada direta não muda nada.
+      if (MedTutorAuthService.adminMenuIsAdmin !== true) {
+        const quickSelect = document.getElementById('userRoleQuickSelect');
+        if (quickSelect) quickSelect.value = MedTutorAuthService.userProfile?.role || 'user';
+        return;
+      }
       if (!MedTutorAuthService.userProfile) MedTutorAuthService.userProfile = {};
       MedTutorAuthService.userProfile.role = role;
       try { localStorage.setItem('medtutor_user_profile', JSON.stringify(MedTutorAuthService.userProfile)); } catch (e) {}
@@ -14882,9 +14887,10 @@ ${cleanText}
       closeStudyMoreOptions();
       if (wasOpen) return;
 
-      // Em desktop o menu é movido temporariamente para o body. Assim ele não é
-      // recortado pelo cabeçalho nem fica atrás da barra lateral em telas estreitas.
-      if (window.innerWidth > 768) {
+      // O menu é movido temporariamente para o body, em qualquer largura. Assim
+      // ele não é recortado pelo cabeçalho, não fica atrás da barra lateral e,
+      // no celular, não sai pela direita da tela (antes ia de 261 a 521 px em 390).
+      {
         document.body.appendChild(menu);
         menu.dataset.portaled = 'true';
         menu.classList.add('visible', 'study-more-menu-floating');
@@ -14899,8 +14905,6 @@ ${cleanText}
           : Math.max(12, rect.top - menuHeight - 8);
         menu.style.left = `${left}px`;
         menu.style.top = `${top}px`;
-      } else {
-        menu.classList.add('visible');
       }
       trigger.setAttribute('aria-expanded', 'true');
     }
@@ -21624,13 +21628,72 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.updateGenerateStudyEngineNote = updateGenerateStudyEngineNote;
 
     // 4.1 Persistência e Recuperação do Banco Compartilhado e Materiais
+    // Cada resposta chamava um salvamento completo: o banco inteiro virava texto
+    // duas vezes, ia inteiro para o IndexedDB e era comparado inteiro com a nuvem
+    // (181 ms por resposta com 1.500 questões num celular). Agora chamadas
+    // seguidas viram uma gravação só, e nunca rodam duas ao mesmo tempo.
+    var SHARED_QUESTIONS_SAVE_DELAY_MS = 400;
+    var sharedQuestionsSaveTimer = null;
+    var sharedQuestionsSaveInFlight = null;
+    var sharedQuestionsSaveQueued = false;
     function saveSharedQuestionsBank() {
       scheduleDailyGoalRefresh();
+      if (sharedQuestionsSaveTimer) clearTimeout(sharedQuestionsSaveTimer);
+      sharedQuestionsSaveTimer = setTimeout(flushSharedQuestionsBankSave, SHARED_QUESTIONS_SAVE_DELAY_MS);
+    }
+
+    // Grava agora o que estiver pendente (também ao sair da página ou escondê-la).
+    function flushSharedQuestionsBankSave() {
+      if (sharedQuestionsSaveTimer) {
+        clearTimeout(sharedQuestionsSaveTimer);
+        sharedQuestionsSaveTimer = null;
+      }
+      if (typeof MedTutorFirebaseService === 'undefined') {
+        writeQuestionsLocalCopy(sharedQuestionsBank);
+        return Promise.resolve();
+      }
+      if (sharedQuestionsSaveInFlight) {
+        sharedQuestionsSaveQueued = true;
+        return sharedQuestionsSaveInFlight;
+      }
+      sharedQuestionsSaveInFlight = Promise.resolve()
+        .then(() => MedTutorFirebaseService.saveAllQuestions(sharedQuestionsBank))
+        .catch(error => { console.warn('[Estudo] Falha ao salvar as questões.', error); })
+        .finally(() => {
+          sharedQuestionsSaveInFlight = null;
+          if (sharedQuestionsSaveQueued) {
+            sharedQuestionsSaveQueued = false;
+            flushSharedQuestionsBankSave();
+          }
+        });
+      return sharedQuestionsSaveInFlight;
+    }
+    function flushPendingSharedQuestionsBankSave() {
+      if (sharedQuestionsSaveTimer) flushSharedQuestionsBankSave();
+    }
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      window.addEventListener('pagehide', flushPendingSharedQuestionsBankSave);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flushPendingSharedQuestionsBankSave();
+      });
+    }
+
+    // Cópia rápida em texto no localStorage (o IndexedDB é a fonte principal).
+    // Banco grande passa do limite de ~5 MB: em vez de transformar tudo em texto
+    // a cada gravação para o navegador recusar, apaga a cópia (que ficaria velha)
+    // e só tenta de novo se o banco encolher.
+    var questionsLocalCopyTooBigAt = 0;
+    function writeQuestionsLocalCopy(questionsArray) {
+      const count = Array.isArray(questionsArray) ? questionsArray.length : 0;
+      if (questionsLocalCopyTooBigAt && count >= questionsLocalCopyTooBigAt) return false;
       try {
-        localStorage.setItem('medtutor_shared_questions_v2', JSON.stringify(sharedQuestionsBank));
-      } catch (e) {}
-      if (typeof MedTutorFirebaseService !== 'undefined') {
-        MedTutorFirebaseService.saveAllQuestions(sharedQuestionsBank);
+        localStorage.setItem('medtutor_shared_questions_v2', JSON.stringify(questionsArray));
+        questionsLocalCopyTooBigAt = 0;
+        return true;
+      } catch (e) {
+        questionsLocalCopyTooBigAt = count || 1;
+        try { localStorage.removeItem('medtutor_shared_questions_v2'); } catch (removeError) {}
+        return false;
       }
     }
 
