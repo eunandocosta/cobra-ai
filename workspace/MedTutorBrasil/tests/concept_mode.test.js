@@ -218,3 +218,15 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
 
   console.log('concept_mode: ok');
 })().catch(error => { console.error(error); process.exit(1); });
+
+// Resposta que é só uma sigla ("IgM", "Th1", "HPV"): antes o corte de 4 letras
+// a apagava e a questão caía como genérica e sem apoio na aula.
+{
+  const svcSiglas = require('../src/modules/quizzes/quizzes.service.js');
+  const index = svcSiglas.buildGroundingIndex('A IgM é o primeiro anticorpo da resposta primária, pentamérica, e ativa fortemente o complemento.\n\nCélulas Th1 produzem interferon gama e ativam macrófagos.');
+  const ok = svcSiglas.isQuestionGroundedInMaterial('Qual anticorpo pentamérico surge primeiro na resposta primária?', 'IgM', '', index);
+  assert.strictEqual(ok.valid, true, JSON.stringify(ok.reasons));
+  assert.strictEqual(svcSiglas.isQuestionGroundedInMaterial('Qual subtipo de linfócito produz interferon gama e ativa macrófagos?', 'Th1', '', index).valid, true);
+  assert.strictEqual(svcSiglas.isQuestionGroundedInMaterial('Qual anticorpo pentamérico surge primeiro na resposta primária?', 'IgA', '', index).valid, false, 'sigla que a aula não traz continua recusada');
+  console.log('Resposta em sigla ancorada na aula: ok');
+}
