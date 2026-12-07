@@ -77,6 +77,86 @@
     return Math.max(0, Math.floor(Number(s.coinsEarned) || 0) - spent);
   }
 
+  // Missões do dia (Fernando, 2026-12-07): 3 por dia, 5 moedas cada; as 3
+  // feitas abrem o baú do dia (+15). Prêmio fixo, sem sorteio. A escolha das
+  // missões sai da data, então todo aparelho vê as mesmas.
+  const MISSION_COINS = 5;
+  const CHEST_COINS = 15;
+  const MISSION_POOL = {
+    acertos: { label: 'Acerte 20 questões', target: 20, counter: 'correct' },
+    flashcards: { label: 'Acerte 10 flashcards', target: 10, counter: 'flashcard' },
+    quiz: { label: 'Responda 15 questões de quiz', target: 15, counter: 'quiz' },
+    seguidas: { label: 'Faça 5 acertos seguidos', target: 5, counter: 'bestCombo' },
+    avancadas: { label: 'Acerte 3 questões avançadas', target: 3, counter: 'hard' }
+  };
+  const MISSION_ROTATION = ['flashcards', 'quiz', 'seguidas', 'avancadas'];
+  function dayHash(day) {
+    let h = 2166136261;
+    for (const ch of String(day)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+    return h;
+  }
+  function missionsForDay(day) {
+    const h = dayHash(day);
+    const first = h % MISSION_ROTATION.length;
+    let second = Math.floor(h / 7) % (MISSION_ROTATION.length - 1);
+    if (second >= first) second += 1;
+    return ['acertos', MISSION_ROTATION[first], MISSION_ROTATION[second]];
+  }
+  function emptyMissions(day) { return { day: String(day || ''), counts: { correct: 0, flashcard: 0, quiz: 0, bestCombo: 0, hard: 0, run: 0 }, paid: [], chest: false }; }
+  function normalizeMissions(value) {
+    const v = value && typeof value === 'object' ? value : {};
+    const base = emptyMissions(DAY_RE.test(String(v.day || '')) ? v.day : '');
+    Object.keys(base.counts).forEach(key => { base.counts[key] = Math.max(0, Math.floor(Number(v.counts?.[key]) || 0)); });
+    base.paid = [...new Set(Array.isArray(v.paid) ? v.paid.map(String).filter(id => id in MISSION_POOL) : [])];
+    base.chest = v.chest === true;
+    return base;
+  }
+  function mergeMissions(a, b) {
+    if (a.day !== b.day) return a.day > b.day ? a : b;
+    const out = emptyMissions(a.day);
+    Object.keys(out.counts).forEach(key => { out.counts[key] = Math.max(a.counts[key], b.counts[key]); });
+    out.paid = [...new Set([...a.paid, ...b.paid])];
+    out.chest = a.chest || b.chest;
+    return out;
+  }
+  // Situação das missões de um dia (para a tela).
+  function missionStatus(state, day) {
+    const m = normalizeMissions(state?.missions);
+    const current = m.day === day ? m : emptyMissions(day);
+    const list = missionsForDay(day).map(id => {
+      const def = MISSION_POOL[id];
+      const value = Math.min(def.target, current.counts[def.counter] || 0);
+      return { id, label: def.label, target: def.target, value, done: value >= def.target, paid: current.paid.includes(id), coins: MISSION_COINS };
+    });
+    return { day, missions: list, doneCount: list.filter(item => item.done).length, chest: current.chest, chestCoins: CHEST_COINS };
+  }
+  // Conta o evento nas missões de hoje e paga o que fechou (moedas e baú).
+  // "Seguidos" conta só a sequência feita hoje (a do app atravessa dias).
+  function applyMissionProgress(state, day, { kind, countsAsCorrect, isQuizLike, answered, incorrect, difficulty }) {
+    let m = normalizeMissions(state.missions);
+    if (m.day !== day) m = emptyMissions(day);
+    if (countsAsCorrect) {
+      m.counts.correct += 1;
+      if (kind === 'flashcard') m.counts.flashcard += 1;
+      if (coinsForDifficulty(difficulty) >= 3) m.counts.hard += 1;
+    }
+    if (isQuizLike && answered) m.counts.quiz += 1;
+    if (countsAsCorrect) m.counts.run += 1;
+    else if (incorrect) m.counts.run = 0;
+    m.counts.bestCombo = Math.max(m.counts.bestCombo, m.counts.run);
+    const completed = [];
+    missionsForDay(day).forEach(id => {
+      const def = MISSION_POOL[id];
+      if (!m.paid.includes(id) && m.counts[def.counter] >= def.target) { m.paid.push(id); completed.push(id); }
+    });
+    let chest = false;
+    if (!m.chest && missionsForDay(day).every(id => m.paid.includes(id))) { m.chest = true; chest = true; }
+    state.missions = m;
+    const coins = completed.length * MISSION_COINS + (chest ? CHEST_COINS : 0);
+    state.coinsEarned += coins;
+    return { completed: completed.map(id => ({ id, label: MISSION_POOL[id].label })), chest, coins };
+  }
+
   function normalizeDifficulty(value) {
     const normalized = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     if (/avanc|dificil|hard|advanced/.test(normalized)) return 'hard';
@@ -141,7 +221,8 @@
       goalDays: [],
       coinsEarned: 0,
       purchases: {},
-      wish: null
+      wish: null,
+      missions: emptyMissions('')
     };
   }
 
@@ -244,7 +325,8 @@
       goalDays: normalizeGoalDays(state.goalDays),
       coinsEarned: Math.max(0, Math.floor(Number(state.coinsEarned) || 0)),
       purchases: normalizePurchases(state.purchases),
-      wish: normalizeWish(state.wish)
+      wish: normalizeWish(state.wish),
+      missions: normalizeMissions(state.missions)
     };
   }
 
@@ -436,7 +518,8 @@
       goalDays: [...a.goalDays, ...b.goalDays],
       coinsEarned: Math.max(a.coinsEarned, b.coinsEarned),
       purchases: mergePurchases(a.purchases, b.purchases),
-      wish: (b.wish?.at || 0) > (a.wish?.at || 0) ? b.wish : a.wish
+      wish: (b.wish?.at || 0) > (a.wish?.at || 0) ? b.wish : a.wish,
+      missions: mergeMissions(a.missions, b.missions)
     });
   }
 
@@ -456,7 +539,9 @@
       || l.goalDays.some(day => !remoteDays.has(day))
       || l.coinsEarned > r.coinsEarned
       || Object.keys(l.purchases).some(key => !(key in r.purchases))
-      || (l.wish?.at || 0) > (r.wish?.at || 0);
+      || (l.wish?.at || 0) > (r.wish?.at || 0)
+      || (l.missions.day > r.missions.day)
+      || (l.missions.day === r.missions.day && (l.missions.paid.some(id => !r.missions.paid.includes(id)) || Object.keys(l.missions.counts).some(key => l.missions.counts[key] > r.missions.counts[key])));
   }
 
   function xpRequiredForNextLevel(level) {
@@ -593,6 +678,7 @@
     const earnedXp = earnsXp ? Math.round((base + deckBonus) * xpMultiplier * streakMultiplier) : 0;
     const coins = countsAsCorrect && COIN_EVENT_KINDS.includes(String(event.kind)) ? coinsForDifficulty(event.difficulty) : 0;
     state.coinsEarned += coins;
+    const missions = isWriting ? { completed: [], chest: false, coins: 0 } : applyMissionProgress(state, dateKey, { kind: String(event.kind || ''), countsAsCorrect, isQuizLike, answered: !isFast, incorrect: isIncorrect, difficulty: event.difficulty });
     const previousLevel = getLevel(state.totalXp).level;
     state.totalXp += earnedXp;
     const currentLevel = getLevel(state.totalXp).level;
@@ -615,6 +701,9 @@
         quizQuestionsAnsweredToday: state.quizQuestionsAnsweredToday,
         earnedXp,
         coins,
+        missionCoins: missions.coins,
+        missionsCompleted: missions.completed,
+        chestOpened: missions.chest,
         coinBalance: coinBalance(state),
         kind: String(event.kind || ''),
         outcome: isWriting ? 'writing' : (isIncorrect ? 'incorrect' : 'correct'),
@@ -630,6 +719,11 @@
 
   return {
     COINS_BY_LEVEL,
+    MISSION_COINS,
+    CHEST_COINS,
+    MISSION_POOL,
+    missionsForDay,
+    missionStatus,
     coinsForDifficulty,
     coinBalance,
     FLASHCARD_XP,

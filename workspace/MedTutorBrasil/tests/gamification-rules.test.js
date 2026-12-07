@@ -253,8 +253,9 @@ run();
   let r = R.applyEvent(s, { eventId: 'c1', kind: 'quiz', difficulty: 'avancado', outcome: 'correct' });
   assert.strictEqual(r.award.coins, 3); assert.strictEqual(R.coinBalance(r.state), 3);
   s = r.state;
-  for (let i = 0; i < 4; i += 1) s = R.applyEvent(s, { eventId: `c-m${i}`, kind: 'quiz', difficulty: 'avancado', outcome: 'correct' }).state;
-  assert.strictEqual(R.coinBalance(s), 15, 'sem multiplicador nas moedas, mesmo com sequência');
+  let fromQuestions = 3;
+  for (let i = 0; i < 4; i += 1) { const step = R.applyEvent(s, { eventId: `c-m${i}`, kind: 'quiz', difficulty: 'avancado', outcome: 'correct' }); s = step.state; fromQuestions += step.award.coins; }
+  assert.strictEqual(fromQuestions, 15, 'sem multiplicador nas moedas, mesmo com sequência');
   assert.strictEqual(R.applyEvent(s, { eventId: 'c2', kind: 'quiz', difficulty: 'avancado', outcome: 'incorrect' }).award.coins, 0, 'erro não rende moeda');
   assert.strictEqual(R.applyEvent(s, { eventId: 'c3', kind: 'quiz', difficulty: 'avancado', fast: true }).award.coins, 0, 'chute rápido não rende moeda');
   assert.strictEqual(R.applyEvent(s, { eventId: 'c4', kind: 'writing', text: 'x' }).award.coins, 0, 'escrita não rende moeda');
@@ -264,10 +265,10 @@ run();
   const poor = R.applyEvent(s, { eventId: 'p1', kind: 'purchase', item: 'hd:coroa', price: 300 });
   assert.strictEqual(poor.award.ok, false); assert.strictEqual(poor.award.reason, 'balance'); assert.deepStrictEqual(poor.state.purchases, {});
   const bought = R.applyEvent(s, { eventId: 'p2', kind: 'purchase', item: 'hd:bone', price: 10 });
-  assert.strictEqual(bought.award.ok, true); assert.strictEqual(R.coinBalance(bought.state), 5); assert.strictEqual(bought.award.earnedXp, 0, 'comprar não dá XP');
+  assert.strictEqual(bought.award.ok, true); assert.strictEqual(R.coinBalance(bought.state), R.coinBalance(s) - 10); assert.strictEqual(bought.award.earnedXp, 0, 'comprar não dá XP');
   assert.strictEqual(bought.state.combo, s.combo, 'comprar não mexe na sequência');
   const again = R.applyEvent(bought.state, { eventId: 'p3', kind: 'purchase', item: 'hd:bone', price: 10 });
-  assert.strictEqual(again.award.reason, 'owned'); assert.strictEqual(R.coinBalance(again.state), 5, 'não cobra duas vezes');
+  assert.strictEqual(again.award.reason, 'owned'); assert.strictEqual(R.coinBalance(again.state), R.coinBalance(s) - 10, 'não cobra duas vezes');
   assert.strictEqual(R.applyEvent(s, { eventId: 'p4', kind: 'purchase', item: '<x>', price: 1 }).award.ok, false, 'item inválido');
   // item desejado
   const w = R.applyEvent(bought.state, { eventId: 'w1', kind: 'wish', item: 'hd:coroa', price: 300, name: 'Coroa', createdAt: 100 });
@@ -284,4 +285,50 @@ run();
   assert(!R.hasProgressBeyond(m, m));
   assert.deepStrictEqual(R.normalizeState({ purchases: { 'hd:bone': '12', '<script>': 3 }, coinsEarned: -5 }).purchases, { 'hd:bone': 12 });
   console.log('✅ Moedas por acerto, compra, item desejado e junção entre aparelhos validados.');
+}
+
+// Missões do dia e baú (2026-12-07)
+{
+  const R = rules;
+  const day = '2026-12-07';
+  const ids = R.missionsForDay(day);
+  assert.strictEqual(ids.length, 3); assert.strictEqual(ids[0], 'acertos'); assert.strictEqual(new Set(ids).size, 3, 'três missões diferentes');
+  assert.deepStrictEqual(R.missionsForDay(day), ids, 'mesmas missões em qualquer aparelho');
+  const seen = new Set(); for (let d = 1; d <= 28; d += 1) R.missionsForDay(`2026-02-${String(d).padStart(2, '0')}`).forEach(id => seen.add(id));
+  assert.strictEqual(seen.size, Object.keys(R.MISSION_POOL).length, 'as missões variam ao longo dos dias');
+  let s = R.createInitialState();
+  s.combo = 30;
+  let first = R.applyEvent(s, { eventId: 'm0', kind: 'quiz', difficulty: 'iniciante', outcome: 'correct', dayKey: day });
+  assert.strictEqual(first.state.missions.counts.bestCombo, 1, 'seguidos da missão contam só a partir de hoje');
+  s = first.state;
+  let paid = 0, chest = 0;
+  for (let i = 1; i < 30; i += 1) {
+    const r = R.applyEvent(s, { eventId: `m${i}`, kind: i % 2 ? 'flashcard' : 'quiz', difficulty: 'avancado', outcome: 'correct', dayKey: day });
+    s = r.state; paid += r.award.missionsCompleted.length; if (r.award.chestOpened) chest += 1;
+    if (r.award.missionsCompleted.length || r.award.chestOpened) assert.strictEqual(r.award.missionCoins, r.award.missionsCompleted.length * R.MISSION_COINS + (r.award.chestOpened ? R.CHEST_COINS : 0));
+  }
+  const st = R.missionStatus(s, day);
+  assert.strictEqual(paid, st.doneCount, 'cada missão paga uma vez só');
+  if (st.doneCount === 3) assert.strictEqual(chest, 1, 'baú abre uma vez quando as 3 fecham');
+  // missões do dia anterior não contam hoje
+  const next = R.missionStatus(s, '2026-12-08');
+  assert.strictEqual(next.doneCount, 0); assert.strictEqual(next.chest, false);
+  // baú com as 3 missões, valores do Fernando
+  const fake = { ...R.createInitialState(), missions: { day, counts: { correct: 99, flashcard: 99, quiz: 99, bestCombo: 99, hard: 99, run: 0 }, paid: [], chest: false } };
+  const r = R.applyEvent(fake, { eventId: 'mx', kind: 'quiz', difficulty: 'iniciante', outcome: 'correct', dayKey: day });
+  assert.strictEqual(r.award.missionsCompleted.length, 3); assert.strictEqual(r.award.chestOpened, true);
+  assert.strictEqual(r.award.missionCoins, 3 * 5 + 15, '5 por missão e 15 no baú');
+  assert.strictEqual(R.coinBalance(r.state), 1 + 30);
+  assert.strictEqual(R.applyEvent(r.state, { eventId: 'my', kind: 'quiz', difficulty: 'iniciante', outcome: 'correct', dayKey: day }).award.missionCoins, 0, 'não paga de novo');
+  // erro zera a sequência da missão
+  const wrong = R.applyEvent(r.state, { eventId: 'mz', kind: 'quiz', difficulty: 'iniciante', outcome: 'incorrect', dayKey: day });
+  assert.strictEqual(wrong.state.missions.counts.run, 0);
+  // dois aparelhos no mesmo dia: contagens pelo maior, pagas somadas; dia mais novo vence
+  const a = { ...R.createInitialState(), missions: { day, counts: { correct: 5, flashcard: 2, quiz: 0, bestCombo: 3, hard: 0, run: 0 }, paid: ['acertos'], chest: false } };
+  const b = { ...R.createInitialState(), missions: { day, counts: { correct: 3, flashcard: 7, quiz: 1, bestCombo: 1, hard: 2, run: 1 }, paid: [], chest: false } };
+  const m = R.mergeStates(a, b).missions;
+  assert.deepStrictEqual([m.counts.correct, m.counts.flashcard, m.counts.hard, m.paid], [5, 7, 2, ['acertos']]);
+  assert.strictEqual(R.mergeStates(a, { missions: { day: '2026-12-08', counts: {}, paid: [], chest: false } }).missions.day, '2026-12-08');
+  assert(R.hasProgressBeyond(a, b), 'missão paga só aqui sobe para a nuvem');
+  console.log('✅ Missões do dia (5 moedas) e baú (15) validados.');
 }

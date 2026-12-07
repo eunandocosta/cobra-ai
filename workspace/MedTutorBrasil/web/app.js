@@ -4276,10 +4276,12 @@
           const fx = MedTutorGamificationPreferences.enabled('alerts') ? showAnswerHit(anchor, award) : false;
           MedTutorGamificationPreferences.play('correct', { rate: comboSoundRate(award.combo) }).catch(() => false);
           playStreakMultiplierSound(award);
-          if (Number(award.coins) > 0) {
-            if (MedTutorGamificationPreferences.enabled('alerts')) showCoinFly(anchor, award.coins, award.coinBalance);
+          const gainedCoins = (Number(award.coins) || 0) + (Number(award.missionCoins) || 0);
+          if (gainedCoins > 0) {
+            if (MedTutorGamificationPreferences.enabled('alerts')) showCoinFly(anchor, gainedCoins, award.coinBalance);
             setTimeout(() => MedTutorGamificationPreferences.play('coin', { rate: COIN_SOUND_RATES[award.coins] || 1 }).catch(() => false), 700);
           }
+          if (award.missionsCompleted?.length || award.chestOpened) showMissionToast(award);
           return { fx, sound: true };
         } catch (error) {
           return null;
@@ -4449,7 +4451,9 @@
         document.body.appendChild(pop);
         pop.animate([{ transform: 'translate(-50%,-50%) scale(.3)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.3)', opacity: 1, offset: .45 }, { transform: 'translate(-50%,-50%) scale(1)', opacity: 1, offset: .7 }, { transform: 'translate(-50%,-70%) scale(1)', opacity: 0 }], { duration: 1100, easing: 'ease-out', fill: 'forwards' }).onfinish = () => pop.remove();
         let landed = 0;
-        for (let i = 0; i < coins; i += 1) {
+        // Muitas moedas (missão, baú) voam até 6; o número sobe em partes iguais.
+        const flying = Math.min(coins, 6);
+        for (let i = 0; i < flying; i += 1) {
           const coin = document.createElement('i');
           coin.className = 'xp-coin xp-coin-fly';
           coin.style.left = `${sx}px`;
@@ -4464,12 +4468,12 @@
           ], { duration: 700, delay: 550 + i * 140, easing: 'cubic-bezier(.5,0,.6,1)', fill: 'both' }).onfinish = () => {
             coin.remove();
             landed += 1;
-            shown += 1;
+            shown += Math.round(coins * landed / flying) - Math.round(coins * (landed - 1) / flying);
             label.textContent = shown.toLocaleString('pt-BR');
             target.classList.remove('is-bump');
             void target.offsetWidth;
             target.classList.add('is-bump');
-            if (landed === coins) {
+            if (landed === flying) {
               coinFlyActive = Math.max(0, coinFlyActive - 1);
               if (!coinFlyActive) renderCoinBalance(MedTutorGamification.state);
             }
@@ -4482,6 +4486,55 @@
       }
     }
 
+    // Missões do dia e baú (2026-12-07): 3 por dia, 5 moedas cada, baú +15.
+    const MISSION_ICONS = { acertos: '🎯', flashcards: '🃏', quiz: '📝', seguidas: '🔥', avancadas: '💪' };
+    function renderMissionsCard(state) {
+      const goalCard = document.getElementById('homeGoalCard');
+      if (!goalCard) return;
+      let card = document.getElementById('homeMissionsCard');
+      if (!card) {
+        card = document.createElement('section');
+        card.id = 'homeMissionsCard';
+        card.className = 'xp-missions';
+        card.setAttribute('aria-label', 'Missões de hoje');
+      }
+      if (card.previousElementSibling !== goalCard) goalCard.insertAdjacentElement('afterend', card);
+      const status = MedTutorGamificationRules.missionStatus(state, getLocalDateKey());
+      const coin = '<i class="xp-coin" aria-hidden="true"></i>';
+      const rows = status.missions.map(m => `<li class="xp-mission${m.done ? ' is-done' : ''}">
+          <span class="xp-mission-icon" aria-hidden="true">${m.done ? '✅' : MISSION_ICONS[m.id] || '🎯'}</span>
+          <span class="xp-mission-body"><b>${escapeHtml(m.label)}</b><span class="xp-mission-bar"><i style="width:${Math.round(m.value / m.target * 100)}%"></i></span><small>${m.value} / ${m.target}</small></span>
+          <span class="xp-mission-coins">${m.done ? '✓ ' : ''}+${m.coins} ${coin}</span></li>`).join('');
+      const chestPct = Math.round(status.doneCount / status.missions.length * 100);
+      card.classList.toggle('is-complete', status.chest);
+      card.innerHTML = `<header class="xp-missions-head"><strong>Missões de hoje</strong><small>Renovam à meia-noite · ${status.doneCount} de ${status.missions.length} feitas</small></header>
+        <ul class="xp-missions-list">${rows}</ul>
+        <div class="xp-chest${status.chest ? ' is-open' : ''}"><span class="xp-chest-icon" aria-hidden="true">${status.chest ? '🎁' : '🧰'}</span>
+          <span class="xp-mission-body"><b>${status.chest ? 'Baú do dia aberto!' : 'Baú do dia'}</b><span class="xp-mission-bar is-gold"><i style="width:${chestPct}%"></i></span><small>${status.chest ? 'Volte amanhã para novas missões.' : 'Feche as 3 missões para abrir.'}</small></span>
+          <span class="xp-mission-coins">${status.chest ? '✓ ' : ''}+${status.chestCoins} ${coin}</span></div>`;
+    }
+
+    function showMissionToast(award) {
+      try {
+        if (!MedTutorGamificationPreferences.enabled('alerts')) return;
+        document.getElementById('xpMissionToast')?.remove();
+        const toast = document.createElement('div');
+        toast.id = 'xpMissionToast';
+        toast.className = `xp-mission-toast${award.chestOpened ? ' is-chest' : ''}`;
+        toast.setAttribute('role', 'status');
+        const done = award.missionsCompleted || [];
+        const title = award.chestOpened ? 'Baú do dia aberto!' : 'Missão cumprida!';
+        const chestCoins = MedTutorGamificationRules.CHEST_COINS, missionCoins = done.length * MedTutorGamificationRules.MISSION_COINS;
+        const detail = award.chestOpened
+          ? `Baú +${chestCoins} moedas${done.length ? ` · ${done.map(m => m.label).join(' · ')} +${missionCoins}` : ''}`
+          : `${done.map(m => m.label).join(' · ')}: +${missionCoins} moedas`;
+        toast.innerHTML = `<span class="xp-mission-toast-icon" aria-hidden="true">${award.chestOpened ? '🎁' : '✅'}</span><span><b>${escapeHtml(title)}</b><small>${escapeHtml(detail)}</small></span>`;
+        document.body.appendChild(toast);
+        if (award.chestOpened) setTimeout(() => MedTutorGamificationPreferences.play('jackpot').catch(() => false), 900);
+        setTimeout(() => { toast.classList.add('is-leaving'); setTimeout(() => toast.remove(), 300); }, award.chestOpened ? 4200 : 3000);
+      } catch (error) {}
+    }
+
     // Saldo de moedas no topo e no menu do perfil, e o item desejado no Hoje (opção C).
     function renderCoinBalance(state) {
       const balance = MedTutorGamificationRules.coinBalance(state);
@@ -4491,6 +4544,7 @@
       const chip = document.getElementById('avatarCoinBalance');
       if (chip) { chip.textContent = balance.toLocaleString('pt-BR'); chip.parentElement?.setAttribute('aria-label', `Meu personagem. ${balance} moedas`); }
       renderWishHomeLine(state, balance);
+      renderMissionsCard(state);
       if (window.MedTutorAvatar?.refreshShop) window.MedTutorAvatar.refreshShop();
     }
 
