@@ -330,7 +330,7 @@
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'mt-av-opt' + (o.on ? ' on' : '') + (locked ? ' locked' : '');
       b.setAttribute('aria-pressed', o.on ? 'true' : 'false'); b.title = o.name;
-      b.appendChild(render(enforceUnlocks(o.fig, { level: 99, coinsEnabled: true, coins: 1e9 }), null, { x: 8, y: 6, w: 48, h: 48 }));
+      b.appendChild(render(enforceUnlocks(o.fig, { level: 99, coinsEnabled: true, coins: 1e9 }), null, state.tab === 'h' ? { x: 3, y: 0, w: 58, h: 58 } : { x: 8, y: 6, w: 48, h: 48 }));
       b.insertAdjacentHTML('beforeend', `<span class="mt-av-optname">${esc(o.name)}</span>${lockLabel(o.rule, ctx)}`);
       b.disabled = locked;
       b.onclick = () => {
