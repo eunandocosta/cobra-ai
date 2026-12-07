@@ -399,7 +399,29 @@
           save.disabled = role.value === originalRole;
         }
       });
-      row.append(details, role, save);
+      // Premium liberado pelo admin: guarda PDFs em Meus PDFs.
+      const premiumLabel = document.createElement('label');
+      premiumLabel.className = 'ann-user-premium';
+      const premium = document.createElement('input');
+      premium.type = 'checkbox';
+      premium.checked = user.premium === true;
+      premium.setAttribute('aria-label', `Premium de ${user.name}`);
+      premiumLabel.append(premium, document.createTextNode(' Premium'));
+      premium.addEventListener('change', async () => {
+        premium.disabled = true;
+        usersStatus.textContent = `${premium.checked ? 'Ligando' : 'Desligando'} o Premium de ${user.name}…`;
+        try {
+          await request(`/api/announcements/admin/users/${encodeURIComponent(user.uid)}/premium`, { method: 'PATCH', body: JSON.stringify({ premium: premium.checked }) });
+          user.premium = premium.checked;
+          usersStatus.textContent = `Premium de ${user.name} ${premium.checked ? 'ligado' : 'desligado'}.`;
+        } catch (error) {
+          premium.checked = !premium.checked;
+          usersStatus.textContent = error.message;
+        } finally {
+          premium.disabled = false;
+        }
+      });
+      row.append(details, role, premiumLabel, save);
       usersList.appendChild(row);
     }
   }

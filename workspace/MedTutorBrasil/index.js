@@ -38,8 +38,7 @@ app.get('/cadastro', (req, res) => res.sendFile(path.join(__dirname, 'web', 'log
 
 app.use(express.static(path.join(__dirname, 'web')));
 
-// Rotas do cliente são uma SPA: ao abrir um link diretamente, o servidor
-// precisa entregar o mesmo documento para o roteador do navegador.
+// Rotas do cliente (SPA): link aberto direto recebe o mesmo documento do roteador.
 const clientRoutes = ['/pagamento', '/inicio', '/chat-ia', '/flashcards', '/quizzes', '/materias', '/sce', '/desafios'];
 clientRoutes.forEach(route => app.get(route, (req, res) => res.sendFile(path.join(__dirname, 'web', 'index.html'))));
 
@@ -54,6 +53,7 @@ app.use('/api/drive', require('./src/modules/drive/drive.routes'));
 app.use('/api/imagens', require('./src/modules/imagens/imagens.routes'));
 app.use('/api/evidencias', require('./src/modules/evidencias/evidencias.routes'));
 app.use('/api/leitura', require('./src/modules/leitura/leitura.routes'));
+app.use('/api/pdfs', require('./src/modules/pdfs/pdfs.routes'));
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', architecture: 'modular-monolith', version: '2.0.0' });
