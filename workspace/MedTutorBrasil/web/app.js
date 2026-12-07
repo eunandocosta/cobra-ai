@@ -15070,13 +15070,14 @@ ${cleanText}
         slideOptionsHtml = `<option value="all">📚 Todos os Slides (${materials.length} aulas na disciplina)</option>` +
           materials.map((m, idx) => {
             const isSel = currentQuizSlideFilter === m.name;
-            const shortName = m.name.length > 36 ? m.name.slice(0, 33) + '...' : m.name;
             const countForSlide = sharedQuestionsBank.filter(q => isSameCurriculumSubject(q.subject || q.disciplina, currentStudySubject) && (q.slideName === m.name || (q.disease && m.disease && q.disease.includes(m.disease)))).length;
             const countStr = countForSlide > 0 ? ` [${countForSlide} questões]` : '';
             const stepNum = m.learningOrder || (idx + 1);
             const icon = m.pedagogicalIcon || '📄';
             const phase = m.pedagogicalPhaseName ? ` [${m.pedagogicalPhaseName}]` : '';
-            return `<option value="${m.name.replace(/"/g, '&quot;')}" ${isSel ? 'selected' : ''}>${icon} Passo ${stepNum}: ${shortName}${phase}${countStr}</option>`;
+            // Nome inteiro: a lista nativa do Safari não mostra dica nas opções,
+            // então o texto não pode ser cortado com "...".
+            return `<option value="${m.name.replace(/"/g, '&quot;')}" title="${escapeHtml(m.name)}" ${isSel ? 'selected' : ''}>${icon} Passo ${stepNum}: ${escapeHtml(m.name)}${phase}${countStr}</option>`;
           }).join('');
       } else {
         slideOptionsHtml = '<option value="all">📁 Disciplina Completa (Sem slides vinculados)</option>';
@@ -15092,6 +15093,8 @@ ${cleanText}
         quizTargetSlideSelect.innerHTML = slideOptionsHtml;
         quizTargetSlideSelect.value = currentQuizSlideFilter;
       }
+      [fcPeriodSelect, qzPeriodSelect, fcDisciplineSelect, qzDisciplineSelect, fcTargetSlideSelect, quizTargetSlideSelect]
+        .forEach(syncStudySelectTitle);
 
       // 4. Badges de Foco e Ciclo
       const fcFocusBadge = document.getElementById('fcFocusBadge');
@@ -15102,7 +15105,7 @@ ${cleanText}
       const focusHtml = studyMaterialGroup
         ? `🏷 Grupo: <strong>${escapeHtml(studyMaterialGroup.label)}</strong>`
         : (currentQuizSlideFilter && currentQuizSlideFilter !== 'all')
-        ? `🎯 Slide: <strong>${escapeHtml(currentQuizSlideFilter.length > 32 ? currentQuizSlideFilter.slice(0, 30) + '...' : currentQuizSlideFilter)}</strong>`
+        ? `🎯 Slide: <strong title="${escapeHtml(currentQuizSlideFilter)}">${escapeHtml(currentQuizSlideFilter.length > 32 ? currentQuizSlideFilter.slice(0, 30) + '...' : currentQuizSlideFilter)}</strong>`
         : `🎯 Foco: <strong>${escapeHtml(currentStudySubject || 'Geral')}</strong>`;
 
       if (fcFocusBadge) fcFocusBadge.innerHTML = focusHtml;
@@ -31266,6 +31269,18 @@ Por favor, faça a transcrição, tradução e revisão didática completa deste
       renderQuizzesList();
       showToast(isMistakeNotebookFilterActive ? '❌ Caderno de Erros: refaça o que você errou.' : 'Exibindo todas as questões da matéria.');
     }
+
+    // Seletor fechado com nome cortado pela largura: ao parar o mouse, o
+    // navegador mostra a dica (title) com o texto inteiro da opção escolhida.
+    function syncStudySelectTitle(select) {
+      if (!select) return;
+      const opt = select.options[select.selectedIndex];
+      select.title = opt ? String(opt.textContent || '').trim() : '';
+    }
+    document.addEventListener('change', event => {
+      const target = event.target;
+      if (target && target.classList && target.classList.contains('study-nav-select')) syncStudySelectTitle(target);
+    });
 
     function updateQuizProgressFilterCounts() {
       const buttons = document.querySelectorAll('#qzProgressFilter [data-progress-mode]');
