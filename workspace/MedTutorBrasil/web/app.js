@@ -13820,11 +13820,12 @@ ${cleanText}
       return batches;
     }
 
-    async function requestConceptMap(materialText) {
+    // topics: Buscar com IA manda os temas pedidos, e o mapa cobre só eles.
+    async function requestConceptMap(materialText, topics = []) {
       const response = await fetch('/api/quizzes/mapa-conceitos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ materialText })
+        body: JSON.stringify({ materialText, ...(topics.length ? { topics } : {}) })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !Array.isArray(data.blocks)) throw new Error(data.error || `HTTP ${response.status}`);
@@ -14166,7 +14167,7 @@ ${cleanText}
         setStudyGenerationProgress({ current: 0, total: 1, detail: 'Lendo a aula inteira e montando o mapa de conceitos…' });
         let map;
         try {
-          map = await requestConceptMap(materialText);
+          map = await requestConceptMap(materialText, Array.isArray(config.conceptTopics) ? config.conceptTopics : []);
         } catch (error) {
           console.warn('[Conceitos] Mapa indisponível:', error);
           showToast(`⚠️ ${error.message || 'Não foi possível montar o mapa da aula.'}`);
@@ -20510,7 +20511,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!picked.length) { showToast('Marque as matérias para gerar o estudo.'); return; }
       const count = Math.max(1, Math.min(3, Number(document.getElementById('aiMaterialStudyCount')?.value) || 2));
       const studyTagName = window.MaterialTags ? window.MaterialTags.cleanName(document.getElementById('aiMaterialStudyTag')?.value || '') : '';
-      const confirmed = await appConfirm(`Gerar quiz e flashcards Conceito por conceito em ${picked.length} aula(s), só sobre os temas encontrados nelas? Cada conceito desses temas ganha ${count} ${count === 1 ? 'questão' : 'questões'}.${studyTagName ? ` Elas saem com a tag "${studyTagName}".` : ' Elas saem sem tag.'} Roda uma aula por vez e pode levar cerca de 1 minuto por aula.`, {
+      const confirmed = await appConfirm(`Gerar quiz e flashcards Conceito por conceito em ${picked.length} aula(s), só sobre os temas encontrados nelas? O mapa de cada aula pega só os conceitos desses temas (até 24) e cada um ganha ${count} ${count === 1 ? 'questão' : 'questões'}.${studyTagName ? ` Elas saem com a tag "${studyTagName}".` : ' Elas saem sem tag.'} Roda uma aula por vez e pode levar cerca de 1 minuto por aula.`, {
         title: 'Gerar quiz e flashcards',
         confirmLabel: `Gerar em ${picked.length} aula(s)`
       });
@@ -20535,14 +20536,17 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           const focus = search?.extractTopicPassages
             ? search.extractTopicPassages(fullText, items, { expansions, topicIndexes: indexes })
             : { text: '' };
-          const text = focus.text.length >= 300 ? focus.text : fullText.slice(0, 30000);
+          // Sem trecho dos temas, a aula fica de fora: mandar o começo da aula
+          // fazia o mapa cobrir a aula inteira.
+          if (focus.text.length < 300) { failures.push(`${item.name}: não achei trecho dos temas`); continue; }
+          const text = focus.text;
           const labels = [...new Set(item.topics.map(hit => hit.fullTopic || hit.topic))];
           const customInstructions = `Gere as questões e os flashcards somente sobre estes temas ou objetivos da prova: ${labels.join('; ')}. Distribua entre eles, use apenas o texto enviado (trechos da aula sobre esses temas) e não pergunte sobre outros assuntos.`;
           try {
             await generateUnifiedStudyForMaterial(material.name || item.name, subject, count, {
               examStyle: 'bloom', difficulty: 'balanced', generationMode: 'concepts',
               // Mapa só dos trechos destes temas, todos os conceitos marcados, sem abrir o mapa a cada aula.
-              conceptFreshMap: true, conceptAutoSelect: true, conceptPerConcept: count, customInstructions
+              conceptFreshMap: true, conceptAutoSelect: true, conceptPerConcept: count, conceptTopics: labels, customInstructions
             }, text);
           } catch (error) {
             failures.push(`${item.name}: ${String(error?.message || 'falha').slice(0, 80)}`);
@@ -20563,7 +20567,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const key = normalizeStudyComparisonText(question.slideName || question.materialName || '');
         perMaterial.set(key, (perMaterial.get(key) || 0) + 1);
       });
-      const short = picked.filter(item => (perMaterial.get(normalizeStudyComparisonText(item.name)) || 0) < count).length;
+      const withoutNew = picked.filter(item => !(perMaterial.get(normalizeStudyComparisonText(item.name)) || 0)).length;
       if (!created.length) {
         appAlert(`Nenhuma questão nova foi criada.${failures.length ? ` ${failures.join(' · ')}` : ''}`, { title: 'Gerar quiz e flashcards' });
         return;
@@ -20583,7 +20587,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         subjectsForLabel: [subject]
       });
       if (currentTab !== 'quizzes' && currentTab !== 'flashcards') navigateTab('study');
-      appAlert(`${created.length} de ${count * picked.length} questões criadas em ${picked.length} aula(s).${short ? ` Em ${short} aula(s) saíram menos que ${count}: a IA descarta questões sem apoio no texto ou repetidas.` : ''}${failures.length ? ` Não geradas: ${failures.join(' · ')}.` : ''}${appliedTag ? ` Todas ficaram com a tag "${appliedTag}": para trocar ou tirar, use 🕘 Geradas recentemente › 🏷 Tag em todas.` : ''} O estudo abriu só com as questões novas.`, { title: 'Quiz e flashcards gerados' });
+      // O número escolhido é por conceito: o total depende de quantos conceitos
+      // dos temas cada aula tem, então não comparamos com aulas × número.
+      appAlert(`${created.length} questões criadas em ${picked.length} aula(s), ${count} por conceito dos temas.${withoutNew ? ` ${withoutNew} aula(s) ficaram sem questão nova: a IA descarta questões sem apoio no texto ou repetidas.` : ''}${failures.length ? ` Não geradas: ${failures.join(' · ')}.` : ''}${appliedTag ? ` Todas ficaram com a tag "${appliedTag}": para trocar ou tirar, use 🕘 Geradas recentemente › 🏷 Tag em todas.` : ''} O estudo abriu só com as questões novas.`, { title: 'Quiz e flashcards gerados' });
     }
     window.generateAiMaterialStudy = generateAiMaterialStudy;
     window.clearAiMaterialStudyTag = clearAiMaterialStudyTag;
