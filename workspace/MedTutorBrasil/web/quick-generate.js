@@ -153,7 +153,9 @@
     return { subject, options };
   }
 
-  const defaults = () => ({ examStyle: 'bloom', difficulty: 'balanced', generationMode: 'sections', customInstructions: '' });
+  // Conceito por conceito é o modo de geração: com mapa salvo da aula, vira uma
+  // rodada nova sem pagar o mapa de novo.
+  const defaults = () => ({ examStyle: 'bloom', difficulty: 'balanced', generationMode: 'concepts', customInstructions: '' });
 
   function busy() {
     const check = read('mtLongTaskBusy');
@@ -176,17 +178,17 @@
       rows.push(`<p class="quick-gen-hint">Escolha uma disciplina no seletor acima para gerar questões das aulas dela.</p>`);
     }
     if (lesson) {
-      rows.push(row('lesson', 'add', '', `Mais ${QUICK_LESSON_COUNT} desta aula`, `${esc(lesson.name)} · ${lesson.count ? `${lesson.count} questões hoje, as novas não repetem` : 'ainda sem questões'}`, 'quick'));
+      rows.push(row('lesson', 'add', '', 'Mais desta aula', `${esc(lesson.name)} · ${lesson.count ? `${lesson.count} questões hoje; rodada nova por conceito, com mais peso no que você errou` : 'ainda sem questões; a IA monta o mapa da aula'}`, 'quick'));
     } else if (subject) {
       rows.push(row('subject', 'add', '', 'Mais desta disciplina', `${esc(subject)} · escolha a quantidade na próxima tela`));
     }
     if (subject) {
       rows.push(mistakes.material
-        ? row('mistakes', 'replay', 'bad', 'Reforçar o que errei', `${QUICK_MISTAKE_COUNT} questões novas sobre ${mistakes.count === 1 ? 'o erro' : `os ${mistakes.count} erros`} de ${esc(mistakes.material.name)}`)
+        ? row('mistakes', 'replay', 'bad', 'Reforçar o que errei', `Questões novas dos conceitos que você errou (${mistakes.count === 1 ? '1 erro' : `${mistakes.count} erros`}) em ${esc(mistakes.material.name)}`)
         : row('', 'replay', 'bad', 'Reforçar o que errei', 'Seu Caderno de Erros desta disciplina está vazio', '', true));
     }
     empty.slice(0, MAX_EMPTY_ROWS).forEach((material, index) => {
-      rows.push(row(`empty:${index}`, 'bolt', 'warn', index === 0 ? `Aula sem questões${empty.length > 1 ? ` (${empty.length})` : ''}` : '', `${esc(material.name)} · gerar ${QUICK_LESSON_COUNT}`, '', false, index > 0));
+      rows.push(row(`empty:${index}`, 'bolt', 'warn', index === 0 ? `Aula sem questões${empty.length > 1 ? ` (${empty.length})` : ''}` : '', `${esc(material.name)} · gerar conceito por conceito`, '', false, index > 0));
     });
     if (empty.length > MAX_EMPTY_ROWS) {
       rows.push(`<p class="quick-gen-more">e mais ${empty.length - MAX_EMPTY_ROWS} aula(s) sem questões em Matérias</p>`);
@@ -211,7 +213,7 @@
     const { subject, options, tab } = openState;
     if (action === 'lesson' && options.lesson) return startQuick(options.lesson, subject, QUICK_LESSON_COUNT);
     if (action === 'mistakes' && options.mistakes.material) {
-      return startQuick(options.mistakes.material, subject, QUICK_MISTAKE_COUNT, { customInstructions: mistakeInstructions(options.mistakes.stems) });
+      return startQuick(options.mistakes.material, subject, QUICK_MISTAKE_COUNT, { conceptOnlyMistakes: true, customInstructions: mistakeInstructions(options.mistakes.stems) });
     }
     if (action.startsWith('empty:')) {
       const material = options.empty[Number(action.slice(6))];

@@ -180,17 +180,35 @@ function describePlanEntry(entry, index) {
   return `${index + 1}. [${entry.conceptId}, contraste] Apresente um dado que separa os conceitos (${entry.criterion}) e pergunte qual deles é. Resposta: ${entry.answer}.${others}`;
 }
 
-function buildConceptPlanInstructions(plan, theme = '') {
+// O estilo da prova (ENARE/ENAMED ou o do professor) muda COMO a questão é
+// escrita; o plano continua decidindo O QUE ela cobra e qual é a resposta.
+function conceptStyleRules(style, alternatives) {
+  // O caso é sempre de um paciente com o conceito DA LINHA: sem isso a IA monta
+  // o caso com os achados de um irmão e o gabarito fica errado.
+  const caseRules = `O caso descreve um paciente com o conceito da linha, usando só os achados que a aula dá para ELE (nunca os de um conceito irmão). Nas linhas efeito_para_causa e contraste a resposta é o conceito: não escreva no caso o nome dele, o tipo, nem o mecanismo que o define; o aluno chega lá pelos achados. Nas linhas causa_para_efeito pode nomear o conceito, mas não escreva no caso a característica cobrada.`;
+  if (style === 'enare' || style === 'enamed') {
+    return `
+ESTILO DA PROVA DENTRO DO MODO: cada linha do plano vira um caso clínico curto (idade, quadro, exame, tempo de evolução). A resposta continua sendo a da linha do plano, e os distratores continuam sendo os conceitos irmãos. ${caseRules} Quando a aula não traz achados clínicos do conceito, use o dado da coluna como achado do caso.`;
+  }
+  if (style === 'professor') {
+    return `
+ESTILO DA PROVA DENTRO DO MODO: escreva cada linha do plano no jeito da prova do professor descrito acima (parágrafo de achados, pergunta aberta, alternativas em cadeia causal). A correta é a cadeia que leva à resposta da linha do plano; cada distrator é a cadeia de um conceito irmão do mesmo grupo. ${caseRules} Escreva exatamente ${alternatives} alternativas; se faltarem irmãos, use outro conceito do mesmo tipo citado na aula.`;
+  }
+  return '';
+}
+
+function buildConceptPlanInstructions(plan, theme = '', { style = 'bloom', alternatives = 4 } = {}) {
+  const n = alternatives === 5 ? 5 : 4;
   return `MODO CONCEITO POR CONCEITO${theme ? ` — tema "${theme}"` : ''}:
 Crie exatamente uma questão para cada linha do plano, na mesma ordem. Preencha conceito_id com o id entre colchetes e sentido com o sentido indicado.
 ${plan.map(describePlanEntry).join('\n')}
 REGRAS DO MODO:
-- Os distratores são os outros conceitos do mesmo grupo (ou os valores deles na mesma coluna): o aluno precisa separar um do outro. Use as alternativas indicadas quando forem do mesmo tipo da resposta; complete até 4 com itens do mesmo tipo citados na aula.
-- As 4 alternativas são do mesmo tipo da resposta: se a resposta é uma estrutura, as 4 são estruturas; se é uma função, as 4 são funções. Troque o distrator indicado que for de outro tipo (ex.: resposta "terminações nervosas" e distrator "ajusta parâmetros térmicos" → troque por "glândulas sudoríparas"). Se só a correta for do tipo pedido, a questão se responde por eliminação.
+- Os distratores são os outros conceitos do mesmo grupo (ou os valores deles na mesma coluna): o aluno precisa separar um do outro. Use as alternativas indicadas quando forem do mesmo tipo da resposta; complete até ${n} com itens do mesmo tipo citados na aula.
+- As ${n} alternativas são do mesmo tipo da resposta: se a resposta é uma estrutura, todas são estruturas; se é uma função, todas são funções. Troque o distrator indicado que for de outro tipo (ex.: resposta "terminações nervosas" e distrator "ajusta parâmetros térmicos" → troque por "glândulas sudoríparas"). Se só a correta for do tipo pedido, a questão se responde por eliminação.
 - O enunciado traz um dado concreto da aula sobre o conceito (ex.: "Na pele, qual estrutura capta tato, pressão, dor e temperatura?"), não só o nome do conceito seguido de "qual mecanismo ou estrutura executa essa função".
 - Escreva como pergunta natural de prova, nomeando o tema (ex.: "Na hipersensibilidade…"). Nunca escreva "qual conceito do bloco", "segundo a aula" nem "não informado".
 - Para conceitos que a aula só cita, use só o que ela diz deles.
-- Se o deck já tiver uma questão igual, mude o ângulo ou a redação, mas mantenha o conceito e o sentido do plano: neste modo o plano vale mais que a regra de pular conceitos já cobrados.`;
+- Se o deck já tiver uma questão igual, mude o ângulo ou a redação, mas mantenha o conceito e o sentido do plano: neste modo o plano vale mais que a regra de pular conceitos já cobrados.${conceptStyleRules(style, n)}`;
 }
 
 function normalizeAnswer(value) {

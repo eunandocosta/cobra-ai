@@ -13036,7 +13036,8 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
               conceptPlan: Array.isArray(config.conceptPlan) ? config.conceptPlan : [],
               conceptMapId: config.conceptMapId || '',
               conceptTheme: config.conceptTheme || '',
-              conceptExternalEvidence: config.conceptExternalEvidence === true
+              conceptExternalEvidence: config.conceptExternalEvidence === true,
+              ...(config.conceptLevel ? { conceptLevel: config.conceptLevel } : {})
             } : {}),
             sectionOffset: Number.isSafeInteger(Number(config.sectionOffset)) && Number(config.sectionOffset) >= 0 ? Number(config.sectionOffset) : 0,
             targetConcept: config.targetConcept || '',
@@ -13488,12 +13489,75 @@ ${cleanText}
     var CONCEPT_MAPS_STORAGE_KEY = 'medtutor_concept_maps_v1';
     var CONCEPT_BATCH_SIZE = 8;
 
-    function loadConceptMaps() {
+    // Mapas: cópia no aparelho (as 20 mais recentes) + nuvem (users/{uid}/mapas_conceitos
+    // via /api/quizzes/mapas-conceitos). A cobertura e o troféu do conceito dependem
+    // do mapa, então ele vale em qualquer aparelho. Por id, vence o mais novo.
+    var conceptMapsCloud = {};
+    var conceptMapsCloudUid = '';
+    var conceptMapsCloudPromise = null;
+
+    function loadLocalConceptMaps() {
       try { return JSON.parse(localStorage.getItem(CONCEPT_MAPS_STORAGE_KEY) || '{}') || {}; } catch (error) { return {}; }
+    }
+    function newestConceptMap(a, b) {
+      if (!a) return b;
+      if (!b) return a;
+      return String(b.updatedAt || '') > String(a.updatedAt || '') ? b : a;
+    }
+    function loadConceptMaps() {
+      const local = loadLocalConceptMaps();
+      const merged = { ...conceptMapsCloud };
+      Object.entries(local).forEach(([id, record]) => { merged[id] = newestConceptMap(merged[id], record); });
+      const uid = conceptMapsSignedIn();
+      if (uid && (uid !== conceptMapsCloudUid || !conceptMapsCloudPromise)) syncConceptMapsFromCloud();
+      return merged;
+    }
+    function conceptMapsSignedIn() {
+      try {
+        const uid = MedTutorFirebaseService.getUserId();
+        return uid && MedTutorFirebaseService.hasAuthenticatedCloudSession(uid) ? uid : '';
+      } catch (error) {
+        return '';
+      }
+    }
+    // Lê os mapas da nuvem uma vez por conta; mapas que só existem no aparelho sobem.
+    function syncConceptMapsFromCloud() {
+      const uid = conceptMapsSignedIn();
+      if (!uid || typeof fetch !== 'function') return Promise.resolve();
+      if (conceptMapsCloudPromise && conceptMapsCloudUid === uid) return conceptMapsCloudPromise;
+      if (conceptMapsCloudUid !== uid) conceptMapsCloud = {};
+      conceptMapsCloudUid = uid;
+      conceptMapsCloudPromise = fetch('/api/quizzes/mapas-conceitos')
+        .then(response => (response.ok ? response.json() : null))
+        .then(data => {
+          // Falha da nuvem: fica o que está no aparelho até a próxima conta/abertura.
+          if (!data || !Array.isArray(data.maps) || conceptMapsCloudUid !== uid) return;
+          const cloud = {};
+          data.maps.forEach(record => { if (record?.id) cloud[record.id] = record; });
+          conceptMapsCloud = cloud;
+          Object.values(loadLocalConceptMaps()).forEach(record => {
+            if (record?.id && newestConceptMap(cloud[record.id], record) === record && (!cloud[record.id] || cloud[record.id].updatedAt !== record.updatedAt)) pushConceptMapToCloud(record);
+          });
+          if (data.maps.length && typeof renderSharedStudyItems === 'function') {
+            try { renderSharedStudyItems(); } catch (error) { /* tela ainda montando */ }
+          }
+        })
+        .catch(() => {});
+      return conceptMapsCloudPromise;
+    }
+    function pushConceptMapToCloud(record) {
+      if (!record?.id || !conceptMapsSignedIn() || typeof fetch !== 'function') return;
+      fetch(`/api/quizzes/mapas-conceitos/${encodeURIComponent(record.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ record })
+      }).then(response => {
+        if (response.ok) conceptMapsCloud[record.id] = newestConceptMap(conceptMapsCloud[record.id], record);
+      }).catch(error => console.warn('[Conceitos] Mapa ficou só neste aparelho por enquanto:', error?.message || error));
     }
     function saveConceptMapRecord(record) {
       try {
-        const maps = loadConceptMaps();
+        const maps = loadLocalConceptMaps();
         maps[record.id] = record;
         const ids = Object.keys(maps).sort((a, b) => String(maps[b].updatedAt || '').localeCompare(String(maps[a].updatedAt || '')));
         ids.slice(20).forEach(id => delete maps[id]);
@@ -13501,6 +13565,7 @@ ${cleanText}
       } catch (error) {
         console.warn('[Conceitos] Não foi possível guardar o mapa neste aparelho:', error);
       }
+      pushConceptMapToCloud(record);
     }
 
     // Embaralha de forma estável por semente, para variar a coluna perguntada em cada rodada.
@@ -13735,16 +13800,24 @@ ${cleanText}
     }
 
     // Nova rodada: questões novas sobre os mesmos conceitos, com mais peso para os errados.
-    function startConceptNewRound(mapId, retryIds, { external = false } = {}) {
+    async function startConceptNewRound(mapId, retryIds, { external = false } = {}) {
       const record = loadConceptMaps()[mapId];
       if (!record) {
-        showToast('O mapa desta aula não está salvo neste aparelho. Gere de novo pelo modo Conceito por conceito.');
+        showToast('O mapa desta aula ainda não chegou neste aparelho. Gere de novo pelo modo Conceito por conceito.');
         return;
+      }
+      // A rodada nova segue o estilo da última; sem a prova do professor, volta ao Bloom.
+      let examStyle = record.examStyle || 'bloom';
+      let professorStyleProfile = null;
+      if (examStyle === 'professor') {
+        professorStyleProfile = await MedTutorFirebaseService.getProfessorStyleProfile(record.subjectName || '').catch(() => null);
+        if (!professorStyleProfile) examStyle = 'bloom';
       }
       generateUnifiedStudyForMaterial(record.materialName, record.subjectName, 1, {
         generationMode: 'concepts',
-        examStyle: 'bloom',
-        difficulty: 'balanced',
+        examStyle,
+        ...(professorStyleProfile ? { professorStyleProfile } : {}),
+        difficulty: record.difficulty || 'balanced',
         conceptMapId: mapId,
         ...(Array.isArray(retryIds) && retryIds.length ? { conceptRetryIds: retryIds.map(String) } : {}),
         ...(external && Array.isArray(retryIds) && retryIds.length ? { conceptExternalEvidence: true } : {})
@@ -13858,10 +13931,59 @@ ${cleanText}
       document.body.appendChild(overlay);
     }
 
+    // Estilo da prova dentro do modo: o plano decide O QUE cobrar e o estilo,
+    // COMO perguntar. Nível fixo vale para todos os lotes; no ENARE/ENAMED
+    // balanceado, cerca de 10% das linhas vão num lote avançado à parte (o único
+    // que usa o Hydrogen e a cota semanal).
+    function conceptStyleConfig(config = {}) {
+      const examStyle = ['enare', 'enamed', 'professor'].includes(config.examStyle) ? config.examStyle : 'bloom';
+      const difficulty = ['iniciante', 'intermediario', 'avancado', 'super_dificil'].includes(config.difficulty) ? config.difficulty : 'balanced';
+      return {
+        examStyle,
+        difficulty,
+        clinicalCase: examStyle === 'enare' || examStyle === 'enamed',
+        fixedLevel: examStyle === 'professor' || difficulty === 'balanced' ? '' : difficulty,
+        advancedShare: 0.1
+      };
+    }
+
+    function splitConceptBatchesByStyle(plan, style) {
+      const wantsAdvanced = style.clinicalCase && !style.fixedLevel && style.advancedShare > 0 && plan.length >= 5;
+      if (!wantsAdvanced) {
+        const batches = chunkConceptPlan(plan);
+        return { batches, levels: batches.map(() => style.fixedLevel || '') };
+      }
+      // Avançado = reconhecer o conceito pelos achados (efeito → causa), espalhado pelos blocos.
+      const count = Math.max(1, Math.round(plan.length * style.advancedShare));
+      const reverse = plan.map((entry, index) => ({ entry, index })).filter(({ entry }) => entry.direction === 'efeito_para_causa');
+      const step = reverse.length / count;
+      const picked = new Set(Array.from({ length: Math.min(count, reverse.length) }, (_, i) => reverse[Math.floor(i * step)].index));
+      const base = plan.filter((_, index) => !picked.has(index));
+      const advanced = plan.filter((_, index) => picked.has(index));
+      const batches = chunkConceptPlan(base);
+      const levels = batches.map(() => '');
+      for (let i = 0; i < advanced.length; i += 5) {
+        batches.push(advanced.slice(i, i + 5));
+        levels.push('avancado');
+      }
+      return { batches, levels };
+    }
+
+    // O mapa mais recente desta aula (deste aparelho ou da nuvem).
+    function findConceptMapForMaterial(materialName, subjectName) {
+      if (!materialName) return null;
+      const records = Object.values(loadConceptMaps())
+        .filter(record => record?.map && !record.partial && record.materialName === materialName && (!subjectName || !record.subjectName || isSameCurriculumSubject(record.subjectName, subjectName)))
+        .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+      return records[0] || null;
+    }
+
     // Geração do modo: mapa → revisão → lotes do plano. Devolve os itens aceitos.
     async function generateConceptStudyItems(materialText, metadata, config, existingItems, disciplineQuestionBank) {
       const maps = loadConceptMaps();
-      let record = config.conceptMapId ? maps[config.conceptMapId] : null;
+      // Sem mapa indicado, reaproveita o último mapa desta aula: não paga o mapa
+      // de novo e a rodada nova dá mais peso aos conceitos errados.
+      let record = config.conceptMapId ? maps[config.conceptMapId] : (config.conceptFreshMap ? null : findConceptMapForMaterial(metadata.materialName, metadata.subjectName));
       if (!record) {
         setStudyGenerationProgress({ current: 0, total: 1, detail: 'Lendo a aula inteira e montando o mapa de conceitos…' });
         let map;
@@ -13882,27 +14004,37 @@ ${cleanText}
           subjectName: metadata.subjectName || '',
           selected: null,
           perConcept: 2,
-          round: 0
+          round: 0,
+          // Mapa só dos trechos de alguns temas (Buscar com IA): não vale como mapa da aula.
+          ...(config.conceptFreshMap ? { partial: true } : {})
         };
       }
       const round = (record.round || 0) + 1;
       const retryIds = Array.isArray(config.conceptRetryIds) ? config.conceptRetryIds.map(String) : [];
       const extraFor = round > 1 && !retryIds.length ? conceptIdsWithMistakes(record.id) : [];
-      // "Tentar de novo os que faltaram" vai direto, sem passar pelo mapa.
+      const perConceptChoice = Number(config.conceptPerConcept) || record.perConcept || 2;
+      // "Reforçar o que errei": só os conceitos com erro, sem passar pelo mapa.
+      const mistakeIds = config.conceptOnlyMistakes ? conceptIdsWithMistakes(record.id) : [];
+      // "Tentar de novo os que faltaram" e o Buscar com IA vão direto, sem passar pelo mapa.
       const choice = retryIds.length
         ? { selected: retryIds, perConcept: 1 }
-        : await openConceptMapReview(record.map, { selected: record.selected, perConcept: record.perConcept || 2, extraFor, round, deckCounts: countDeckItemsPerConcept(record.map, record.id, existingItems) });
+        : mistakeIds.length
+        ? { selected: mistakeIds, perConcept: 2 }
+        : config.conceptAutoSelect
+        ? { selected: record.map.blocks.flatMap(block => block.concepts.map(concept => concept.id)), perConcept: perConceptChoice }
+        : await openConceptMapReview(record.map, { selected: record.selected, perConcept: perConceptChoice, extraFor, round, deckCounts: countDeckItemsPerConcept(record.map, record.id, existingItems) });
       if (!choice) {
         config.__conceptReviewClosed = true;
         return [];
       }
-      record = retryIds.length
-        ? { ...record, round, updatedAt: new Date().toISOString() }
-        : { ...record, selected: choice.selected, perConcept: choice.perConcept, round, updatedAt: new Date().toISOString() };
+      const style = conceptStyleConfig(config);
+      record = retryIds.length || mistakeIds.length || config.conceptAutoSelect
+        ? { ...record, round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() }
+        : { ...record, selected: choice.selected, perConcept: choice.perConcept, round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() };
       saveConceptMapRecord(record);
 
       const plan = buildConceptStudyPlan(record.map, { selected: choice.selected, perConcept: choice.perConcept, round, extraFor });
-      const batches = chunkConceptPlan(plan);
+      const { batches, levels } = splitConceptBatchesByStyle(plan, style);
       const accepted = [];
       const candidates = [];
       // Uma segunda tentativa automática para os conceitos que ficaram sem
@@ -13915,11 +14047,14 @@ ${cleanText}
             total: plan.length,
             detail: `Lote ${index + 1} de ${batches.length}: ${batches[index][0].blockName}…`
           });
+          const level = levels[index] || style.fixedLevel;
           const generated = await generateQuestionsWithGemini(materialText, metadata, {
             ...config,
             generationMode: 'concepts',
-            examStyle: 'bloom',
-            difficulty: 'balanced',
+            examStyle: style.examStyle,
+            difficulty: level || 'balanced',
+            ...(level ? { conceptLevel: level } : {}),
+            ...(style.clinicalCase && !level ? { skipAdvanced: true } : {}),
             conceptPlan: batches[index],
             conceptMapId: record.id,
             conceptTheme: record.map.theme || '',
@@ -13941,7 +14076,10 @@ ${cleanText}
             const retryPlan = missingIds.length
               ? buildConceptStudyPlan(record.map, { selected: missingIds, perConcept: 1, round: round + 1 }).filter(entry => entry.direction !== 'contraste')
               : [];
-            if (retryPlan.length) batches.push(...chunkConceptPlan(retryPlan));
+            if (retryPlan.length) {
+              const retry = splitConceptBatchesByStyle(retryPlan, { ...style, advancedShare: 0 });
+              retry.batches.forEach((batch, i) => { batches.push(batch); levels.push(retry.levels[i]); });
+            }
           }
         }
       } finally {
@@ -19372,10 +19510,10 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const tagButton = document.getElementById('btnAiMaterialTag');
       if (tagButton) { tagButton.disabled = !selected.length; tagButton.textContent = `Marcar com tag (${selected.length})`; }
       if (summaryEl && aiMaterialSearchContext.origin === 'study') {
-        const perMaterial = Number(document.getElementById('aiMaterialStudyCount')?.value) || 5;
+        const perConcept = Number(document.getElementById('aiMaterialStudyCount')?.value) || 2;
         summaryEl.textContent = !result ? '' : !selected.length
           ? 'Marque as matérias para gerar quiz e flashcards dos temas encontrados.'
-          : `${selected.length} marcada(s) · ${selected.length * perMaterial} questões novas, só sobre os temas encontrados`;
+          : `${selected.length} marcada(s) · ${perConcept} ${perConcept === 1 ? 'questão' : 'questões'} por conceito, só sobre os temas encontrados`;
       } else if (summaryEl) {
         summaryEl.textContent = !result ? '' : !selected.length
           ? 'Marque as matérias que quer baixar.'
@@ -20189,11 +20327,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const ids = [...getAiMaterialSelection()];
       const picked = ids.map(id => result.materials.find(item => String(item.id) === id)).filter(Boolean);
       if (!picked.length) { showToast('Marque as matérias para gerar o estudo.'); return; }
-      const count = Math.max(1, Math.min(20, Number(document.getElementById('aiMaterialStudyCount')?.value) || 5));
+      const count = Math.max(1, Math.min(3, Number(document.getElementById('aiMaterialStudyCount')?.value) || 2));
       const studyTagName = window.MaterialTags ? window.MaterialTags.cleanName(document.getElementById('aiMaterialStudyTag')?.value || '') : '';
-      const confirmed = await appConfirm(`Gerar ${count} questões (quiz e flashcard) em cada uma das ${picked.length} aula(s), só sobre os temas encontrados nelas?${studyTagName ? ` Elas saem com a tag "${studyTagName}".` : ' Elas saem sem tag.'} Roda uma aula por vez e pode levar cerca de 1 minuto por aula.`, {
+      const confirmed = await appConfirm(`Gerar quiz e flashcards Conceito por conceito em ${picked.length} aula(s), só sobre os temas encontrados nelas? Cada conceito desses temas ganha ${count} ${count === 1 ? 'questão' : 'questões'}.${studyTagName ? ` Elas saem com a tag "${studyTagName}".` : ' Elas saem sem tag.'} Roda uma aula por vez e pode levar cerca de 1 minuto por aula.`, {
         title: 'Gerar quiz e flashcards',
-        confirmLabel: `Gerar ${count * picked.length} questões`
+        confirmLabel: `Gerar em ${picked.length} aula(s)`
       });
       if (!confirmed) return;
       aiMaterialDownloadRunning = true;
@@ -20221,7 +20359,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           const customInstructions = `Gere as questões e os flashcards somente sobre estes temas ou objetivos da prova: ${labels.join('; ')}. Distribua entre eles, use apenas o texto enviado (trechos da aula sobre esses temas) e não pergunte sobre outros assuntos.`;
           try {
             await generateUnifiedStudyForMaterial(material.name || item.name, subject, count, {
-              examStyle: 'bloom', difficulty: 'balanced', generationMode: 'sections', customInstructions
+              examStyle: 'bloom', difficulty: 'balanced', generationMode: 'concepts',
+              // Mapa só dos trechos destes temas, todos os conceitos marcados, sem abrir o mapa a cada aula.
+              conceptFreshMap: true, conceptAutoSelect: true, conceptPerConcept: count, customInstructions
             }, text);
           } catch (error) {
             failures.push(`${item.name}: ${String(error?.message || 'falha').slice(0, 80)}`);
@@ -21516,8 +21656,18 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         targetEl.textContent = materialName ? `${materialName} (${targetSubj})` : `Disciplina Integral: ${targetSubj}`;
       }
 
-      // Calcula e exibe a sugestão de quantidade e estratégia baseada no documento
-      updateStudyRecommendationUI(materialName, targetSubj);
+      // Conceito por conceito é o modo de geração. Os outros modos ficam em
+      // "Mais opções" só para o admin; a sugestão por IA (que escolhe entre eles)
+      // só roda quando o admin troca de modo.
+      const modeSelect = document.getElementById('generateStudyModeSelect');
+      if (modeSelect) modeSelect.value = 'concepts';
+      const modeBox = document.getElementById('generateStudyModeBox');
+      if (modeBox) {
+        modeBox.hidden = !isGenerateStudyAdmin();
+        modeBox.open = false;
+      }
+      setGenerateStudyPerConcept(2);
+      syncGenerateStudyModeUI(false);
 
       const customInstructionsToggle = document.getElementById('generateStudyCustomInstructionsEnabled');
       const customInstructionsInput = document.getElementById('generateStudyCustomInstructionsInput');
@@ -21671,6 +21821,56 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }
     }
     window.handleProfessorExamUpload = handleProfessorExamUpload;
+
+    function isGenerateStudyAdmin() {
+      return typeof MedTutorAuthService !== 'undefined' && MedTutorAuthService?.adminMenuIsAdmin === true;
+    }
+
+    function getGenerateStudyMode() {
+      const value = document.getElementById('generateStudyModeSelect')?.value;
+      if (!isGenerateStudyAdmin()) return 'concepts';
+      return ['curated', 'science_based', 'concepts'].includes(value) ? value : 'sections';
+    }
+
+    function setGenerateStudyPerConcept(n) {
+      document.querySelectorAll('#generateStudyPerConceptRow [data-per-concept]').forEach(button => {
+        const on = Number(button.dataset.perConcept) === Number(n);
+        button.classList.toggle('primary', on);
+        button.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+    }
+    window.setGenerateStudyPerConcept = setGenerateStudyPerConcept;
+
+    function getGenerateStudyPerConcept() {
+      const on = document.querySelector('#generateStudyPerConceptRow [data-per-concept][aria-checked="true"]');
+      return Math.max(1, Math.min(3, Number(on?.dataset.perConcept) || 2));
+    }
+
+    // Mostra o que vale para o modo escolhido: no Conceito por conceito, o cartão
+    // do modo e "questões por conceito"; nos outros (só admin), a sugestão e a quantidade.
+    function syncGenerateStudyModeUI(fromUser = false) {
+      const concepts = getGenerateStudyMode() === 'concepts';
+      const toggle = (id, show) => { const el = document.getElementById(id); if (el) el.style.display = show ? '' : 'none'; };
+      toggle('generateStudyConceptCard', concepts);
+      toggle('generateStudyPerConceptRow', concepts);
+      toggle('generateStudyConceptStyleNote', concepts);
+      toggle('generateStudyRecommendationCard', !concepts);
+      toggle('generateStudyCountBlock', !concepts);
+      const button = document.getElementById('btnConfirmGenerateStudy');
+      if (button) {
+        button.innerHTML = concepts
+          ? '<span class="material-symbol-font mt-inline-icon" aria-hidden="true">auto_awesome</span> Montar o mapa da aula'
+          : '<span class="material-symbol-font mt-inline-icon" aria-hidden="true">search</span> Avançar para Validação do Texto (Firestore)';
+      }
+      if (fromUser && !concepts && pendingGenerateStudyContext) {
+        const keepMode = document.getElementById('generateStudyModeSelect')?.value;
+        updateStudyRecommendationUI(pendingGenerateStudyContext.materialName, pendingGenerateStudyContext.subjectName);
+        // A sugestão não troca o modo que o admin acabou de escolher.
+        const select = document.getElementById('generateStudyModeSelect');
+        if (select && keepMode) select.value = keepMode;
+      }
+    }
+    window.syncGenerateStudyModeUI = syncGenerateStudyModeUI;
 
     function setGenerateStudyCount(n) {
       const inputEl = document.getElementById('generateStudyQuestionsCountInput');
@@ -22412,8 +22612,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
       const examStyle = document.getElementById('generateStudyExamStyleSelect')?.value || 'bloom';
       const difficulty = document.getElementById('generateStudyDifficultySelect')?.value || 'balanced';
-      const selectedGenerationMode = document.getElementById('generateStudyModeSelect')?.value;
-      const generationMode = ['curated', 'science_based', 'concepts'].includes(selectedGenerationMode) ? selectedGenerationMode : 'sections';
+      const generationMode = getGenerateStudyMode();
+      const conceptPerConcept = generationMode === 'concepts' ? getGenerateStudyPerConcept() : null;
       const customInstructionsEnabled = document.getElementById('generateStudyCustomInstructionsEnabled')?.checked;
       const customInstructions = customInstructionsEnabled
         ? (document.getElementById('generateStudyCustomInstructionsInput')?.value || '').trim()
@@ -22435,7 +22635,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       closeModals();
 
       // Transição direta e obrigatória para a tela de validação do texto original do Firestore
-      openMaterialTextValidationModal(materialName, subjectName, count, { examStyle, difficulty, generationMode, customInstructions, professorStyleProfile });
+      openMaterialTextValidationModal(materialName, subjectName, count, { examStyle, difficulty, generationMode, customInstructions, professorStyleProfile, ...(conceptPerConcept ? { conceptPerConcept } : {}) });
     }
 
     function renderSharedStudyItems() {
@@ -27236,7 +27436,9 @@ Retorne EXCLUSIVAMENTE um JSON:
       // 1. O texto a ser utilizado é EXCLUSIVAMENTE o texto validado pelo usuário diretamente do Firestore
       let slideText = (validatedText === '__bypass__') ? getMaterialStudyText(targetFile) : validatedText;
 
-      showToast(`⚡ MedCopilot: Gerando ${qCount} questões com texto validado da aula...`);
+      showToast(config.generationMode === 'concepts'
+        ? '⚡ MedCopilot: Conceito por conceito com o texto validado da aula...'
+        : `⚡ MedCopilot: Gerando ${qCount} questões com texto validado da aula...`);
 
       quizTutorChoices = {};
       quizExamState.userChoices = {};
@@ -27269,7 +27471,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       // relatório diz por que cada conceito caiu e oferece a busca em artigos.
       if ((!generated || generated.length === 0) && config.__conceptReport) {
         setStudyGenerationProgress({ done: true });
-        openConceptReportDialog(config.__conceptReport, config.__conceptReport.mapId);
+        // No Buscar com IA (várias aulas seguidas) o resumo final cobre todas.
+        if (!studyGenerationBatch) openConceptReportDialog(config.__conceptReport, config.__conceptReport.mapId);
         return;
       }
 
@@ -27330,7 +27533,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       updateSubjectFilterMenus();
 
       if (config.__conceptReport) {
-        openConceptReportDialog(config.__conceptReport, config.__conceptReport.mapId);
+        if (!studyGenerationBatch) openConceptReportDialog(config.__conceptReport, config.__conceptReport.mapId);
       } else if (generated.length < qCount) {
         showToast(`⚠️ Foram gerados ${generated.length} de ${qCount} itens para "${materialName}". Questões sem apoio suficiente foram descartadas; tente completar o lote novamente.`);
         logQuizGenerationDebug('study_generation_saved_partial', { requestedItems: qCount, savedItems: generated.length, materialName, subjectName: targetSubj });
