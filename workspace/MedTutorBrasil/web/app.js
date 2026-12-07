@@ -25302,7 +25302,7 @@ Retorne EXCLUSIVAMENTE um JSON:
               <span style="font-size: 10px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;">
                 ${diffLabel}
               </span>
-              ${item.conceptName ? `<span class="concept-tag is-question" title="${escapeHtml(item.conceptBlock || '')}">🧩 ${escapeHtml(item.conceptName)}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
+              ${item.conceptName ? `<span class="concept-tag is-question${!isRevealed && item.conceptDirection !== 'causa_para_efeito' ? ' is-spoiler' : ''}" title="${escapeHtml(item.conceptBlock || '')}">🧩 ${escapeHtml(item.conceptName)}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
               ${item.externalEvidence ? `<span class="concept-tag is-external" title="${escapeHtml(item.complement?.reference || 'Questão criada a partir de artigo científico')}">🔬 Além da aula · ${escapeHtml(item.complement?.cite || 'artigo')}</span>` : ''}
               ${isRevealed && ['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px;">

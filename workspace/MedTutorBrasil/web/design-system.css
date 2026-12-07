@@ -706,6 +706,8 @@ html:root[data-theme] .challenges-subnav-btn .material-symbol-font.icon { font-s
 .concept-tag{display:inline-flex;align-items:center;gap:4px;font-family:var(--mt-font-display);font-size:10.5px;font-weight:600;border-radius:var(--mt-radius-pill);padding:2px 8px;background:var(--mt-brand-soft);color:var(--mt-brand);white-space:nowrap}
 .concept-tag.is-cited{background:var(--mt-warn-soft);color:var(--mt-warn)}
 .concept-tag.is-bad{background:var(--mt-bad-soft);color:var(--mt-bad)}
+/* Quando a resposta é o próprio conceito, a etiqueta só aparece depois de responder. */
+.quiz-box:not(:has(.correct)) .concept-tag.is-spoiler{display:none}
 .concept-tag.is-external{background:var(--mt-warn-soft,var(--mt-brand-soft));color:var(--mt-warn,var(--mt-brand))}
 /* Botão principal dos diálogos: texto legível sobre a cor da marca nos dois temas. */
 .app-dialog .app-dialog-confirm{color:var(--mt-on-brand)}
