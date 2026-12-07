@@ -108,8 +108,13 @@
   }
 
   // ---- Sequência de dias com a meta batida (2026-12-06) ----
-  // Conta dias em que a meta do dia foi batida. 1 protetor grátis por semana
-  // (segunda a domingo): faltar um dia não quebra. Hoje ainda sem meta não quebra.
+  // Conta dias em que a meta do dia foi batida. Hoje ainda sem meta não quebra.
+  // Congelamentos (2026-12-07, regra do Fernando): ganha 1 no 1º dia de uma
+  // sequência (a primeira ou a que recomeça depois de perder uma) e mais 1 a
+  // cada 3 dias de meta (4º, 7º, 10º...). Acumulam sem teto. Cada dia sem
+  // meta gasta 1; sem congelamento a sequência quebra. Dia congelado não conta
+  // para os 3 em 3. Tudo sai de goalDays, que fica na nuvem.
+  const PROTECTOR_EVERY = 3;
   const MAX_GOAL_DAYS = 400;
   const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   function normalizeGoalDays(value) {
@@ -122,33 +127,35 @@
     const weekday = (new Date(dayToUtc(day)).getUTCDay() + 6) % 7; // segunda = 0
     return addDays(day, -weekday);
   }
-  function computeGoalStreak(goalDays, todayKey, { protectorsPerWeek = 1 } = {}) {
+  function computeGoalStreak(goalDays, todayKey) {
     const days = new Set(normalizeGoalDays(goalDays));
     const today = DAY_RE.test(String(todayKey)) ? String(todayKey) : utcToDay(Date.now());
     const sorted = [...days].filter(day => day <= today).sort();
     const earliest = sorted[0] || null;
     const todayDone = days.has(today);
     const protectedDays = [];
-    const usedByWeek = {};
+    let runProtected = 0; // congelados da sequência atual
     let streak = 0;
-    let oldestCounted = '';
-    let cursor = todayDone ? today : addDays(today, -1);
-    while (earliest && cursor >= earliest) {
+    let protectorsLeft = 0;
+    for (let cursor = earliest; cursor && cursor <= today; cursor = addDays(cursor, 1)) {
       if (days.has(cursor)) {
         streak += 1;
-        oldestCounted = cursor;
-      } else {
-        const week = weekStart(cursor);
-        if ((usedByWeek[week] || 0) >= protectorsPerWeek) break;
-        usedByWeek[week] = (usedByWeek[week] || 0) + 1;
+        if (streak % PROTECTOR_EVERY === 1) protectorsLeft += 1; // 1º, 4º, 7º...
+      } else if (cursor === today || !streak) {
+        // hoje ainda pode bater a meta; fora de sequência não há o que proteger
+      } else if (protectorsLeft > 0) {
+        protectorsLeft -= 1;
         protectedDays.push(cursor);
+        runProtected += 1;
+      } else {
+        // quebrou: os congelados dessa ponta não salvaram nada, voltam a ser falta
+        protectedDays.splice(protectedDays.length - runProtected, runProtected);
+        streak = 0;
       }
-      cursor = addDays(cursor, -1);
+      if (days.has(cursor)) runProtected = 0;
     }
-    // Protetor só vale entre dois dias de meta: nunca na ponta mais antiga.
-    const kept = protectedDays.filter(day => day > oldestCounted);
-    protectedDays.length = 0;
-    if (streak) protectedDays.push(...kept);
+    // Faltam quantos dias de meta (contando hoje, se ainda não batida) para o próximo.
+    const daysToNextProtector = PROTECTOR_EVERY - ((streak + PROTECTOR_EVERY - 1) % PROTECTOR_EVERY);
     const start = weekStart(today);
     const week = Array.from({ length: 7 }, (_, index) => {
       const day = addDays(start, index);
@@ -158,10 +165,9 @@
             : day > today ? 'future' : 'missed';
       return { day, status };
     });
-    const protectorsUsedThisWeek = protectedDays.filter(day => weekStart(day) === start).length;
-    const protectorsLeft = Math.max(0, protectorsPerWeek - protectorsUsedThisWeek);
-    return { streak, todayDone, total: sorted.length, protectedDays, week, protectorAvailable: protectorsLeft > 0, protectorsLeft };
+    return { streak, todayDone, total: sorted.length, protectedDays, week, protectorAvailable: protectorsLeft > 0, protectorsLeft, daysToNextProtector };
   }
+
 
 
   // Só os baralhos mais recentes importam (o bônus é do dia). A chave começa

@@ -6415,12 +6415,13 @@
 
     // Sequência = dias com a meta batida (salvos no progresso, que sincroniza
     // entre aparelhos) + dias do histórico que já passaram da meta atual.
-    function getGoalStreakInfo(now = new Date()) {
+    function getGoalStreakInfo(now = new Date(), { includeToday = false } = {}) {
       const goal = readDailyGoalSettings().goal;
       const counts = countStudyAnswersByDay();
       const fromHistory = Object.keys(counts).filter(day => counts[day] >= goal);
       const saved = MedTutorGamification.state.goalDays || [];
-      return MedTutorGamificationRules.computeGoalStreak([...saved, ...fromHistory], localDayKey(now));
+      const todayKey = localDayKey(now);
+      return MedTutorGamificationRules.computeGoalStreak([...saved, ...fromHistory, ...(includeToday ? [todayKey] : [])], todayKey);
     }
 
     function streakFlameTier(days) {
@@ -6457,15 +6458,27 @@
       }).join('');
     }
 
+    // Quando vem o próximo congelamento: 1º dia da sequência e depois a cada 3.
+    function goalNextProtectorText(info, stamped) {
+      const left = Number(info.daysToNextProtector) || 1;
+      if (!stamped) {
+        if (left === 1) return info.streak ? 'Bata a meta hoje e ganhe +1 congelamento.' : 'Bata a meta hoje para começar a sequência e ganhar +1 congelamento.';
+        return `Próximo congelamento em ${left} dias de meta, contando hoje.`;
+      }
+      const earnedToday = info.streak % 3 === 1 ? '+1 congelamento hoje! ' : '';
+      return `${earnedToday}${left === 1 ? 'Próximo amanhã, ao bater a meta.' : `Próximo em ${left} dias de meta.`}`;
+    }
+
     function renderDailyGoalCard() {
       const card = document.getElementById('homeGoalCard');
       if (!card) return;
       const { settings, done, goal, reached } = getDailyGoalStatus();
-      const info = getGoalStreakInfo();
+      // Meta batida agora conta já (o dia salvo na nuvem chega logo depois).
+      const info = getGoalStreakInfo(new Date(), { includeToday: reached });
       const todayKey = localDayKey(new Date());
       const weekday = goalWeekdayName(todayKey);
       const tomorrow = goalWeekdayName(localDayKey(new Date(Date.now() + 86400000)));
-      const stamped = info.todayDone || reached;
+      const stamped = info.todayDone;
       const week = info.week.map(entry => entry.day === todayKey ? { ...entry, status: stamped ? 'done' : 'today', today: true } : entry);
       let animateStamp = false;
       if (stamped) {
@@ -6480,19 +6493,21 @@
         ? `${done} ${done === 1 ? 'resposta' : 'respostas'} hoje. Volte amanhã para carimbar ${tomorrow === 'sábado' || tomorrow === 'domingo' ? 'o' : 'a'} ${tomorrow}.`
         : `Faltam ${missing} para carimbar ${weekday === 'sábado' || weekday === 'domingo' ? 'o' : 'a'} ${weekday}. Quiz e flashcard contam.`;
       if (settings.reminderEnabled && !stamped) hint += ` Lembrete às ${settings.reminderTime}.`;
-      const streakDays = info.streak + (stamped && !info.todayDone ? 1 : 0);
+      const streakDays = info.streak;
       const fireChip = streakDays > 0
         ? `<span class="goal-stamp-chip is-fire" title="Dias seguidos com a meta batida"><span class="material-symbol-font" aria-hidden="true">local_fire_department</span>${streakDays} ${streakDays === 1 ? 'dia seguido' : 'dias seguidos'}</span>`
         : info.total > 0 ? `<span class="goal-stamp-chip is-fire" title="Dias com a meta batida">${info.total} ${info.total === 1 ? 'dia' : 'dias'} de meta</span>` : '';
       const left = info.protectorsLeft ?? (info.protectorAvailable ? 1 : 0);
-      const iceChip = `<span class="goal-stamp-chip is-ice${left ? '' : ' is-empty'}" title="Cada congelamento cobre 1 dia sem estudo sem quebrar a sequência. Você ganha 1 por semana (segunda a domingo).">
+      const iceChip = `<span class="goal-stamp-chip is-ice${left ? '' : ' is-empty'}" title="Cada congelamento cobre 1 dia sem meta sem quebrar a sequência. Você ganha 1 no 1º dia de cada sequência e mais 1 a cada 3 dias de meta.">
           <span class="material-symbol-font" aria-hidden="true">ac_unit</span>${left} ${left === 1 ? 'congelamento' : 'congelamentos'}</span>`;
+      const nextIce = goalNextProtectorText(info, stamped);
       card.classList.toggle('is-reached', stamped);
       card.innerHTML = `<div class="goal-stamp-head">
           <div class="home-streak-copy"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(hint)}</small></div>
           <div class="goal-stamp-chips">${fireChip}${iceChip}<button type="button" class="home-goal-edit" onclick="openDailyGoalSettings()" title="Ajustar meta e lembrete" aria-label="Ajustar meta e lembrete"><span class="material-symbol-font" aria-hidden="true">more_horiz</span></button></div>
         </div>
-        <div class="goal-stamp-week" aria-label="Semana: dias com a meta batida">${renderGoalStampTiles(week, { done, goal, animateStamp })}</div>`;
+        <div class="goal-stamp-week" aria-label="Semana: dias com a meta batida">${renderGoalStampTiles(week, { done, goal, animateStamp })}</div>
+        <p class="goal-stamp-next-ice"><span class="material-symbol-font" aria-hidden="true">ac_unit</span>${escapeHtml(nextIce)}</p>`;
       renderHomeGoalButton({ done, goal, reached });
       if (typeof renderTurmaHomeLine === 'function') renderTurmaHomeLine();
     }
