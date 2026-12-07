@@ -64,8 +64,9 @@ const extractFunction = (source, fnName) => {
 const syncCode = extractFunction(appJsSource, 'syncItemCorrectIndexMetadata');
 const resolveCode = extractFunction(appJsSource, 'resolveQuizCorrectIndex');
 const healCode = extractFunction(appJsSource, 'healQuestionsBankIntegrity');
+const answerTextCode = extractFunction(appJsSource, 'findQuizOptionIndexByAnswerText');
 
-vm.runInContext(`${syncCode}\n${resolveCode}\n${healCode}`, sandbox);
+vm.runInContext(`${answerTextCode}\n${syncCode}\n${resolveCode}\n${healCode}`, sandbox);
 const { resolveQuizCorrectIndex, syncItemCorrectIndexMetadata, healQuestionsBankIntegrity } = sandbox;
 
 (async () => {
