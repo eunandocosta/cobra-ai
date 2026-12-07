@@ -3875,7 +3875,10 @@
       sources: {
           // Errar não toca som (2026-12-06): só o acerto e a subida de nível.
           correct: '/assets/audio/gamification/correct.wav',
-          levelUp: '/assets/audio/gamification/level-up.wav'
+          levelUp: '/assets/audio/gamification/level-up.wav',
+          // Multiplicador da sequência (3, 5, 10) e o ×3 a cada 10 acertos do dia.
+          multiplier: '/assets/audio/gamification/multiplier.mp3',
+          jackpot: '/assets/audio/gamification/jackpot.mp3'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
@@ -4258,6 +4261,7 @@
           if (preview?.duplicate || !award || !(Number(award.earnedXp) > 0) || award.levelUp) return null;
           const fx = MedTutorGamificationPreferences.enabled('alerts') ? showAnswerHit(anchor, award) : false;
           MedTutorGamificationPreferences.play('correct', { rate: comboSoundRate(award.combo) }).catch(() => false);
+          playStreakMultiplierSound(award);
           return { fx, sound: true };
         } catch (error) {
           return null;
@@ -4335,13 +4339,14 @@
         // Errar não tira XP nem toca som: a tela fica neutra e o combo zera.
         const gained = Number(award.earnedXp) > 0;
         if (award.fast) showFastAnswerHint();
-        if (award.combo !== undefined) renderComboStrips(this.state, { milestone: award.comboBonus > 0, gain: gained ? award : null, previousTotalXp });
+        if (award.combo !== undefined) renderComboStrips(this.state, { milestone: Boolean(award.multiplierUp || award.jackpot), jackpot: Boolean(award.jackpot), gain: gained ? award : null, previousTotalXp });
         const soundType = award.levelUp ? 'levelUp' : (gained ? 'correct' : null);
         // Cada acerto seguido sobe uma nota (até uma oitava no 10º). Se o som
         // do acerto já tocou no clique, não repete.
         const playSound = () => {
           if (!soundType || (soundType === 'correct' && instant?.sound)) return;
           MedTutorGamificationPreferences.play(soundType, { rate: soundType === 'correct' ? comboSoundRate(award.combo) : 1 }).catch(() => false);
+          if (soundType === 'correct') playStreakMultiplierSound(award);
         };
         if (award.levelUp) {
           document.getElementById('gamificationRewardCard')?.remove();
@@ -4446,8 +4451,17 @@
     // Último XP ganho fica na faixa por alguns segundos, mesmo se ela for redesenhada.
     let lastComboGain = null;
     const COMBO_GAIN_VISIBLE_MS = 8000;
-    function renderComboStrips(state, { milestone = false, gain = null, previousTotalXp = null } = {}) {
-      if (gain) lastComboGain = { earnedXp: gain.earnedXp, mistakeWon: Boolean(gain.mistakeWon), at: Date.now() };
+    // "×1,5" e "×1,75" no jeito brasileiro; ×2 e ×3 sem vírgula.
+    function formatXpMultiplier(value) {
+      return `×${Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}`;
+    }
+    // Som por cima do acerto: subir de multiplicador (3, 5, 10) ou o ×3 do 10º acerto do dia.
+    function playStreakMultiplierSound(award) {
+      const type = award?.jackpot ? 'jackpot' : award?.multiplierUp ? 'multiplier' : null;
+      if (type) MedTutorGamificationPreferences.play(type).catch(() => false);
+    }
+    function renderComboStrips(state, { milestone = false, jackpot = false, gain = null, previousTotalXp = null } = {}) {
+      if (gain) lastComboGain = { earnedXp: gain.earnedXp, mistakeWon: Boolean(gain.mistakeWon), mult: Number(gain.streakMultiplier) || 1, at: Date.now() };
       else if (lastComboGain && Date.now() - lastComboGain.at < COMBO_GAIN_VISIBLE_MS) {
         gain = lastComboGain;
         previousTotalXp = null;
@@ -4455,12 +4469,15 @@
       const strips = document.querySelectorAll('[data-combo-strip]');
       if (!strips.length) return;
       const combo = Math.max(0, Math.floor(Number(state?.combo) || 0));
-      const lastAt = Number(state?.lastActivityAt) || 0;
-      const fresh = lastAt && Date.now() - lastAt <= 30 * 60 * 1000 && state?.lastActivityDay === getLocalDateKey();
+      // A sequência vale até o primeiro erro, mesmo depois de pausa, de outro dia ou aparelho.
       // Com XP ganho agora a faixa aparece mesmo antes do combo 2: é ali que o XP entra.
-      const visible = fresh && (combo >= 2 || Boolean(gain));
+      const visible = combo >= 2 || Boolean(gain);
       const tier = comboFlameTier(combo);
-      const nextStep = [3, 5, 10].find(step => combo < step) || (Math.floor(combo / 10) + 1) * 10;
+      const rules = MedTutorGamificationRules;
+      const mult = rules.comboXpMultiplier(combo);
+      const nextTier = [...rules.COMBO_XP_MULTIPLIERS].reverse().find(step => combo < step.combo);
+      const correctToday = state?.correctDay === getLocalDateKey() ? Math.floor(Number(state?.correctToday) || 0) : 0;
+      const toJackpot = rules.DAILY_CORRECT_JACKPOT_EVERY - (correctToday % rules.DAILY_CORRECT_JACKPOT_EVERY);
       strips.forEach(strip => {
         if (!visible) {
           strip.hidden = true;
@@ -4477,9 +4494,12 @@
         const before = gain && Number.isFinite(previousTotalXp) ? MedTutorGamificationRules.getLevel(previousTotalXp) : null;
         // Barra começa onde estava e enche até o novo valor (ou do zero, se subiu de nível).
         const fromPct = before ? (before.level === level.level ? Math.round((before.xpIntoLevel / before.xpToNextLevel) * 100) : 0) : pct;
-        const gainHtml = gain ? `<b class="xp-combo-gain${gain.mistakeWon ? ' is-double' : ''}">+${Number(gain.earnedXp).toLocaleString('pt-BR')} XP${gain.mistakeWon ? ' ×2' : ''}</b>` : '';
+        const gainMult = Number(gain?.mult || gain?.streakMultiplier) || 1;
+        const gainHtml = gain ? `<b class="xp-combo-gain${gain.mistakeWon || gainMult >= 3 ? ' is-double' : ''}">+${Number(gain.earnedXp).toLocaleString('pt-BR')} XP${gainMult > 1 ? ` ${formatXpMultiplier(gainMult)}` : ''}</b>` : '';
+        const multHtml = mult > 1 ? `<span class="xp-combo-mult" title="Cada acerto vale ${formatXpMultiplier(mult)} XP enquanto a sequência durar">${formatXpMultiplier(mult)}</span>` : '';
+        const jackpotHtml = `<span class="xp-combo-jackpot${toJackpot === 1 ? ' is-next' : ''}" title="A cada ${rules.DAILY_CORRECT_JACKPOT_EVERY} acertos no dia, o acerto vale ×${rules.DAILY_CORRECT_JACKPOT_MULTIPLIER}">×${rules.DAILY_CORRECT_JACKPOT_MULTIPLIER} ${toJackpot === 1 ? 'no próximo!' : `em ${toJackpot}`}</span>`;
         strip.innerHTML = `${renderComboFlameHtml(combo, { tier })}
-          <span class="xp-combo-copy"><strong>${combo} ${combo === 1 ? 'seguida' : 'seguidas'}</strong><small>${combo >= 10 ? 'Em chamas! Bônus a cada 10.' : `Próximo bônus em ${nextStep}`}</small></span>
+          <span class="xp-combo-copy"><strong>${combo} ${combo === 1 ? 'seguida' : 'seguidas'}</strong><small>${nextTier ? `${formatXpMultiplier(nextTier.multiplier)} XP em ${nextTier.combo}` : 'XP em dobro até errar'}</small></span>${multHtml}${jackpotHtml}
           <span class="xp-combo-steps" aria-hidden="true">${[3, 5, 10].map(step => `<span class="xp-combo-step${combo >= step ? ' is-on' : ''}">${step}</span>`).join('')}</span>
           <span class="xp-combo-level" aria-hidden="true">${gainHtml}<span class="xp-combo-bar"><i style="width:${fromPct}%"></i></span><small>Nível ${level.level}<span class="xp-combo-level-xp"> · ${level.xpIntoLevel}/${level.xpToNextLevel}</span></small></span>
           <span class="visually-hidden">${combo} acertos seguidos</span>`;
@@ -4488,9 +4508,10 @@
           requestAnimationFrame(() => requestAnimationFrame(() => { if (fill) fill.style.width = `${pct}%`; }));
         }
         if (combo > previous) {
-          strip.classList.remove('is-bump', 'is-milestone');
+          strip.classList.remove('is-bump', 'is-milestone', 'is-jackpot');
           void strip.offsetWidth;
           strip.classList.add(milestone ? 'is-milestone' : 'is-bump');
+          if (jackpot) strip.classList.add('is-jackpot');
         }
       });
     }
@@ -6586,7 +6607,7 @@
       't4': ['#2F6BFF', '#3BC8FF', '#8B5CF6', '#FFB020', '#FF5FA2'],
       gold: ['#E7B84A', '#B7791F', '#FFD166', '#16A34A', '#FF7A1A']
     };
-    const answerHitFx = { root: null, parts: [], value: null, tag: null, flip: false, timer: 0, pointer: null };
+    const answerHitFx = { root: null, parts: [], value: null, tag: null, mult: null, flip: false, timer: 0, pointer: null };
     if (typeof document !== 'undefined') {
       // Guarda só o último ponto tocado: o efeito nasce ali, sem ler o layout.
       document.addEventListener('pointerdown', event => {
@@ -6599,7 +6620,7 @@
       const root = document.createElement('div');
       root.className = 'xp-hit';
       root.setAttribute('aria-hidden', 'true');
-      root.innerHTML = '<i class="xp-hit-glow"></i><i class="xp-hit-ring"></i><i class="xp-hit-ring is-second"></i><span class="xp-hit-parts"></span><span class="xp-hit-chip"><span class="xp-hit-value"></span><em></em></span>';
+      root.innerHTML = '<i class="xp-hit-glow"></i><i class="xp-hit-ring"></i><i class="xp-hit-ring is-second"></i><span class="xp-hit-parts"></span><span class="xp-hit-chip"><span class="xp-hit-value"></span><em></em></span><b class="xp-hit-mult"></b><span class="xp-hit-coins">' + '<i></i>'.repeat(14) + '</span>';
       const host = root.querySelector('.xp-hit-parts');
       answerHitFx.parts = Array.from({ length: ANSWER_HIT_PARTS }, (_, index) => {
         const part = document.createElement('i');
@@ -6609,6 +6630,7 @@
       });
       answerHitFx.value = root.querySelector('.xp-hit-value');
       answerHitFx.tag = root.querySelector('.xp-hit-chip em');
+      answerHitFx.mult = root.querySelector('.xp-hit-mult');
       document.body.appendChild(root);
       answerHitFx.root = root;
       return answerHitFx;
@@ -6633,9 +6655,12 @@
       if (!fx) return false;
       const combo = Math.max(1, Math.floor(Number(award?.combo) || 1));
       const won = Boolean(award?.mistakeWon);
-      const highlight = award?.kind !== 'writing' && isComboHighlight(combo);
-      const big = highlight || won;
-      const tier = won ? 'gold' : combo >= 10 ? 't4' : combo >= 5 ? 't3' : combo >= 3 ? 't2' : 't1';
+      const jackpot = Boolean(award?.jackpot);
+      const multUp = Boolean(award?.multiplierUp);
+      const highlight = award?.kind !== 'writing' && (isComboHighlight(combo) || multUp);
+      const big = highlight || won || jackpot;
+      const tier = jackpot || won ? 'gold' : combo >= 10 ? 't4' : combo >= 5 ? 't3' : combo >= 3 ? 't2' : 't1';
+      const streakMult = Number(award?.streakMultiplier) || 1;
       const palette = ANSWER_HIT_COLORS[tier];
       const count = big ? ANSWER_HIT_PARTS : 18;
       const reach = big ? 150 : 105;
@@ -6646,13 +6671,16 @@
         part.style.cssText = `--x:${Math.round(Math.cos(angle) * distance)}px;--y:${Math.round(Math.sin(angle) * distance * 0.8 - 20)}px;--g:${Math.round(30 + Math.random() * 40)}px;--r:${Math.round(Math.random() * 540 - 270)}deg;--t:${(0.75 + Math.random() * 0.4).toFixed(2)}s;--pc:${palette[index % palette.length]}`;
       });
       fx.value.textContent = `+${Number(award.earnedXp).toLocaleString('pt-BR')} XP${won ? ' ×2' : ''}`;
-      fx.tag.textContent = won ? 'Erro vencido!' : highlight ? `🔥 ${combo} seguidas!` : '';
+      fx.tag.textContent = jackpot ? `${formatXpMultiplier(streakMult)} XP! ${award.correctToday}º acerto do dia`
+        : multUp ? `🔥 ${combo} seguidas · ${formatXpMultiplier(streakMult)} XP`
+        : won ? 'Erro vencido!' : highlight ? `🔥 ${combo} seguidas!` : '';
+      fx.mult.textContent = jackpot || multUp ? formatXpMultiplier(streakMult) : '';
       // O selo nunca sai da tela: largura estimada pelo texto, sem medir.
       const half = (fx.value.textContent.length + fx.tag.textContent.length) * (big ? 7.6 : 6.6) + (fx.tag.textContent ? 40 : 16);
       const width = window.innerWidth;
       const shift = Math.min(0, width - 8 - half - point.x) + Math.max(0, 8 + half - point.x);
       fx.flip = !fx.flip;
-      fx.root.className = `xp-hit is-on is-${tier} ${fx.flip ? 'is-a' : 'is-b'}${big ? ' is-big' : ''}`;
+      fx.root.className = `xp-hit is-on is-${tier} ${fx.flip ? 'is-a' : 'is-b'}${big ? ' is-big' : ''}${jackpot ? ' is-jackpot' : multUp ? ' is-mult' : ''}`;
       fx.root.style.cssText = `transform:translate3d(${Math.round(point.x)}px,${Math.round(point.y)}px,0);--rs:${big ? 1.9 : 1.3};--cx:${Math.round(shift)}px`;
       if (anchor?.classList && award?.kind !== 'writing') {
         anchor.classList.remove('xp-hit-pop');
@@ -6662,7 +6690,7 @@
       fx.timer = setTimeout(() => {
         fx.root.className = 'xp-hit';
         anchor?.classList?.remove('xp-hit-pop');
-      }, 1400);
+      }, jackpot ? 2200 : multUp ? 1800 : 1400);
       return true;
     }
     // Faz fn depois que a tela pintar o clique (o efeito sai antes do trabalho pesado).
