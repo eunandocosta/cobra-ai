@@ -151,7 +151,73 @@
     return activeTags(state).filter(tag => nameKey(tag.name).includes(key));
   }
 
+  // Firestore: num set(..., { merge: true }) um mapa vazio substitui o campo
+  // inteiro. Reaproveitar uma tag mandava { catalog: {} } e apagava o catálogo
+  // da conta. Antes de gravar, tira todo mapa vazio (listas vazias ficam: elas
+  // são "tirei a última tag desta aula").
+  function cloudPatch(patch) {
+    const prune = value => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+      const out = {};
+      Object.entries(value).forEach(([key, inner]) => {
+        const next = prune(inner);
+        if (next && typeof next === 'object' && !Array.isArray(next) && !Object.keys(next).length) return;
+        if (next !== undefined) out[key] = next;
+      });
+      return out;
+    };
+    return prune(patch || {});
+  }
+
+  /**
+   * Junta o que veio da nuvem com a cópia do aparelho, para recuperar o que a
+   * gravação com mapa vazio apagou: tags do aparelho que faltam na nuvem voltam
+   * (com as marcações delas), e marcações da nuvem cuja tag perdeu o nome viram
+   * "Recuperada N". Devolve { state, patch } (patch vazio se nada faltava).
+   */
+  function recoverState(remoteRaw, localRaw, { now = new Date().toISOString() } = {}) {
+    const remote = remoteRaw || {};
+    const local = normalizeState(localRaw || {});
+    const catalog = {};
+    Object.entries(remote.catalog || {}).forEach(([id, tag]) => { if (cleanName(tag?.name)) catalog[id] = tag; });
+    const patch = { catalog: {} };
+    const usedNames = new Set(Object.values(catalog).map(tag => nameKey(tag.name)));
+    Object.entries(local.catalog).forEach(([id, tag]) => {
+      if (catalog[id] || usedNames.has(nameKey(tag.name))) return;
+      catalog[id] = tag;
+      patch.catalog[id] = tag;
+      usedNames.add(nameKey(tag.name));
+    });
+    const lists = {};
+    FIELDS.forEach(field => {
+      lists[field] = {};
+      patch[field] = {};
+      Object.entries(remote[field] || {}).forEach(([itemId, ids]) => {
+        lists[field][itemId] = [...new Set((Array.isArray(ids) ? ids : []).map(String))];
+      });
+      Object.entries(local[field] || {}).forEach(([itemId, ids]) => {
+        const current = lists[field][itemId] || [];
+        const add = ids.filter(id => patch.catalog[id] && !current.includes(id));
+        if (!add.length) return;
+        lists[field][itemId] = [...current, ...add];
+        patch[field][itemId] = lists[field][itemId];
+      });
+    });
+    let n = 0;
+    FIELDS.forEach(field => Object.values(lists[field]).forEach(ids => ids.forEach(id => {
+      if (catalog[id]) return;
+      let name;
+      do { n += 1; name = `Recuperada ${n}`; } while (usedNames.has(nameKey(name)));
+      usedNames.add(nameKey(name));
+      const tag = { name, color: 'cinza', createdAt: now };
+      catalog[id] = tag;
+      patch.catalog[id] = tag;
+    })));
+    return { state: normalizeState({ catalog, ...lists }), patch: cloudPatch(patch) };
+  }
+
   return {
+    cloudPatch, recoverState,
     MAX_NAME, PALETTE, cleanName, nameKey, colorHex, normalizeState, activeTags, createTag,
     setTagOnMaterials, setTagOnItems, deleteTag, tagsOf, countByTag, selectionState, searchTags
   };

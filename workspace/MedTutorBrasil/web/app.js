@@ -689,6 +689,10 @@
             console.warn('[MedTutor Firebase] Sessão ativa; sincronização em nuvem será tentada novamente quando disponível:', loadError);
           } finally {
             this.cloudRefreshPromise = null;
+            // Nuvem liberada: as tags lidas só do aparelho na abertura vêm da conta agora.
+            if (typeof window !== 'undefined' && typeof window.renderStudyGroupBars === 'function') {
+              try { window.renderStudyGroupBars(); } catch (error) {}
+            }
           }
         })();
         return this.cloudRefreshPromise;
@@ -1085,6 +1089,14 @@
         }
         const quickSelect = document.getElementById('userRoleQuickSelect');
         if (quickSelect) quickSelect.value = role;
+        // Meus PDFs e "Salvar em Meus PDFs" do relatório: só admin por enquanto.
+        ['navLinkPdfs', 'btnOpenMyPdfs', 'btnSaveReportPdf', 'btnSaveReportPdfBar'].forEach(id => {
+          const element = document.getElementById(id);
+          if (!element) return;
+          element.hidden = role !== 'admin';
+          // Alguns estilos do menu mostram o botão mesmo com hidden.
+          element.style.display = role === 'admin' ? '' : 'none';
+        });
 
         // Oculta o botão 'Ementa' no topo para estudantes da Universo (já possuem ementa canônica)
         const facLower = (school || '').toLowerCase();
@@ -3149,9 +3161,7 @@
         }
 
         // 1. Salva no localStorage imediatamente e no IndexedDB
-        try {
-          localStorage.setItem('medtutor_shared_questions_v2', JSON.stringify(questionsArray));
-        } catch (e) {}
+        writeQuestionsLocalCopy(questionsArray);
         await MedTutorLocalDB.set('questions', uid, questionsArray);
 
         // 2. Cloud Firestore. O registro local de sincronização permite apagar
@@ -3867,7 +3877,10 @@
       sources: {
           // Errar não toca som (2026-12-06): só o acerto e a subida de nível.
           correct: '/assets/audio/gamification/correct.wav',
-          levelUp: '/assets/audio/gamification/level-up.wav'
+          levelUp: '/assets/audio/gamification/level-up.wav',
+          // Multiplicador da sequência (3, 5, 10) e o ×3 a cada 10 acertos do dia.
+          multiplier: '/assets/audio/gamification/multiplier.mp3',
+          jackpot: '/assets/audio/gamification/jackpot.mp3'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
@@ -4250,6 +4263,7 @@
           if (preview?.duplicate || !award || !(Number(award.earnedXp) > 0) || award.levelUp) return null;
           const fx = MedTutorGamificationPreferences.enabled('alerts') ? showAnswerHit(anchor, award) : false;
           MedTutorGamificationPreferences.play('correct', { rate: comboSoundRate(award.combo) }).catch(() => false);
+          playStreakMultiplierSound(award);
           return { fx, sound: true };
         } catch (error) {
           return null;
@@ -4327,13 +4341,14 @@
         // Errar não tira XP nem toca som: a tela fica neutra e o combo zera.
         const gained = Number(award.earnedXp) > 0;
         if (award.fast) showFastAnswerHint();
-        if (award.combo !== undefined) renderComboStrips(this.state, { milestone: award.comboBonus > 0, gain: gained ? award : null, previousTotalXp });
+        if (award.combo !== undefined) renderComboStrips(this.state, { milestone: Boolean(award.multiplierUp || award.jackpot), jackpot: Boolean(award.jackpot), gain: gained ? award : null, previousTotalXp });
         const soundType = award.levelUp ? 'levelUp' : (gained ? 'correct' : null);
         // Cada acerto seguido sobe uma nota (até uma oitava no 10º). Se o som
         // do acerto já tocou no clique, não repete.
         const playSound = () => {
           if (!soundType || (soundType === 'correct' && instant?.sound)) return;
           MedTutorGamificationPreferences.play(soundType, { rate: soundType === 'correct' ? comboSoundRate(award.combo) : 1 }).catch(() => false);
+          if (soundType === 'correct') playStreakMultiplierSound(award);
         };
         if (award.levelUp) {
           document.getElementById('gamificationRewardCard')?.remove();
@@ -4438,8 +4453,17 @@
     // Último XP ganho fica na faixa por alguns segundos, mesmo se ela for redesenhada.
     let lastComboGain = null;
     const COMBO_GAIN_VISIBLE_MS = 8000;
-    function renderComboStrips(state, { milestone = false, gain = null, previousTotalXp = null } = {}) {
-      if (gain) lastComboGain = { earnedXp: gain.earnedXp, mistakeWon: Boolean(gain.mistakeWon), at: Date.now() };
+    // "×1,5" e "×1,75" no jeito brasileiro; ×2 e ×3 sem vírgula.
+    function formatXpMultiplier(value) {
+      return `×${Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}`;
+    }
+    // Som por cima do acerto: subir de multiplicador (3, 5, 10) ou o ×3 do 10º acerto do dia.
+    function playStreakMultiplierSound(award) {
+      const type = award?.jackpot ? 'jackpot' : award?.multiplierUp ? 'multiplier' : null;
+      if (type) MedTutorGamificationPreferences.play(type).catch(() => false);
+    }
+    function renderComboStrips(state, { milestone = false, jackpot = false, gain = null, previousTotalXp = null } = {}) {
+      if (gain) lastComboGain = { earnedXp: gain.earnedXp, mistakeWon: Boolean(gain.mistakeWon), mult: Number(gain.streakMultiplier) || 1, at: Date.now() };
       else if (lastComboGain && Date.now() - lastComboGain.at < COMBO_GAIN_VISIBLE_MS) {
         gain = lastComboGain;
         previousTotalXp = null;
@@ -4447,12 +4471,15 @@
       const strips = document.querySelectorAll('[data-combo-strip]');
       if (!strips.length) return;
       const combo = Math.max(0, Math.floor(Number(state?.combo) || 0));
-      const lastAt = Number(state?.lastActivityAt) || 0;
-      const fresh = lastAt && Date.now() - lastAt <= 30 * 60 * 1000 && state?.lastActivityDay === getLocalDateKey();
+      // A sequência vale até o primeiro erro, mesmo depois de pausa, de outro dia ou aparelho.
       // Com XP ganho agora a faixa aparece mesmo antes do combo 2: é ali que o XP entra.
-      const visible = fresh && (combo >= 2 || Boolean(gain));
+      const visible = combo >= 2 || Boolean(gain);
       const tier = comboFlameTier(combo);
-      const nextStep = [3, 5, 10].find(step => combo < step) || (Math.floor(combo / 10) + 1) * 10;
+      const rules = MedTutorGamificationRules;
+      const mult = rules.comboXpMultiplier(combo);
+      const nextTier = [...rules.COMBO_XP_MULTIPLIERS].reverse().find(step => combo < step.combo);
+      const correctToday = state?.correctDay === getLocalDateKey() ? Math.floor(Number(state?.correctToday) || 0) : 0;
+      const toJackpot = rules.DAILY_CORRECT_JACKPOT_EVERY - (correctToday % rules.DAILY_CORRECT_JACKPOT_EVERY);
       strips.forEach(strip => {
         if (!visible) {
           strip.hidden = true;
@@ -4469,20 +4496,24 @@
         const before = gain && Number.isFinite(previousTotalXp) ? MedTutorGamificationRules.getLevel(previousTotalXp) : null;
         // Barra começa onde estava e enche até o novo valor (ou do zero, se subiu de nível).
         const fromPct = before ? (before.level === level.level ? Math.round((before.xpIntoLevel / before.xpToNextLevel) * 100) : 0) : pct;
-        const gainHtml = gain ? `<b class="xp-combo-gain${gain.mistakeWon ? ' is-double' : ''}">+${Number(gain.earnedXp).toLocaleString('pt-BR')} XP${gain.mistakeWon ? ' ×2' : ''}</b>` : '';
+        const gainMult = Number(gain?.mult || gain?.streakMultiplier) || 1;
+        const gainHtml = gain ? `<b class="xp-combo-gain${gain.mistakeWon || gainMult >= 3 ? ' is-double' : ''}">+${Number(gain.earnedXp).toLocaleString('pt-BR')} XP${gainMult > 1 ? ` ${formatXpMultiplier(gainMult)}` : ''}</b>` : '';
+        const multHtml = mult > 1 ? `<span class="xp-combo-mult" title="Cada acerto vale ${formatXpMultiplier(mult)} XP enquanto a sequência durar">${formatXpMultiplier(mult)}</span>` : '';
+        const jackpotHtml = `<span class="xp-combo-jackpot${toJackpot === 1 ? ' is-next' : ''}" title="A cada ${rules.DAILY_CORRECT_JACKPOT_EVERY} acertos no dia, o acerto vale ×${rules.DAILY_CORRECT_JACKPOT_MULTIPLIER}">×${rules.DAILY_CORRECT_JACKPOT_MULTIPLIER} ${toJackpot === 1 ? 'no próximo!' : `em ${toJackpot}`}</span>`;
         strip.innerHTML = `${renderComboFlameHtml(combo, { tier })}
-          <span class="xp-combo-copy"><strong>${combo} ${combo === 1 ? 'seguida' : 'seguidas'}</strong><small>${combo >= 10 ? 'Em chamas! Bônus a cada 10.' : `Próximo bônus em ${nextStep}`}</small></span>
+          <span class="xp-combo-copy"><strong>${combo} ${combo === 1 ? 'seguida' : 'seguidas'}</strong><small>${nextTier ? `${formatXpMultiplier(nextTier.multiplier)} XP em ${nextTier.combo}` : 'XP em dobro até errar'}</small></span>${multHtml}${jackpotHtml}
           <span class="xp-combo-steps" aria-hidden="true">${[3, 5, 10].map(step => `<span class="xp-combo-step${combo >= step ? ' is-on' : ''}">${step}</span>`).join('')}</span>
-          <span class="xp-combo-level" aria-hidden="true">${gainHtml}<span class="xp-combo-bar"><i style="width:${fromPct}%"></i></span><small>Nível ${level.level} · ${level.xpIntoLevel}/${level.xpToNextLevel}</small></span>
+          <span class="xp-combo-level" aria-hidden="true">${gainHtml}<span class="xp-combo-bar"><i style="width:${fromPct}%"></i></span><small>Nível ${level.level}<span class="xp-combo-level-xp"> · ${level.xpIntoLevel}/${level.xpToNextLevel}</span></small></span>
           <span class="visually-hidden">${combo} acertos seguidos</span>`;
         if (fromPct !== pct) {
           const fill = strip.querySelector('.xp-combo-bar > i');
           requestAnimationFrame(() => requestAnimationFrame(() => { if (fill) fill.style.width = `${pct}%`; }));
         }
         if (combo > previous) {
-          strip.classList.remove('is-bump', 'is-milestone');
+          strip.classList.remove('is-bump', 'is-milestone', 'is-jackpot');
           void strip.offsetWidth;
           strip.classList.add(milestone ? 'is-milestone' : 'is-bump');
+          if (jackpot) strip.classList.add('is-jackpot');
         }
       });
     }
@@ -4696,6 +4727,7 @@
       }
       if (frameId === 'neon') return {
         unlocked: Number(studySeconds) >= 3600,
+        have: Math.floor((Number(studySeconds) || 0) / 60), goal: 60, unit: 'min',
         requirement: 'Acumule 1 hora de prática ativa nas áreas de estudo. O tempo é registrado com a página visível e interação recente.'
       };
       const period = Number(String(frameId).match(/^laurel-(\d{1,2})$/)?.[1] || 0);
@@ -4703,11 +4735,11 @@
       const alreadyUnlocked = (readFrameCatalogProgress().legacySeen || []).includes(String(frameId));
       return MedTutorFrameCatalog.laurelRequirement(period, counts, { alreadyUnlocked });
     }
-    function buildGamificationFrameSvg(frameId) {
-      if (typeof MedTutorFrameCatalog !== 'undefined' && MedTutorFrameCatalog.isCatalogFrame(frameId)) return MedTutorFrameCatalog.buildSvg(frameId);
+    function buildGamificationFrameSvg(frameId, options = {}) {
+      if (typeof MedTutorFrameCatalog !== 'undefined' && MedTutorFrameCatalog.isCatalogFrame(frameId)) return MedTutorFrameCatalog.buildSvg(frameId, options);
       if (typeof MedTutorFrameCatalog !== 'undefined') {
         const laurel = gamificationLaurelFrames.find(item => gamificationFrameId(item.period) === frameId);
-        const legacy = MedTutorFrameCatalog.buildLegacySvg(frameId, laurel ? laurel.colors : gamificationNeonFrame.colors);
+        const legacy = MedTutorFrameCatalog.buildLegacySvg(frameId, laurel ? laurel.colors : gamificationNeonFrame.colors, options);
         if (legacy) return legacy;
       }
       const isNeon = frameId === 'neon';
@@ -4723,9 +4755,9 @@
         : '';
       return `<svg class="profile-frame-svg" viewBox="0 0 160 160" aria-hidden="true"><path d="M34 128C14 102 19 53 48 22M126 128c20-26 15-75-14-106" fill="none" stroke="var(--frame-main)" stroke-width="3" stroke-linecap="round"/><g fill="var(--frame-deep)" stroke="var(--frame-light)" stroke-width="1.4" stroke-linejoin="round">${leaves}</g><path d="M44 136c9 6 21 9 36 9s27-3 36-9" fill="none" stroke="var(--frame-main)" stroke-width="2.2" stroke-linecap="round"/>${topAdornment}</svg>`;
     }
-    function frameOptionMarkup(frameId, colors, initials, compact = false) {
+    function frameOptionMarkup(frameId, colors, initials, compact = false, options = {}) {
       const avatarClass = compact ? 'frame-option-avatar' : 'gamification-profile-avatar';
-      return `<div class="${avatarClass}" data-frame="${frameId}" style="--frame-main:${colors[0]};--frame-light:${colors[1]};--frame-deep:${colors[2]}">${buildGamificationFrameSvg(frameId)}<span class="profile-frame-initials">${initials}</span></div>`;
+      return `<div class="${avatarClass}" data-frame="${frameId}" style="--frame-main:${colors[0]};--frame-light:${colors[1]};--frame-deep:${colors[2]}">${buildGamificationFrameSvg(frameId, options)}<span class="profile-frame-initials">${initials}</span></div>`;
     }
     function applyGamificationAvatarFrame(avatar, frameId, colors, initials) {
       if (!avatar) return;
@@ -5189,6 +5221,24 @@
       renderGamificationCollection();
     }
     let gamificationTooltipTimer = null;
+    function frameOptionProgressMarkup(state) {
+      if (state.closed) return '<span class="frame-option-progress-text">Encerrada</span>';
+      const goal = Number(state.goal) || 0;
+      if (!goal) return '';
+      const have = Math.min(goal, Math.max(0, Number(state.have) || 0));
+      const fmt = value => Number(value).toLocaleString('pt-BR');
+      const text = state.isLevel ? `Nível ${fmt(state.have || 0)}/${fmt(goal)}` : `${fmt(have)}/${fmt(goal)}${state.unit ? ` ${state.unit}` : ''}`;
+      return `<span class="frame-option-progress" aria-hidden="true"><i style="width:${Math.round(have / goal * 100)}%"></i></span><span class="frame-option-progress-text">${text}</span>`;
+    }
+    // Topo da Coleção: o avatar com a moldura equipada e quantas já foram liberadas.
+    function renderGamificationEquippedCard(frame, initials, unlocked, total) {
+      const host = document.getElementById('gamificationCollectionEquipped');
+      if (!host) return;
+      const avatar = frame
+        ? frameOptionMarkup(frame.id, frame.colors, initials, true)
+        : `<div class="frame-option-avatar"><span class="profile-frame-initials">${initials}</span></div>`;
+      host.innerHTML = `${avatar}<div class="frame-equipped-copy"><span class="frame-equipped-eyebrow">${frame ? 'Equipada' : 'Sem moldura'}</span><strong>${escapeHtml(frame ? frame.title : 'Escolha uma moldura liberada')}</strong><span>Toque em outra liberada para trocar. ${unlocked} de ${total} liberadas.</span></div>`;
+    }
     var gamificationFrameFamilyFilter = 'all';
     function renderGamificationCollection() {
       const grid = document.getElementById('gamificationFrameGrid');
@@ -5228,11 +5278,12 @@
         const heading = family !== lastFamily ? `<h4 class="gamification-frame-family"><span>${escapeHtml(familyTitles[family] || '')}</span><span class="gamification-frame-family-count">${stats.unlocked}/${stats.total}</span><span class="gamification-frame-family-bar" role="progressbar" aria-label="Molduras desbloqueadas nesta família" aria-valuemin="0" aria-valuemax="${stats.total}" aria-valuenow="${stats.unlocked}"><i style="width:${percent}%"></i></span></h4>` : '';
         lastFamily = family;
         const state = states.get(frame.id);
-        const label = state.unlocked ? frame.title : 'Bloqueado';
         const selected = state.unlocked && equipped === frame.id;
         const accessible = state.unlocked ? `Selecionar moldura ${frame.title}${selected ? ', equipada' : ''}` : `Moldura bloqueada. ${state.requirement}`;
-        return `${heading}<button type="button" class="gamification-frame-option${selected ? ' is-selected' : ''}" data-frame-id="${frame.id}" aria-label="${accessible}" aria-disabled="${state.unlocked ? 'false' : 'true'}" aria-pressed="${selected ? 'true' : 'false'}">${selected ? '<span class="frame-option-equipped">Equipada</span>' : ''}${frameOptionMarkup(frame.id, frame.colors, initials, true)}<span class="${state.unlocked ? 'frame-option-name' : 'frame-option-lock'}">${label}</span><span class="gamification-frame-tooltip" role="tooltip">${state.requirement}</span></button>`;
+        // Bloqueada: cinza, parada, com cadeado e quanto falta (sem o "BLOQUEADO" vermelho).
+        return `${heading}<button type="button" class="gamification-frame-option${selected ? ' is-selected' : ''}${state.unlocked ? '' : ' is-locked'}" data-frame-id="${frame.id}" aria-label="${escapeHtml(accessible)}" aria-disabled="${state.unlocked ? 'false' : 'true'}" aria-pressed="${selected ? 'true' : 'false'}">${selected ? '<span class="frame-option-equipped">Equipada</span>' : ''}${frameOptionMarkup(frame.id, frame.colors, initials, true, { animate: state.unlocked }).replace(/<\/div>$/, state.unlocked ? '</div>' : '<span class="frame-option-lockbadge" aria-hidden="true"><span class="material-symbols-outlined">lock</span></span></div>')}<span class="frame-option-name" title="${escapeHtml(frame.title)}">${escapeHtml(String(frame.title).split(' · ').pop())}</span>${state.unlocked ? '' : frameOptionProgressMarkup(state)}<span class="gamification-frame-tooltip" role="tooltip">${state.requirement}</span></button>`;
       }).join('');
+      renderGamificationEquippedCard(definitions.find(frame => frame.id === equipped && states.get(frame.id)?.unlocked), initials, totalUnlocked, definitions.length);
       grid.querySelectorAll('.gamification-frame-option').forEach(button => {
         const showLater = () => {
           clearTimeout(gamificationTooltipTimer);
@@ -5837,7 +5888,8 @@
       quizzes: 'Estudar • Quiz e casos clínicos',
       curriculum: 'Matérias',
       sce: 'Revisões e plano até a prova',
-      challenges: 'Turma'
+      challenges: 'Turma',
+      pdfs: 'Meus PDFs'
     };
 
     // Versões curtas exibidas na barra superior em telas estreitas (celular),
@@ -5850,7 +5902,8 @@
       quizzes: 'Estudar',
       curriculum: 'Matérias',
       sce: 'Revisões',
-      challenges: 'Turma'
+      challenges: 'Turma',
+      pdfs: 'Meus PDFs'
     };
 
     function setTopbarTitle(tabId) {
@@ -6200,6 +6253,13 @@
 
     function setUserRole(role) {
       if (!MedTutorAuthService) return;
+      // Só o admin confirmado pelo servidor troca de papel; para os demais o
+      // seletor fica oculto e a chamada direta não muda nada.
+      if (MedTutorAuthService.adminMenuIsAdmin !== true) {
+        const quickSelect = document.getElementById('userRoleQuickSelect');
+        if (quickSelect) quickSelect.value = MedTutorAuthService.userProfile?.role || 'user';
+        return;
+      }
       if (!MedTutorAuthService.userProfile) MedTutorAuthService.userProfile = {};
       MedTutorAuthService.userProfile.role = role;
       try { localStorage.setItem('medtutor_user_profile', JSON.stringify(MedTutorAuthService.userProfile)); } catch (e) {}
@@ -6556,7 +6616,7 @@
       't4': ['#2F6BFF', '#3BC8FF', '#8B5CF6', '#FFB020', '#FF5FA2'],
       gold: ['#E7B84A', '#B7791F', '#FFD166', '#16A34A', '#FF7A1A']
     };
-    const answerHitFx = { root: null, parts: [], value: null, tag: null, flip: false, timer: 0, pointer: null };
+    const answerHitFx = { root: null, parts: [], value: null, tag: null, mult: null, flip: false, timer: 0, pointer: null };
     if (typeof document !== 'undefined') {
       // Guarda só o último ponto tocado: o efeito nasce ali, sem ler o layout.
       document.addEventListener('pointerdown', event => {
@@ -6569,7 +6629,7 @@
       const root = document.createElement('div');
       root.className = 'xp-hit';
       root.setAttribute('aria-hidden', 'true');
-      root.innerHTML = '<i class="xp-hit-glow"></i><i class="xp-hit-ring"></i><i class="xp-hit-ring is-second"></i><span class="xp-hit-parts"></span><span class="xp-hit-chip"><span class="xp-hit-value"></span><em></em></span>';
+      root.innerHTML = '<i class="xp-hit-glow"></i><i class="xp-hit-ring"></i><i class="xp-hit-ring is-second"></i><span class="xp-hit-parts"></span><span class="xp-hit-chip"><span class="xp-hit-value"></span><em></em></span><b class="xp-hit-mult"></b><span class="xp-hit-coins">' + '<i></i>'.repeat(14) + '</span>';
       const host = root.querySelector('.xp-hit-parts');
       answerHitFx.parts = Array.from({ length: ANSWER_HIT_PARTS }, (_, index) => {
         const part = document.createElement('i');
@@ -6579,6 +6639,7 @@
       });
       answerHitFx.value = root.querySelector('.xp-hit-value');
       answerHitFx.tag = root.querySelector('.xp-hit-chip em');
+      answerHitFx.mult = root.querySelector('.xp-hit-mult');
       document.body.appendChild(root);
       answerHitFx.root = root;
       return answerHitFx;
@@ -6603,9 +6664,12 @@
       if (!fx) return false;
       const combo = Math.max(1, Math.floor(Number(award?.combo) || 1));
       const won = Boolean(award?.mistakeWon);
-      const highlight = award?.kind !== 'writing' && isComboHighlight(combo);
-      const big = highlight || won;
-      const tier = won ? 'gold' : combo >= 10 ? 't4' : combo >= 5 ? 't3' : combo >= 3 ? 't2' : 't1';
+      const jackpot = Boolean(award?.jackpot);
+      const multUp = Boolean(award?.multiplierUp);
+      const highlight = award?.kind !== 'writing' && (isComboHighlight(combo) || multUp);
+      const big = highlight || won || jackpot;
+      const tier = jackpot || won ? 'gold' : combo >= 10 ? 't4' : combo >= 5 ? 't3' : combo >= 3 ? 't2' : 't1';
+      const streakMult = Number(award?.streakMultiplier) || 1;
       const palette = ANSWER_HIT_COLORS[tier];
       const count = big ? ANSWER_HIT_PARTS : 18;
       const reach = big ? 150 : 105;
@@ -6616,13 +6680,16 @@
         part.style.cssText = `--x:${Math.round(Math.cos(angle) * distance)}px;--y:${Math.round(Math.sin(angle) * distance * 0.8 - 20)}px;--g:${Math.round(30 + Math.random() * 40)}px;--r:${Math.round(Math.random() * 540 - 270)}deg;--t:${(0.75 + Math.random() * 0.4).toFixed(2)}s;--pc:${palette[index % palette.length]}`;
       });
       fx.value.textContent = `+${Number(award.earnedXp).toLocaleString('pt-BR')} XP${won ? ' ×2' : ''}`;
-      fx.tag.textContent = won ? 'Erro vencido!' : highlight ? `🔥 ${combo} seguidas!` : '';
+      fx.tag.textContent = jackpot ? `${formatXpMultiplier(streakMult)} XP! ${award.correctToday}º acerto do dia`
+        : multUp ? `🔥 ${combo} seguidas · ${formatXpMultiplier(streakMult)} XP`
+        : won ? 'Erro vencido!' : highlight ? `🔥 ${combo} seguidas!` : '';
+      fx.mult.textContent = jackpot || multUp ? formatXpMultiplier(streakMult) : '';
       // O selo nunca sai da tela: largura estimada pelo texto, sem medir.
       const half = (fx.value.textContent.length + fx.tag.textContent.length) * (big ? 7.6 : 6.6) + (fx.tag.textContent ? 40 : 16);
       const width = window.innerWidth;
       const shift = Math.min(0, width - 8 - half - point.x) + Math.max(0, 8 + half - point.x);
       fx.flip = !fx.flip;
-      fx.root.className = `xp-hit is-on is-${tier} ${fx.flip ? 'is-a' : 'is-b'}${big ? ' is-big' : ''}`;
+      fx.root.className = `xp-hit is-on is-${tier} ${fx.flip ? 'is-a' : 'is-b'}${big ? ' is-big' : ''}${jackpot ? ' is-jackpot' : multUp ? ' is-mult' : ''}`;
       fx.root.style.cssText = `transform:translate3d(${Math.round(point.x)}px,${Math.round(point.y)}px,0);--rs:${big ? 1.9 : 1.3};--cx:${Math.round(shift)}px`;
       if (anchor?.classList && award?.kind !== 'writing') {
         anchor.classList.remove('xp-hit-pop');
@@ -6632,7 +6699,7 @@
       fx.timer = setTimeout(() => {
         fx.root.className = 'xp-hit';
         anchor?.classList?.remove('xp-hit-pop');
-      }, 1400);
+      }, jackpot ? 2200 : multUp ? 1800 : 1400);
       return true;
     }
     // Faz fn depois que a tela pintar o clique (o efeito sai antes do trabalho pesado).
@@ -7379,6 +7446,8 @@
         tabId = currentStudySubmode || 'flashcards';
       }
       if (tabId === 'chat' && !CHAT_MODULE_ENABLED) tabId = 'home';
+      // Meus PDFs está liberado só para o admin na fase de testes.
+      if (tabId === 'pdfs' && !isMyPdfsAllowed()) tabId = 'home';
       const targetTab = document.getElementById('tab-' + tabId);
       if (!targetTab) return;
       const tabChanged = currentTab !== tabId;
@@ -7411,6 +7480,8 @@
         } else if (tabId === 'sce') {
           renderSceTimeline();
           renderSceBars();
+        } else if (tabId === 'pdfs') {
+          openMyPdfs({ container: document.getElementById('myPdfsMount') });
         } else if (tabId === 'challenges' && typeof MedTutorChallengesService !== 'undefined') {
           MedTutorChallengesService.initChallengesTab();
           if (typeof renderTurmaChallengeCard === 'function') renderTurmaChallengeCard();
@@ -7732,6 +7803,7 @@
 
     function openUploadMaterialModal() { openGeneralUploadModal(); }
     function closeModals() { 
+      if (guardUnsavedReportClose()) return;
       subjectMaterialSelection = null;
       document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('active')); 
       pendingUploadAction = null;
@@ -14814,9 +14886,10 @@ ${cleanText}
       closeStudyMoreOptions();
       if (wasOpen) return;
 
-      // Em desktop o menu é movido temporariamente para o body. Assim ele não é
-      // recortado pelo cabeçalho nem fica atrás da barra lateral em telas estreitas.
-      if (window.innerWidth > 768) {
+      // O menu é movido temporariamente para o body, em qualquer largura. Assim
+      // ele não é recortado pelo cabeçalho, não fica atrás da barra lateral e,
+      // no celular, não sai pela direita da tela (antes ia de 261 a 521 px em 390).
+      {
         document.body.appendChild(menu);
         menu.dataset.portaled = 'true';
         menu.classList.add('visible', 'study-more-menu-floating');
@@ -14831,8 +14904,6 @@ ${cleanText}
           : Math.max(12, rect.top - menuHeight - 8);
         menu.style.left = `${left}px`;
         menu.style.top = `${top}px`;
-      } else {
-        menu.classList.add('visible');
       }
       trigger.setAttribute('aria-expanded', 'true');
     }
@@ -19463,7 +19534,21 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       state: { catalog: {}, assign: {} },
       uid: '',
       loaded: false,
+      // true só depois de ler users/{uid}.material_tags na nuvem. Logo após o
+      // login a conta já tem uid, mas o acesso (accessGranted) ainda não foi
+      // confirmado; ler só a cópia do aparelho nessa hora deixava as tags de
+      // fora até recarregar (num aparelho sem cópia, sumiam de vez).
+      fromCloud: false,
       loading: null,
+      canReadCloud(uid) {
+        return typeof firestoreDb !== 'undefined' && !!firestoreDb && typeof isFirebaseCloudActive !== 'undefined' && !!isFirebaseCloudActive &&
+          !!MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(uid);
+      },
+      // Carregado de vez: já veio da nuvem, ou a nuvem ainda não está liberada
+      // e a cópia do aparelho é o que há (volta a ler quando ela liberar).
+      isFresh(uid) {
+        return this.loaded && this.uid === uid && (this.fromCloud || !this.canReadCloud(uid));
+      },
       localKey(uid) { return `medtutor_material_tags_${uid || 'anon'}`; },
       readLocal(uid) {
         try { return JSON.parse(localStorage.getItem(this.localKey(uid)) || 'null'); } catch (error) { return null; }
@@ -19473,35 +19558,45 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       },
       load({ force = false } = {}) {
         const uid = MedTutorFirebaseService?.getUserId?.() || '';
-        if (!force && this.loaded && this.uid === uid) return Promise.resolve(this.state);
+        if (!force && this.isFresh(uid)) return Promise.resolve(this.state);
         // Antes do login terminar não há conta: não marca como carregado, senão
         // as tags da conta nunca chegavam e a faixa "Estudar por tag" ficava vazia.
         if (!uid) return Promise.resolve(this.state);
         if (this.loading && this.uid === uid) return this.loading;
+        if (this.uid !== uid) this.fromCloud = false;
         this.uid = uid;
         if (!window.MaterialTags) return Promise.resolve(this.state);
-        this.state = window.MaterialTags.normalizeState(this.readLocal(uid) || {});
-        this.loading = (async () => {
+        if (!this.loaded || !this.fromCloud) this.state = window.MaterialTags.normalizeState(this.readLocal(uid) || {});
+        const run = (async () => {
           try {
-            const canReadCloud = typeof firestoreDb !== 'undefined' && firestoreDb && typeof isFirebaseCloudActive !== 'undefined' && isFirebaseCloudActive &&
-              MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(uid);
-            if (canReadCloud) {
+            if (this.canReadCloud(uid)) {
               const snapshot = await firestoreDb.collection('users').doc(uid).get();
               const remote = snapshot.data()?.material_tags;
               if (remote) {
-                this.state = window.MaterialTags.normalizeState(remote);
+                // Junta com a cópia do aparelho: recupera tags que uma gravação
+                // antiga (mapa vazio) apagou da conta e devolve para a nuvem.
+                const recovered = window.MaterialTags.recoverState(remote, this.readLocal(uid));
+                this.state = recovered.state;
                 this.writeLocal();
+                if (Object.keys(recovered.patch).length) {
+                  await firestoreDb.collection('users').doc(uid).set({ material_tags: recovered.patch }, { merge: true });
+                }
               }
+              this.fromCloud = true;
             }
           } catch (error) {
             console.warn('[Tags] Usando as tags guardadas no aparelho:', error?.message || error);
           } finally {
             this.loaded = true;
-            this.loading = null;
           }
           return this.state;
         })();
-        return this.loading;
+        // Sem nuvem a função termina na hora: limpar "loading" lá dentro
+        // acontecia antes da atribuição, e a promessa velha ficava presa,
+        // devolvida a cada chamada (a nuvem nunca era lida depois).
+        this.loading = run;
+        run.finally(() => { if (this.loading === run) this.loading = null; });
+        return run;
       },
       async save(nextState, patch) {
         this.state = window.MaterialTags.normalizeState(nextState);
@@ -19511,7 +19606,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(uid);
         if (!canWriteCloud) return false;
         try {
-          await firestoreDb.collection('users').doc(uid).set({ material_tags: patch }, { merge: true });
+          const cloudPatch = window.MaterialTags.cloudPatch(patch);
+          if (!Object.keys(cloudPatch).length) return true;
+          await firestoreDb.collection('users').doc(uid).set({ material_tags: cloudPatch }, { merge: true });
           return true;
         } catch (error) {
           console.error('[Tags] Falha ao salvar na conta:', error);
@@ -20014,6 +20111,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     function toggleStudyTagGroup(tagId) {
       if (studyGroupLoading) return;
+      studyTagBoxOpen = false;
+      studyTagBoxQuery = '';
       if (studyMaterialGroup?.kind === 'tag' && studyMaterialGroup.tagId === tagId) { clearStudyMaterialGroup(); return; }
       studyGroupLoading = true;
       showStudyGroupLoading(tagId);
@@ -20252,11 +20351,43 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       return `<div class="study-recent-panel" role="region" aria-label="Geradas recentemente">${rows}</div>`;
     }
 
+    var studyTagBoxOpen = false;
+    var studyTagBoxQuery = '';
+    function toggleStudyTagBox(event) {
+      if (event) event.stopPropagation();
+      studyTagBoxOpen = !studyTagBoxOpen;
+      if (!studyTagBoxOpen) studyTagBoxQuery = '';
+      renderStudyGroupBars();
+      if (studyTagBoxOpen) [...document.querySelectorAll('.study-tag-box-search')].find(el => el.offsetParent)?.focus();
+    }
+    function filterStudyTagBox(value) {
+      studyTagBoxQuery = String(value || '');
+      const caret = document.activeElement?.selectionStart;
+      renderStudyGroupBars();
+      // Redesenhar troca o campo: devolve o foco e o cursor para continuar digitando.
+      const fresh = [...document.querySelectorAll('.study-tag-box-search')].find(el => el.offsetParent);
+      if (fresh) { fresh.focus(); if (caret != null) fresh.setSelectionRange(caret, caret); }
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('click', event => {
+        if (!studyTagBoxOpen || event.target.closest?.('.study-tag-box-wrap')) return;
+        studyTagBoxOpen = false;
+        studyTagBoxQuery = '';
+        renderStudyGroupBars();
+      });
+      document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !studyTagBoxOpen) return;
+        studyTagBoxOpen = false;
+        studyTagBoxQuery = '';
+        renderStudyGroupBars();
+      });
+    }
+
     let studyGroupTagsLoading = false;
     function renderStudyGroupBars() {
       if (!window.MaterialTags) return;
       const accountUid = MedTutorFirebaseService?.getUserId?.() || '';
-      if (accountUid && (!MaterialTagStore.loaded || MaterialTagStore.uid !== accountUid) && !studyGroupTagsLoading) {
+      if (accountUid && !MaterialTagStore.isFresh(accountUid) && !studyGroupTagsLoading) {
         studyGroupTagsLoading = true;
         MaterialTagStore.load().then(() => { studyGroupTagsLoading = false; renderStudyGroupBars(); refreshMaterialTagPills(); }).catch(() => { studyGroupTagsLoading = false; });
       }
@@ -20301,14 +20432,27 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         }
         html += exit;
       } else {
-        const chips = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]).map(tag => {
+        const usable = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]);
+        const query = window.MaterialTags.nameKey(studyTagBoxQuery);
+        const shown = query ? usable.filter(tag => window.MaterialTags.nameKey(tag.name).includes(query)) : usable;
+        const chips = shown.map(tag => {
           const parts = [counts[tag.id] ? studyGroupPlural(counts[tag.id], 'aula', 'aulas') : '', questionCounts[tag.id] ? studyGroupPlural(questionCounts[tag.id], 'questão', 'questões') : ''].filter(Boolean);
           const short = [counts[tag.id] ? `${counts[tag.id]}` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]}q` : ''].filter(Boolean).join(' + ');
           return `<button type="button" class="mt-tag-chip" data-tag-id="${tag.id}" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar ${parts.join(' e ')} com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${short}</button>`;
         }).join('');
-        // Sem grupo ativo, Estudar mostra as tags que já existem e "Geradas
-        // recentemente". "Buscar com IA" fica no Opções › Material e em Matérias.
-        html = `${chips ? `<span class="mt-tag-bar-label">Tags:</span>${chips}` : ''}
+        // Com muitas tags a fileira tomava a tela: um botão "Tags" abre uma
+        // caixa com todas (busca a partir de 8). "Buscar com IA" fica no
+        // Opções › Material e em Matérias.
+        const box = studyTagBoxOpen ? `<div class="study-tag-box" role="dialog" aria-label="Estudar por tag">
+            <div class="study-tag-box-head"><strong>Estudar por tag</strong><small>${usable.length} ${usable.length === 1 ? 'tag' : 'tags'} · toque para juntar as aulas e questões</small></div>
+            ${usable.length > 8 ? `<input type="search" class="study-tag-box-search" placeholder="Buscar tag" value="${escapeHtml(studyTagBoxQuery)}" oninput="filterStudyTagBox(this.value)" aria-label="Buscar tag">` : ''}
+            <div class="study-tag-box-list">${chips || '<span class="mt-tag-bar-label">Nenhuma tag com esse nome.</span>'}</div>
+          </div>` : '';
+        const toggle = usable.length ? `<span class="study-tag-box-wrap">
+            <button type="button" class="btn-outline-action study-tag-box-toggle${studyTagBoxOpen ? ' is-on' : ''}" aria-expanded="${studyTagBoxOpen}" onclick="toggleStudyTagBox(event)"><span class="material-symbol-font" aria-hidden="true">sell</span>Tags <b>${usable.length}</b><span aria-hidden="true">▾</span></button>
+            ${box}
+          </span>` : '';
+        html = `${toggle}
           <button type="button" class="btn-outline-action study-group-recent${studyRecentOpen ? ' is-on' : ''}" aria-expanded="${studyRecentOpen}" onclick="toggleStudyRecentPanel()"><span class="material-symbol-font" aria-hidden="true">history</span>Geradas recentemente</button>
           ${studyRecentOpen ? renderStudyRecentPanel() : ''}`;
       }
@@ -20333,6 +20477,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.toggleStudyGroupBucket = toggleStudyGroupBucket;
     window.toggleStudyGroupFilterList = toggleStudyGroupFilterList;
     window.toggleStudyRecentPanel = toggleStudyRecentPanel;
+    window.toggleStudyTagBox = toggleStudyTagBox;
+    window.filterStudyTagBox = filterStudyTagBox;
     window.studyRecentBatch = studyRecentBatch;
     window.tagRecentBatch = tagRecentBatch;
     window.openStudyAiSearch = openStudyAiSearch;
@@ -21538,13 +21684,72 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.updateGenerateStudyEngineNote = updateGenerateStudyEngineNote;
 
     // 4.1 Persistência e Recuperação do Banco Compartilhado e Materiais
+    // Cada resposta chamava um salvamento completo: o banco inteiro virava texto
+    // duas vezes, ia inteiro para o IndexedDB e era comparado inteiro com a nuvem
+    // (181 ms por resposta com 1.500 questões num celular). Agora chamadas
+    // seguidas viram uma gravação só, e nunca rodam duas ao mesmo tempo.
+    var SHARED_QUESTIONS_SAVE_DELAY_MS = 400;
+    var sharedQuestionsSaveTimer = null;
+    var sharedQuestionsSaveInFlight = null;
+    var sharedQuestionsSaveQueued = false;
     function saveSharedQuestionsBank() {
       scheduleDailyGoalRefresh();
+      if (sharedQuestionsSaveTimer) clearTimeout(sharedQuestionsSaveTimer);
+      sharedQuestionsSaveTimer = setTimeout(flushSharedQuestionsBankSave, SHARED_QUESTIONS_SAVE_DELAY_MS);
+    }
+
+    // Grava agora o que estiver pendente (também ao sair da página ou escondê-la).
+    function flushSharedQuestionsBankSave() {
+      if (sharedQuestionsSaveTimer) {
+        clearTimeout(sharedQuestionsSaveTimer);
+        sharedQuestionsSaveTimer = null;
+      }
+      if (typeof MedTutorFirebaseService === 'undefined') {
+        writeQuestionsLocalCopy(sharedQuestionsBank);
+        return Promise.resolve();
+      }
+      if (sharedQuestionsSaveInFlight) {
+        sharedQuestionsSaveQueued = true;
+        return sharedQuestionsSaveInFlight;
+      }
+      sharedQuestionsSaveInFlight = Promise.resolve()
+        .then(() => MedTutorFirebaseService.saveAllQuestions(sharedQuestionsBank))
+        .catch(error => { console.warn('[Estudo] Falha ao salvar as questões.', error); })
+        .finally(() => {
+          sharedQuestionsSaveInFlight = null;
+          if (sharedQuestionsSaveQueued) {
+            sharedQuestionsSaveQueued = false;
+            flushSharedQuestionsBankSave();
+          }
+        });
+      return sharedQuestionsSaveInFlight;
+    }
+    function flushPendingSharedQuestionsBankSave() {
+      if (sharedQuestionsSaveTimer) flushSharedQuestionsBankSave();
+    }
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      window.addEventListener('pagehide', flushPendingSharedQuestionsBankSave);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flushPendingSharedQuestionsBankSave();
+      });
+    }
+
+    // Cópia rápida em texto no localStorage (o IndexedDB é a fonte principal).
+    // Banco grande passa do limite de ~5 MB: em vez de transformar tudo em texto
+    // a cada gravação para o navegador recusar, apaga a cópia (que ficaria velha)
+    // e só tenta de novo se o banco encolher.
+    var questionsLocalCopyTooBigAt = 0;
+    function writeQuestionsLocalCopy(questionsArray) {
+      const count = Array.isArray(questionsArray) ? questionsArray.length : 0;
+      if (questionsLocalCopyTooBigAt && count >= questionsLocalCopyTooBigAt) return false;
       try {
-        localStorage.setItem('medtutor_shared_questions_v2', JSON.stringify(sharedQuestionsBank));
-      } catch (e) {}
-      if (typeof MedTutorFirebaseService !== 'undefined') {
-        MedTutorFirebaseService.saveAllQuestions(sharedQuestionsBank);
+        localStorage.setItem('medtutor_shared_questions_v2', JSON.stringify(questionsArray));
+        questionsLocalCopyTooBigAt = 0;
+        return true;
+      } catch (e) {
+        questionsLocalCopyTooBigAt = count || 1;
+        try { localStorage.removeItem('medtutor_shared_questions_v2'); } catch (removeError) {}
+        return false;
       }
     }
 
@@ -24588,6 +24793,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const quizDeck = document.getElementById('quizDeck');
       if (!quizDeck) return;
       loadInstitutionCuratedQuestions(currentStudySubject);
+      parkQuizComboStrip(quizDeck);
       quizDeck.innerHTML = '';
       const setItems = getActiveQuizSetItems();
       const ordinaryList = (setItems || filteredList || getFilteredQuestions()).filter(item => !item.flashcardOnly);
@@ -24830,10 +25036,24 @@ Retorne EXCLUSIVAMENTE um JSON:
       delete box.__mtBuildQuiz;
       build();
     }
+    // Faixa de seguidas no Quiz (opção B, 2026-12-07): vira uma pílula na linha "Questão 1 de 12".
+    // Antes de redesenhar o deck ela volta para o lugar de origem (escondido pelo CSS), para não ser apagada;
+    // sem quiz na tela ela fica lá e não aparece.
+    function parkQuizComboStrip(deck) {
+      const strip = deck?.querySelector('[data-combo-strip]');
+      if (strip) deck.insertAdjacentElement('beforebegin', strip);
+    }
+    function placeQuizComboStrip(deck) {
+      const strip = deck?.parentElement?.querySelector(':scope > [data-combo-strip]') || deck?.querySelector('[data-combo-strip]');
+      if (!strip) return;
+      const status = deck.querySelector(':scope > .quiz-carousel-nav-top .quiz-carousel-status');
+      if (status) status.prepend(strip);
+      else if (deck.querySelector(':scope > .quiz-box')) deck.prepend(strip);
+    }
     function setupQuizCarousel(deck, list) {
       const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
       deck.classList.toggle('quiz-carousel', boxes.length > 1);
-      if (boxes.length <= 1) { boxes.forEach(hydrateQuizBox); return; }
+      if (boxes.length <= 1) { boxes.forEach(hydrateQuizBox); placeQuizComboStrip(deck); return; }
       const signature = [typeof currentStudySubject !== 'undefined' ? currentStudySubject : '', quizStudyMode, list.length, list[0]?.id, list[list.length - 1]?.id].join('|');
       if (signature !== quizCarouselSignature) {
         quizCarouselSignature = signature;
@@ -24850,6 +25070,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         </div>`;
       deck.insertAdjacentHTML('afterbegin', nav('top'));
       deck.insertAdjacentHTML('beforeend', nav('bottom'));
+      placeQuizComboStrip(deck);
       bindQuizNavStuckWatcher();
       if (!deck.dataset.quizCarouselBound) {
         deck.dataset.quizCarouselBound = 'true';
@@ -25768,6 +25989,112 @@ Retorne EXCLUSIVAMENTE um JSON:
     const PDF_CONVERTER_EXT = /\.(docx|pptx|md|markdown|txt|zip)$/i;
     const MATERIAL_UPLOAD_EXT = /\.(pdf|pptx|ppt|docx|doc|txt|md|markdown|zip)$/i;
     const pdfConverterYield = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    // Meus PDFs: leitor e biblioteca carregados só quando o aluno abre.
+    const MEDTUTOR_PDF_LIBRARY_VERSION = '20261206-meus-pdfs-v1';
+    function isMyPdfsAllowed() {
+      return (MedTutorAuthService?.userProfile?.role || 'user') === 'admin';
+    }
+
+    function loadMyPdfsModule() {
+      if (!document.querySelector('link[data-mtpdf-css]')) {
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = `/pdf-library.css?v=${MEDTUTOR_PDF_LIBRARY_VERSION}`;
+        css.dataset.mtpdfCss = 'true';
+        document.head.appendChild(css);
+      }
+      return loadExternalScriptOnce(`/pdf-library.js?v=${MEDTUTOR_PDF_LIBRARY_VERSION}`, () => !!window.MedTutorPdfLibrary)
+        .then(ready => {
+          if (!ready) throw new Error('offline');
+          return window.MedTutorPdfLibrary;
+        });
+    }
+
+    // Sem container, vai para a tela Meus PDFs; com container, desenha nela.
+    function openMyPdfs({ container = null } = {}) {
+      if (!isMyPdfsAllowed()) return Promise.resolve();
+      if (!container) {
+        navigateTab('pdfs');
+        return Promise.resolve();
+      }
+      return loadMyPdfsModule()
+        .then(lib => lib.open({ container }))
+        .catch(() => showToast('Não foi possível abrir Meus PDFs. Confira a internet e tente de novo.'));
+    }
+
+    // Relatório gerado → PDF em Meus PDFs. Gerar não basta: só fica guardado
+    // depois de tocar em "Salvar em Meus PDFs" (e avisamos ao fechar antes).
+    const savedReportPdfs = new WeakSet();
+    const reportsClosedWithoutSaving = new WeakSet();
+    let reportPdfSaving = false;
+
+    function reportNeedsPdfSave() {
+      return isMyPdfsAllowed() && !!activeAcademicReportData?.html &&
+        document.getElementById('readerModal')?.classList.contains('active') &&
+        !savedReportPdfs.has(activeAcademicReportData) && !reportsClosedWithoutSaving.has(activeAcademicReportData);
+    }
+
+    function updateSaveReportPdfButton() {
+      const saved = activeAcademicReportData && savedReportPdfs.has(activeAcademicReportData);
+      document.querySelectorAll('.js-save-report-pdf').forEach(button => {
+        button.disabled = reportPdfSaving || !!saved;
+        const label = button.querySelector('.btn-save-report-pdf-label');
+        const short = button.id === 'btnSaveReportPdfBar';
+        if (label) label.textContent = reportPdfSaving ? 'Salvando…' : (saved ? (short ? 'Salvo' : 'Salvo em Meus PDFs') : (short ? 'Salvar PDF' : 'Salvar em Meus PDFs'));
+      });
+    }
+
+    async function saveActiveReportToMyPdfs() {
+      const report = activeAcademicReportData;
+      if (!report?.html || !isMyPdfsAllowed() || reportPdfSaving) return;
+      reportPdfSaving = true;
+      updateSaveReportPdfButton();
+      try {
+        const lib = await loadMyPdfsModule();
+        const titleEl = document.getElementById('readerModalTitle');
+        const saved = await lib.saveReportAsPdf({
+          title: report.title || titleEl?.textContent?.trim() || 'Relatório MedTutor',
+          subject: report.subject || '',
+          html: report.html || document.getElementById('readerModalContent')?.innerHTML || ''
+        });
+        if (saved) savedReportPdfs.add(report);
+      } catch (error) {
+        showToast('Não foi possível salvar o PDF. Confira a internet e tente de novo.');
+      } finally {
+        reportPdfSaving = false;
+        updateSaveReportPdfButton();
+      }
+    }
+    window.saveActiveReportToMyPdfs = saveActiveReportToMyPdfs;
+    // O botão acompanha o relatório aberto (salvo ou não) cada vez que o leitor abre.
+    (function watchReaderModalForPdfButton() {
+      const modal = typeof document !== 'undefined' ? document.getElementById('readerModal') : null;
+      if (modal && typeof MutationObserver !== 'undefined') {
+        new MutationObserver(() => updateSaveReportPdfButton()).observe(modal, { attributes: true, attributeFilter: ['class'] });
+      }
+    })();
+
+    // Relatório aberto e ainda não salvo: pergunta antes de fechar.
+    function guardUnsavedReportClose() {
+      if (!reportNeedsPdfSave()) return false;
+      const report = activeAcademicReportData;
+      confirmCloseUnsavedReport().then(ok => {
+        if (!ok) return;
+        reportsClosedWithoutSaving.add(report);
+        closeModals();
+      });
+      return true;
+    }
+
+    function confirmCloseUnsavedReport() {
+      return appConfirm('Este relatório ainda não está em Meus PDFs. Se fechar agora, ele não fica guardado como PDF e, para salvar depois, será preciso abrir o relatório de novo.', {
+        title: 'Fechar sem salvar o PDF?',
+        confirmLabel: 'Fechar sem salvar',
+        cancelLabel: 'Voltar ao relatório',
+        tone: 'danger'
+      });
+    }
 
     function openPdfConverterModal() {
       const modal = document.getElementById('pdfConverterModal');
@@ -44716,6 +45043,7 @@ function escapeHtmlText(str) {
       menu.hidden = true;
       const item = (icon, label, action, hint = '', cls = '') => `<button type="button" role="menuitem" class="fc-focus-menu-item ${cls}" data-focus-action="${action}"><span class="material-symbol-font" aria-hidden="true">${icon}</span><span>${label}${hint ? `<small>${hint}</small>` : ''}</span></button>`;
       menu.innerHTML = `<div class="fc-focus-menu-grab" aria-hidden="true"></div>
+        ${item('add_circle', 'Gerar questões', 'generate', 'Mais desta aula, do que errei ou por temas')}
         ${item('auto_awesome', 'Pergunta com contexto', 'derived', 'Nova questão sobre o mesmo trecho da aula')}
         ${item('edit_note', 'Anotar', 'note')}
         ${item('info', 'Detalhes do card', 'details', 'Nível, eixo, modelo e curadoria')}
@@ -44731,6 +45059,7 @@ function escapeHtmlText(str) {
         const action = button.dataset.focusAction;
         closeFlashcardFocusMenu();
         if (action === 'derived') openDerivedQuestionModalFromCurrentFlashcard();
+        else if (action === 'generate' && typeof window.openQuickGenerateMenu === 'function') window.openQuickGenerateMenu('fc');
         else if (action === 'note') editCurrentCardNote();
         else if (action === 'details') deck.classList.toggle('fc-show-details');
         else if (action === 'filters') setFlashcardFocus(false);
@@ -44869,6 +45198,9 @@ function escapeHtmlText(str) {
       document.querySelectorAll('.study-review-actions button[onclick="flipCardManual()"], .study-review-actions button[onclick="openQuestionDiscussionForCurrentFlashcard()"]').forEach(old => { old.hidden = true; old.style.display = 'none'; });
       moveFlashcardNavIntoDock(dock);
       box.insertAdjacentElement('afterend', dock);
+      // Modo foco: a faixa de seguidas fica presa no topo da barra de resposta (opção C2).
+      const comboStrip = box.parentElement?.querySelector(':scope > [data-combo-strip]');
+      if (comboStrip) dock.insertAdjacentElement('beforebegin', comboStrip);
       new MutationObserver(refreshFlashcardDock).observe(box, { attributes: true, attributeFilter: ['class'] });
       const area = document.getElementById('writtenModeArea');
       if (area) new MutationObserver(refreshFlashcardDock).observe(area, { attributes: true, attributeFilter: ['style'] });

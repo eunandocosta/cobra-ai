@@ -13550,6 +13550,26 @@ html:root[data-theme] #homeContinueBtn.is-goal-reached{background:#127A4A;border
 @media (max-width: 640px) { .lvx-overlay.lvx-laurel .level-up-emblem, .lvx-overlay.lvx-laurel .level-up-emblem svg { width: 180px; height: 180px; } }
 @media (prefers-reduced-motion: reduce) { .lvx-overlay.active .lvx-rain { display: none; } .lvx-leaf, .lvx-ribbon { opacity: 1; } .lvx-stem { stroke-dashoffset: 0; } }
 
+/* Tela de nível estática (2026-12-07): nada rola. As ondas de luz (até 1600 px)
+   criavam barras de rolagem dentro de .lvx-content; agora só o fundo as corta.
+   Tamanhos acompanham a altura da janela para tudo caber, centralizado. */
+.lvx-overlay .lvx-content { overflow: visible; max-height: none; padding: clamp(10px, 2.5vh, 24px) 20px; --lvx-emb: clamp(84px, 19vh, 150px); }
+.lvx-overlay.lvx-laurel .lvx-content { --lvx-emb: clamp(104px, 24vh, 210px); }
+.lvx-overlay .level-up-emblem, .lvx-overlay .level-up-emblem svg { width: var(--lvx-emb); height: var(--lvx-emb); }
+.lvx-overlay .level-up-emblem { margin-bottom: clamp(4px, 1.2vh, 10px); }
+.lvx-overlay .lvx-kicker { margin-bottom: clamp(6px, 1.6vh, 14px); }
+.lvx-overlay .lvx-title { font-size: clamp(34px, min(6vw, 8.5vh), 76px); margin: clamp(2px, .8vh, 6px) 0; }
+.lvx-overlay .lvx-bar { margin: clamp(10px, 2.8vh, 24px) 0 8px; }
+.lvx-overlay .lvx-chips { margin: clamp(10px, 2.2vh, 18px) 0 clamp(12px, 2.6vh, 22px); }
+@media (max-height: 520px) { .lvx-overlay .lvx-chips article { padding: 6px 10px; } .lvx-overlay .lvx-continue { padding: 10px 30px; } }
+/* Modo Dia pinta h2/p de azul-escuro (design-system.css); a tela é sempre escura,
+   então os textos voltam às cores claras nos dois temas. */
+html:root .lvx-overlay .lvx-title { color: #fff; }
+html:root .lvx-overlay .lvx-kicker { color: #BFD3FF; }
+html:root .lvx-overlay :is(.lvx-sub, .lvx-next) { color: #C9D6F2; }
+html:root .lvx-overlay.lvx-gold .lvx-kicker { color: #FFE3A0; }
+html:root .lvx-overlay.lvx-gold :is(.lvx-sub, .lvx-next) { color: #F3E2C0; }
+
 /* Moldura legível na Coleção: desenho maior, iniciais escuras e a equipada
    marcada por borda + etiqueta (o fundo azul deixava o FC branco sobre branco). */
 .gamification-frame-option { min-height: 150px; }
@@ -13729,3 +13749,161 @@ html:root[data-theme] .turma-trophy-kick { color: #BFD3FF; }
 .xp-hit-pop{animation:xpHitPop .45s cubic-bezier(.3,1.6,.5,1)}
 @keyframes xpHitPop{40%{transform:scale(1.025)}}
 @media (prefers-reduced-motion: reduce){.xp-hit i{display:none}.xp-hit.is-a .xp-hit-chip,.xp-hit.is-b .xp-hit-chip{animation-duration:1.6s}.xp-hit-pop{animation:none}}
+
+/* Molduras em metal (2026-12-07): reflexo, brilho e enfeites por nível, em
+   SMIL dentro do próprio SVG. O desenho passa da caixa do avatar (filigrana,
+   fita), por isso overflow visível; o miolo do anel tem 54% da caixa. */
+.profile-frame-svg.pf-metal { overflow: visible; }
+.gamification-profile-avatar:has(.pf-metal) .profile-frame-initials { width: 54%; height: 54%; font-size: 32px; }
+:root[data-theme="light"] .gamification-frame-option:not(.is-locked) .profile-frame-svg.pf-metal { filter: none !important; }
+:root[data-theme="light"] .gamification-frame-option.is-locked .profile-frame-svg.pf-metal { filter: grayscale(1) !important; }
+#gamificationModal .mt-sheet__win { overflow-x: hidden; }
+#gamificationCollectionView { min-width: 0; }
+.gamification-frame-option { overflow: visible; }
+.gamification-frame-option .frame-option-avatar { margin-top: 6px; margin-bottom: 10px; }
+.gamification-frame-option .frame-option-name { font-size: 12px; font-weight: 700; }
+/* Bloqueada: cinza e parada, cadeado no canto, nome discreto e barra de quanto falta. */
+.gamification-frame-option.is-locked { opacity: 1; }
+.gamification-frame-option.is-locked .profile-frame-svg { filter: grayscale(1) !important; opacity: .4; }
+:root[data-theme="dark"] .gamification-frame-option.is-locked .profile-frame-svg,
+:root:not([data-theme="light"]) .gamification-frame-option.is-locked .profile-frame-svg { opacity: .34; }
+.gamification-frame-option.is-locked .profile-frame-initials { opacity: .55; }
+.gamification-frame-option.is-locked .frame-option-name { color: var(--text-secondary); font-weight: 600; }
+.frame-option-lockbadge { position: absolute; z-index: 3; right: -4px; bottom: 2px; width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 50%; background: var(--bg-card); color: var(--text-secondary); }
+.frame-option-lockbadge .material-symbols-outlined { font-size: 14px; }
+.frame-option-progress { display: block; width: 78%; height: 4px; border-radius: 99px; background: var(--border); overflow: hidden; }
+.frame-option-progress i { display: block; height: 100%; border-radius: inherit; background: var(--neon); }
+.frame-option-progress-text { margin-top: -3px; color: var(--text-secondary); font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+/* Cartão "Equipada" no topo da Coleção. */
+.frame-equipped-card { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-surface); }
+.frame-equipped-card .frame-option-avatar { position: relative; flex: none; width: 80px; height: 80px; margin: 6px 6px 10px; display: grid; place-items: center; }
+.frame-equipped-card .frame-option-avatar .profile-frame-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.frame-equipped-card .profile-frame-initials { position: relative; z-index: 1; width: 54%; height: 54%; display: grid; place-items: center; border-radius: 50%; background: var(--bg-card); color: var(--neon); font-size: 16px; font-weight: 800; }
+.frame-equipped-copy { display: grid; gap: 2px; min-width: 0; }
+.frame-equipped-eyebrow { color: var(--text-secondary); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.frame-equipped-copy strong { font-size: 16px; }
+.frame-equipped-copy > span:last-child { color: var(--text-secondary); font-size: 12.5px; }
+
+
+/* Modo foco (opção C2, 2026-12-07): faixa de seguidas fina, presa no topo da barra de resposta. */
+html.fc-focus #flashcardDeck > .xp-combo-strip{flex:0 0 auto;width:calc(100% - 48px);max-width:760px;margin:0 auto;padding:6px 14px 6px 10px;gap:10px;flex-wrap:nowrap;border:1px solid var(--mt-line);border-bottom:1px dashed rgba(255,160,60,.45);border-radius:var(--mt-radius-lg) var(--mt-radius-lg) 0 0;background:linear-gradient(90deg,rgba(255,138,0,.12),rgba(255,138,0,.03) 60%,transparent),var(--mt-surface);color:var(--mt-ink);box-shadow:none}
+html.fc-focus[data-theme="light"] #flashcardDeck > .xp-combo-strip{background:linear-gradient(90deg,#FFF1DE,#FFF9F1 60%,#FFFFFF);border-bottom-color:#F6CC95;color:var(--mt-ink)}
+html.fc-focus #flashcardDeck > .xp-combo-strip.is-tier-3{background:linear-gradient(90deg,rgba(109,75,255,.14),rgba(127,231,255,.04) 60%,transparent),var(--mt-surface);border-bottom-color:rgba(130,100,255,.5)}
+html.fc-focus[data-theme="light"] #flashcardDeck > .xp-combo-strip.is-tier-3{background:linear-gradient(90deg,#EEE9FF,#F6FDFF 60%,#FFFFFF);border-bottom-color:#B7A6FF}
+html.fc-focus #flashcardDeck > .xp-combo-strip:not([hidden]) + #fcAnswerDock{margin-top:0;border-top:0;border-top-left-radius:0;border-top-right-radius:0}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame{width:26px;height:32px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame.is-tier-1{width:28px;height:35px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame.is-tier-2{width:30px;height:37px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame.is-tier-3{width:32px;height:40px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame-num{margin-top:12px;font-size:11px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame.is-long .xp-flame-num{font-size:8px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-copy{flex-direction:row;align-items:baseline;gap:6px;white-space:nowrap}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-copy strong{font-size:14px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-copy small{color:var(--mt-ink-2);opacity:1}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-steps{margin-left:0;gap:4px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-step{width:9px;height:9px;border-width:1.5px;font-size:0}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-level{margin-left:auto;padding-left:0;border-left:0;flex:0 1 300px;justify-content:flex-end}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{font-size:14px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-bar{flex:0 1 120px;min-width:48px;height:6px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-level small{color:var(--mt-ink-2);opacity:1}
+@media (max-width:700px){
+  html.fc-focus #flashcardDeck > .xp-combo-strip{width:calc(100% - 28px);gap:8px}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-copy small{display:none}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-level{order:0;flex:1 1 auto;margin:0 0 0 auto;padding:0;border-top:0;gap:7px}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-level small{font-size:11px}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-level-xp{display:none}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-steps{margin-left:2px}
+}
+
+/* Multiplicador da sequência e ×3 a cada 10 acertos do dia (2026-12-07). */
+.xp-combo-mult{flex:none;display:inline-grid;place-items:center;min-width:44px;height:30px;padding:0 9px;border-radius:999px;background:linear-gradient(135deg,#FFB020,#E8590C);color:#fff;font:800 15px/1 var(--mt-font-display,'Sora',sans-serif);letter-spacing:-.01em;box-shadow:0 0 0 2px rgba(255,176,32,.35),0 4px 12px rgba(232,89,12,.35)}
+.xp-combo-strip.is-tier-2 .xp-combo-mult{background:linear-gradient(135deg,#FF7A1A,#D9281C)}
+.xp-combo-strip.is-tier-3 .xp-combo-mult{background:linear-gradient(135deg,#7FE7FF,#6D4BFF);box-shadow:0 0 0 2px rgba(127,231,255,.35),0 4px 14px rgba(109,75,255,.45)}
+.xp-combo-jackpot{flex:none;font:700 12px/1 var(--mt-font-text,'Inter',sans-serif);white-space:nowrap;padding:5px 9px;border-radius:999px;border:1px dashed rgba(231,184,74,.7);color:#E7B84A}
+:root[data-theme="light"] .xp-combo-jackpot{color:#8A5A12;border-color:#D9A441}
+.xp-combo-jackpot.is-next{border-style:solid;background:linear-gradient(135deg,#FFE08A,#E7B84A);color:#5A3A06;animation:xpJackpotNext 1.2s ease-in-out infinite}
+.xp-combo-strip.is-milestone .xp-combo-mult{animation:xpMultSlam .7s cubic-bezier(.2,1.6,.4,1) both}
+/* overflow:hidden fazia a faixa encolher no Quiz (item flex sem altura mínima): clip não encolhe, e flex-shrink:0 garante. */
+.xp-combo-strip{position:relative;overflow:clip;flex-shrink:0}
+.xp-combo-strip.is-milestone::after,.xp-combo-strip.is-jackpot::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.55) 48%,transparent 62%);transform:translateX(-120%);animation:xpStripShine .9s ease-out .1s}
+.xp-combo-strip.is-jackpot{animation:xpStripGold 2s ease-out}
+@keyframes xpMultSlam{0%{transform:scale(2.8) rotate(-12deg);opacity:0}45%{transform:scale(.85) rotate(4deg);opacity:1}70%{transform:scale(1.12) rotate(-2deg)}100%{transform:scale(1) rotate(0)}}
+@keyframes xpStripShine{to{transform:translateX(120%)}}
+@keyframes xpStripGold{0%,40%{box-shadow:0 0 0 2px #E7B84A,0 0 26px 4px rgba(231,184,74,.75)}100%{box-shadow:none}}
+@keyframes xpJackpotNext{50%{transform:scale(1.08);box-shadow:0 0 14px rgba(231,184,74,.7)}}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-mult{min-width:38px;height:24px;font-size:13px;padding:0 7px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-jackpot{font-size:11px;padding:4px 8px}
+/* No foco, o selo ×1,5/×1,75/×2 e o "×1,75 XP em 5" já mostram o progresso: sem as bolinhas. */
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-steps{display:none}
+@media (max-width:700px){
+  .xp-combo-jackpot:not(.is-next){display:none}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-level small{display:none}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-copy strong{font-size:13px}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-bar{min-width:32px}
+}
+
+/* Selo do multiplicador e chuva de moedas no ponto do acerto. */
+/* Sem -webkit-text-stroke: na Sora ele desenha os cruzamentos internos do × e da vírgula.
+   Fundo suave em pílula para o número não ficar por cima do texto da questão. */
+.xp-hit-mult{position:absolute;left:0;top:0;opacity:0;padding:8px 22px 12px;border-radius:999px;background:rgba(255,248,235,.82);-webkit-backdrop-filter:blur(10px) saturate(1.2);backdrop-filter:blur(10px) saturate(1.2);box-shadow:0 10px 30px rgba(122,46,0,.18),0 0 0 1px rgba(255,176,32,.25);font:900 60px/1 var(--mt-font-display,'Sora',sans-serif);letter-spacing:-.03em;color:#F08A00;text-shadow:0 3px 0 rgba(122,46,0,.35);white-space:nowrap}
+:root[data-theme="dark"] .xp-hit-mult{background:rgba(16,24,38,.78);box-shadow:0 10px 30px rgba(0,0,0,.35),0 0 0 1px rgba(255,176,32,.3);color:#FFB020;text-shadow:0 3px 0 rgba(0,0,0,.45),0 0 22px rgba(255,160,40,.55)}
+.xp-hit-mult:empty{display:none}
+.xp-hit.is-t4 .xp-hit-mult{color:#5B3FE0;box-shadow:0 10px 30px rgba(42,26,128,.2),0 0 0 1px rgba(109,75,255,.3)}
+:root[data-theme="dark"] .xp-hit.is-t4 .xp-hit-mult{color:#7FE7FF;text-shadow:0 3px 0 rgba(0,0,0,.45),0 0 22px rgba(109,75,255,.7)}
+.xp-hit.is-jackpot .xp-hit-mult{font-size:76px;color:#C98A00;box-shadow:0 12px 36px rgba(107,67,0,.22),0 0 0 2px rgba(231,184,74,.55),0 0 40px rgba(255,211,77,.45)}
+:root[data-theme="dark"] .xp-hit.is-jackpot .xp-hit-mult{color:#FFD34D;text-shadow:0 3px 0 rgba(0,0,0,.45),0 0 28px rgba(255,211,77,.7)}
+.xp-hit.is-mult .xp-hit-mult,.xp-hit.is-jackpot .xp-hit-mult{animation:xpHitMult 1.6s cubic-bezier(.2,.9,.3,1) both}
+.xp-hit.is-jackpot .xp-hit-mult{animation-duration:2.1s}
+.xp-hit-coins{position:absolute;left:0;top:0;display:none}
+.xp-hit.is-jackpot .xp-hit-coins{display:block}
+.xp-hit-coins i{width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FFF4C2 0,#FFD34D 35%,#D99A00 70%,#8A5A00 100%);box-shadow:inset 0 0 0 2px rgba(138,90,0,.6);animation:xpCoin 1.5s cubic-bezier(.25,.6,.4,1) both}
+.xp-hit-coins i:nth-child(1){--x:-150px;--y:-170px;animation-delay:.05s}.xp-hit-coins i:nth-child(2){--x:-110px;--y:-220px;animation-delay:.1s}
+.xp-hit-coins i:nth-child(3){--x:-60px;--y:-250px;animation-delay:.02s}.xp-hit-coins i:nth-child(4){--x:-20px;--y:-200px;animation-delay:.14s}
+.xp-hit-coins i:nth-child(5){--x:25px;--y:-260px;animation-delay:.06s}.xp-hit-coins i:nth-child(6){--x:70px;--y:-230px;animation-delay:.12s}
+.xp-hit-coins i:nth-child(7){--x:120px;--y:-190px;animation-delay:.03s}.xp-hit-coins i:nth-child(8){--x:160px;--y:-150px;animation-delay:.16s}
+.xp-hit-coins i:nth-child(9){--x:-180px;--y:-110px;animation-delay:.2s}.xp-hit-coins i:nth-child(10){--x:185px;--y:-100px;animation-delay:.22s}
+.xp-hit-coins i:nth-child(11){--x:-90px;--y:-150px;animation-delay:.25s}.xp-hit-coins i:nth-child(12){--x:95px;--y:-140px;animation-delay:.28s}
+.xp-hit-coins i:nth-child(13){--x:-35px;--y:-300px;animation-delay:.18s}.xp-hit-coins i:nth-child(14){--x:45px;--y:-310px;animation-delay:.24s}
+@keyframes xpHitMult{0%{opacity:0;transform:translate(-50%,-140%) scale(3.2) rotate(-14deg)}16%{opacity:1;transform:translate(-50%,-190%) scale(.9) rotate(5deg)}26%{transform:translate(-50%,-195%) scale(1.15) rotate(-3deg)}36%{transform:translate(-50%,-195%) scale(1) rotate(0)}80%{opacity:1;transform:translate(-50%,-205%) scale(1)}100%{opacity:0;transform:translate(-50%,-240%) scale(.8)}}
+@keyframes xpCoin{0%{opacity:1;transform:translate(0,0) scale(.3) rotateY(0)}40%{opacity:1;transform:translate(var(--x),var(--y)) scale(1) rotateY(360deg)}100%{opacity:0;transform:translate(calc(var(--x)*1.15),calc(var(--y) + 260px)) scale(.8) rotateY(900deg)}}
+@media (prefers-reduced-motion: reduce){.xp-hit-coins{display:none!important}.xp-combo-strip.is-milestone .xp-combo-mult,.xp-combo-jackpot.is-next,.xp-combo-strip.is-jackpot,.xp-combo-strip::after{animation:none!important}}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
+.xp-hit-mult{z-index:2}
+
+/* Correções de tela (2026-12-07) */
+/* A Turma usava --mt-card, que não existia: no modo Noite os botões ficavam brancos com texto claro. */
+:root { --mt-card: var(--mt-surface, var(--bg-card)); }
+.user-role-quick-row { display: flex; justify-content: space-between; align-items: center; cursor: default; }
+.user-role-quick-row[hidden] { display: none !important; }
+
+/* Quiz: faixa de seguidas vira pílula na linha "Questão 1 de 12" (opção B, 2026-12-07). Zero altura extra.
+   Fora do deck (sem quiz na tela) ela fica guardada e escondida. */
+#tab-quizzes > .xp-combo-strip{display:none!important}
+.quiz-carousel-status > .xp-combo-strip,#quizDeck > .xp-combo-strip{margin:0;height:34px;padding:0 10px 0 4px;gap:6px;border-radius:999px;flex-wrap:nowrap;border:1px solid #F6CC95;background:linear-gradient(90deg,#FFF1DE,#FFF9F1);color:var(--mt-ink,#0F172A)}
+:root[data-theme="dark"] .quiz-carousel-status > .xp-combo-strip,:root[data-theme="dark"] #quizDeck > .xp-combo-strip{border-color:rgba(255,160,60,.4);background:rgba(255,138,0,.1);color:var(--mt-ink,#F1F5F9)}
+.quiz-carousel-status > .xp-combo-strip.is-tier-3,#quizDeck > .xp-combo-strip.is-tier-3{border-color:#B7A6FF;background:linear-gradient(90deg,#EEE9FF,#F6FDFF)}
+:root[data-theme="dark"] .quiz-carousel-status > .xp-combo-strip.is-tier-3,:root[data-theme="dark"] #quizDeck > .xp-combo-strip.is-tier-3{border-color:rgba(130,100,255,.5);background:rgba(109,75,255,.14)}
+#quizDeck > .xp-combo-strip{align-self:flex-start;margin:0 0 12px}
+.quiz-carousel-status:has(> .xp-combo-strip:not([hidden])){grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:14px;row-gap:6px;align-items:center;justify-items:start}
+.quiz-carousel-status > .xp-combo-strip{grid-row:1 / span 2;grid-column:1}
+.quiz-carousel-status:has(> .xp-combo-strip:not([hidden])) > .quiz-carousel-counter{grid-column:2;justify-self:stretch;text-align:left}
+.quiz-carousel-status:has(> .xp-combo-strip:not([hidden])) > .quiz-carousel-track{grid-column:2;width:100%}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-flame{width:20px;height:26px}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-flame-num{margin-top:10px;font-size:10px}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-flame.is-long .xp-flame-num{font-size:8px}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-copy{flex-direction:row;white-space:nowrap}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-copy strong{font-size:13px}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip :is(.xp-combo-copy small,.xp-combo-steps,.xp-combo-bar,.xp-combo-level small){display:none}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-mult{min-width:34px;height:22px;font-size:12px;padding:0 6px;box-shadow:none}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-jackpot{font-size:11px;padding:3px 7px}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-level{margin:0;padding:0;border:0;flex:none;order:0}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-level:not(:has(.xp-combo-gain)){display:none}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-gain{font-size:13px}
+@media (max-width:700px){
+  .quiz-carousel-status:has(> .xp-combo-strip:not([hidden])){grid-template-columns:minmax(0,1fr);row-gap:4px;justify-items:center}
+  .quiz-carousel-status > .xp-combo-strip{grid-row:1;height:28px;padding:0 8px 0 2px}
+  .quiz-carousel-status:has(> .xp-combo-strip:not([hidden])) > .quiz-carousel-counter{grid-column:1;grid-row:2;text-align:center}
+  .quiz-carousel-status:has(> .xp-combo-strip:not([hidden])) > .quiz-carousel-track{grid-column:1;grid-row:3}
+  :is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip :is(.xp-combo-jackpot:not(.is-next),.xp-combo-level){display:none}
+  :is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-copy strong{font-size:12px}
+}

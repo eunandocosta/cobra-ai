@@ -320,7 +320,9 @@ async function listAdminUsers(req, res) {
     }
     const snapshot = await query.limit(6).get();
     const page = snapshot.docs.slice(0, 5);
-    return res.json({ users: page.map(serializeUser), nextPageToken: snapshot.size > 5 ? page[page.length - 1]?.id || null : null });
+    const premiumDocs = page.length ? await db.getAll(...page.map(doc => db.collection('premium_access').doc(doc.id))) : [];
+    const users = page.map((doc, index) => ({ ...serializeUser(doc), premium: premiumDocs[index]?.exists && premiumDocs[index].get('active') === true }));
+    return res.json({ users, nextPageToken: snapshot.size > 5 ? page[page.length - 1]?.id || null : null });
   } catch (error) { return respondError(res, error); }
 }
 
@@ -343,6 +345,22 @@ async function updateUserRole(req, res) {
       transaction.update(targetRef, { role, role_updated_at: new Date().toISOString(), role_updated_by: adminUid });
     });
     return res.json({ uid: targetUid, role });
+  } catch (error) { return respondError(res, error); }
+}
+
+// Premium liberado pelo admin (Meus PDFs). Fica numa coleção que o aluno não
+// consegue escrever; o pagamento, quando existir, grava no mesmo lugar.
+async function updateUserPremium(req, res) {
+  try {
+    const adminUid = await requireAdmin(req);
+    const targetUid = String(req.params.uid || '').trim();
+    if (!targetUid || targetUid.length > 160 || typeof req.body?.premium !== 'boolean') return res.status(400).json({ error: 'Informe se o Premium fica ligado ou desligado.' });
+    const db = getFirebaseFirestore();
+    const target = await db.collection('users').doc(targetUid).get();
+    if (!target.exists) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    const premium = req.body.premium;
+    await db.collection('premium_access').doc(targetUid).set({ active: premium, source: 'admin', updatedAt: new Date().toISOString(), updatedBy: adminUid }, { merge: true });
+    return res.json({ uid: targetUid, premium });
   } catch (error) { return respondError(res, error); }
 }
 
@@ -425,4 +443,4 @@ async function publish(req, res) {
   } catch (error) { return respondError(res, error); }
 }
 
-module.exports = { listPublished, adminStatus, adminSummary, listAdminPublications, editPublication, unseen, answerPrompt, markRead, emailPreference, updateEmailPreference, unsubscribe, listEmailCampaigns, listAdminUsers, updateUserRole, nextVersion, retryEmailCampaign, publish, serializeUser, validatePayload, versionParts };
+module.exports = { listPublished, adminStatus, adminSummary, listAdminPublications, editPublication, unseen, answerPrompt, markRead, emailPreference, updateEmailPreference, unsubscribe, listEmailCampaigns, listAdminUsers, updateUserRole, updateUserPremium, nextVersion, retryEmailCampaign, publish, serializeUser, validatePayload, versionParts };
