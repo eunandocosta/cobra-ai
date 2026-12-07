@@ -23282,6 +23282,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     function flipCardManual() {
       const fcBox = document.getElementById('flashcardBox');
       if (fcBox) fcBox.classList.toggle('flipped');
+      if (typeof refreshTutorPanelIfOpen === 'function') refreshTutorPanelIfOpen();
     }
 
     // Navegação deliberadamente não altera SRS, pontuação ou histórico de resposta.
@@ -23310,7 +23311,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         showToast('Selecione um flashcard para abrir a pergunta.');
         return;
       }
-      openQuestionDiscussion(item);
+      openQuestionDiscussion(item, 'flashcard');
     }
 
     function openQuestionDiscussionById(questionId) {
@@ -24643,6 +24644,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (quizExamState.finished) return;
       stopExamTimer();
       quizExamState.finished = true;
+      if (typeof refreshTutorPanelIfOpen === 'function') refreshTutorPanelIfOpen();
       const examControls = document.getElementById('quizExamControls');
       if (examControls) examControls.style.display = 'none';
 
@@ -25303,6 +25305,7 @@ Retorne EXCLUSIVAMENTE um JSON:
 
       if (quizStudyMode === 'tutor') {
         quizTutorChoices[qId] = optIdx;
+        if (typeof refreshTutorPanelIfOpen === 'function') refreshTutorPanelIfOpen(qId);
       }
 
       const container = document.getElementById(`quizOptions_${qId}`);
@@ -45112,6 +45115,7 @@ function escapeHtmlText(str) {
       const evaluated = Boolean(feedback && feedback.style.display !== 'none' && feedback.querySelector('.fc-eval'));
       dock.classList.toggle('is-evaluated', evaluated);
       document.getElementById('flashcardDeck')?.classList.toggle('fc-evaluated', evaluated);
+      if (typeof refreshTutorPanelIfOpen === 'function') refreshTutorPanelIfOpen();
       const suggestLabel = dock.querySelector('[data-dock-suggest]');
       if (suggestLabel) {
         const focus = document.documentElement.classList.contains('fc-focus');
@@ -45635,18 +45639,42 @@ function escapeHtmlText(str) {
       });
     }
 
+    // O tutor só "sabe a resposta" quando ela já está na tela. Uma resposta de
+    // outra sessão (quizStats.lastChoice, lastEvaluation) não conta: com a
+    // questão ainda em aberto, o tutor não pode entregar a letra nem o gabarito.
+    function tutorQuizChoiceNow(item) {
+      const id = item?.id;
+      if (id === undefined || id === null) return null;
+      if (typeof quizStudyMode !== 'undefined' && quizStudyMode === 'exam') {
+        const examChoice = typeof quizExamState !== 'undefined' ? quizExamState.userChoices?.[id] : undefined;
+        return quizExamState?.finished && typeof examChoice === 'number' ? examChoice : null;
+      }
+      const choice = typeof quizTutorChoices !== 'undefined' ? quizTutorChoices[id] : undefined;
+      return typeof choice === 'number' ? choice : null;
+    }
+
+    function tutorFlashcardAnsweredNow() {
+      const box = document.getElementById('flashcardBox');
+      const dock = document.getElementById('fcAnswerDock');
+      return Boolean(box?.classList.contains('flipped') || dock?.classList.contains('is-evaluated'));
+    }
+
     function tutorItemContext(item) {
       const options = Array.isArray(item?.quizOptions || item?.alternativas) ? (item.quizOptions || item.alternativas) : [];
       const correctIndex = typeof resolveQuizCorrectIndex === 'function' ? resolveQuizCorrectIndex(item) : -1;
-      const choice = typeof quizTutorChoices !== 'undefined' && typeof quizTutorChoices[item?.id] === 'number' ? quizTutorChoices[item.id]
-        : (typeof item?.quizStats?.lastChoice === 'number' ? item.quizStats.lastChoice : null);
-      const flashAnswer = item?.lastEvaluation?.studentAnswer || '';
-      const answered = typeof choice === 'number' || Boolean(flashAnswer);
+      const fromFlashcard = tutorState.origin === 'flashcard';
+      const choice = fromFlashcard ? null : tutorQuizChoiceNow(item);
+      const flashAnswered = fromFlashcard && tutorFlashcardAnsweredNow();
+      const flashAnswer = flashAnswered ? (item?.lastEvaluation?.studentAnswer || '') : '';
+      const answered = typeof choice === 'number' || flashAnswered;
       return {
         stem: sanitizeSharedQuestionStem(item?.vignette ? `${item.vignette} ${item.question || ''}` : (item?.question || item?.pergunta || item?.flashcard?.front || '')),
-        options,
         studentAnswer: typeof choice === 'number' ? `${String.fromCharCode(65 + choice)}) ${options[choice] || ''}` : flashAnswer,
-        correctAnswer: correctIndex >= 0 ? `${String.fromCharCode(65 + correctIndex)}) ${options[correctIndex] || ''}` : (item?.flashcard?.back || item?.answer || ''),
+        correctAnswer: !answered ? '' : (fromFlashcard
+          ? (item?.flashcard?.back || item?.answer || '')
+          : (correctIndex >= 0 ? `${String.fromCharCode(65 + correctIndex)}) ${options[correctIndex] || ''}` : (item?.flashcard?.back || item?.answer || ''))),
+        // Flashcard não mostra alternativas na frente: não mandar ao tutor.
+        options: fromFlashcard ? [] : options,
         answered,
         wrong: typeof choice === 'number' && correctIndex >= 0 && choice !== correctIndex,
         subject: item?.subject || '',
@@ -45660,6 +45688,7 @@ function escapeHtmlText(str) {
       const list = [];
       if (ctx.wrong) list.push({ icon: 'help', text: 'Por que a minha resposta está errada?' });
       else if (ctx.answered) list.push({ icon: 'help', text: 'Me explique o porquê da resposta certa' });
+      else list.push({ icon: 'lightbulb', text: 'Me dê uma dica sem entregar a resposta' });
       list.push({ icon: 'stethoscope', text: 'Como isso aparece no paciente?' });
       if (topic) list.push({ icon: 'compare_arrows', text: `Com o que posso confundir ${topic}?` });
       else list.push({ icon: 'compare_arrows', text: 'Com o que posso confundir isso?' });
@@ -45699,7 +45728,9 @@ function escapeHtmlText(str) {
     function tutorRenderKnows(item) {
       const ctx = tutorItemContext(item);
       const knows = [
-        ctx.stem ? 'Esta questão' + (ctx.studentAnswer ? ` e a sua resposta (${escapeHtml(ctx.studentAnswer.slice(0, 1))})` : '') : '',
+        ctx.stem ? (ctx.answered
+          ? 'Esta questão' + (ctx.studentAnswer && /^[A-Z]\)/.test(ctx.studentAnswer) ? ` e a sua resposta (${escapeHtml(ctx.studentAnswer.slice(0, 1))})` : ' e a sua resposta')
+          : 'Esta questão (sem a resposta: responda primeiro)') : '',
         tutorState.material ? `Sua aula: ${escapeHtml(tutorState.material.name || 'aula')}` : 'Sem aula ligada a esta questão: o tutor busca em artigos',
       ].filter(Boolean);
       return `<div class="mt-tutor-knows">${knows.map(text => `<div><span class="material-symbol-font" aria-hidden="true">check_circle</span>${text}</div>`).join('')}</div>
@@ -45707,8 +45738,22 @@ function escapeHtmlText(str) {
         ${tutorSuggestions(item).map(s => `<button type="button" class="mt-tutor-sug" data-text="${escapeHtml(s.text)}" onclick="askTutorSuggestion(this)"><span class="material-symbol-font" aria-hidden="true">${s.icon}</span><span>${escapeHtml(s.text)}</span></button>`).join('')}`;
     }
 
+    // Respondeu ou virou o card com o tutor aberto: o painel passa a saber a resposta.
+    function refreshTutorPanelIfOpen(itemId) {
+      const panel = document.getElementById('tutorPanel');
+      if (!panel?.classList.contains('is-open') || !tutorState.item) return;
+      if (itemId !== undefined && String(tutorState.item.id) !== String(itemId)) return;
+      if (tutorItemContext(tutorState.item).answered === tutorState.answeredShown) return;
+      tutorRender();
+    }
+
     function tutorRender() {
       const panel = ensureTutorPanel();
+      const answeredNow = tutorItemContext(tutorState.item).answered;
+      tutorState.answeredShown = answeredNow;
+      panel.querySelector('[data-tutor-sub]').textContent = answeredNow
+        ? (tutorState.material ? 'Sabe a questão, sua resposta e a aula' : 'Sabe a questão e a sua resposta')
+        : (tutorState.material ? 'Sabe a questão e a aula. A resposta só depois que você responder' : 'Sabe a questão. A resposta só depois que você responder');
       const body = panel.querySelector('[data-tutor-body]');
       const intro = tutorState.messages.length ? '' : tutorRenderKnows(tutorState.item);
       body.innerHTML = intro + tutorState.messages.map(tutorRenderMessage).join('');
@@ -45857,7 +45902,7 @@ function escapeHtmlText(str) {
       button.setAttribute('aria-expanded', String(!box.hidden));
     }
 
-    async function openTutorPanel(item) {
+    async function openTutorPanel(item, origin = 'quiz') {
       if (!item) return;
       // Um painel lateral por vez: o tutor fecha a explicação completa.
       if (typeof closeQuizExplainPanel === 'function') closeQuizExplainPanel();
@@ -45865,9 +45910,7 @@ function escapeHtmlText(str) {
       if (tutorState.item?.id !== item.id) {
         tutorState = { item, material: tutorFindMaterial(item), index: null, messages: [], pendingTest: null, busy: false, summary: '' };
       }
-      panel.querySelector('[data-tutor-sub]').textContent = tutorState.material
-        ? `Sabe a questão, sua resposta e a aula`
-        : 'Sabe a questão e a sua resposta';
+      tutorState.origin = origin === 'flashcard' ? 'flashcard' : 'quiz';
       panel.classList.add('is-open');
       document.body.classList.add('mt-tutor-open');
       tutorRender();
@@ -46016,11 +46059,11 @@ function escapeHtmlText(str) {
     }
 
     // A conversa antiga sobre a questão passa a abrir o tutor.
-    openQuestionDiscussion = function (item) { openTutorPanel(item); };
+    openQuestionDiscussion = function (item, origin) { openTutorPanel(item, origin); };
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape' && document.getElementById('tutorPanel')?.classList.contains('is-open')) closeTutorPanel();
     });
 
     if (typeof window !== 'undefined') {
-      Object.assign(window, { openTutorPanel, closeTutorPanel, submitTutorMessage, tutorSendOrStop, stopTutorMessage, askTutorSuggestion, skipTutorQuickTest, toggleTutorSource, turnTutorMistakeIntoPractice, trainTutorPractice, openQuestionDiscussion });
+      Object.assign(window, { openTutorPanel, refreshTutorPanelIfOpen, closeTutorPanel, submitTutorMessage, tutorSendOrStop, stopTutorMessage, askTutorSuggestion, skipTutorQuickTest, toggleTutorSource, turnTutorMistakeIntoPractice, trainTutorPractice, openQuestionDiscussion });
     }

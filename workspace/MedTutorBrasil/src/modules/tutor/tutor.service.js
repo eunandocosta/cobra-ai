@@ -202,8 +202,12 @@ function contextBlock(context = {}) {
   if (context.stem) lines.push(`Questão que o aluno está estudando: ${clean(context.stem, 1500)}`);
   const options = Array.isArray(context.options) ? context.options.slice(0, 6) : [];
   if (options.length) lines.push(`Alternativas: ${options.map((opt, i) => `${String.fromCharCode(65 + i)}) ${clean(opt, 200)}`).join(' | ')}`);
-  if (context.studentAnswer) lines.push(`O aluno respondeu: ${clean(context.studentAnswer, 400)}`);
-  if (context.correctAnswer && context.answered) lines.push(`Resposta certa: ${clean(context.correctAnswer, 400)}`);
+  if (context.answered) {
+    if (context.studentAnswer) lines.push(`O aluno respondeu: ${clean(context.studentAnswer, 400)}`);
+    if (context.correctAnswer) lines.push(`Resposta certa: ${clean(context.correctAnswer, 400)}`);
+  } else if (context.stem) {
+    lines.push('O aluno AINDA NÃO RESPONDEU esta questão. Não diga qual alternativa está certa, não elimine alternativas pela letra e não escreva o gabarito, nem se ele pedir. Explique o conceito e dê pistas para ele raciocinar e responder sozinho.');
+  }
   if (context.summary) lines.push(`Conversa até aqui: ${clean(context.summary, 600)}`);
   return lines.join('\n');
 }
