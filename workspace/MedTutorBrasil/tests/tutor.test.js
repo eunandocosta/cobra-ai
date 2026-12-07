@@ -58,6 +58,14 @@ console.log('🧪 Iniciando testes do chat tutor...');
   assert.strictEqual(withArticle.artigos[0].pmid, '123');
   console.log('  [PASS] Fora da aula usa artigo com crédito');
 
+  // Questão ainda sem resposta: o prompt não leva gabarito e proíbe entregar a letra.
+  await tutor.answer({ question: 'Qual é a certa?', trechos: [{ id: 't1', text: 'x' }], context: { stem: 'Enunciado', options: ['a', 'b'], answered: false, studentAnswer: 'B) b', correctAnswer: 'A) a' } }, { genAI: {}, generate });
+  assert(!sentPrompt.includes('Resposta certa') && !sentPrompt.includes('O aluno respondeu'), 'sem resposta na tela, o gabarito não vai ao modelo');
+  assert(sentPrompt.includes('AINDA NÃO RESPONDEU'), 'prompt proíbe entregar a resposta');
+  await tutor.answer({ question: 'Por quê?', trechos: [{ id: 't1', text: 'x' }], context: { stem: 'Enunciado', answered: true, studentAnswer: 'B) b', correctAnswer: 'A) a' } }, { genAI: {}, generate });
+  assert(sentPrompt.includes('Resposta certa: A) a') && sentPrompt.includes('O aluno respondeu: B) b'), 'depois de responder, o tutor sabe o gabarito');
+  console.log('  [PASS] Tutor não entrega a resposta antes de o aluno responder');
+
   // Teste rápido.
   const checked = await tutor.checkQuickTest({ teste: 'O que vem primeiro?', resposta: 'a coagulação' }, { genAI: {}, generate: async () => reply({ acertou: false, retorno: 'r', para_lembrar: 'l', ponto_que_errou: 'ordem' }) });
   assert.strictEqual(checked.acertou, false);
@@ -69,13 +77,32 @@ console.log('🧪 Iniciando testes do chat tutor...');
   const app = fs.readFileSync(path.join(root, 'web', 'app.js'), 'utf8');
   const server = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
   assert(server.includes("app.use('/api/tutor'"), 'rotas do tutor registradas');
-  assert(/openQuestionDiscussion = function \(item\) \{ openTutorPanel\(item\); \}/.test(app), '"Perguntar ao tutor" abre o painel novo');
+  assert(/openQuestionDiscussion = function \(item, origin\) \{ openTutorPanel\(item, origin\); \}/.test(app), '"Perguntar ao tutor" abre o painel novo');
   assert(app.includes('TUTOR_OUT_OF_LECTURE') || app.includes('0.62'), 'limiar para buscar fora da aula');
   console.log('  [PASS] Painel ligado aos botões da questão');
+
 
   // Virar treino: o pedido leva o ponto errado e a resposta do aluno.
   const fnBody = name => { const i = app.indexOf(`function ${name}(`); let d = 0; for (let j = app.indexOf('{', i + app.slice(i).search(/\)\s*\{/)); j < app.length; j++) { if (app[j] === '{') d++; if (app[j] === '}' && --d === 0) return app.slice(i, j + 1); } };
   const vm = require('vm');
+  // Painel: resposta de outra sessão (quizStats.lastChoice) não conta como respondida.
+  {
+    const ctxSandbox = { quizStudyMode: 'tutor', quizTutorChoices: {}, quizExamState: { userChoices: {}, finished: false }, tutorState: { origin: 'quiz', material: null },
+      document: { getElementById: () => null }, resolveQuizCorrectIndex: () => 2, sanitizeSharedQuestionStem: v => v };
+    vm.runInNewContext(`${fnBody('tutorQuizChoiceNow')}; ${fnBody('tutorFlashcardAnsweredNow')}; ${fnBody('tutorItemContext')}; this.f = tutorItemContext;`, ctxSandbox);
+    const item = { id: 'q2', question: 'Q?', quizOptions: ['a', 'b', 'c', 'd'], quizStats: { lastChoice: 2 }, lastEvaluation: { studentAnswer: 'antiga' } };
+    let ctx = ctxSandbox.f(item);
+    assert(!ctx.answered && !ctx.studentAnswer && !ctx.correctAnswer, 'questão em aberto: sem letra nem gabarito');
+    ctxSandbox.quizTutorChoices.q2 = 1;
+    ctx = ctxSandbox.f(item);
+    assert(ctx.answered && ctx.studentAnswer.startsWith('B)') && ctx.correctAnswer.startsWith('C)'), 'respondeu agora: sabe a letra e o gabarito');
+    ctxSandbox.quizStudyMode = 'exam'; ctxSandbox.quizExamState.userChoices.q2 = 1;
+    assert(!ctxSandbox.f(item).answered, 'simulado em andamento não revela');
+    ctxSandbox.tutorState.origin = 'flashcard';
+    ctx = ctxSandbox.f({ id: 'f1', flashcard: { front: 'F?', back: 'verso' }, lastEvaluation: { studentAnswer: 'antiga' } });
+    assert(!ctx.answered && !ctx.correctAnswer && !ctx.studentAnswer, 'flashcard sem virar: sem verso');
+  }
+  console.log('  [PASS] Painel só sabe a resposta depois de responder');
   const sandbox = {};
   vm.runInNewContext(`${fnBody('tutorPracticeRequest')}; this.f = tutorPracticeRequest;`, sandbox);
   const req = sandbox.f({ question: 'Mulher com bolhas flácidas', subject: 'Imunologia', topic: 'Pênfigo' }, { data: { ponto_que_errou: 'Tipo II é antígeno fixo', retorno: 'r' }, test: { question: 'O que diferencia II de III?', reference: 'IgG contra desmogleína' }, answer: 'imunocomplexo' });
