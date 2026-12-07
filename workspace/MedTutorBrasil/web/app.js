@@ -19574,8 +19574,14 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
               const snapshot = await firestoreDb.collection('users').doc(uid).get();
               const remote = snapshot.data()?.material_tags;
               if (remote) {
-                this.state = window.MaterialTags.normalizeState(remote);
+                // Junta com a cópia do aparelho: recupera tags que uma gravação
+                // antiga (mapa vazio) apagou da conta e devolve para a nuvem.
+                const recovered = window.MaterialTags.recoverState(remote, this.readLocal(uid));
+                this.state = recovered.state;
                 this.writeLocal();
+                if (Object.keys(recovered.patch).length) {
+                  await firestoreDb.collection('users').doc(uid).set({ material_tags: recovered.patch }, { merge: true });
+                }
               }
               this.fromCloud = true;
             }
@@ -19601,7 +19607,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(uid);
         if (!canWriteCloud) return false;
         try {
-          await firestoreDb.collection('users').doc(uid).set({ material_tags: patch }, { merge: true });
+          const cloudPatch = window.MaterialTags.cloudPatch(patch);
+          if (!Object.keys(cloudPatch).length) return true;
+          await firestoreDb.collection('users').doc(uid).set({ material_tags: cloudPatch }, { merge: true });
           return true;
         } catch (error) {
           console.error('[Tags] Falha ao salvar na conta:', error);
@@ -20104,6 +20112,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     function toggleStudyTagGroup(tagId) {
       if (studyGroupLoading) return;
+      studyTagBoxOpen = false;
+      studyTagBoxQuery = '';
       if (studyMaterialGroup?.kind === 'tag' && studyMaterialGroup.tagId === tagId) { clearStudyMaterialGroup(); return; }
       studyGroupLoading = true;
       showStudyGroupLoading(tagId);
@@ -20342,6 +20352,38 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       return `<div class="study-recent-panel" role="region" aria-label="Geradas recentemente">${rows}</div>`;
     }
 
+    var studyTagBoxOpen = false;
+    var studyTagBoxQuery = '';
+    function toggleStudyTagBox(event) {
+      if (event) event.stopPropagation();
+      studyTagBoxOpen = !studyTagBoxOpen;
+      if (!studyTagBoxOpen) studyTagBoxQuery = '';
+      renderStudyGroupBars();
+      if (studyTagBoxOpen) [...document.querySelectorAll('.study-tag-box-search')].find(el => el.offsetParent)?.focus();
+    }
+    function filterStudyTagBox(value) {
+      studyTagBoxQuery = String(value || '');
+      const caret = document.activeElement?.selectionStart;
+      renderStudyGroupBars();
+      // Redesenhar troca o campo: devolve o foco e o cursor para continuar digitando.
+      const fresh = [...document.querySelectorAll('.study-tag-box-search')].find(el => el.offsetParent);
+      if (fresh) { fresh.focus(); if (caret != null) fresh.setSelectionRange(caret, caret); }
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('click', event => {
+        if (!studyTagBoxOpen || event.target.closest?.('.study-tag-box-wrap')) return;
+        studyTagBoxOpen = false;
+        studyTagBoxQuery = '';
+        renderStudyGroupBars();
+      });
+      document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !studyTagBoxOpen) return;
+        studyTagBoxOpen = false;
+        studyTagBoxQuery = '';
+        renderStudyGroupBars();
+      });
+    }
+
     let studyGroupTagsLoading = false;
     function renderStudyGroupBars() {
       if (!window.MaterialTags) return;
@@ -20391,14 +20433,27 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         }
         html += exit;
       } else {
-        const chips = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]).map(tag => {
+        const usable = tags.filter(tag => counts[tag.id] || questionCounts[tag.id]);
+        const query = window.MaterialTags.nameKey(studyTagBoxQuery);
+        const shown = query ? usable.filter(tag => window.MaterialTags.nameKey(tag.name).includes(query)) : usable;
+        const chips = shown.map(tag => {
           const parts = [counts[tag.id] ? studyGroupPlural(counts[tag.id], 'aula', 'aulas') : '', questionCounts[tag.id] ? studyGroupPlural(questionCounts[tag.id], 'questão', 'questões') : ''].filter(Boolean);
           const short = [counts[tag.id] ? `${counts[tag.id]}` : '', questionCounts[tag.id] ? `${questionCounts[tag.id]}q` : ''].filter(Boolean).join(' + ');
           return `<button type="button" class="mt-tag-chip" data-tag-id="${tag.id}" style="--tag:${tag.hex}" onclick="toggleStudyTagGroup('${tag.id}')" title="Estudar ${parts.join(' e ')} com esta tag, de todas as disciplinas"><i></i>${escapeHtml(tag.name)} · ${short}</button>`;
         }).join('');
-        // Sem grupo ativo, Estudar mostra as tags que já existem e "Geradas
-        // recentemente". "Buscar com IA" fica no Opções › Material e em Matérias.
-        html = `${chips ? `<span class="mt-tag-bar-label">Tags:</span>${chips}` : ''}
+        // Com muitas tags a fileira tomava a tela: um botão "Tags" abre uma
+        // caixa com todas (busca a partir de 8). "Buscar com IA" fica no
+        // Opções › Material e em Matérias.
+        const box = studyTagBoxOpen ? `<div class="study-tag-box" role="dialog" aria-label="Estudar por tag">
+            <div class="study-tag-box-head"><strong>Estudar por tag</strong><small>${usable.length} ${usable.length === 1 ? 'tag' : 'tags'} · toque para juntar as aulas e questões</small></div>
+            ${usable.length > 8 ? `<input type="search" class="study-tag-box-search" placeholder="Buscar tag" value="${escapeHtml(studyTagBoxQuery)}" oninput="filterStudyTagBox(this.value)" aria-label="Buscar tag">` : ''}
+            <div class="study-tag-box-list">${chips || '<span class="mt-tag-bar-label">Nenhuma tag com esse nome.</span>'}</div>
+          </div>` : '';
+        const toggle = usable.length ? `<span class="study-tag-box-wrap">
+            <button type="button" class="btn-outline-action study-tag-box-toggle${studyTagBoxOpen ? ' is-on' : ''}" aria-expanded="${studyTagBoxOpen}" onclick="toggleStudyTagBox(event)"><span class="material-symbol-font" aria-hidden="true">sell</span>Tags <b>${usable.length}</b><span aria-hidden="true">▾</span></button>
+            ${box}
+          </span>` : '';
+        html = `${toggle}
           <button type="button" class="btn-outline-action study-group-recent${studyRecentOpen ? ' is-on' : ''}" aria-expanded="${studyRecentOpen}" onclick="toggleStudyRecentPanel()"><span class="material-symbol-font" aria-hidden="true">history</span>Geradas recentemente</button>
           ${studyRecentOpen ? renderStudyRecentPanel() : ''}`;
       }
@@ -20423,6 +20478,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     window.toggleStudyGroupBucket = toggleStudyGroupBucket;
     window.toggleStudyGroupFilterList = toggleStudyGroupFilterList;
     window.toggleStudyRecentPanel = toggleStudyRecentPanel;
+    window.toggleStudyTagBox = toggleStudyTagBox;
+    window.filterStudyTagBox = filterStudyTagBox;
     window.studyRecentBatch = studyRecentBatch;
     window.tagRecentBatch = tagRecentBatch;
     window.openStudyAiSearch = openStudyAiSearch;
@@ -24737,6 +24794,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const quizDeck = document.getElementById('quizDeck');
       if (!quizDeck) return;
       loadInstitutionCuratedQuestions(currentStudySubject);
+      parkQuizComboStrip(quizDeck);
       quizDeck.innerHTML = '';
       const setItems = getActiveQuizSetItems();
       const ordinaryList = (setItems || filteredList || getFilteredQuestions()).filter(item => !item.flashcardOnly);
@@ -24979,10 +25037,24 @@ Retorne EXCLUSIVAMENTE um JSON:
       delete box.__mtBuildQuiz;
       build();
     }
+    // Faixa de seguidas no Quiz (opção B, 2026-12-07): vira uma pílula na linha "Questão 1 de 12".
+    // Antes de redesenhar o deck ela volta para o lugar de origem (escondido pelo CSS), para não ser apagada;
+    // sem quiz na tela ela fica lá e não aparece.
+    function parkQuizComboStrip(deck) {
+      const strip = deck?.querySelector('[data-combo-strip]');
+      if (strip) deck.insertAdjacentElement('beforebegin', strip);
+    }
+    function placeQuizComboStrip(deck) {
+      const strip = deck?.parentElement?.querySelector(':scope > [data-combo-strip]') || deck?.querySelector('[data-combo-strip]');
+      if (!strip) return;
+      const status = deck.querySelector(':scope > .quiz-carousel-nav-top .quiz-carousel-status');
+      if (status) status.prepend(strip);
+      else if (deck.querySelector(':scope > .quiz-box')) deck.prepend(strip);
+    }
     function setupQuizCarousel(deck, list) {
       const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
       deck.classList.toggle('quiz-carousel', boxes.length > 1);
-      if (boxes.length <= 1) { boxes.forEach(hydrateQuizBox); return; }
+      if (boxes.length <= 1) { boxes.forEach(hydrateQuizBox); placeQuizComboStrip(deck); return; }
       const signature = [typeof currentStudySubject !== 'undefined' ? currentStudySubject : '', quizStudyMode, list.length, list[0]?.id, list[list.length - 1]?.id].join('|');
       if (signature !== quizCarouselSignature) {
         quizCarouselSignature = signature;
@@ -24999,6 +25071,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         </div>`;
       deck.insertAdjacentHTML('afterbegin', nav('top'));
       deck.insertAdjacentHTML('beforeend', nav('bottom'));
+      placeQuizComboStrip(deck);
       bindQuizNavStuckWatcher();
       if (!deck.dataset.quizCarouselBound) {
         deck.dataset.quizCarouselBound = 'true';
@@ -44971,6 +45044,7 @@ function escapeHtmlText(str) {
       menu.hidden = true;
       const item = (icon, label, action, hint = '', cls = '') => `<button type="button" role="menuitem" class="fc-focus-menu-item ${cls}" data-focus-action="${action}"><span class="material-symbol-font" aria-hidden="true">${icon}</span><span>${label}${hint ? `<small>${hint}</small>` : ''}</span></button>`;
       menu.innerHTML = `<div class="fc-focus-menu-grab" aria-hidden="true"></div>
+        ${item('add_circle', 'Gerar questões', 'generate', 'Mais desta aula, do que errei ou por temas')}
         ${item('auto_awesome', 'Pergunta com contexto', 'derived', 'Nova questão sobre o mesmo trecho da aula')}
         ${item('edit_note', 'Anotar', 'note')}
         ${item('info', 'Detalhes do card', 'details', 'Nível, eixo, modelo e curadoria')}
@@ -44986,6 +45060,7 @@ function escapeHtmlText(str) {
         const action = button.dataset.focusAction;
         closeFlashcardFocusMenu();
         if (action === 'derived') openDerivedQuestionModalFromCurrentFlashcard();
+        else if (action === 'generate' && typeof window.openQuickGenerateMenu === 'function') window.openQuickGenerateMenu('fc');
         else if (action === 'note') editCurrentCardNote();
         else if (action === 'details') deck.classList.toggle('fc-show-details');
         else if (action === 'filters') setFlashcardFocus(false);

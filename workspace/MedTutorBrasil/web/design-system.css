@@ -1803,3 +1803,18 @@ html:root[data-theme] .mt-notice__text { margin: 2px 0 0; font-size: var(--mt-te
 html:root[data-theme] .mt-notice__btn { flex: 0 0 auto; min-height: var(--mt-control-h); padding: 0 18px; border: 1px solid var(--mt-brand); border-radius: var(--mt-radius-md); background: var(--mt-brand); color: var(--mt-on-brand); font: 600 var(--mt-text-sm)/1 var(--mt-font-text); cursor: pointer; }
 html:root[data-theme] .mt-notice__btn:hover { background: var(--mt-brand-hover); }
 @media (max-width: 760px) { html:root[data-theme] .mt-notice__btn { width: 100%; } }
+
+/* Caixa "Tags" do Estudar: um botão no lugar da fileira de tags */
+.study-tag-box-wrap{position:relative;flex:0 0 auto}
+.study-group-bar .study-tag-box-toggle{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px}
+.study-group-bar .study-tag-box-toggle b{min-width:18px;padding:0 6px;border-radius:999px;background:var(--mt-brand-soft);color:var(--mt-brand);font-size:11px;line-height:18px;text-align:center}
+.study-group-bar .study-tag-box-toggle.is-on{background:var(--mt-brand-soft);border-color:var(--mt-brand)}
+.study-tag-box{position:absolute;left:0;top:calc(100% + 6px);z-index:60;width:min(560px,calc(100vw - 32px));max-height:min(60vh,440px);display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface);color:var(--mt-ink);box-shadow:var(--mt-shadow-float)}
+.study-tag-box-head{display:flex;flex-direction:column;gap:2px}
+.study-tag-box-head strong{font-size:14px}
+.study-tag-box-head small{font-size:12px;color:var(--mt-ink-2)}
+.study-tag-box-search{width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid var(--mt-line);border-radius:999px;background:var(--mt-surface-2,var(--mt-surface));color:var(--mt-ink);font:inherit;font-size:13px}
+.study-tag-box-list{display:flex;flex-wrap:wrap;gap:6px;overflow:auto;min-height:0}
+@media (max-width:640px){
+  .study-tag-box{position:fixed;left:12px;right:12px;top:auto;bottom:12px;width:auto;max-height:70vh;z-index:9000}
+}

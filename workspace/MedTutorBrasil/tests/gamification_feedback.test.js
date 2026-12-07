@@ -172,3 +172,18 @@ console.log('✅ Níveis especiais validados.');
   assert.ok(cssAll.includes('.xp-combo-strip{position:relative;overflow:clip;flex-shrink:0}') && !/\.xp-combo-strip\{[^}]*overflow:hidden/.test(cssAll), 'faixa de seguidas com altura própria no Quiz');
   console.log('✅ Faixa do Quiz sem encolher validada.');
 }
+
+// Quiz: faixa de seguidas vira pílula na linha "Questão 1 de 12" (opção B, 2026-12-07).
+{
+  const fs = require('fs');
+  const path = require('path');
+  const appSrc = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '../web/styles.css'), 'utf8');
+  const render = appSrc.slice(appSrc.indexOf('function renderQuizzesList('), appSrc.indexOf("quizDeck.innerHTML = '';", appSrc.indexOf('function renderQuizzesList(')));
+  assert.ok(render.includes('parkQuizComboStrip(quizDeck)'), 'faixa sai do deck antes de redesenhar');
+  const setup = appSrc.slice(appSrc.indexOf('function setupQuizCarousel('), appSrc.indexOf('bindQuizNavStuckWatcher();', appSrc.indexOf('function setupQuizCarousel(')));
+  assert.ok((setup.match(/placeQuizComboStrip\(deck\)/g) || []).length === 2, 'faixa entra na linha da questão (carrossel e questão única)');
+  assert.ok(/status\.prepend\(strip\)/.test(appSrc), 'pílula vai para .quiz-carousel-status');
+  assert.ok(css.includes('#tab-quizzes > .xp-combo-strip{display:none!important}'), 'sem quiz na tela a faixa some');
+  assert.ok(css.includes('.quiz-carousel-status > .xp-combo-strip,#quizDeck > .xp-combo-strip{margin:0;height:34px'), 'pílula compacta');
+}
