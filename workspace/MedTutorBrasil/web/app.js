@@ -3485,7 +3485,10 @@ function friendlyAiModelName(model) {
 
           // Uma lista vazia também é um estado válido: ignorá-la faria cards
           // removidos reaparecerem a partir da memória da página anterior.
-          if (Array.isArray(loadedQuestions)) sharedQuestionsBank = loadedQuestions;
+          if (Array.isArray(loadedQuestions)) {
+            sharedQuestionsBank = loadedQuestions;
+            repairMisalignedAnswerKeys(sharedQuestionsBank);
+          }
 
           if (Array.isArray(loadedChats) && loadedChats.length > 0) {
             chatSessions = loadedChats;
@@ -3748,6 +3751,7 @@ function friendlyAiModelName(model) {
                 const localById = new Map((sharedQuestionsBank || []).map(question => [question.id, question]));
                 cloudQ.forEach(question => localById.set(question.id, { ...(localById.get(question.id) || {}), ...question }));
                 sharedQuestionsBank = [...localById.values()];
+                repairMisalignedAnswerKeys(sharedQuestionsBank);
                 await MedTutorLocalDB.set('questions', uid, sharedQuestionsBank);
               } else {
                 // O snapshot chegou com sucesso e está vazio: é uma exclusão
@@ -22187,6 +22191,38 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       } catch (e) {}
     }
 
+    // Questões já salvas com o gabarito trocado (a letra apontava para outra
+    // alternativa que não o texto da resposta): corrige no aparelho e na nuvem,
+    // sem chamar a IA.
+    function repairMisalignedAnswerKeys(questions) {
+      if (!Array.isArray(questions)) return 0;
+      let fixed = 0;
+      questions.forEach(item => {
+        if (!item) return;
+        const options = Array.isArray(item.quizOptions) && item.quizOptions.length >= 2 ? item.quizOptions : (Array.isArray(item.alternativas) ? item.alternativas : []);
+        if (options.length < 2 || !Number.isInteger(item.correctIndex)) return;
+        const byText = findQuizOptionIndexByAnswerText(options, item.correctAnswerText || item.resposta_correta);
+        if (byText < 0 || byText === item.correctIndex) return;
+        resolveQuizCorrectIndex(item);
+        // Quem marcou a alternativa certa levou "errado" pelo gabarito trocado:
+        // a última resposta vira acerto e a questão sai do Caderno de Erros.
+        const stats = item.quizStats;
+        if (stats && stats.lastChoice === byText && stats.lastStatus === 'incorrect') {
+          stats.lastStatus = 'correct';
+          stats.correct = (Number(stats.correct) || 0) + 1;
+          if (item.errorNotebook?.active) {
+            item.errorNotebook = Object.assign({}, item.errorNotebook, { active: false, resolvedAt: new Date().toISOString(), answerKeyFix: true });
+          }
+        }
+        fixed++;
+      });
+      if (fixed) {
+        console.warn(`[MedTutor Quiz] Gabarito corrigido em ${fixed} questão(ões) salvas.`);
+        setTimeout(() => { try { saveSharedQuestionsBank(); } catch (error) { /* salva na próxima resposta */ } }, 0);
+      }
+      return fixed;
+    }
+
     function healQuestionsBankIntegrity(questions) {
       if (!Array.isArray(questions)) return questions;
       questions.forEach(item => {
@@ -22216,6 +22252,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         if (saved) {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed) && parsed.length > 0) {
+            repairMisalignedAnswerKeys(parsed);
             sharedQuestionsBank = healQuestionsBankIntegrity(parsed);
             return;
           }
@@ -25655,6 +25692,19 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
     }
 
+    function findQuizOptionIndexByAnswerText(options, answerText) {
+      const normalize = value => String(value || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/^\s*[a-e]\s*[).:-]\s+/, '')
+        .replace(/[^a-z0-9]/g, '');
+      const target = normalize(answerText);
+      if (!target || !Array.isArray(options)) return -1;
+      const hits = options.map((option, index) => (normalize(option) === target ? index : -1)).filter(index => index >= 0);
+      return hits.length === 1 ? hits[0] : -1;
+    }
+
     function resolveQuizCorrectIndex(item) {
       if (!item) return -1;
       const options = (Array.isArray(item.quizOptions) && item.quizOptions.length)
@@ -25679,8 +25729,18 @@ Retorne EXCLUSIVAMENTE um JSON:
         item.quiz?.correct_index
       ];
 
+      // Gabarito trocado: o texto da resposta correta (vindo do servidor) é
+      // exatamente outra alternativa. Vale o texto, e a questão salva se corrige
+      // sozinha, sem gerar de novo.
+      const answerTextIndex = findQuizOptionIndexByAnswerText(options, item.correctAnswerText || item.resposta_correta);
       for (const val of candidateIndexKeys) {
         if (Number.isInteger(val) && val >= 0 && val < options.length) {
+          if (answerTextIndex >= 0 && answerTextIndex !== val) {
+            item.gabarito = String.fromCharCode(65 + answerTextIndex);
+            item.answerKeyRealignedAt = item.answerKeyRealignedAt || new Date().toISOString();
+            syncItemCorrectIndexMetadata(item, answerTextIndex, options);
+            return answerTextIndex;
+          }
           syncItemCorrectIndexMetadata(item, val, options);
           return val;
         }
