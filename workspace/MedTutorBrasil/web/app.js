@@ -19559,8 +19559,14 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
               const snapshot = await firestoreDb.collection('users').doc(uid).get();
               const remote = snapshot.data()?.material_tags;
               if (remote) {
-                this.state = window.MaterialTags.normalizeState(remote);
+                // Junta com a cópia do aparelho: recupera tags que uma gravação
+                // antiga (mapa vazio) apagou da conta e devolve para a nuvem.
+                const recovered = window.MaterialTags.recoverState(remote, this.readLocal(uid));
+                this.state = recovered.state;
                 this.writeLocal();
+                if (Object.keys(recovered.patch).length) {
+                  await firestoreDb.collection('users').doc(uid).set({ material_tags: recovered.patch }, { merge: true });
+                }
               }
               this.fromCloud = true;
             }
@@ -19586,7 +19592,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(uid);
         if (!canWriteCloud) return false;
         try {
-          await firestoreDb.collection('users').doc(uid).set({ material_tags: patch }, { merge: true });
+          const cloudPatch = window.MaterialTags.cloudPatch(patch);
+          if (!Object.keys(cloudPatch).length) return true;
+          await firestoreDb.collection('users').doc(uid).set({ material_tags: cloudPatch }, { merge: true });
           return true;
         } catch (error) {
           console.error('[Tags] Falha ao salvar na conta:', error);
