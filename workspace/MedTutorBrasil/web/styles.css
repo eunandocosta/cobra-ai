@@ -13875,3 +13875,35 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 :root { --mt-card: var(--mt-surface, var(--bg-card)); }
 .user-role-quick-row { display: flex; justify-content: space-between; align-items: center; cursor: default; }
 .user-role-quick-row[hidden] { display: none !important; }
+
+/* Quiz: faixa de seguidas vira pílula na linha "Questão 1 de 12" (opção B, 2026-12-07). Zero altura extra.
+   Fora do deck (sem quiz na tela) ela fica guardada e escondida. */
+#tab-quizzes > .xp-combo-strip{display:none!important}
+.quiz-carousel-status > .xp-combo-strip,#quizDeck > .xp-combo-strip{margin:0;height:34px;padding:0 10px 0 4px;gap:6px;border-radius:999px;flex-wrap:nowrap;border:1px solid #F6CC95;background:linear-gradient(90deg,#FFF1DE,#FFF9F1);color:var(--mt-ink,#0F172A)}
+:root[data-theme="dark"] .quiz-carousel-status > .xp-combo-strip,:root[data-theme="dark"] #quizDeck > .xp-combo-strip{border-color:rgba(255,160,60,.4);background:rgba(255,138,0,.1);color:var(--mt-ink,#F1F5F9)}
+.quiz-carousel-status > .xp-combo-strip.is-tier-3,#quizDeck > .xp-combo-strip.is-tier-3{border-color:#B7A6FF;background:linear-gradient(90deg,#EEE9FF,#F6FDFF)}
+:root[data-theme="dark"] .quiz-carousel-status > .xp-combo-strip.is-tier-3,:root[data-theme="dark"] #quizDeck > .xp-combo-strip.is-tier-3{border-color:rgba(130,100,255,.5);background:rgba(109,75,255,.14)}
+#quizDeck > .xp-combo-strip{align-self:flex-start;margin:0 0 12px}
+.quiz-carousel-status:has(> .xp-combo-strip:not([hidden])){grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:14px;row-gap:6px;align-items:center;justify-items:start}
+.quiz-carousel-status > .xp-combo-strip{grid-row:1 / span 2;grid-column:1}
+.quiz-carousel-status:has(> .xp-combo-strip:not([hidden])) > .quiz-carousel-counter{grid-column:2;justify-self:stretch;text-align:left}
+.quiz-carousel-status:has(> .xp-combo-strip:not([hidden])) > .quiz-carousel-track{grid-column:2;width:100%}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-flame{width:20px;height:26px}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-flame-num{margin-top:10px;font-size:10px}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-flame.is-long .xp-flame-num{font-size:8px}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-copy{flex-direction:row;white-space:nowrap}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-copy strong{font-size:13px}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip :is(.xp-combo-copy small,.xp-combo-steps,.xp-combo-bar,.xp-combo-level small){display:none}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-mult{min-width:34px;height:22px;font-size:12px;padding:0 6px;box-shadow:none}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-jackpot{font-size:11px;padding:3px 7px}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-level{margin:0;padding:0;border:0;flex:none;order:0}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-level:not(:has(.xp-combo-gain)){display:none}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-gain{font-size:13px}
+@media (max-width:700px){
+  .quiz-carousel-status:has(> .xp-combo-strip:not([hidden])){grid-template-columns:minmax(0,1fr);row-gap:4px;justify-items:center}
+  .quiz-carousel-status > .xp-combo-strip{grid-row:1;height:28px;padding:0 8px 0 2px}
+  .quiz-carousel-status:has(> .xp-combo-strip:not([hidden])) > .quiz-carousel-counter{grid-column:1;grid-row:2;text-align:center}
+  .quiz-carousel-status:has(> .xp-combo-strip:not([hidden])) > .quiz-carousel-track{grid-column:1;grid-row:3}
+  :is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip :is(.xp-combo-jackpot:not(.is-next),.xp-combo-level){display:none}
+  :is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip .xp-combo-copy strong{font-size:12px}
+}
