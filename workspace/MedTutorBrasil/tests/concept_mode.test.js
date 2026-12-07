@@ -107,6 +107,10 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   const instructions = conceptMap.buildConceptPlanInstructions(sanitized, 'Hipersensibilidades');
   assert.ok(instructions.includes('[b1c2, efeito_para_causa]') && instructions.includes('nunca use a palavra "conceito"'));
   assert.ok(instructions.includes('Distratores: '));
+  // A resposta é o conceito: alternativas só com nomes, e a etiqueta 🧩 só aparece depois de responder.
+  assert.ok(instructions.includes('As alternativas são só os nomes'), 'alternativas não repetem a característica dada');
+  assert.ok(app.includes("item.conceptDirection !== 'causa_para_efeito' ? ' is-spoiler' : ''"), 'etiqueta do conceito escondida antes de responder');
+  assert.ok(fs.readFileSync(path.join(__dirname, '../web/design-system.css'), 'utf8').includes('.quiz-box:not(:has(.correct)) .concept-tag.is-spoiler{display:none}'));
   const used = new Set();
   const byId = conceptMap.matchPlanEntry({ conceito_id: 'b1c2', sentido: 'efeito_para_causa' }, sanitized, used);
   assert.strictEqual(byId.entry.answer, 'Tipo II');

@@ -175,9 +175,9 @@ function describePlanEntry(entry, index) {
     return `${index + 1}. [${entry.conceptId}, causa_para_efeito] Nomeie "${entry.conceptName}" e pergunte "${entry.askDimension}", só sobre o tipo de coisa que a resposta é (se a coluna diz "X ou Y", pergunte só o que a resposta for). Resposta: ${entry.answer}.${others}`;
   }
   if (entry.direction === 'efeito_para_causa') {
-    return `${index + 1}. [${entry.conceptId}, efeito_para_causa] Dê "${entry.givenDimension}: ${entry.givenValue}" e pergunte de qual deles se trata, no grupo "${entry.blockName}" (pergunta natural, ex.: "Qual tipo de…", "Qual manifestação…"; nunca use a palavra "conceito"). Resposta: ${entry.answer}.${others}`;
+    return `${index + 1}. [${entry.conceptId}, efeito_para_causa] Dê "${entry.givenDimension}: ${entry.givenValue}" e pergunte de qual deles se trata, no grupo "${entry.blockName}" (pergunta natural, ex.: "Qual tipo de…", "Qual manifestação…"; nunca use a palavra "conceito"). Resposta: ${entry.answer}.${others} As alternativas são só os nomes (a resposta e os distratores), sem repetir nem descrever a característica dada: o aluno precisa saber qual é, não achar a frase igual.`;
   }
-  return `${index + 1}. [${entry.conceptId}, contraste] Apresente um dado que separa os conceitos (${entry.criterion}) e pergunte qual deles é. Resposta: ${entry.answer}.${others}`;
+  return `${index + 1}. [${entry.conceptId}, contraste] Apresente um dado que separa os conceitos (${entry.criterion}) e pergunte qual deles é. Resposta: ${entry.answer}.${others} As alternativas são só os nomes (a resposta e os distratores), sem repetir nem descrever a característica dada: o aluno precisa saber qual é, não achar a frase igual.`;
 }
 
 // O estilo da prova (ENARE/ENAMED ou o do professor) muda COMO a questão é
