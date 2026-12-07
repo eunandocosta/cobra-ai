@@ -80,3 +80,16 @@ const storeSrc = app.slice(app.indexOf('const MaterialTagStore = {'), app.indexO
 assert(/if \(!uid\) return Promise\.resolve\(this\.state\);/.test(storeSrc), 'sem conta não marca como carregado');
 assert(extract('renderStudyGroupBars').includes('!MaterialTagStore.isFresh(accountUid)') && storeSrc.includes('this.uid === uid && (this.fromCloud'), 'recarrega quando a conta muda ou a nuvem libera');
 console.log('study_material_group (tags após login) OK');
+
+// Muitas tags: botão "Tags N" abre uma caixa (busca a partir de 8), fecha fora/Esc e ao escolher.
+{
+  const bars = extract('renderStudyGroupBars');
+  assert(bars.includes('study-tag-box-toggle') && bars.includes('onclick="toggleStudyTagBox(event)"'), 'botão Tags abre a caixa');
+  assert(bars.includes('usable.length > 8') && bars.includes('oninput="filterStudyTagBox(this.value)"'), 'busca na caixa com mais de 8 tags');
+  assert(!/<span class="mt-tag-bar-label">Tags:<\/span>\$\{chips\}/.test(bars), 'a fileira solta de tags saiu');
+  assert(extract('toggleStudyTagGroup').includes('studyTagBoxOpen = false'), 'escolher uma tag fecha a caixa');
+  assert(app.includes("event.key !== 'Escape' || !studyTagBoxOpen"), 'Esc fecha a caixa');
+  const css = fs.readFileSync(path.join(__dirname, '../web/design-system.css'), 'utf8');
+  assert(css.includes('.study-tag-box{position:absolute') && /@media \(max-width:640px\)\{\s*\.study-tag-box\{position:fixed/.test(css), 'caixa flutua; no celular vira folha de baixo');
+  console.log('study_material_group (caixa de tags) OK');
+}
