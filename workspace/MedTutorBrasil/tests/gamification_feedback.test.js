@@ -165,3 +165,9 @@ console.log('✅ Níveis especiais validados.');
   assert.ok(cssAll.includes('@keyframes xpHitMult') && cssAll.includes('@keyframes xpCoin') && cssAll.includes('.xp-combo-strip.is-jackpot'), 'animações do multiplicador e das moedas');
   console.log('✅ Multiplicador da sequência e ×3 do dia validados.');
 }
+
+{
+  // A faixa não pode encolher no Quiz (overflow:hidden num item flex tira a altura mínima).
+  assert.ok(cssAll.includes('.xp-combo-strip{position:relative;overflow:clip;flex-shrink:0}') && !/\.xp-combo-strip\{[^}]*overflow:hidden/.test(cssAll), 'faixa de seguidas com altura própria no Quiz');
+  console.log('✅ Faixa do Quiz sem encolher validada.');
+}
