@@ -57,26 +57,67 @@
   const BEARDS = [['', 'Sem barba'], ['cavanhaque', 'Cavanhaque'], ['cheia', 'Cheia'], ['bigode', 'Bigode'], ['bigode_cav', 'Bigode e cavanhaque'], ['circular', 'Circular'], ['pinta', 'Só o queixo']];
   const FACES = [['A', 'Rosto 1'], ['B', 'Rosto 2'], ['C', 'Rosto 3'], ['D', 'Rosto 4']];
   const EXPRS = [['normal', 'Normal'], ['feliz', 'Feliz'], ['surpreso', 'Surpreso'], ['bravo', 'Concentrado']];
-  const OUTFITS = [['camiseta', 'Camiseta', null], ['pijama', 'Pijama cirúrgico', { level: 3 }], ['jaleco', 'Jaleco', { level: 5 }]];
-  // Identidade (rosto, pele, cabelos básicos, barba) é sempre livre. Só peças médicas e enfeites têm desbloqueio.
-  const ACCESSORIES = [
-    ['badge', 'Crachá', { level: 2 }], ['steth', 'Estetoscópio', { level: 10 }], ['mask', 'Máscara', { level: 15 }],
-    ['glasses_A', 'Óculos redondos', null], ['glasses_B', 'Óculos grossos', null], ['glasses_C', 'Óculos finos', null],
-    ['cap', 'Gorro estampado', { coins: 80 }]
+  // Loja: tudo que não é identidade custa moedas (ganhas estudando, nunca vendidas por dinheiro).
+  // Camadas: nomes de peças do atlas; "{b}" vira o rosto escolhido (roupas acompanham o corpo).
+  const $ = (coins) => ({ coins });
+  const OUTFITS = [
+    ['camiseta', 'Camiseta simples', null, [], 'shirt'],
+    ['pijama', 'Pijama cirúrgico', $(100), ['scrubv_{b}'], 'shirt'],
+    ['jaleco', 'Jaleco', $(120), ['coat_{b}'], '#F5F8FC'],
+    ['moletom', 'Moletom', $(150), ['o_hoodie_hood_{b}', 'o_hoodie_pocket_{b}', 'o_hoodie_cord_{b}'], 'shirt'],
+    ['futebol', 'Uniforme de futebol', $(150), ['o_soccer_collar_{b}', 'o_soccer_stripe_{b}', 'o_soccer_num_{b}'], 'shirt'],
+    ['quimono', 'Quimono', $(150), ['o_kimono_{b}', 'o_kimono_skin_{b}'], '#F3EFE6'],
+    ['couro', 'Jaqueta de couro', $(180), ['o_leather_{b}'], '#26262C'],
+    ['terno', 'Terno', $(200), ['o_suit_jacket_{b}', 'o_suit_shirt_{b}', 'o_suit_tie_{b}'], '#2B2F3A'],
+    ['armadura', 'Armadura', $(250), ['o_armor_{b}', 'o_armor_pad_{b}', 'o_armor_trim_{b}'], '#9AA4B2'],
+    ['rei', 'Manto de rei', $(300), ['o_king_robe_{b}', 'o_king_fur_{b}', 'o_king_spots_{b}', 'o_king_chain_{b}'], '#B3261E']
   ];
-  const DEFAULT = { b: 'A', s: '#E8A877', h: 'curto', hc: '#3B2A20', bd: '', e: '#3FA7D6', x: 'normal', o: 'camiseta', oc: '#5BB8F0', a: [] };
+  const NECK = [['badge', 'Crachá', $(40), ['badge']], ['steth', 'Estetoscópio', $(100), ['steth']]];
+  const HATS = [
+    ['', 'Nenhum', null, []], ['gorro', 'Gorro cirúrgico', $(80), ['cap', 'cap_dots']], ['bone', 'Boné', $(80), ['h_cap', 'h_cap_brim']],
+    ['fone', 'Fone de ouvido', $(120), ['h_phones_band', 'h_phones_cups']], ['cauboi', 'Chapéu de caubói', $(150), ['h_cowboy']],
+    ['cartola', 'Cartola', $(200), ['h_tophat', 'h_tophat_band']], ['bruxo', 'Chapéu de bruxo', $(200), ['h_wizard', 'h_wizard_stars']],
+    ['viking', 'Capacete viking', $(250), ['h_viking_horns', 'h_viking', 'h_viking_rim']], ['coroa', 'Coroa', $(300), ['h_crown', 'h_crown_gems']]
+  ];
+  const EYEWEAR = [
+    ['', 'Nenhum', null, []], ['glasses_A', 'Óculos redondos', null, ['glasses_A']], ['glasses_B', 'Óculos grossos', null, ['glasses_B']], ['glasses_C', 'Óculos finos', null, ['glasses_C']],
+    ['3d', 'Óculos 3D', $(80), ['e_3d', 'e_3d_lens']], ['epi', 'Óculos de proteção', $(80), ['e_goggles_strap', 'e_goggles', 'e_goggles_lens']],
+    ['escuros', 'Óculos escuros', $(100), ['e_shades']], ['tapa', 'Tapa-olho pirata', $(120), ['e_patch']], ['monoculo', 'Monóculo', $(150), ['e_monocle', 'e_monocle_chain']]
+  ];
+  const MOUTH = [
+    ['', 'Nenhuma', null, []], ['mask', 'Máscara cirúrgica', $(60), ['mask']], ['n95', 'Máscara N95', $(80), ['m_n95']],
+    ['bandana', 'Bandana', $(100), ['m_bandana']], ['pirulito', 'Pirulito', $(60), ['m_lollipop_stick', 'm_lollipop']]
+  ];
+  const HAND_L = [
+    ['', 'Nenhum', null, []], ['paz', 'Paz', $(50), ['hl_paz_sleeve', 'hl_paz_skin']], ['joinha', 'Joinha', $(50), ['hl_joinha_sleeve', 'hl_joinha_skin']],
+    ['aceno', 'Aceno', $(50), ['hl_aceno_sleeve', 'hl_aceno_skin']], ['punho', 'Punho', $(50), ['hl_punho_sleeve', 'hl_punho_skin']],
+    ['ok', 'Tudo certo', $(60), ['hl_ok_sleeve', 'hl_ok_skin']], ['hangloose', 'Hang loose', $(80), ['hl_hangloose_sleeve', 'hl_hangloose_skin']]
+  ];
+  const GRIP = ['hr_grip_sleeve', 'hr_grip_skin'], PALM = ['hr_palm_sleeve', 'hr_palm_skin'];
+  const HAND_R = [
+    ['', 'Nenhum', null, []], ['cafe', 'Café', $(60), ['hr_mug', 'hr_mug_coffee', 'hr_mug_steam', ...GRIP]], ['livro', 'Livro de medicina', $(80), ['hr_book', 'hr_book_pages', 'hr_book_cross', ...GRIP]],
+    ['bola', 'Bola de futebol', $(120), [...PALM, 'hr_ball', 'hr_ball_patches']], ['taco', 'Taco', $(120), ['hr_bat', ...GRIP]],
+    ['cajado', 'Cajado mágico', $(200), ['hr_wand_staff', 'hr_wand_orb', ...GRIP]],
+    ['asclepio', 'Bastão de Asclépio', $(250), ['hr_asclepius_staff', 'hr_asclepius_snake', 'hr_asclepius_eye', ...GRIP]]
+  ];
+  // espaço de cada peça no visual: chave curta -> lista
+  const SLOTS = { o: OUTFITS, hd: HATS, ey: EYEWEAR, mo: MOUTH, hl: HAND_L, hr: HAND_R };
+  const DEFAULT = { b: 'A', s: '#E8A877', h: 'curto', hc: '#3B2A20', bd: '', e: '#3FA7D6', x: 'normal', o: 'camiseta', oc: '#5BB8F0', n: [], hd: '', ey: '', mo: '', hl: '', hr: '' };
+  const find = (list, id) => list.find(([k]) => k === id);
 
   // ---------- texto do visual ----------
-  // Ex.: "b-A.s-e8a877.h-rabo-c2452f.e-2e9e5b.x-feliz.o-jaleco-5bb8f0.a-steth+badge"
+  // Ex.: "b-a.s-e8a877.h-rabo-c2452f.e-2e9e5b.x-feliz.o-jaleco-5bb8f0.n-steth+badge.hd-coroa.hr-asclepio"
   const HEXRE = /^[0-9a-f]{6}$/i;
   function cleanHex(v, fb) { v = String(v || '').replace('#', ''); return HEXRE.test(v) ? '#' + v.toUpperCase() : fb; }
   function serialize(f) {
     f = normalize(f);
     const p = [`b-${f.b}`, `s-${f.s.slice(1)}`, `h-${f.h || 'nenhum'}-${f.hc.slice(1)}`, `e-${f.e.slice(1)}`, `x-${f.x}`, `o-${f.o}-${f.oc.slice(1)}`];
     if (f.bd) p.push(`bd-${f.bd}`);
-    if (f.a.length) p.push(`a-${f.a.join('+')}`);
+    if (f.n.length) p.push(`n-${f.n.join('+')}`);
+    ['hd', 'ey', 'mo', 'hl', 'hr'].forEach(k => { if (f[k]) p.push(`${k}-${f[k]}`); });
     return p.join('.').toLowerCase();
   }
+  const fixCase = (v) => String(v || '').replace(/^glasses_([a-c])$/, (m, g) => 'glasses_' + g.toUpperCase());
   function parse(str) {
     const f = JSON.parse(JSON.stringify(DEFAULT));
     String(str || '').split('.').forEach(seg => {
@@ -88,7 +129,11 @@
       else if (k === 'x') f.x = r[0];
       else if (k === 'o') { f.o = r[0]; f.oc = cleanHex(r[1], f.oc); }
       else if (k === 'bd') f.bd = r[0];
-      else if (k === 'a') f.a = (r.join('-') || '').split('+').map(v => v.replace(/^glasses_([a-c])$/, (m, g) => 'glasses_' + g.toUpperCase()));
+      else if (k === 'n') f.n = r.join('-').split('+');
+      else if (['hd', 'ey', 'mo', 'hl', 'hr'].includes(k)) f[k] = fixCase(r.join('-'));
+      else if (k === 'a') (r.join('-') || '').split('+').map(fixCase).forEach(a => {   // formato antigo
+        if (a === 'mask') f.mo = 'mask'; else if (a === 'cap') f.hd = 'gorro'; else if (a.startsWith('glasses_')) f.ey = a; else if (a === 'steth' || a === 'badge') f.n.push(a);
+      });
     });
     return normalize(f);
   }
@@ -98,22 +143,16 @@
     if (!HAIRS.some(([k]) => k === (o.h || ''))) o.h = d.h;
     if (!BEARDS.some(([k]) => k === (o.bd || ''))) o.bd = '';
     if (!EXPRS.some(([k]) => k === o.x)) o.x = d.x;
-    if (!OUTFITS.some(([k]) => k === o.o)) o.o = d.o;
+    Object.keys(SLOTS).forEach(k => { if (!find(SLOTS[k], o[k] || '')) o[k] = d[k]; });
     o.s = cleanHex(o.s, d.s); o.hc = cleanHex(o.hc, d.hc); o.e = cleanHex(o.e, d.e); o.oc = cleanHex(o.oc, d.oc);
-    const accs = Array.isArray(o.a) ? o.a : [];
-    const seen = new Set(); let glasses = false;
-    o.a = accs.filter(a => ACCESSORIES.some(([k]) => k === a)).filter(a => {
-      if (seen.has(a)) return false; seen.add(a);
-      if (a.startsWith('glasses_')) { if (glasses) return false; glasses = true; }
-      return true;
-    });
+    o.n = [...new Set(Array.isArray(o.n) ? o.n : [])].filter(a => find(NECK, a));
     return o;
   }
 
   // ---------- desbloqueio ----------
   function unlockOf(cat, id) {
-    const list = cat === 'o' ? OUTFITS : cat === 'a' ? ACCESSORIES : cat === 'h' ? HAIRS : null;
-    const it = list && list.find(([k]) => k === id);
+    const list = cat === 'h' ? HAIRS : cat === 'n' ? NECK : SLOTS[cat];
+    const it = list && find(list, id);
     return (it && it[2]) || null;
   }
   function isUnlocked(rule, ctx) {
@@ -125,9 +164,9 @@
   // Mantém só o que o aluno pode usar: peça bloqueada volta para o padrão.
   function enforceUnlocks(f, ctx) {
     f = normalize(f);
-    if (!isUnlocked(unlockOf('o', f.o), ctx)) f.o = 'camiseta';
+    Object.keys(SLOTS).forEach(k => { if (!isUnlocked(unlockOf(k, f[k]), ctx)) f[k] = DEFAULT[k]; });
     if (!isUnlocked(unlockOf('h', f.h), ctx)) f.h = DEFAULT.h;
-    f.a = f.a.filter(a => isUnlocked(unlockOf('a', a), ctx));
+    f.n = f.n.filter(a => isUnlocked(unlockOf('n', a), ctx));
     return f;
   }
 
@@ -163,10 +202,13 @@
     const out = new Float32Array(W * H * 3), alpha = new Uint8Array(W * H);
     const set = (x, y, c) => { const i = y * W + x; out[i * 3] = c[0]; out[i * 3 + 1] = c[1]; out[i * 3 + 2] = c[2]; alpha[i] = 1; };
     const S = skinRamp(f.s), HT = tones5(f.hc), OT = tones5(f.oc), CT = tones5('#F5F8FC'), MT = tones5('#9FD6EA'), GT = tones5('#25B5A5');
+    const outfit = find(OUTFITS, f.o);
     const ramps = { skin: S, hair: HT, shirt: OT, coat: CT, mask: MT, cap: GT };
+    ramps.sleeve = outfit[4] === 'shirt' ? OT : tones5(outfit[4]);
+    const rampOf = (slot) => ramps[slot] || (ramps[slot] = String(slot).startsWith('#') ? tones5(slot) : OT);
     const paintTone = (name, rampOverride, filter) => {
       const tl = tile(name); if (!tl) return;
-      const R = rampOverride || ramps[tl.t.s];
+      const R = rampOverride || rampOf(tl.t.s);
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const p = tl.get(x, y); if (!p[3]) continue;
         let lv = p[0] - 1; if (filter) lv = filter(x, y, lv); set(x, y, R[Math.max(0, Math.min(R.length - 1, lv))]);
@@ -174,8 +216,14 @@
     };
     const paintRGBA = (name) => {
       const tl = tile(name); if (!tl) return;
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = tl.get(x, y); if (p[3]) set(x, y, [p[0] / 255, p[1] / 255, p[2] / 255]); }
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const p = tl.get(x, y); if (!p[3]) continue;
+        const a = p[3] / 255, i = y * W + x, c = [p[0] / 255, p[1] / 255, p[2] / 255];
+        set(x, y, alpha[i] && a < 1 ? [0, 1, 2].map(k => out[i * 3 + k] * (1 - a) + c[k] * a) : c);
+      }
     };
+    const paint = (name) => { const tl = tile(name.replace('{b}', f.b)); if (!tl) return; if (tl.t.k === 'rgba') paintRGBA(name.replace('{b}', f.b)); else paintTone(name.replace('{b}', f.b)); };
+    const layers = (list, id) => { const it = find(list, id); if (it) it[3].forEach(paint); };
     const hairName = f.h ? `hair_${f.h}` : null, beardName = f.bd ? `beard_${f.bd}` : null;
     const hairMask = new Uint8Array(W * H);
     [hairName, beardName].forEach(n => { const tl = n && tile(n); if (!tl) return; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (tl.get(x, y)[3]) hairMask[y * W + x] = 1; });
@@ -195,15 +243,15 @@
       }
     }
     paintTone(`body_${f.b}`, OT);
-    if (f.o === 'jaleco') paintTone(`coat_${f.b}`, CT);
-    if (f.o === 'pijama') paintTone(`scrubv_${f.b}`, S);
-    if (f.a.includes('steth')) paintRGBA('steth');
-    if (f.a.includes('badge') && f.o === 'jaleco') paintRGBA('badge');
+    outfit[3].forEach(n => paint(n === 'scrubv_{b}' ? n : n));
+    f.n.forEach(k => { if (k === 'badge' && !['jaleco', 'terno', 'couro'].includes(f.o)) return; layers(NECK, k); });
     if (hairName) paintTone(hairName);
     if (beardName) paintTone(beardName);
-    const g = f.a.find(a => a.startsWith('glasses_')); if (g) paintRGBA(g);
-    if (f.a.includes('mask')) paintTone('mask');
-    if (f.a.includes('cap')) { paintTone('cap'); paintRGBA('cap_dots'); }
+    layers(EYEWEAR, f.ey);
+    layers(MOUTH, f.mo);
+    layers(HATS, f.hd);
+    layers(HAND_R, f.hr);
+    layers(HAND_L, f.hl);
     // contorno colorido por fora (cor da peça vizinha, escurecida)
     const ring = new Uint8Array(W * H), rc = new Float32Array(W * H * 3);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -290,7 +338,8 @@
   }
 
   // ---------- editor ----------
-  const TABS = [['b', 'Rosto'], ['s', 'Pele'], ['h', 'Cabelo'], ['bd', 'Barba'], ['e', 'Olhos'], ['x', 'Expressão'], ['o', 'Roupa'], ['a', 'Acessórios']];
+  const TABS = [['b', 'Rosto'], ['s', 'Pele'], ['h', 'Cabelo'], ['bd', 'Barba'], ['e', 'Olhos'], ['x', 'Expressão'], ['o', 'Roupa'], ['hd', 'Chapéu'], ['ey', 'Óculos'], ['mo', 'Boca'], ['n', 'Pescoço'], ['hl', 'Mão esquerda'], ['hr', 'Mão direita']];
+  const THUMB = { h: { x: 3, y: 0, w: 58, h: 58 }, hd: { x: 3, y: 0, w: 58, h: 58 }, o: { x: 0, y: 8, w: 64, h: 64 }, n: { x: 8, y: 24, w: 48, h: 48 }, hl: { x: 0, y: 8, w: 64, h: 64 }, hr: { x: 0, y: 8, w: 64, h: 64 }, ey: { x: 12, y: 22, w: 40, h: 40 }, mo: { x: 12, y: 30, w: 40, h: 40 }, _: { x: 8, y: 6, w: 48, h: 48 } };
   let state = null;
   function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function lockLabel(rule, ctx) {
@@ -306,12 +355,12 @@
       case 'h': return HAIRS.map(([k, n, r]) => ({ id: k, name: n, rule: r, fig: variant({ h: k }), on: f.h === k }));
       case 'bd': return BEARDS.map(([k, n]) => ({ id: k, name: n, fig: variant({ bd: k }), on: f.bd === k }));
       case 'x': return EXPRS.map(([k, n]) => ({ id: k, name: n, fig: variant({ x: k }), on: f.x === k }));
-      case 'o': return OUTFITS.map(([k, n, r]) => ({ id: k, name: n, rule: r, fig: variant({ o: k }), on: f.o === k }));
-      case 'a': return ACCESSORIES.map(([k, n, r]) => {
-        const has = f.a.includes(k);
-        let a = has ? f.a.filter(v => v !== k) : f.a.filter(v => !(k.startsWith('glasses_') && v.startsWith('glasses_'))).concat(k);
-        return { id: k, name: n, rule: r, fig: variant({ a: has ? f.a : a }), on: has, toggle: a };
+      case 'n': return NECK.map(([k, n, r]) => {
+        const has = f.n.includes(k), next = has ? f.n.filter(v => v !== k) : f.n.concat(k);
+        return { id: k, name: n, rule: r, fig: variant({ n: has ? f.n : next }), on: has, toggle: next };
       });
+      case 'o': case 'hd': case 'ey': case 'mo': case 'hl': case 'hr':
+        return SLOTS[tab].map(([k, n, r]) => ({ id: k, name: n, rule: r, fig: variant({ [tab]: k }), on: f[tab] === k }));
       default: return [];
     }
   }
@@ -336,11 +385,11 @@
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'mt-av-opt' + (o.on ? ' on' : '') + (locked ? ' locked' : '');
       b.setAttribute('aria-pressed', o.on ? 'true' : 'false'); b.title = o.name;
-      b.appendChild(render(enforceUnlocks(o.fig, { level: 99, coinsEnabled: true, coins: 1e9 }), null, state.tab === 'h' ? { x: 3, y: 0, w: 58, h: 58 } : { x: 8, y: 6, w: 48, h: 48 }));
+      b.appendChild(render(enforceUnlocks(o.fig, { level: 99, coinsEnabled: true, coins: 1e9 }), null, THUMB[state.tab] || THUMB._));
       b.insertAdjacentHTML('beforeend', `<span class="mt-av-optname">${esc(o.name)}</span>${lockLabel(o.rule, ctx)}`);
       b.disabled = locked;
       b.onclick = () => {
-        if (state.tab === 'a') f.a = o.toggle; else Object.assign(f, { [state.tab]: o.id });
+        if (state.tab === 'n') f.n = o.toggle; else Object.assign(f, { [state.tab]: o.id });
         state.fig = normalize(f); draw();
       };
       grid.appendChild(b);
@@ -360,14 +409,14 @@
       wrap.appendChild(pick);
     }
     const lvl = root_.querySelector('.mt-av-level'); lvl.textContent = `Nível ${ctx.level}`;
-    const next = [...OUTFITS, ...ACCESSORIES].filter(([, , r]) => r && r.level && r.level > ctx.level).sort((a, b) => a[2].level - b[2].level)[0];
-    root_.querySelector('.mt-av-next').textContent = next ? `Próxima peça: ${next[1].toLowerCase()} no nível ${next[2].level}` : 'Você já liberou todas as peças de nível.';
+    root_.querySelector('.mt-av-next').textContent = ctx.coinsEnabled ? `Saldo: ${ctx.coins} moedas` : 'A loja abre quando as moedas chegarem. Por enquanto, monte o visual com as peças livres.';
   }
   function randomize() {
     const pick = (a) => a[Math.floor(Math.random() * a.length)];
     const f = state.fig;
     f.b = pick(FACES)[0]; f.s = pick(SKINS); f.h = pick(HAIRS.filter(([k, , r]) => k && isUnlocked(r, state.ctx)))[0]; f.hc = pick(HAIR_COLORS); f.e = pick(EYE_COLORS);
     f.x = pick(EXPRS)[0]; f.bd = Math.random() < 0.25 ? pick(BEARDS.slice(1))[0] : ''; f.oc = pick(CLOTH_COLORS);
+    Object.keys(SLOTS).forEach(k => { const ok = SLOTS[k].filter(([, , r]) => isUnlocked(r, state.ctx)); f[k] = pick(ok)[0]; });
     state.fig = enforceUnlocks(f, state.ctx); draw();
   }
   function close() { const el = document.getElementById('mtAvatarEditor'); if (el) el.remove(); document.removeEventListener('keydown', onKey); }
@@ -389,7 +438,7 @@
             <nav class="mt-av-tabs">${TABS.map(([k, n]) => `<button type="button" class="mt-av-tab" data-tab="${k}">${n}</button>`).join('')}</nav>
             <div><h3>Modelo</h3><div class="mt-av-grid"></div></div>
             <div class="mt-av-colors"><h3></h3><div class="mt-av-swatches"></div></div>
-            <p class="mt-av-note">Rosto, pele, cabelos básicos e barba são sempre livres. Peças médicas abrem ao subir de nível. Cabelos de cultura pop e outras peças especiais custam moedas, que só se ganham estudando e nunca são vendidas.</p>
+            <p class="mt-av-note">Rosto, pele, cabelos básicos, barba, óculos simples e a camiseta são livres. Roupas, chapéus, máscaras, gestos, objetos e cabelos de cultura pop ficam na loja e custam moedas, que só se ganham estudando e nunca são vendidas.</p>
           </section>
         </div>
       </div>`;
@@ -404,7 +453,7 @@
   }
 
   const api = { load, render, parse, serialize, normalize, enforceUnlocks, isUnlocked, unlockOf, tones5, skinRamp, getSaved, save, pullFromCloud, openEditor, closeEditor: close, DEFAULT,
-    catalog: { SKINS, HAIR_COLORS, EYE_COLORS, CLOTH_COLORS, HAIRS, BEARDS, FACES, EXPRS, OUTFITS, ACCESSORIES } };
+    catalog: { SKINS, HAIR_COLORS, EYE_COLORS, CLOTH_COLORS, HAIRS, BEARDS, FACES, EXPRS, OUTFITS, NECK, HATS, EYEWEAR, MOUTH, HAND_L, HAND_R, SLOTS } };
   root.MedTutorAvatar = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined') {

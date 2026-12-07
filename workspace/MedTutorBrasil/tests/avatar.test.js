@@ -6,39 +6,58 @@ const webDir = path.join(__dirname, '..', 'web');
 const A = require(path.join(webDir, 'avatar', 'avatar.js'));
 
 // texto do visual: ida e volta sem perda
-const fig = { b: 'C', s: '#A0663E', h: 'liso_longo', hc: '#C2452F', bd: 'cavanhaque', e: '#2E9E5B', x: 'feliz', o: 'jaleco', oc: '#F5F8FC', a: ['steth', 'badge', 'glasses_B'] };
+const fig = { b: 'C', s: '#A0663E', h: 'liso_longo', hc: '#C2452F', bd: 'cavanhaque', e: '#2E9E5B', x: 'feliz', o: 'jaleco', oc: '#F5F8FC',
+  n: ['steth', 'badge'], hd: 'coroa', ey: 'glasses_B', mo: 'mask', hl: 'hangloose', hr: 'asclepio' };
 const str = A.serialize(fig);
-assert(str.length < 120, 'o visual cabe num texto curto');
+assert(str.length < 160, 'o visual cabe num texto curto');
+assert(/^[a-z0-9.+_-]+$/.test(str), 'texto do visual só com ASCII');
 assert.deepStrictEqual(A.parse(str), A.normalize(fig), 'parse(serialize(x)) devolve o mesmo visual');
 assert.deepStrictEqual(A.parse(A.serialize(A.DEFAULT)), A.normalize(A.DEFAULT));
 assert.strictEqual(A.parse(A.serialize({ ...A.DEFAULT, h: '' })).h, '', 'sem cabelo sobrevive à ida e volta');
+for (const [k, list] of Object.entries(A.catalog.SLOTS)) for (const [id] of list) {
+  assert(/^[a-z0-9_]*$/i.test(id), `id ${id} sem acento`);
+  assert.strictEqual(A.parse(A.serialize({ ...A.DEFAULT, [k]: id }))[k], id, `${k}=${id} sobrevive à ida e volta`);
+}
+const old = A.parse('b-a.o-jaleco-f5f8fc.a-steth+mask+glasses_b+cap');
+assert.deepStrictEqual([old.n, old.mo, old.ey, old.hd], [['steth'], 'mask', 'glasses_B', 'gorro'], 'formato antigo migra para os espaços novos');
 console.log('  [PASS] Visual vira texto curto e volta igual');
 
 // texto estranho nunca quebra e cai no padrão
-const junk = A.parse('b-z.s-xyz.h-<script>.x-??.o-capa.a-coroa+mask+mask');
+const junk = A.parse('b-z.s-xyz.h-<script>.x-??.o-capa.hd-xx.hr-<b>.n-coroa+steth+steth');
 assert.strictEqual(junk.b, 'A'); assert.strictEqual(junk.s, A.DEFAULT.s); assert.strictEqual(junk.h, A.DEFAULT.h);
-assert.strictEqual(junk.o, 'camiseta'); assert.deepStrictEqual(junk.a, ['mask']);
-assert.deepStrictEqual(A.normalize({ a: ['glasses_A', 'glasses_C'] }).a, ['glasses_A'], 'só um par de óculos');
+assert.strictEqual(junk.o, 'camiseta'); assert.strictEqual(junk.hd, ''); assert.strictEqual(junk.hr, '');
+assert.deepStrictEqual(junk.n, ['steth'], 'pescoço sem repetição e só peças conhecidas');
 console.log('  [PASS] Texto inválido cai no padrão e não repete peças');
 
-// desbloqueio por nível; moedas só quando existirem
-const lvl1 = { level: 1, coinsEnabled: false };
-const e1 = A.enforceUnlocks(fig, lvl1);
-assert.strictEqual(e1.o, 'camiseta', 'jaleco exige nível'); assert.deepStrictEqual(e1.a, ['glasses_B'], 'óculos são livres');
-assert.strictEqual(e1.h, 'liso_longo', 'cabelo é sempre livre'); assert.strictEqual(e1.s, '#A0663E', 'pele é sempre livre');
-const e10 = A.enforceUnlocks(fig, { level: 10 });
-assert.strictEqual(e10.o, 'jaleco'); assert.deepStrictEqual(e10.a, ['steth', 'badge', 'glasses_B']);
-assert(!A.isUnlocked(A.unlockOf('a', 'cap'), { level: 99, coins: 999 }), 'sem moedas no app, peça paga fica fechada');
-assert(A.isUnlocked(A.unlockOf('a', 'cap'), { level: 1, coinsEnabled: true, coins: 80 }));
-for (const [, , r] of [...A.catalog.OUTFITS, ...A.catalog.ACCESSORIES]) assert(!r || !r.price, 'nada é vendido por dinheiro');
+// loja: só a camiseta e a identidade são livres; o resto pede moedas
+const noCoins = { level: 99, coinsEnabled: false };
+const rich = { level: 1, coinsEnabled: true, coins: 1e6 };
+const e1 = A.enforceUnlocks(fig, noCoins);
+assert.strictEqual(e1.o, 'camiseta', 'jaleco é da loja'); assert.strictEqual(e1.ey, 'glasses_B', 'óculos de grau são livres');
+assert.deepStrictEqual([e1.hd, e1.mo, e1.hl, e1.hr, e1.n.length], ['', '', '', '', 0], 'chapéu, boca, mãos e pescoço fecham sem moedas');
+assert.strictEqual(e1.h, 'liso_longo', 'cabelo básico é livre'); assert.strictEqual(e1.s, '#A0663E', 'pele é sempre livre');
+assert.deepStrictEqual(A.enforceUnlocks(fig, rich), A.normalize(fig), 'com moedas tudo abre');
+const freeOutfits = A.catalog.OUTFITS.filter(([, , r]) => !r).map(([k]) => k);
+assert.deepStrictEqual(freeOutfits, ['camiseta'], 'só a camiseta simples vem liberada');
+const shop = [];
+for (const [k, list] of Object.entries(A.catalog.SLOTS)) for (const [id, , r] of list) {
+  assert(!r || !r.price, 'nada é vendido por dinheiro');
+  if (!r) continue;
+  shop.push(id);
+  assert(r.coins > 0, `${id} tem preço em moedas`);
+  assert.strictEqual(A.enforceUnlocks({ ...A.DEFAULT, [k]: id }, noCoins)[k], A.DEFAULT[k], `${id} fica fechado sem moedas`);
+  assert(!A.isUnlocked(r, { level: 1, coinsEnabled: true, coins: r.coins - 1 }), `${id} pede saldo suficiente`);
+}
+assert(shop.length >= 35, 'loja com roupas, chapéus, óculos, boca e mãos');
+for (const [id] of A.catalog.NECK) assert(!A.isUnlocked(A.unlockOf('n', id), noCoins), `${id} é da loja`);
 const pop = A.catalog.HAIRS.filter(([, , r]) => r && r.coins);
 assert(pop.length >= 8, 'há cabelos de cultura pop pagos com moedas');
 for (const [k] of pop) {
-  assert.strictEqual(A.enforceUnlocks({ ...A.DEFAULT, h: k }, { level: 99 }).h, A.DEFAULT.h, `${k} fica fechado sem moedas`);
-  assert.strictEqual(A.enforceUnlocks({ ...A.DEFAULT, h: k }, { level: 1, coinsEnabled: true, coins: 999 }).h, k, `${k} abre com moedas`);
+  assert.strictEqual(A.enforceUnlocks({ ...A.DEFAULT, h: k }, noCoins).h, A.DEFAULT.h, `${k} fica fechado sem moedas`);
+  assert.strictEqual(A.enforceUnlocks({ ...A.DEFAULT, h: k }, rich).h, k, `${k} abre com moedas`);
 }
 for (const [k, , r] of A.catalog.HAIRS) if (!r) assert.strictEqual(A.enforceUnlocks({ ...A.DEFAULT, h: k }, { level: 1 }).h, k, `cabelo básico ${k || 'sem cabelo'} é livre`);
-console.log('  [PASS] Peças médicas abrem por nível; identidade é livre; cabelos pop pedem moedas');
+console.log('  [PASS] Só camiseta e identidade são livres; loja pede moedas');
 
 // tons
 const t = A.tones5('#5BB8F0');
@@ -51,13 +70,14 @@ console.log('  [PASS] Rampas de cor ordenadas');
 // atlas tem todas as peças do catálogo
 const meta = JSON.parse(fs.readFileSync(path.join(webDir, 'avatar', 'avatar-atlas.json'), 'utf8'));
 const need = [];
-for (const [b] of A.catalog.FACES) need.push(`head_${b}`, `neck_${b}`, `body_${b}`, `coat_${b}`, `scrubv_${b}`);
+for (const [b] of A.catalog.FACES) need.push(`head_${b}`, `neck_${b}`, `body_${b}`);
+const slotLists = [...Object.values(A.catalog.SLOTS), A.catalog.NECK];
+for (const list of slotLists) for (const [, , , layers] of list) for (const l of layers) for (const [b] of A.catalog.FACES) need.push(l.replace('{b}', b));
 for (const [h] of A.catalog.HAIRS) if (h) need.push(`hair_${h}`);
 for (const [bd] of A.catalog.BEARDS) if (bd) need.push(`beard_${bd}`);
 for (const [x] of A.catalog.EXPRS) need.push(`face_${x}`);
-for (const [a] of A.catalog.ACCESSORIES) need.push(a);
 for (const n of need) assert(meta.tiles[n], `peça ${n} existe no atlas`);
-assert(fs.statSync(path.join(webDir, 'avatar', 'avatar-atlas.png')).size < 40000, 'atlas leve');
+assert(fs.statSync(path.join(webDir, 'avatar', 'avatar-atlas.png')).size < 60000, 'atlas leve');
 console.log('  [PASS] Atlas tem todas as peças do catálogo');
 
 // ligado no app
