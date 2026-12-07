@@ -4481,7 +4481,7 @@
         strip.innerHTML = `${renderComboFlameHtml(combo, { tier })}
           <span class="xp-combo-copy"><strong>${combo} ${combo === 1 ? 'seguida' : 'seguidas'}</strong><small>${combo >= 10 ? 'Em chamas! Bônus a cada 10.' : `Próximo bônus em ${nextStep}`}</small></span>
           <span class="xp-combo-steps" aria-hidden="true">${[3, 5, 10].map(step => `<span class="xp-combo-step${combo >= step ? ' is-on' : ''}">${step}</span>`).join('')}</span>
-          <span class="xp-combo-level" aria-hidden="true">${gainHtml}<span class="xp-combo-bar"><i style="width:${fromPct}%"></i></span><small>Nível ${level.level} · ${level.xpIntoLevel}/${level.xpToNextLevel}</small></span>
+          <span class="xp-combo-level" aria-hidden="true">${gainHtml}<span class="xp-combo-bar"><i style="width:${fromPct}%"></i></span><small>Nível ${level.level}<span class="xp-combo-level-xp"> · ${level.xpIntoLevel}/${level.xpToNextLevel}</span></small></span>
           <span class="visually-hidden">${combo} acertos seguidos</span>`;
         if (fromPct !== pct) {
           const fill = strip.querySelector('.xp-combo-bar > i');
@@ -44996,6 +44996,9 @@ function escapeHtmlText(str) {
       document.querySelectorAll('.study-review-actions button[onclick="flipCardManual()"], .study-review-actions button[onclick="openQuestionDiscussionForCurrentFlashcard()"]').forEach(old => { old.hidden = true; old.style.display = 'none'; });
       moveFlashcardNavIntoDock(dock);
       box.insertAdjacentElement('afterend', dock);
+      // Modo foco: a faixa de seguidas fica presa no topo da barra de resposta (opção C2).
+      const comboStrip = box.parentElement?.querySelector(':scope > [data-combo-strip]');
+      if (comboStrip) dock.insertAdjacentElement('beforebegin', comboStrip);
       new MutationObserver(refreshFlashcardDock).observe(box, { attributes: true, attributeFilter: ['class'] });
       const area = document.getElementById('writtenModeArea');
       if (area) new MutationObserver(refreshFlashcardDock).observe(area, { attributes: true, attributeFilter: ['style'] });

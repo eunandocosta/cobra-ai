@@ -13783,3 +13783,34 @@ html:root[data-theme] .turma-trophy-kick { color: #BFD3FF; }
 .frame-equipped-eyebrow { color: var(--text-secondary); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .frame-equipped-copy strong { font-size: 16px; }
 .frame-equipped-copy > span:last-child { color: var(--text-secondary); font-size: 12.5px; }
+
+
+/* Modo foco (opção C2, 2026-12-07): faixa de seguidas fina, presa no topo da barra de resposta. */
+html.fc-focus #flashcardDeck > .xp-combo-strip{flex:0 0 auto;width:calc(100% - 48px);max-width:760px;margin:0 auto;padding:6px 14px 6px 10px;gap:10px;flex-wrap:nowrap;border:1px solid var(--mt-line);border-bottom:1px dashed rgba(255,160,60,.45);border-radius:var(--mt-radius-lg) var(--mt-radius-lg) 0 0;background:linear-gradient(90deg,rgba(255,138,0,.12),rgba(255,138,0,.03) 60%,transparent),var(--mt-surface);color:var(--mt-ink);box-shadow:none}
+html.fc-focus[data-theme="light"] #flashcardDeck > .xp-combo-strip{background:linear-gradient(90deg,#FFF1DE,#FFF9F1 60%,#FFFFFF);border-bottom-color:#F6CC95;color:var(--mt-ink)}
+html.fc-focus #flashcardDeck > .xp-combo-strip.is-tier-3{background:linear-gradient(90deg,rgba(109,75,255,.14),rgba(127,231,255,.04) 60%,transparent),var(--mt-surface);border-bottom-color:rgba(130,100,255,.5)}
+html.fc-focus[data-theme="light"] #flashcardDeck > .xp-combo-strip.is-tier-3{background:linear-gradient(90deg,#EEE9FF,#F6FDFF 60%,#FFFFFF);border-bottom-color:#B7A6FF}
+html.fc-focus #flashcardDeck > .xp-combo-strip:not([hidden]) + #fcAnswerDock{margin-top:0;border-top:0;border-top-left-radius:0;border-top-right-radius:0}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame{width:26px;height:32px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame.is-tier-1{width:28px;height:35px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame.is-tier-2{width:30px;height:37px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame.is-tier-3{width:32px;height:40px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame-num{margin-top:12px;font-size:11px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame.is-long .xp-flame-num{font-size:8px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-copy{flex-direction:row;align-items:baseline;gap:6px;white-space:nowrap}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-copy strong{font-size:14px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-copy small{color:var(--mt-ink-2);opacity:1}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-steps{margin-left:0;gap:4px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-step{width:9px;height:9px;border-width:1.5px;font-size:0}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-level{margin-left:auto;padding-left:0;border-left:0;flex:0 1 300px;justify-content:flex-end}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{font-size:14px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-bar{flex:0 1 120px;min-width:48px;height:6px}
+html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-level small{color:var(--mt-ink-2);opacity:1}
+@media (max-width:700px){
+  html.fc-focus #flashcardDeck > .xp-combo-strip{width:calc(100% - 28px);gap:8px}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-copy small{display:none}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-level{order:0;flex:1 1 auto;margin:0 0 0 auto;padding:0;border-top:0;gap:7px}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-level small{font-size:11px}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-level-xp{display:none}
+  html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-steps{margin-left:2px}
+}
