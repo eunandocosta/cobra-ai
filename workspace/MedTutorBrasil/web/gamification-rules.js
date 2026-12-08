@@ -196,6 +196,25 @@
     return String(text || '').trim().split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word)).length;
   }
 
+  // Comemoração do acerto (Fernando, 2026-12-08): um efeito por acerto, que cresce
+  // com a sequência. Só visual: não muda XP nem moedas. Prioridade quando coincidem:
+  // fogos > personagem > borda acesa > acerto raro > carimbo.
+  const CELEBRATION_STAMP_PHRASES = ['CERTO', 'NA MOSCA', 'EXATO', 'PRECEPTOR APROVOU', 'DIAGNÓSTICO CERTEIRO', 'MANDOU BEM'];
+  const CELEBRATION_RARE_CHANCE = 1 / 8;
+  function pickCorrectCelebration(award, random = Math.random) {
+    if (!award || !(Number(award.earnedXp) > 0) || award.levelUp || award.kind === 'writing') return null;
+    const combo = Math.max(0, Math.floor(Number(award.combo) || 0));
+    if (award.jackpot || (combo >= 10 && combo % 10 === 0)) return { effect: 'fireworks' };
+    // Vaga reservada para a Revanche (outra thread desenha o efeito dela): vem antes do personagem.
+    if (award.revancheWon) return { effect: 'revanche' };
+    if (award.mistakeWon) return { effect: 'buddy', phrase: 'Erro vencido!' };
+    if (combo >= 5 && combo % 10 === 5) return { effect: 'buddy', phrase: `${combo} seguidas!` };
+    if (combo === 3) return { effect: 'edge' };
+    if (random() < CELEBRATION_RARE_CHANCE) return { effect: 'rare', phrase: 'Acerto brilhante!' };
+    const index = Math.min(CELEBRATION_STAMP_PHRASES.length - 1, Math.floor(random() * CELEBRATION_STAMP_PHRASES.length));
+    return { effect: 'stamp', phrase: CELEBRATION_STAMP_PHRASES[index] };
+  }
+
   function baseXp({ kind, difficulty, reviewStatus = 'today', sourceKind } = {}) {
     const level = normalizeDifficulty(difficulty);
     if (kind === 'writing') return WRITING_XP;
@@ -805,6 +824,9 @@
     MISTAKE_WON_MULTIPLIER,
     MIN_ANSWER_MS,
     comboMilestoneBonus,
+    CELEBRATION_STAMP_PHRASES,
+    CELEBRATION_RARE_CHANCE,
+    pickCorrectCelebration,
     countWords,
     computeGoalStreak,
     normalizeGoalDays,

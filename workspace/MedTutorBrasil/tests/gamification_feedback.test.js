@@ -209,3 +209,16 @@ console.log('✅ Níveis especiais validados.');
   assert.ok(app.includes('Math.min(coins, 6)'), 'muitas moedas voam no máximo 6 de cada vez');
   console.log('✅ Missões do dia e baú ligados.');
 }
+
+{
+  // Comemoração do acerto (2026-12-08): camada fixa, som por efeito, pílula com "falta N".
+  assert.ok(app.includes('function showCorrectCelebration(') && app.includes('showCorrectCelebration(anchor, award);'), 'efeito sai junto com o acerto no clique');
+  assert.ok(app.includes('MedTutorGamificationRules.pickCorrectCelebration(award)'), 'regra única decide o efeito');
+  for (const file of ['cel-carimbo', 'cel-borda', 'cel-personagem', 'cel-raro', 'cel-fogos']) {
+    assert.ok(app.includes(`/assets/audio/gamification/${file}.mp3`) && fs.existsSync(path.join(web, 'assets/audio/gamification', `${file}.mp3`)), `som ${file}`);
+  }
+  assert.ok(app.includes('class="xp-combo-next">falta ${nextTier.combo - combo} para'), 'pílula mostra quanto falta para o próximo multiplicador');
+  const css = fs.readFileSync(path.join(web, 'styles.css'), 'utf8');
+  assert.ok(/\.xp-cel\{position:fixed[^}]*pointer-events:none/.test(css), 'camada não bloqueia cliques');
+  console.log('✅ Comemoração do acerto ligada.');
+}
