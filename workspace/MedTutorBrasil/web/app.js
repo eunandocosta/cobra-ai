@@ -27611,13 +27611,16 @@ Retorne EXCLUSIVAMENTE um JSON:
         const result = await response.json().catch(() => ({}));
         if (!response.ok || !Array.isArray(result.boxes)) throw new Error(result.details || result.error || `HTTP ${response.status}`);
         if (typeof AppExpenseTracker !== 'undefined') {
-          AppExpenseTracker.recordAction({
-            actionName: 'Tarja da resposta na figura da questão',
-            model: result.model || 'gemini-3.5-flash',
-            inputTokens: Number(result.usage?.inputTokens) || 0,
-            outputTokens: Number(result.usage?.outputTokens) || 0,
-            cachedTokens: Number(result.usage?.cachedTokens) || 0
-          });
+          // Uma linha por chamada: o papel da figura (modelo barato) e, quando
+          // há texto a cobrir, a tarja (Gemini), cada uma com o seu preço.
+          const calls = Array.isArray(result.calls) && result.calls.length ? result.calls : [{ task: 'tarja', model: result.model, ...result.usage }];
+          calls.forEach(call => AppExpenseTracker.recordAction({
+            actionName: call.task === 'papel' ? 'Papel da figura da questão' : 'Tarja da resposta na figura da questão',
+            model: call.model || 'gemini-3.5-flash',
+            inputTokens: Number(call.inputTokens) || 0,
+            outputTokens: Number(call.outputTokens) || 0,
+            cachedTokens: Number(call.cachedTokens) || 0
+          }));
         }
         image.answerMask = {
           key,
@@ -27744,9 +27747,8 @@ Retorne EXCLUSIVAMENTE um JSON:
         item.requer_imagem = true;
         item.pagina_origem_pdf = item.medicalImage.page || item.pagina_origem_pdf || null;
         item.imageOrigin = 'material_enviado';
-        // Já prepara a tarja da resposta, para a figura estar pronta quando o
-        // aluno abrir a questão.
-        if (typeof ensureStudyImageAnswerMask === 'function') ensureStudyImageAnswerMask(item);
+        // A checagem da figura roda só quando a questão abre (economia: antes
+        // rodava para toda questão gerada, aberta ou não).
         attached++;
       });
       if (attached) console.info(`[Imagens do material] ${attached} questão(ões) receberam figura(s) do material correspondente.`);

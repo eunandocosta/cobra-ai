@@ -11,7 +11,7 @@ const { plainMeta, formatCredit } = require('./ilustracoes.service');
 const ilustracoesService = () => require('./ilustracoes.service');
 
 const CACHE_TTL_MS = Number(process.env.IMAGE_CACHE_TTL_MS || 30 * 60 * 1000);
-const FIGURE_ROLES = ['entrega_resposta', 'mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda', 'ajuda_sem_entregar'];
+const FIGURE_SUBJECTS = ['mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda', 'do_tema'];
 const MAX_CACHE_ENTRIES = Number(process.env.IMAGE_CACHE_MAX_ENTRIES || 250);
 
 function getGenAI() {
@@ -177,54 +177,101 @@ Retorne JSON puro neste formato: {"items":[{"index":1,"page":1,"isVisualStudyMat
     const answerBlock = hasOptions
       ? `${options.map((option, index) => `${letters[index]}) ${option}`).join('\n')}\nResposta correta: ${letters[correct]}) ${options[correct]}`
       : `Resposta esperada: ${expected}`;
-    const prompt = `Esta página de aula vai aparecer como ilustração ao lado da questão abaixo. Ela deve ilustrar o tema SEM entregar a resposta.
+    const imagePart = { inlineData: { mimeType, data } };
+    const calls = [];
+    const usageOf = (generated, task) => {
+      const usage = generated.result.response.usageMetadata || {};
+      const call = {
+        task,
+        model: generated.modelName,
+        inputTokens: Number(usage.promptTokenCount) || 0,
+        outputTokens: (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0),
+        cachedTokens: Number(usage.cachedContentTokenCount) || 0
+      };
+      calls.push(call);
+      return call;
+    };
+    const parseJson = (generated, label) => {
+      const raw = generated.result.response.text().replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+      try { return JSON.parse(raw); } catch (_) { throw new Error(`O modelo retornou ${label} em formato inválido.`); }
+    };
+
+    // Etapa 1 (modelo barato): o que a figura mostra e qual o papel dela na
+    // questão. Só a figura que ajuda e tem texto que entrega a resposta vai
+    // para a etapa 2. Teste de 08/12/2026: ver memória do projeto.
+    const classifyPrompt = `Uma figura de aula vai aparecer ao lado da questão abaixo, ANTES de o aluno responder.
+Pergunta: ${stem}
+${answerBlock}
+
+Olhe a figura em si (foto, desenho, título, rótulos) e responda:
+1. "o_que_mostra": em até 15 palavras, o que a figura mostra. Em foto clínica, qual lesão, forma ou doença ela parece mostrar. Copie o título se houver.
+2. "assunto", um destes:
+- "mostra_outra_alternativa": a figura mostra o que uma alternativa ERRADA descreve, ou outra doença/forma/estrutura que não é a resposta. Ela engana o aluno.
+- "sem_relacao": a figura trata de outro assunto.
+- "nao_ajuda": é do tema, mas não ajuda a pensar nesta pergunta.
+- "do_tema": a figura é do tema da pergunta e ajuda a raciocinar.
+Na dúvida entre "do_tema" e outro valor, escolha o outro.
+3. "imagem_entrega_resposta": true se uma foto ou desenho (sem contar o texto escrito) mostra a resposta correta, por exemplo a foto típica da forma que é o gabarito ou um desenho que é a própria resposta.
+4. "texto_entrega_resposta": true se algum texto escrito na figura (título, frase, rótulo, legenda, tabela) diz a resposta correta, mesmo com outras palavras.
+Retorne só JSON: {"o_que_mostra":"...","assunto":"...","imagem_entrega_resposta":false,"texto_entrega_resposta":false}`;
+    const classifyOptions = { generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 800 } };
+    const classified = await generateContentWithFallback(genAI, classifyOptions, [{ text: classifyPrompt }, imagePart],
+      modelChain('figure'), (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
+    usageOf(classified, 'papel');
+    const verdict = parseJson(classified, 'o papel da figura');
+    // Decisão no código (falha fechada: assunto ausente ou fora da lista conta
+    // como "não ajuda"):
+    // - outra alternativa ou outro assunto: a figura não aparece;
+    // - foto/desenho que mostra a resposta: só depois da correção;
+    // - texto que diz a resposta: Gemini marca a tarja (como antes do #214);
+    // - do tema sem nada que entregue: aparece; "não ajuda" sem texto: some.
+    const subject = FIGURE_SUBJECTS.includes(verdict?.assunto) ? verdict.assunto : 'nao_ajuda';
+    const imageReveals = verdict?.imagem_entrega_resposta === true;
+    const textReveals = verdict?.texto_entrega_resposta === true;
+    const figureShows = String(verdict?.o_que_mostra || '').trim().slice(0, 200);
+    let role;
+    if (subject === 'mostra_outra_alternativa' || subject === 'sem_relacao') role = subject;
+    else if (imageReveals) role = 'entrega_resposta';
+    else if (textReveals || subject === 'do_tema') role = 'ajuda_sem_entregar';
+    else role = 'nao_ajuda';
+
+    // Etapa 2 (Gemini, sem raciocínio): caixas da tarja, só quando a figura
+    // vai aparecer e tem texto que entrega a resposta.
+    let boxes = [];
+    let textRevealsAnswer = false;
+    if (role === 'ajuda_sem_entregar' && textReveals) {
+      const boxPrompt = `Esta página de aula vai aparecer ao lado da questão abaixo, sem entregar a resposta.
 Pergunta: ${stem}
 ${answerBlock}
 
 Marque as regiões MÍNIMAS da imagem (linhas de texto, rótulos, legendas, células de tabela) que permitiriam a um estudante acertar a resposta só lendo a página. Inclua frases que digam a resposta com outras palavras. Não marque títulos genéricos nem a figura em si, a menos que um rótulo nela entregue a resposta.
-Se, mesmo cobrindo textos e rótulos, o próprio desenho continuar mostrando a resposta (por exemplo setas de um circuito ou a posição de uma estrutura), marque figura_entrega_resposta=true.
-Olhe a figura em si, não só o texto. Em "o_que_mostra" diga em poucas palavras o que a figura mostra (ex.: "foto de placas descamativas no cotovelo", "esquema das camadas da pele"). Em foto clínica, diga qual lesão ou forma ela parece mostrar.
-Depois classifique o papel da figura nesta questão, em "papel":
-- "entrega_resposta": a figura mostra a resposta correta (ex.: foto típica da forma que é o gabarito), mesmo com a tarja.
-- "mostra_outra_alternativa": a figura mostra o que uma alternativa ERRADA descreve, ou outra doença/forma/estrutura que não é a resposta. Ela engana o aluno.
-- "sem_relacao": a página trata de outro assunto.
-- "nao_ajuda": é do tema, mas não ajuda a pensar nesta pergunta (foto genérica, capa, tabela de outro ponto).
-- "ajuda_sem_entregar": a figura ajuda a raciocinar e, com a tarja, não entrega a resposta.
-Na dúvida entre "ajuda_sem_entregar" e outro papel, escolha o outro.
-Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}],"o_que_mostra":"...","papel":"ajuda_sem_entregar","figura_entrega_resposta":false,"figura_relacionada":true} com coordenadas de 0 a 1000. Lista vazia se nada na página entrega a resposta.`;
-    const modelOptions = { generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 4096 } };
-    const generated = await generateContentWithFallback(genAI, modelOptions, [
-      { text: prompt },
-      { inlineData: { mimeType, data } }
-    ], IMAGE_FLASH_MODELS, (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
-    const response = generated.result.response;
-    const raw = response.text().replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-    let parsed;
-    try { parsed = JSON.parse(raw); } catch (_) { throw new Error('O Gemini retornou as regiões da tarja em formato inválido.'); }
-    const clamp = value => Math.max(0, Math.min(1000, Math.round(Number(value) || 0)));
-    const boxes = (Array.isArray(parsed?.regioes) ? parsed.regioes : [])
-      .map(region => Array.isArray(region?.box_2d) && region.box_2d.length === 4 ? region.box_2d.map(clamp) : null)
-      .filter(box => box && box[2] > box[0] && box[3] > box[1])
-      .slice(0, 20)
-      // Objeto, não array aninhado: o Firestore recusa arrays dentro de arrays.
-      .map(([top, left, bottom, right]) => ({ top, left, bottom, right }));
-    const usage = response.usageMetadata || {};
-    // Papel da figura na questão. Falha fechada: papel ausente ou fora da
-    // lista conta como "não ajuda" e a figura não vai para a frente.
-    const role = FIGURE_ROLES.includes(parsed?.papel) ? parsed.papel : 'nao_ajuda';
+Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}]} com coordenadas de 0 a 1000.`;
+      const boxOptions = { generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 } } };
+      const located = await generateContentWithFallback(genAI, boxOptions, [{ text: boxPrompt }, imagePart],
+        IMAGE_FLASH_MODELS, (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
+      usageOf(located, 'tarja');
+      const parsed = parseJson(located, 'as regiões da tarja');
+      const clamp = value => Math.max(0, Math.min(1000, Math.round(Number(value) || 0)));
+      boxes = (Array.isArray(parsed?.regioes) ? parsed.regioes : [])
+        .map(region => Array.isArray(region?.box_2d) && region.box_2d.length === 4 ? region.box_2d.map(clamp) : null)
+        .filter(box => box && box[2] > box[0] && box[3] > box[1])
+        .slice(0, 20)
+        // Objeto, não array aninhado: o Firestore recusa arrays dentro de arrays.
+        .map(([top, left, bottom, right]) => ({ top, left, bottom, right }));
+      // Texto que entrega a resposta e não foi achado: a figura fica para depois.
+      textRevealsAnswer = !boxes.length;
+    }
+    const total = key => calls.reduce((sum, call) => sum + call[key], 0);
     return {
-      model: generated.modelName,
+      model: calls.map(call => call.model).join(' + '),
+      calls,
       boxes,
       figureRole: role,
-      figureShows: String(parsed?.o_que_mostra || '').trim().slice(0, 200),
-      figureRevealsAnswer: parsed?.figura_entrega_resposta === true || role === 'entrega_resposta',
+      figureShows,
+      figureRevealsAnswer: role === 'entrega_resposta' || textRevealsAnswer,
       // Figura de outro assunto, de outra alternativa ou que não ajuda não aparece.
-      figureUnrelated: parsed?.figura_relacionada === false || ['mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda'].includes(role),
-      usage: {
-        inputTokens: Number(usage.promptTokenCount) || 0,
-        outputTokens: (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0),
-        cachedTokens: Number(usage.cachedContentTokenCount) || 0
-      }
+      figureUnrelated: ['mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda'].includes(role),
+      usage: { inputTokens: total('inputTokens'), outputTokens: total('outputTokens'), cachedTokens: total('cachedTokens') }
     };
   }
 

@@ -34,60 +34,78 @@ const scabies = {
 };
 
 (async () => {
-  // 1. Servidor: o papel da figura decide se ela aparece. Na dúvida, não aparece.
+  // 1. Servidor: etapa barata decide o papel; Gemini só marca a tarja quando
+  // a figura vai aparecer e tem texto que entrega a resposta. Na dúvida, some.
   const originalKey = process.env.GEMINI_API_KEY;
+  const originalChain = process.env.AI_CHAIN_FIGURE;
   const originalGetModel = GoogleGenerativeAI.prototype.getGenerativeModel;
-  let reply = {};
-  let lastPrompt = '';
+  let verdict = {};
+  const prompts = [];
   try {
     process.env.GEMINI_API_KEY = 'test-api-key';
-    GoogleGenerativeAI.prototype.getGenerativeModel = function () {
+    process.env.AI_CHAIN_FIGURE = 'gemini-3.5-flash-lite';
+    GoogleGenerativeAI.prototype.getGenerativeModel = function (options) {
       return { generateContent: async payload => {
-        lastPrompt = payload[0].text;
-        return { response: { text: () => JSON.stringify(reply), usageMetadata: {} } };
+        prompts.push({ model: options.model, text: payload[0].text, config: options.generationConfig });
+        const body = payload[0].text.includes('"assunto"') ? verdict : { regioes: [{ box_2d: [100, 100, 150, 900] }] };
+        return { response: { text: () => JSON.stringify(body), usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 50 } } };
       } };
     };
     const ask = async value => {
-      reply = { regioes: [], ...value };
+      verdict = value;
+      prompts.length = 0;
       return imagensService.locateAnswerRevealingRegions({
         image: { mimeType: 'image/jpeg', data: 'aGVsbG8=' },
         question: scabies.question, alternatives: scabies.quizOptions, correctIndex: scabies.correctIndex
       });
     };
-    let result = await ask({ papel: 'mostra_outra_alternativa', o_que_mostra: 'foto de escabiose nodular', figura_relacionada: true });
+    let result = await ask({ assunto: 'mostra_outra_alternativa', o_que_mostra: 'foto de escabiose nodular', texto_entrega_resposta: true });
     assert.equal(result.figureUnrelated, true, 'figura de um distrator não aparece');
     assert.equal(result.figureRole, 'mostra_outra_alternativa');
     assert.equal(result.figureShows, 'foto de escabiose nodular');
-    assert.match(lastPrompt, /mostra_outra_alternativa/);
-    assert.match(lastPrompt, /Olhe a figura em si/);
+    assert.equal(prompts.length, 1, 'figura escondida não paga a tarja');
+    assert.equal(prompts[0].model, 'gemini-3.5-flash-lite', 'o papel usa a cadeia barata');
+    assert.match(prompts[0].text, /mostra_outra_alternativa/);
+    assert.match(prompts[0].text, /Olhe a figura em si/);
 
-    result = await ask({ figura_relacionada: true });
-    assert.equal(result.figureUnrelated, true, 'sem papel, a figura não vai para a frente');
-    result = await ask({ papel: 'inventado' });
-    assert.equal(result.figureUnrelated, true, 'papel fora da lista conta como não ajuda');
-    result = await ask({ papel: 'nao_ajuda' });
+    result = await ask({});
+    assert.equal(result.figureUnrelated, true, 'sem assunto, a figura não vai para a frente');
+    result = await ask({ assunto: 'inventado' });
+    assert.equal(result.figureUnrelated, true, 'assunto fora da lista conta como não ajuda');
+    result = await ask({ assunto: 'sem_relacao', imagem_entrega_resposta: true });
     assert.equal(result.figureUnrelated, true);
 
-    result = await ask({ papel: 'entrega_resposta' });
+    result = await ask({ assunto: 'do_tema', imagem_entrega_resposta: true, texto_entrega_resposta: true });
     assert.equal(result.figureRevealsAnswer, true, 'foto da própria resposta fica para depois da correção');
     assert.equal(result.figureUnrelated, false);
+    assert.equal(prompts.length, 1, 'figura que fica para depois não paga a tarja');
 
-    result = await ask({ papel: 'ajuda_sem_entregar', figura_relacionada: true });
+    result = await ask({ assunto: 'do_tema' });
     assert.equal(result.figureUnrelated, false);
     assert.equal(result.figureRevealsAnswer, false);
-    result = await ask({ papel: 'ajuda_sem_entregar', figura_relacionada: false });
-    assert.equal(result.figureUnrelated, true, 'o campo antigo ainda esconde');
+    assert.equal(prompts.length, 1, 'sem texto a cobrir, sem tarja');
+
+    // Página de texto que diz a resposta: Gemini marca a tarja, sem raciocínio.
+    result = await ask({ assunto: 'nao_ajuda', texto_entrega_resposta: true });
+    assert.equal(result.figureRole, 'ajuda_sem_entregar');
+    assert.equal(result.figureUnrelated, false);
+    assert.equal(prompts.length, 2);
+    assert.equal(prompts[1].model, 'gemini-3.5-flash');
+    assert.deepEqual(prompts[1].config.thinkingConfig, { thinkingBudget: 0 });
+    assert.deepEqual(result.boxes, [{ top: 100, left: 100, bottom: 150, right: 900 }]);
+    assert.deepEqual(result.calls.map(call => call.task), ['papel', 'tarja']);
   } finally {
     GoogleGenerativeAI.prototype.getGenerativeModel = originalGetModel;
     if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalKey;
+    if (originalChain === undefined) delete process.env.AI_CHAIN_FIGURE;
+    else process.env.AI_CHAIN_FIGURE = originalChain;
   }
   console.log('  [PASS] Checagem da figura classifica o papel e falha fechada');
 
   // 2. App: a página é escolhida pelo enunciado, não pelo nome da resposta.
   const sandbox = vm.createContext({ Number, Math, Array, Set, String, console, chatDriveMaterials: [] });
   vm.runInContext(`
-    function ensureStudyImageAnswerMask() {}
     ${['getStudySupportImage', 'normalizeVisualMatchText', 'getVisualKeywords', 'studyItemAnswerWords', 'attachMaterialImagesToStudyItems', 'conceptNameMatchesOption'].map(extract).join('\n')}
   `, sandbox);
   const material = { id: 'm1', name: scabies.slideName, clinicalImages: [
@@ -109,6 +127,7 @@ const scabies = {
   const compared = JSON.parse(JSON.stringify(scabies));
   sandbox.attachMaterialImagesToStudyItems([compared], comparison);
   assert.equal(compared.medicalImage?.page, 20, 'página que compara as formas segue para a tarja');
+  assert.ok(!extract('attachMaterialImagesToStudyItems').includes('ensureStudyImageAnswerMask(item)'), 'a checagem roda só quando a questão abre');
   console.log('  [PASS] Página escolhida sem usar a resposta nem página de uma só alternativa');
 
   // 3. Tag do conceito: escondida antes de responder quando é uma alternativa.
