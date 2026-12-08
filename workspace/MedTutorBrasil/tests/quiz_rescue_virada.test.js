@@ -80,7 +80,7 @@ console.log('revanche 2 min + 4 questões: ok');
   assert.ok(app.includes('revanche: mistakeWon && isQuizRevancheInsert(qId)'), 'o acerto da Revanche manda o sinal no evento');
   assert.ok(app.includes("if (pick.effect === 'revanche') return showRevancheKnockout(anchorRect);"), 'o Nocaute é desenhado na vaga da comemoração');
   assert.ok(app.includes('maybePlayQuizRevancheIntro(current);') && app.includes('entry.introShown = true;'), 'a faixa entra uma vez ao chegar na Revanche');
-  assert.ok(app.includes("revancheBell: '/assets/audio/gamification/revanche-sino.mp3'") && app.includes("revancheKo: '/assets/audio/gamification/revanche-nocaute.mp3'"), 'sons do sino e do nocaute');
+  assert.ok(app.includes("revancheBell: '/assets/audio/gamification/revanche-sino.mp3?v=2'") && app.includes("revancheKo: '/assets/audio/gamification/revanche-nocaute.mp3?v=2'"), 'sons do sino e do nocaute');
   for (const f of ['revanche-sino.mp3', 'revanche-nocaute.mp3']) assert.ok(fs.existsSync(require('path').join(__dirname, '..', 'web', 'assets', 'audio', 'gamification', f)), f);
   console.log('revanche faixa + nocaute: ok');
 }
