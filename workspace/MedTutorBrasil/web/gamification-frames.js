@@ -250,10 +250,10 @@
   // número de vezes que ele foi vencido. A contagem vem do estado da
   // gamificação (nuvem). O selo e o enfeite em volta mostram o momento.
   const MOMENTS = [
-    ['surprise', 'Questão surpresa', 'card', 'Vença {n} questões surpresa'],
-    ['virada', 'Resgate e Virada', 'buoy', 'Complete {n} viradas depois de um resgate'],
-    ['revanche', 'Revanche', 'glove', 'Vença {n} revanches (nocautes)'],
-    ['lembra', 'Lembra dessa?', 'clock', 'Acerte de novo {n} questões vistas há 7 dias ou mais']
+    ['surprise', 'Questão surpresa', 'card', 'Surpresa', 'Vença {n} questões surpresa'],
+    ['virada', 'Resgate e Virada', 'buoy', 'Virada', 'Complete {n} viradas depois de um resgate'],
+    ['revanche', 'Revanche', 'glove', 'Revanche', 'Vença {n} revanches (nocautes)'],
+    ['lembra', 'Lembra dessa?', 'clock', 'Lembra dessa?', 'Acerte de novo {n} questões vistas há 7 dias ou mais']
   ];
   const MOMENT_TIERS = [
     ['Bronze', 50, ['#cd7f32', '#ffd8b0', '#4a2a10']], ['Prata', 100, ['#c0c8d2', '#ffffff', '#3b4450']],
@@ -323,8 +323,9 @@
       id: `curadoria-${index + 1}`, family: 'curadoria', title: `Curadoria · ${name}`, colors, glow: index + 1 >= 4,
       rule: { type: 'curatedAnswered', min }, svg: c => curadoriaSvg(c, index + 1, min)
     })),
-    ...MOMENTS.flatMap(([key, name, sym, verb]) => MOMENT_TIERS.map(([tierName, min, colors], index) => ({
-      id: `momento-${key}-${index + 1}`, family: 'momentos', title: `${name} · ${tierName}`, colors, glow: index + 1 >= 4,
+    // Na Coleção o cartão mostra o fim do título: "Surpresa 50", "Virada 100"...
+    ...MOMENTS.flatMap(([key, name, sym, short, verb]) => MOMENT_TIERS.map(([tierName, min, colors], index) => ({
+      id: `momento-${key}-${index + 1}`, family: 'momentos', title: `${name} ${tierName} · ${short} ${min}`, colors, glow: index + 1 >= 4,
       moment: key, sym, tier: index + 1, verb, rule: { type: 'moment', key, min }
     })))
   ];
