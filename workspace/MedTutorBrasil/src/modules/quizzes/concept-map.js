@@ -48,8 +48,31 @@ const mapSchema = {
   required: ['tema', 'blocos', 'confusoes']
 };
 
+// Texto de aula vindo de HTML às vezes chega com acentos em código
+// ("L&uacute;pus"); a IA copiava o código para o nome do conceito.
+const NAMED_ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ordm: 'º', ordf: 'ª', deg: '°',
+  ndash: '–', mdash: '—', laquo: '«', raquo: '»', middot: '·', hellip: '…', micro: 'µ',
+  szlig: 'ß', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', bull: '•', plusmn: '±', times: '×'
+};
+const ACCENT_MARKS = { acute: '\u0301', grave: '\u0300', circ: '\u0302', tilde: '\u0303', uml: '\u0308', cedil: '\u0327', ring: '\u030A' };
+function decodeHtmlEntities(value) {
+  const text = String(value || '');
+  if (!text.includes('&')) return text;
+  // Duas voltas: "&amp;uacute;" (código escapado de novo) vira "ú".
+  let out = text;
+  for (let pass = 0; pass < 2; pass += 1) {
+    out = out
+      .replace(/&#(\d+);/g, (match, code) => { const n = Number(code); return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : match; })
+      .replace(/&#x([\da-f]+);/gi, (match, code) => { const n = parseInt(code, 16); return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : match; })
+      .replace(/&([a-zA-Z])(acute|grave|circ|tilde|uml|cedil|ring);/g, (match, letter, mark) => `${letter}${ACCENT_MARKS[mark]}`.normalize('NFC'))
+      .replace(/&([a-zA-Z]+);/g, (match, name) => (Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, name.toLowerCase()) ? NAMED_ENTITIES[name.toLowerCase()] : match));
+  }
+  return out;
+}
+
 function clean(value, max = 200) {
-  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+  return decodeHtmlEntities(value).replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
 function normalizeKey(value) {
@@ -153,7 +176,7 @@ ${String(materialText || '').slice(0, MAX_MAP_MATERIAL_CHARS)}
 
 async function buildConceptMap(materialText, deps = {}, options = {}) {
   const topics = cleanTopics(options.topics);
-  const text = String(materialText || '').trim();
+  const text = decodeHtmlEntities(materialText).trim();
   if (text.length < 200) {
     const error = new Error('O texto da aula é curto demais para montar o mapa de conceitos.');
     error.statusCode = 422;
@@ -265,6 +288,7 @@ function matchPlanEntry(question = {}, plan = [], used = new Set()) {
 
 module.exports = {
   buildMapPrompt,
+  decodeHtmlEntities,
   MAX_TOPIC_BLOCKS,
   MAX_TOPIC_CONCEPTS,
   matchPlanEntry,
