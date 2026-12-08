@@ -92,6 +92,33 @@ function extractJson(text) {
   return end > start ? clean.slice(start, end + 1) : clean;
 }
 
+// O Claude às vezes fecha um campo de texto e escreve os campos seguintes dentro dele, como
+// marcação: "...a D.</resposta>\n<parameter name="seu_erro">Você marcou...". O aluno via a
+// marcação crua e os outros campos chegavam vazios. Aqui cada trecho volta para o seu campo.
+const LEAKED_FIELD = /(?:<\/[\w-]+>\s*)?<parameter\s+name="([^"]+)"\s*>/;
+function repairLeakedFields(input, schema) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || !schema?.properties) return input;
+  const out = { ...input };
+  const isEmpty = value => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
+  Object.keys(input).forEach(key => {
+    const value = input[key];
+    if (typeof value !== 'string' || !LEAKED_FIELD.test(value)) return;
+    const pieces = value.split(new RegExp(LEAKED_FIELD.source, 'g'));
+    const tidy = text => String(text || '').replace(/<\/(?:parameter|[\w-]+)>\s*$/, '').trim();
+    out[key] = tidy(pieces[0]);
+    for (let index = 1; index < pieces.length; index += 2) {
+      const name = pieces[index];
+      const raw = tidy(pieces[index + 1]);
+      const property = schema.properties[name];
+      if (!property || !isEmpty(out[name]) && name !== key) continue;
+      const type = Array.isArray(property.type) ? property.type[0] : property.type;
+      if (type === 'string') { out[name] = raw; continue; }
+      try { out[name] = JSON.parse(raw); } catch { /* campo perdido: segue vazio */ }
+    }
+  });
+  return out;
+}
+
 function geminiLikeResponse(text, usage = {}, finishReason = 'STOP') {
   return {
     response: {
@@ -216,7 +243,7 @@ async function callAnthropic(modelName, options, messages) {
   let text;
   if (rootSchema) {
     const tool = (data.content || []).find(block => block.type === 'tool_use');
-    text = unwrap(JSON.stringify(tool?.input ?? {}), wrapped);
+    text = unwrap(JSON.stringify(repairLeakedFields(tool?.input ?? {}, rootSchema)), wrapped);
   } else {
     text = (data.content || []).filter(block => block.type === 'text').map(block => block.text).join('');
     if (wantsJson) text = extractJson(text);
@@ -272,5 +299,6 @@ module.exports = {
   isProviderConfigured,
   getExternalModel,
   toJsonSchema,
+  repairLeakedFields,
   partsOf
 };
