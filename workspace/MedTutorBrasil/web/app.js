@@ -14144,6 +14144,17 @@ ${cleanText}
       return { plan, concepts, contrasts, total: plan.length };
     }
 
+    // Mapas antigos guardaram nomes com acentos em código ("L&uacute;pus"), copiados
+    // do texto da aula. Decodifica antes de escapar para a tela.
+    function decodeConceptText(value) {
+      let text = String(value == null ? '' : value);
+      if (!/&(?:[a-z]+|#\d+|#x[\da-f]+);/i.test(text) || typeof DOMParser === 'undefined') return text;
+      for (let pass = 0; pass < 2 && /&(?:[a-z]+|#\d+|#x[\da-f]+);/i.test(text); pass += 1) {
+        text = new DOMParser().parseFromString(`<!doctype html><body>${text.replace(/</g, '&lt;')}`, 'text/html').body.textContent || text;
+      }
+      return text;
+    }
+
     // Etiqueta de aviso ao lado do nome do conceito (ex.: conceito que já está em outra aula da busca).
     function conceptNoteHtml(note) {
       if (!note) return '';
@@ -14164,17 +14175,17 @@ ${cleanText}
         overlay.innerHTML = `<div class="app-dialog concept-map-dialog" role="dialog" aria-modal="true" aria-labelledby="conceptMapTitle">
           <div class="concept-map-head">
             <div class="concept-map-kicker">${kicker ? escapeHtml(kicker) : `Mapa da aula · Conceito por conceito${round > 1 ? ` · rodada ${round}` : ''}`}</div>
-            <h3 class="app-dialog-title" id="conceptMapTitle">${escapeHtml(map.theme || 'Conceitos da aula')}</h3>
+            <h3 class="app-dialog-title" id="conceptMapTitle">${escapeHtml(decodeConceptText(map.theme) || 'Conceitos da aula')}</h3>
             <p class="concept-map-lead">${lead || `A IA leu a aula inteira e encontrou <b>${conceptCount} conceitos em ${map.blocks.length} blocos</b>. Desmarque o que não quer estudar. Os marcados como <span class="concept-tag is-cited">só citado</span> geram questões só com o que a aula diz deles.${extraFor.length ? ' Os conceitos que você errou ganham uma questão a mais.' : ''}`}</p>
           </div>
           <div class="concept-map-blocks">
             ${map.blocks.map(block => `<section class="concept-block">
-              <h4>${escapeHtml(block.name)} <span class="concept-tag">${block.concepts.length}</span></h4>
+              <h4>${escapeHtml(decodeConceptText(block.name))} <span class="concept-tag">${block.concepts.length}</span></h4>
               <div class="concept-table" role="table">
                 <div class="concept-row is-head" role="row"><span></span><span>Conceito</span>${block.dimensions.map(dimension => `<span>${escapeHtml(dimension)}</span>`).join('')}</div>
                 ${block.concepts.map(concept => `<label class="concept-row" role="row" data-concept-row="${escapeHtml(concept.id)}">
                   <input type="checkbox" data-concept-id="${escapeHtml(concept.id)}" ${chosen.has(concept.id) ? 'checked' : ''}>
-                  <span class="concept-name">${escapeHtml(concept.name)}${concept.depth === 'citado' ? ' <span class="concept-tag is-cited">só citado</span>' : ''}${extraFor.includes(concept.id) ? ' <span class="concept-tag is-bad">errou</span>' : ''}${conceptNoteHtml(notes?.get(concept.id))}${deckCounts ? `<small class="concept-deck-count${deckCounts.get(concept.id) ? '' : ' is-zero'}">${deckCounts.get(concept.id) ? `${deckCounts.get(concept.id)} ${deckCounts.get(concept.id) === 1 ? 'questão' : 'questões'} no deck` : 'nenhuma questão no deck'}</small>` : ''}</span>
+                  <span class="concept-name">${escapeHtml(decodeConceptText(concept.name))}${concept.depth === 'citado' ? ' <span class="concept-tag is-cited">só citado</span>' : ''}${extraFor.includes(concept.id) ? ' <span class="concept-tag is-bad">errou</span>' : ''}${conceptNoteHtml(notes?.get(concept.id))}${deckCounts ? `<small class="concept-deck-count${deckCounts.get(concept.id) ? '' : ' is-zero'}">${deckCounts.get(concept.id) ? `${deckCounts.get(concept.id)} ${deckCounts.get(concept.id) === 1 ? 'questão' : 'questões'} no deck` : 'nenhuma questão no deck'}</small>` : ''}</span>
                   ${block.dimensions.map((dimension, column) => `<span class="concept-cell" data-label="${escapeHtml(dimension)}">${concept.values[column] ? escapeHtml(concept.values[column]) : '<em>não está na aula</em>'}</span>`).join('')}
                 </label>`).join('')}
               </div>
@@ -14243,8 +14254,8 @@ ${cleanText}
         byConcept.get(item.conceptId).push(item);
       });
       const concepts = map?.blocks
-        ? map.blocks.flatMap(block => block.concepts.map(concept => ({ id: concept.id, name: concept.name })))
-        : [...byConcept.entries()].map(([id, list]) => ({ id, name: list[0].conceptName || id }));
+        ? map.blocks.flatMap(block => block.concepts.map(concept => ({ id: concept.id, name: decodeConceptText(concept.name) })))
+        : [...byConcept.entries()].map(([id, list]) => ({ id, name: decodeConceptText(list[0].conceptName || id) }));
       // Com o mapa salvo, entram todos os conceitos marcados: os que ainda não têm
       // questão (lote recusado na validação) aparecem como "falta".
       const shown = map?.blocks && Array.isArray(selected) && selected.length
@@ -14259,13 +14270,23 @@ ${cleanText}
       });
     }
 
-    function renderConceptCoverageHtml(list) {
+    // A barra segue o mapa da questão na tela. Antes pegava o mapa com mais
+    // questões na lista: num grupo de tag com várias aulas, ficava "Sífilis"
+    // parado enquanto o aluno respondia Lúpus (Fernando, 2026-12-08).
+    var conceptCoverageList = [];
+    function renderConceptCoverageHtml(list, currentMapId = '') {
       const conceptItems = (list || []).filter(item => item.conceptMapId && item.conceptId);
+      conceptCoverageList = conceptItems;
       if (!conceptItems.length) return '';
       const counts = new Map();
       conceptItems.forEach(item => counts.set(item.conceptMapId, (counts.get(item.conceptMapId) || 0) + 1));
-      const mapId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+      // Sem questão atual (lista acabou de abrir), vale a 1ª questão com mapa.
+      const mapOrder = [...counts.keys()];
+      const mapId = currentMapId && counts.has(currentMapId) ? currentMapId : mapOrder[0];
       const record = loadConceptMaps()[mapId];
+      const mapPosition = mapOrder.length > 1 ? ` · tema ${mapOrder.indexOf(mapId) + 1} de ${mapOrder.length} desta lista` : '';
+      const lessonName = decodeConceptText(record?.materialName || conceptItems.find(item => item.conceptMapId === mapId)?.materialName || '');
+      const theme = decodeConceptText(record?.map?.theme || '');
       const coverage = computeConceptCoverage(conceptItems.filter(item => item.conceptMapId === mapId), record?.map, record?.selected);
       if (!coverage.length) return '';
       const done = coverage.filter(concept => concept.status === 'ok').length;
@@ -14277,7 +14298,7 @@ ${cleanText}
         ? trophies.map(entry => `<span class="qm-trophy-count">${renderTrophyIconHtml(entry.level)}<b>${entry.count}</b> ${['', 'bronze', 'prata', 'ouro'][entry.level]}</span>`).join('')
         : `<span class="qm-trophy-count is-empty">${renderTrophyIconHtml(0)}Acerte todas as questões de um conceito para o troféu de bronze</span>`}</div>`;
       return `<div class="concept-coverage" data-concept-map="${escapeHtml(mapId)}">
-        <div class="concept-coverage-head"><strong>Cobertura${record?.map?.theme ? `: ${escapeHtml(record.map.theme)}` : ''}</strong><span>${done} de ${coverage.length} conceitos${bad ? ` · ${bad} para revisar` : ''}</span></div>
+        <div class="concept-coverage-head"><strong${lessonName ? ` title="Aula: ${escapeHtml(lessonName)}"` : ''}>Cobertura${theme ? `: ${escapeHtml(theme)}` : ''}</strong><span>${done} de ${coverage.length} conceitos${bad ? ` · ${bad} para revisar` : ''}${mapPosition}</span></div>
         <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}${concept.trophy ? ` has-trophy-${concept.trophy}` : ''}" title="${escapeHtml(concept.name)}: ${label[concept.status]}${concept.trophy ? ` · ${trophyNames[concept.trophy]}` : ''}"></i>`).join('')}</div>
         ${trophyRow}
         <div class="concept-coverage-foot">
@@ -25966,7 +25987,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       list = applyQuizSessionInserts(list);
 
       // Modo conceito por conceito: barra de cobertura e nova rodada acima das questões.
-      const conceptCoverageHtml = renderConceptCoverageHtml(list);
+      const conceptCoverageHtml = renderConceptCoverageHtml(list, list[quizCarouselIndex]?.conceptMapId || '');
       if (conceptCoverageHtml) quizDeck.insertAdjacentHTML('beforeend', conceptCoverageHtml);
 
       list.forEach((item, qIdx) => {
@@ -26293,7 +26314,7 @@ Retorne EXCLUSIVAMENTE um JSON:
               <span style="font-size: 10px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;">
                 ${diffLabel}
               </span>
-              ${item.conceptName ? `<span class="concept-tag is-question${!isRevealed && (item.conceptDirection !== 'causa_para_efeito' || conceptNameMatchesOption(item)) ? ' is-spoiler' : ''}" title="${escapeHtml(item.conceptBlock || '')}">🧩 ${escapeHtml(item.conceptName)}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
+              ${item.conceptName ? `<span class="concept-tag is-question${!isRevealed && (item.conceptDirection !== 'causa_para_efeito' || conceptNameMatchesOption(item)) ? ' is-spoiler' : ''}" title="${escapeHtml(decodeConceptText(item.conceptBlock || ''))}">🧩 ${escapeHtml(decodeConceptText(item.conceptName))}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
               ${item.externalEvidence ? `<span class="concept-tag is-external" title="${escapeHtml(item.complement?.reference || 'Questão criada a partir de artigo científico')}">🔬 Além da aula · ${escapeHtml(item.complement?.cite || 'artigo')}</span>` : ''}
               ${isRevealed && ['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px;">
@@ -26470,6 +26491,18 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
       showQuizCarouselItem(quizCarouselIndex, { scroll: false });
     }
+    // Troca a barra de cobertura quando a questão na tela é de outro mapa.
+    function syncConceptCoverageToQuestion(deck, box) {
+      const bar = deck?.querySelector(':scope > .concept-coverage');
+      if (!bar || !box?.id?.startsWith('quizBox_')) return;
+      const id = box.id.slice('quizBox_'.length);
+      const item = conceptCoverageList.find(entry => String(entry.id) === id);
+      // Questão sem mapa (ex.: resgate de outra aula): a barra fica como está.
+      if (!item?.conceptMapId || bar.dataset.conceptMap === item.conceptMapId) return;
+      const list = conceptCoverageList;
+      const html = renderConceptCoverageHtml(list, item.conceptMapId);
+      if (html) bar.outerHTML = html;
+    }
     function showQuizCarouselItem(index, { scroll = true } = {}) {
       const deck = document.getElementById('quizDeck');
       if (!deck?.classList.contains('quiz-carousel')) return;
@@ -26485,6 +26518,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         box.setAttribute('aria-hidden', active ? 'false' : 'true');
       });
       const current = boxes[quizCarouselIndex];
+      syncConceptCoverageToQuestion(deck, current);
       maybePlayQuizRevancheIntro(current);
       const answered = current.querySelector('.quiz-opt.correct, .quiz-opt.incorrect, .quiz-opt.selected-exam-choice');
       if (!answered && current.id.startsWith('quizBox_')) markStudyItemShown(current.id.slice('quizBox_'.length));
