@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medtutor-static-v342';
+const CACHE_NAME = 'medtutor-static-v343';
 const APP_SHELL = [
   '/',
   '/index.html',
