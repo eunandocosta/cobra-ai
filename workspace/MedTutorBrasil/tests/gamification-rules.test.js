@@ -20,16 +20,35 @@ function run() {
   const levelTwo = rules.getLevel(80);
   const levelFifteen = rules.getLevel(1724);
   const levelSixteen = rules.getLevel(1725);
-  const levelFortySix = rules.getLevel(8550);
-  const levelOneHundredSix = rules.getLevel(35700);
   assert.deepStrictEqual([levelOne.level, levelOne.xpToNextLevel], [1, 80]);
   assert.deepStrictEqual([levelTwo.level, levelTwo.xpIntoLevel, levelTwo.xpToNextLevel], [2, 0, 85]);
   assert.deepStrictEqual([levelFifteen.level, levelFifteen.xpIntoLevel, levelFifteen.xpToNextLevel], [15, 149, 150]);
   assert.deepStrictEqual([levelSixteen.level, levelSixteen.xpIntoLevel, levelSixteen.xpToNextLevel], [16, 0, 155]);
-  assert.deepStrictEqual([levelFortySix.level, levelFortySix.xpIntoLevel, levelFortySix.xpToNextLevel], [46, 0, 305]);
-  assert.deepStrictEqual([levelOneHundredSix.level, levelOneHundredSix.xpIntoLevel, levelOneHundredSix.xpToNextLevel], [106, 0, 605]);
-  assert.strictEqual(rules.xpRequiredForNextLevel(135), 750, 'o padrão de +5 XP por nível deve continuar sem limite');
-  assert.deepStrictEqual([rules.xpRequiredForNextLevel(15), rules.xpRequiredForNextLevel(16), rules.xpRequiredForNextLevel(1000)], [150, 155, 5075]);
+
+  // Curva nova (2026-12-08): igual até o 40; depois cresce de 15% a 5,75% por nível, sem salto.
+  assert.deepStrictEqual([rules.xpRequiredForNextLevel(15), rules.xpRequiredForNextLevel(16), rules.xpRequiredForNextLevel(39)], [150, 155, 270]);
+  assert.strictEqual(rules.getLevel(6825).level, 40, 'o 40 continua com 6.825 XP');
+  assert.strictEqual(rules.xpRequiredForNextLevel(40), 311);
+  for (let n = 40; n < 200; n += 1) {
+    const ratio = rules.xpRequiredForNextLevel(n) / rules.xpRequiredForNextLevel(n - 1);
+    assert.ok(ratio > 1 && ratio <= 1.152, `nível ${n} deve custar mais, sem salto (${ratio})`);
+  }
+  let toHundred = 0;
+  for (let n = 1; n < 100; n += 1) toHundred += rules.xpRequiredForNextLevel(n);
+  assert.ok(toHundred > 1350000 && toHundred < 1500000, `100 em ~1 ano com ~4.000 XP/dia (${toHundred})`);
+  // Ninguém desce: quem passou do 40 na curva antiga fica no mesmo nível e com a barra na mesma fração.
+  const legacy = { totalXp: 32175 + 290 }; // nível 100 na curva antiga, metade da barra (580)
+  const migrated = rules.normalizeState(legacy);
+  const migratedLevel = rules.getLevel(migrated);
+  assert.strictEqual(migratedLevel.level, 100);
+  assert.ok(Math.abs(migratedLevel.xpIntoLevel / migratedLevel.xpToNextLevel - 0.5) < 0.01);
+  assert.strictEqual(migratedLevel.totalXp, 32465, 'o XP total não muda');
+  assert.strictEqual(rules.normalizeState({ totalXp: 3300 }).levelShift, 0, 'abaixo do 40 nada muda');
+  assert.strictEqual(rules.normalizeState(migrated).levelShift, migrated.levelShift, 'a migração roda uma vez só');
+  assert.strictEqual(rules.mergeStates(migrated, rules.normalizeState({ totalXp: 30000 })).levelShift, migrated.levelShift, 'na junção vale o maior ajuste');
+  assert.ok(rules.hasProgressBeyond(migrated, { totalXp: 32465, levelCurve: 2, levelShift: 0 }), 'o ajuste sobe para a nuvem');
+  const afterGain = rules.applyEvent(migrated, { eventId: 'curva:1', kind: 'quiz', difficulty: 'medium', outcome: 'correct', dayKey: '2026-12-08' }, Date.parse('2026-12-08T12:00:00Z'));
+  assert.strictEqual(afterGain.award.level, 100, 'XP novo sobe a partir do nível mantido');
 
   let state = rules.createInitialState();
   assert.strictEqual(state.totalStudySeconds, 0);
