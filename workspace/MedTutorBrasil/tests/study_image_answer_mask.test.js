@@ -31,6 +31,13 @@ function extract(name) {
     GoogleGenerativeAI.prototype.getGenerativeModel = function () {
       return {
         generateContent: async payload => {
+          // Etapa 1 (papel da figura): do tema, com texto que entrega a resposta.
+          if (payload[0].text.includes('"assunto"')) {
+            return { response: {
+              text: () => JSON.stringify({ o_que_mostra: 'página de texto', assunto: 'do_tema', imagem_entrega_resposta: false, texto_entrega_resposta: true }),
+              usageMetadata: { promptTokenCount: 1200, candidatesTokenCount: 60 }
+            } };
+          }
           lastPrompt = payload[0].text;
           return { response: {
             text: () => JSON.stringify({ regioes: [
@@ -55,7 +62,8 @@ function extract(name) {
       { top: 0, left: 10, bottom: 1000, right: 60 }
     ], 'caixa invertida ou inválida é descartada e coordenadas ficam entre 0 e 1000');
     assert.equal(result.figureRevealsAnswer, false);
-    assert.equal(result.usage.outputTokens, 900, 'o raciocínio do modelo entra no custo de saída');
+    assert.equal(result.usage.outputTokens, 960, 'o raciocínio do modelo entra no custo de saída');
+    assert.deepEqual(result.calls.map(call => call.task), ['papel', 'tarja'], 'cada etapa tem a sua linha de custo');
     assert.match(lastPrompt, /Resposta correta: C\) Áreas 3, 1 e 2/);
 
     // Flashcard sem alternativas usa a resposta esperada.
