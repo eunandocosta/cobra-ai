@@ -50,6 +50,21 @@
     const step = Math.max(0, Math.min(VIRADA_STEPS - 1, Math.floor(Number(value.step) || 0)));
     return { lost: Math.max(0, Math.floor(Number(value.lost) || 0)), step, at: Math.max(0, Math.floor(Number(value.at) || 0)) };
   }
+  // Questão surpresa (Fernando, 2026-12-08, opção A): a cada 15 questões do
+  // Quiz ou 30 min de estudo, o que vier primeiro, entra uma questão sorteada
+  // da disciplina. A contagem fica na nuvem e zera a cada surpresa. Acertar
+  // vale XP ×2; moedas continuam as de sempre.
+  const SURPRISE_EVERY_ANSWERS = 15;
+  const SURPRISE_EVERY_STUDY_SECONDS = 30 * 60;
+  const SURPRISE_XP_MULTIPLIER = 2;
+  function normalizeSurprise(value) {
+    const raw = value && typeof value === 'object' ? value : {};
+    return {
+      answers: Math.max(0, Math.floor(Number(raw.answers) || 0)),
+      studyMark: raw.studyMark === undefined || raw.studyMark === null ? null : Math.max(0, Math.floor(Number(raw.studyMark) || 0)),
+      count: Math.max(0, Math.floor(Number(raw.count) || 0))
+    };
+  }
   const MAX_STORED_DECKS = 20;
   const MAX_RECENT_EVENTS = 500;
   const MAX_STUDY_SESSIONS = 250;
@@ -207,6 +222,8 @@
     if (award.jackpot || (combo >= 10 && combo % 10 === 0)) return { effect: 'fireworks' };
     // Revanche vencida: Nocaute (desenhado em showRevancheKnockout no app). Vem antes do personagem.
     if (award.revancheWon) return { effect: 'revanche' };
+    // Questão surpresa vencida: selo "SURPRESA VENCIDA!" (desenhado em showSurpriseWin no app).
+    if (award.surpriseWon) return { effect: 'surprise' };
     if (award.mistakeWon) return { effect: 'buddy', phrase: 'Erro vencido!' };
     if (combo >= 5 && combo % 10 === 5) return { effect: 'buddy', phrase: `${combo} seguidas!` };
     if (combo === 3) return { effect: 'edge' };
@@ -250,6 +267,7 @@
       missStreak: 0,
       lostCombo: 0,
       virada: null,
+      surprise: normalizeSurprise(null),
       recentEventIds: [],
       dailyDecks: {},
       goalDays: [],
@@ -357,6 +375,7 @@
       missStreak: Math.max(0, Math.floor(Number(state.missStreak) || 0)),
       lostCombo: Math.max(0, Math.floor(Number(state.lostCombo) || 0)),
       virada: normalizeVirada(state.virada),
+      surprise: normalizeSurprise(state.surprise),
       recentEventIds: Array.isArray(state.recentEventIds) ? state.recentEventIds.map(String).slice(-MAX_RECENT_EVENTS) : [],
       dailyDecks: pruneDailyDecks(state.dailyDecks && typeof state.dailyDecks === 'object' ? state.dailyDecks : {}),
       goalDays: normalizeGoalDays(state.goalDays),
@@ -550,6 +569,8 @@
       missStreak: newer.missStreak,
       lostCombo: newer.lostCombo,
       virada: newer.virada,
+      // A contagem da surpresa segue o aparelho mais recente; o total de surpresas nunca volta.
+      surprise: { ...newer.surprise, count: Math.max(a.surprise.count, b.surprise.count) },
       dailyDecks: { ...a.dailyDecks, ...b.dailyDecks },
       totalXp: Math.max(a.totalXp, b.totalXp),
       totalStudySeconds: Math.max(a.totalStudySeconds, b.totalStudySeconds),
@@ -701,8 +722,26 @@
       state.lastActivityDay = dateKey;
     }
 
+    // Questão surpresa: conta as respostas de Quiz que valem (nem treino, nem rápida
+    // demais, nem prova) e o tempo de estudo desde a última surpresa.
+    let surpriseDue = false;
+    if (isQuizLike && !isFast && event.noSurprise !== true) {
+      const surprise = normalizeSurprise(state.surprise);
+      if (surprise.studyMark === null) surprise.studyMark = state.totalStudySeconds;
+      surprise.answers += 1;
+      const studied = Math.max(0, state.totalStudySeconds - surprise.studyMark);
+      if (event.surprise !== true && (surprise.answers >= SURPRISE_EVERY_ANSWERS || studied >= SURPRISE_EVERY_STUDY_SECONDS)) {
+        surpriseDue = true;
+        surprise.answers = 0;
+        surprise.studyMark = state.totalStudySeconds;
+        surprise.count += 1;
+      }
+      state.surprise = surprise;
+    }
+    const surpriseWon = event.surprise === true && event.kind === 'quiz' && !isIncorrect && !isFast;
+
     const earnsXp = !isIncorrect && !isFast;
-    const base = earnsXp ? baseXp(event) : 0;
+    const base = earnsXp ? baseXp(event) * (surpriseWon ? SURPRISE_XP_MULTIPLIER : 1) : 0;
     // O bônus fixo dos degraus deu lugar ao multiplicador (2026-12-07).
     const comboBonus = 0;
     const countsAsCorrect = earnsXp && !isWriting;
@@ -780,6 +819,9 @@
         mistakeWon: event.kind === 'mistake-won',
         // Revanche (2026-12-08): a questão errada voltou na mesma sessão e foi vencida. Só visual.
         revancheWon: event.kind === 'mistake-won' && event.revanche === true,
+        // Questão surpresa: surpriseDue pede a próxima; surpriseWon é o acerto dela (XP ×2).
+        surpriseDue,
+        surpriseWon,
         combo: state.combo,
         missStreak: state.missStreak,
         rescue,
@@ -824,6 +866,9 @@
     GOAL_DAY_XP,
     WRITING_MIN_WORDS,
     MISTAKE_WON_MULTIPLIER,
+    SURPRISE_EVERY_ANSWERS,
+    SURPRISE_EVERY_STUDY_SECONDS,
+    SURPRISE_XP_MULTIPLIER,
     MIN_ANSWER_MS,
     comboMilestoneBonus,
     CELEBRATION_STAMP_PHRASES,

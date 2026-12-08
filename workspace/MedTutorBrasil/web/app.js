@@ -3915,7 +3915,10 @@ function quizModelBadgeHtml(item) {
           celFireworks: '/assets/audio/gamification/cel-fogos.mp3',
           // Revanche (2026-12-08): sino de luta na entrada e soco + sinos no Nocaute.
           revancheBell: '/assets/audio/gamification/revanche-sino.mp3?v=2',
-          revancheKo: '/assets/audio/gamification/revanche-nocaute.mp3?v=2'
+          revancheKo: '/assets/audio/gamification/revanche-nocaute.mp3?v=2',
+          // Questão surpresa (2026-12-08): brilho subindo na carta e acorde no acerto.
+          surpriseCard: '/assets/audio/gamification/surpresa-carta.mp3',
+          surpriseWin: '/assets/audio/gamification/surpresa-vencida.mp3'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
@@ -5617,7 +5620,7 @@ function quizModelBadgeHtml(item) {
       };
     }
 
-    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, revanche = false, anchor = null } = {}) {
+    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, revanche = false, surprise = false, anchor = null } = {}) {
       if (!item?.id) return Promise.resolve(null);
       const event = mistakeWon ? { ...makeMistakeWonEvent(item, 'quiz'), ...(revanche ? { revanche: true } : {}) } : {
         eventId: makeGamificationEventId('quiz', item.id),
@@ -5627,6 +5630,9 @@ function quizModelBadgeHtml(item) {
         difficulty: item.difficultyLevel || item.nivel_dificuldade || item.cognitiveLevel || getFlashcardDifficultyLabel(item)
       };
       if (fast && outcome !== 'incorrect') event.fast = true;
+      if (surprise && event.kind === 'quiz') event.surprise = true;
+      // Modo prova não conta para a questão surpresa.
+      if (typeof quizStudyMode !== 'undefined' && quizStudyMode === 'exam') event.noSurprise = true;
       return MedTutorGamification.award(event, { quiet, anchor });
     }
 
@@ -7094,6 +7100,7 @@ function quizModelBadgeHtml(item) {
         duration = 2200;
       }
       if (pick.effect === 'revanche') return showRevancheKnockout(anchorRect);
+      if (pick.effect === 'surprise') return showSurpriseWin(anchorRect, award);
       if (!html) return false;
       root.innerHTML = html;
       if (canvas) root.querySelector('.xp-cel-buddy')?.appendChild(canvas);
@@ -26105,6 +26112,14 @@ Retorne EXCLUSIVAMENTE um JSON:
         <div><b>Revanche: a questão que você errou voltou</b><small>Passaram 2 min e 4 questões. Acertar agora vale <b>XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}</b> e tira do Caderno de Erros.</small></div>
       </div>`;
       }
+      if (entry.kind === 'surprise') {
+        const lesson = quizSurpriseLessonName(item);
+        const ago = quizSurpriseAgoText(item);
+        return `<div class="qz-session-banner is-surprise" data-session-banner="${escapeHtml(entry.id)}">
+        <span class="qz-session-ic" aria-hidden="true">🃏</span>
+        <div><b>Questão surpresa${lesson ? ` da ${/^aula\b/i.test(lesson) ? '' : 'aula '}${escapeHtml(lesson)}` : ''}</b><small>${ago ? `Você viu esta aula ${escapeHtml(ago)}. ` : ''}Acertar vale <b>XP ×${MedTutorGamificationRules.SURPRISE_XP_MULTIPLIER}</b>.</small></div>
+      </div>`;
+      }
       if (entry.kind !== 'rescue') return '';
       const virada = MedTutorGamification.state?.virada;
       const lost = Number(virada?.lost ?? entry.lost) || 0;
@@ -26250,6 +26265,136 @@ Retorne EXCLUSIVAMENTE um JSON:
       showToast(`🥊 Revanche: a questão que você errou voltou e está logo depois desta. Acertar vale XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}.`);
       return 'done';
     }
+    // ---- Questão surpresa (Fernando, 2026-12-08, opção A: carta que vira) ----
+    // A cada 15 questões do Quiz ou 30 min de estudo (contagem na nuvem, em
+    // gamification-rules.js), entra logo depois da atual uma questão sorteada da
+    // mesma disciplina. O sorteio pesa mais as aulas vistas há mais tempo e
+    // deixa de fora o Caderno de Erros, a fila aberta e o visto há pouco.
+    const QUIZ_SURPRISE_INTRO_MS = 2100;
+    var quizSurprisePending = false;
+    function quizSurpriseLessonName(question) {
+      return String(question?.slideName || question?.materialName || '').replace(/\.(pdf|pptx?|docx?)$/i, '').trim().slice(0, 80);
+    }
+    function lastAnsweredDayOf(question) {
+      const history = Array.isArray(question?.quizStats?.history) ? question.quizStats.history : [];
+      for (let index = history.length - 1; index >= 0; index -= 1) if (history[index]?.d) return String(history[index].d);
+      return '';
+    }
+    function quizSurpriseAgoText(question) {
+      const day = lastAnsweredDayOf(question);
+      if (!day) return '';
+      const days = daysBetweenKeys(day, getLocalDateKey());
+      return days === 0 ? 'hoje' : days === 1 ? 'ontem' : `há ${days} dias`;
+    }
+    function pickQuizSurpriseCandidate(bank, current, { now = Date.now(), todayKey = getLocalDateKey(), answeredAt = quizAnsweredThisSession, exclude = [], random = Math.random } = {}) {
+      const subject = (typeof currentStudySubject !== 'undefined' && currentStudySubject) || current?.subject || current?.disciplina || '';
+      if (!subject) return null;
+      const skip = new Set([...exclude.map(String), ...quizSessionInserts.map(entry => entry.id)]);
+      if (current?.id) skip.add(String(current.id));
+      const pool = [];
+      const todayPool = []; // reserva: respondidas hoje, mas fora dos últimos 10 min
+      (Array.isArray(bank) ? bank : []).forEach(question => {
+        if (!question?.id || skip.has(String(question.id)) || question.flashcardOnly) return;
+        if (!Array.isArray(question.quizOptions) || question.quizOptions.length < 2 || resolveQuizCorrectIndex(question) < 0) return;
+        if (!isSameCurriculumSubject(question.subject || question.disciplina || '', subject)) return;
+        if (isQuizMistake(question)) return;
+        const recent = answeredAt.get(String(question.id));
+        if (recent && now - recent < QUIZ_RESCUE_RECENT_MS) return;
+        const day = lastAnsweredDayOf(question);
+        if (day === todayKey) { todayPool.push({ question, weight: 1 }); return; }
+        // Nunca respondida entra com peso de "vista há uma semana"; quanto mais antiga a última vez, mais chance.
+        const days = day ? Math.min(daysBetweenKeys(day, todayKey), 30) : 7;
+        pool.push({ question, weight: 1 + days });
+      });
+      if (!pool.length) pool.push(...todayPool);
+      if (!pool.length) return null;
+      let roll = random() * pool.reduce((sum, entry) => sum + entry.weight, 0);
+      for (const entry of pool) { roll -= entry.weight; if (roll < 0) return entry.question; }
+      return pool[pool.length - 1].question;
+    }
+    function isQuizSurpriseInsert(id) {
+      return quizSessionInserts.some(entry => entry.id === String(id) && entry.kind === 'surprise');
+    }
+    function tryQuizSurprise(item) {
+      if (quizStudyMode === 'exam') { quizSurprisePending = false; return false; }
+      const deck = document.getElementById('quizDeck');
+      const active = deck?.querySelector(':scope > .quiz-box.is-carousel-active');
+      const afterId = active?.id?.startsWith('quizBox_') ? active.id.slice('quizBox_'.length) : String(item?.id || '');
+      if (!afterId) return false;
+      // Uma Revanche já marcada logo depois tem a vez; a surpresa espera a próxima resposta.
+      if (quizSessionInserts.some(entry => entry.afterId === afterId && entry.kind !== 'surprise')) return false;
+      // As que ainda vêm pela frente no carrossel não são surpresa: ficam de fora.
+      const boxes = Array.from(deck?.querySelectorAll(':scope > .quiz-box') || []);
+      const ahead = boxes.slice(Math.max(0, boxes.indexOf(active)) + 1).map(box => box.id.replace(/^quizBox_/, ''));
+      const candidate = pickQuizSurpriseCandidate(sharedQuestionsBank, item, { exclude: [afterId, ...ahead] });
+      quizSurprisePending = false;
+      if (!candidate) return false;
+      return insertQuizSessionQuestion(candidate, afterId, 'surprise');
+    }
+    function maybePlayQuizSurpriseIntro(box) {
+      const id = String(box?.id || '').replace(/^quizBox_/, '');
+      const entry = id && quizSessionInserts.find(candidate => candidate.id === id && candidate.kind === 'surprise');
+      if (!entry || entry.introShown) return false;
+      entry.introShown = true;
+      return playQuizSurpriseIntro();
+    }
+    // Carta laranja com "?" sobe, gira e mostra QUESTÃO SURPRESA. Um toque fecha.
+    function playQuizSurpriseIntro() {
+      if (typeof document === 'undefined' || document.querySelector('.sq-full')) return false;
+      MedTutorGamificationPreferences.play('surpriseCard').catch(() => false);
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return true;
+      const el = document.createElement('div');
+      el.className = 'sq-full';
+      el.setAttribute('role', 'status');
+      let sparks = '';
+      const reach = window.innerWidth < 700 ? 190 : 270;
+      for (let index = 0; index < 22; index++) {
+        const angle = Math.random() * Math.PI * 2;
+        const distance = reach * (0.5 + Math.random() * 0.6);
+        sparks += `<i style="--dx:${Math.round(Math.cos(angle) * distance)}px;--dy:${Math.round(Math.sin(angle) * distance)}px;background:${['#FEF08A', '#FFFFFF', '#FDBA74'][index % 3]}"></i>`;
+      }
+      el.innerHTML = `<div class="sq-stage"><div class="sq-card"><div class="sq-card-in"><div class="sq-face sq-back" aria-hidden="true">?</div><div class="sq-face sq-front"><div class="sq-small">A CADA ${MedTutorGamificationRules.SURPRISE_EVERY_ANSWERS} QUESTÕES</div><div class="sq-word">QUESTÃO<br>SURPRESA</div><div class="sq-sub">Da sua disciplina · vale <b>XP ×${MedTutorGamificationRules.SURPRISE_XP_MULTIPLIER}</b></div></div></div></div><div class="sq-sparks" aria-hidden="true">${sparks}</div></div><div class="sq-skip">toque para abrir</div>`;
+      let closed = false;
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        el.classList.add('is-out');
+        setTimeout(() => el.remove(), 320);
+      };
+      el.addEventListener('click', close);
+      document.body.appendChild(el);
+      setTimeout(close, QUIZ_SURPRISE_INTRO_MS);
+      return true;
+    }
+    // Acerto da surpresa: selo "SURPRESA VENCIDA!" com brilhos, perto da alternativa certa.
+    function showSurpriseWin(anchorRect, award) {
+      if (!anchorRect) return false;
+      MedTutorGamificationPreferences.play('surpriseWin').catch(() => false);
+      const x = Math.round(anchorRect.left + Math.min(anchorRect.width * 0.55, anchorRect.width - 30));
+      const y = Math.round(anchorRect.top + anchorRect.height / 2);
+      const el = document.createElement('div');
+      el.className = 'sq-win';
+      el.setAttribute('aria-hidden', 'true');
+      el.style.cssText = `left:${x}px;top:${y}px`;
+      const colors = ['#FEF08A', '#F472B6', '#34D399', '#FFFFFF', '#FDBA74'];
+      let sparks = '';
+      for (let index = 0; index < 26; index++) {
+        const angle = Math.random() * Math.PI * 2;
+        const reach = 70 + Math.random() * 90;
+        sparks += `<i style="background:${colors[index % colors.length]};--dx:${Math.round(Math.cos(angle) * reach)}px;--dy:${Math.round(Math.sin(angle) * reach)}px"></i>`;
+      }
+      const xp = Number(award?.earnedXp) > 0 ? ` · +${Math.round(award.earnedXp)} XP` : '';
+      el.innerHTML = `<div class="sq-win-stamp">SURPRESA VENCIDA!<small>XP ×${MedTutorGamificationRules.SURPRISE_XP_MULTIPLIER}${xp}</small></div>${sparks}`;
+      document.body.appendChild(el);
+      const stamp = el.querySelector('.sq-win-stamp');
+      const stampWidth = (stamp?.offsetWidth || 260) + 14;
+      if (stamp) {
+        stamp.style.left = `${Math.max(-x + 8, Math.min(-20, window.innerWidth - x - stampWidth))}px`;
+        if (y > window.innerHeight - 150) stamp.style.top = '-110px';
+      }
+      setTimeout(() => el.remove(), 2000);
+      return true;
+    }
     function handleQuizRescueAward(item, result) {
       const award = result?.award;
       if (!award || result.duplicate) return;
@@ -26260,6 +26405,9 @@ Retorne EXCLUSIVAMENTE um JSON:
         const candidate = pickQuizRescueCandidate(sharedQuestionsBank, item, { exclude: [afterId] });
         if (candidate) insertQuizSessionQuestion(candidate, afterId, 'rescue', { lost: Number(award.virada?.lost) || 0 });
       }
+      if (award.surpriseDue) quizSurprisePending = true;
+      // Não entra junto com o Resgate: espera a próxima resposta.
+      if (quizSurprisePending && !award.rescue) tryQuizSurprise(item);
       if (award.tutorHint) showToast(`${MedTutorGamificationRules.TUTOR_HINT_AFTER_MISSES} erros seguidos. Vale abrir o Tutor (botão Perguntar) nesta questão antes de seguir.`);
       if (award.viradaStep > 0 || award.viradaDone) showQuizViradaBanner(item, award);
     }
@@ -26493,6 +26641,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       });
       const current = boxes[quizCarouselIndex];
       maybePlayQuizRevancheIntro(current);
+      maybePlayQuizSurpriseIntro(current);
       const answered = current.querySelector('.quiz-opt.correct, .quiz-opt.incorrect, .quiz-opt.selected-exam-choice');
       if (!answered && current.id.startsWith('quizBox_')) markStudyItemShown(current.id.slice('quizBox_'.length));
       deck.querySelectorAll('.quiz-carousel-counter').forEach(el => {
@@ -26618,6 +26767,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         fast: answeredTooFast,
         mistakeWon,
         revanche: mistakeWon && isQuizRevancheInsert(qId),
+        surprise: isQuizSurpriseInsert(qId),
         anchor: document.getElementById(`opt_${qId}_${correctIndex}`)
       })).then(result => handleQuizRescueAward(item, result)).catch(() => null);
 

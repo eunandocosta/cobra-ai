@@ -14045,6 +14045,33 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 @keyframes rvConf{0%{opacity:1;transform:translate(0,0) rotate(0)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(var(--r))}}
 @media (prefers-reduced-motion:reduce){.rv-ko *{animation-duration:.01s!important;animation-delay:0s!important}}
 
+/* Questão surpresa (2026-12-08, opção A): carta que vira, aviso no cartão e "SURPRESA VENCIDA!". Laranja→rosa, nunca vermelho */
+.qz-session-banner.is-surprise{background:linear-gradient(100deg,#F59E0B 0%,#EC4899 100%);border-color:#F59E0B;color:#FFFFFF;box-shadow:inset 4px 0 0 #FEF08A}
+.qz-session-banner.is-surprise small{opacity:.95}
+.qz-session-banner.is-surprise small b{color:#FEF08A}
+:root[data-theme="dark"] .qz-session-banner.is-surprise{background:linear-gradient(100deg,#D97706 0%,#DB2777 100%);border-color:#FBBF24;color:#FFFFFF}
+.sq-full{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;overflow:hidden;background:rgba(10,16,35,.45);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);color:#fff;cursor:pointer;animation:rvFullIn .18s ease-out both}
+.sq-full.is-out{animation:rvFullOut .3s ease-in forwards}
+.sq-stage{position:relative}
+.sq-card{width:min(380px,82vw);height:min(250px,54vw);min-height:200px;perspective:1000px}
+.sq-card-in{position:relative;width:100%;height:100%;transform-style:preserve-3d;animation:sqFlip 1s .2s cubic-bezier(.5,0,.3,1.3) both}
+.sq-face{position:absolute;inset:0;border-radius:22px;-webkit-backface-visibility:hidden;backface-visibility:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px;box-shadow:0 30px 80px rgba(0,0,0,.35);border:4px solid #FEF08A}
+.sq-back{background:repeating-linear-gradient(45deg,#F59E0B 0 18px,#F97316 18px 36px);font-size:120px;font-weight:900;line-height:1}
+.sq-front{background:linear-gradient(135deg,#F59E0B,#EC4899);transform:rotateY(180deg)}
+.sq-small{font-size:13px;letter-spacing:.3em;color:#FEF08A;font-weight:800;margin-bottom:8px}
+.sq-word{font-size:clamp(32px,7vw,46px);font-weight:900;letter-spacing:.04em;line-height:1.02;text-shadow:0 4px 24px rgba(0,0,0,.25)}
+.sq-sub{font-weight:700;font-size:16px;margin-top:10px}
+.sq-sub b{color:#FEF08A}
+.sq-sparks i{position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;animation:sqSpark .9s 1s ease-out both}
+.sq-skip{position:absolute;bottom:18px;right:20px;font-size:12px;font-weight:600;opacity:.75}
+@keyframes sqFlip{0%{transform:translateY(60vh) rotateY(0) rotateZ(-14deg)}45%{transform:translateY(0) rotateY(0) rotateZ(-4deg)}100%{transform:rotateY(180deg)}}
+@keyframes sqSpark{from{transform:translate(-50%,-50%) scale(.2);opacity:1}to{transform:translate(var(--dx),var(--dy)) scale(1);opacity:0}}
+.sq-win{position:fixed;z-index:100001;pointer-events:none;width:0;height:0}
+.sq-win-stamp{position:absolute;left:-20px;top:-40px;white-space:nowrap;padding:10px 18px;border-radius:16px;background:linear-gradient(90deg,#F59E0B,#EC4899);color:#fff;font-weight:900;font-size:24px;letter-spacing:.03em;line-height:1.1;box-shadow:0 14px 40px rgba(0,0,0,.25);animation:sqStamp .5s cubic-bezier(.2,1.6,.4,1) both}
+.sq-win-stamp small{display:block;font-size:12px;letter-spacing:.12em;color:#FEF08A}
+.sq-win i{position:absolute;left:0;top:0;width:9px;height:9px;border-radius:2px;animation:sqSpark 1.1s ease-out both}
+@keyframes sqStamp{from{transform:scale(2.4) rotate(-6deg);opacity:0}to{transform:rotate(-4deg);opacity:1}}
+@media (prefers-reduced-motion:reduce){.sq-full *,.sq-win *{animation-duration:.01s!important;animation-delay:0s!important}}
 /* Comemoração do acerto (2026-12-08): carimbo, borda acesa, personagem, raro e fogos.
    Camada fixa, só transform/opacity; some sozinha. */
 .xp-cel{position:fixed;inset:0;z-index:9590;pointer-events:none;visibility:hidden;contain:layout style}
