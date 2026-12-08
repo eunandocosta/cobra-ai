@@ -6341,6 +6341,7 @@ function friendlyAiModelName(model) {
         institutionCuratedStudyQuestions = Array.isArray(result.questions)
           ? result.questions.map(question => ({ ...question, curated: true, curatedInstitution: result.institution || institution }))
           : [];
+        applyPendingCurationOverrides();
         institutionCuratedStudyScope = scope;
       } catch (error) {
         if (institutionCuratedStudyLoadingScope === scope) {
@@ -6418,45 +6419,147 @@ function friendlyAiModelName(model) {
       };
     }
 
-    async function toggleInstitutionCuratedQuestion(item, type) {
+    // Foguete da Curadoria (2026-12-08): muda na hora do clique e grava na
+    // nuvem em segundo plano. Cliques seguidos guardam só o último estado; se o
+    // servidor falhar ou não responder, volta ao que está salvo e oferece
+    // "Tentar novamente". A curadoria continua valendo só depois de gravada.
+    const CURATION_SAVE_TIMEOUT_MS = 15000;
+    const curationPendingSaves = new Map();
+
+    function curationButtonLabel(curated, type) {
+      if (type === 'flashcards') return curated ? 'Remover esta questão da Curadoria da Instituição' : 'Enviar esta questão para a Curadoria da Instituição';
+      return curated ? 'Remover da Curadoria da Instituição' : 'Enviar para a Curadoria da Instituição';
+    }
+
+    function setLocalCurationState(item, type, curated) {
+      const questionId = String(item?.id || '');
+      const rest = institutionCuratedStudyQuestions.filter(question => String(question.id) !== questionId);
+      if (!curated) { institutionCuratedStudyQuestions = rest; return; }
+      const existing = institutionCuratedStudyQuestions.find(question => String(question.id) === questionId);
+      institutionCuratedStudyQuestions = [...rest, existing || { ...buildCurationQuestionPayload(item, type), subject: item?.subject || item?.disciplina || currentStudySubject, curated: true }];
+    }
+
+    // Troca só o foguete e as contagens, sem remontar a questão.
+    function paintCurationState(questionId, curated, { saving = false } = {}) {
+      document.querySelectorAll('.curation-rocket-btn').forEach(button => {
+        if (button.dataset.questionId !== questionId) return;
+        button.classList.toggle('curated', curated);
+        button.classList.toggle('is-saving', saving);
+        button.title = curationButtonLabel(curated, 'quizzes');
+        button.setAttribute('aria-label', button.title);
+        button.setAttribute('aria-pressed', String(curated));
+      });
+      const fcButton = document.getElementById('fcCurateToggleBtn');
+      if (fcButton && fcButton.dataset.questionId === questionId) {
+        fcButton.classList.toggle('curated', curated);
+        fcButton.classList.toggle('is-saving', saving);
+        fcButton.title = curationButtonLabel(curated, 'flashcards');
+        fcButton.setAttribute('aria-label', fcButton.title);
+      }
+      updateCuratedStudyToolbar();
+    }
+
+    // Com o filtro "Curadoria" ligado, a lista muda de tamanho: aí precisa remontar.
+    function refreshCurationListsIfFiltered(type) {
+      if (type === 'quizzes' && isQuizCurationFilterActive && typeof renderQuizzesList === 'function') renderQuizzesList();
+      if (type !== 'quizzes' && isStudyCurationFilterActive && typeof renderSharedStudyItems === 'function') renderSharedStudyItems();
+    }
+
+    // Uma carga da curadoria que chegue durante a gravação não apaga o clique.
+    function applyPendingCurationOverrides() {
+      curationPendingSaves.forEach(entry => setLocalCurationState(entry.item, entry.type, entry.desired));
+    }
+
+    async function sendCurationChange(entry) {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = setTimeout(() => controller?.abort(), CURATION_SAVE_TIMEOUT_MS);
+      try {
+        const options = { signal: controller?.signal };
+        const response = entry.desired
+          ? await fetch('/api/quizzes/curadoria', {
+            ...options,
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ discipline: entry.discipline, question: buildCurationQuestionPayload(entry.item, entry.type) })
+          })
+          : await fetch(`/api/quizzes/curadoria/${encodeURIComponent(entry.questionId)}?disciplina=${encodeURIComponent(entry.discipline)}`, { ...options, method: 'DELETE' });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+        return result;
+      } catch (error) {
+        if (error?.name === 'AbortError') throw new Error('O servidor não respondeu a tempo.');
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function flushCurationChange(questionId) {
+      const entry = curationPendingSaves.get(questionId);
+      if (!entry || entry.inFlight) return;
+      entry.inFlight = true;
+      const sent = entry.desired;
+      try {
+        const result = await sendCurationChange(entry);
+        entry.confirmed = sent;
+        if (sent && result?.question) {
+          const saved = { ...result.question, curated: true };
+          institutionCuratedStudyQuestions = institutionCuratedStudyQuestions.map(question => String(question.id) === questionId ? saved : question);
+        }
+        entry.inFlight = false;
+        if (entry.desired !== sent) { flushCurationChange(questionId); return; }
+        curationPendingSaves.delete(questionId);
+        paintCurationState(questionId, sent);
+        showToast(sent ? 'Questão enviada à Curadoria da sua instituição.' : 'Questão removida da Curadoria da Instituição.', { tone: 'ok' });
+      } catch (error) {
+        console.error('[Curadoria] Não foi possível atualizar a questão:', error);
+        entry.inFlight = false;
+        curationPendingSaves.delete(questionId);
+        // Volta ao que está gravado na nuvem.
+        setLocalCurationState(entry.item, entry.type, entry.confirmed);
+        paintCurationState(questionId, entry.confirmed);
+        refreshCurationListsIfFiltered(entry.type);
+        const wanted = sent;
+        showToast(wanted ? 'Não foi possível enviar à Curadoria.' : 'Não foi possível remover da Curadoria.', {
+          tone: 'bad',
+          text: error?.message || 'O servidor não respondeu.',
+          durationMs: 12000,
+          action: { label: 'Tentar novamente', onClick: () => requestCurationState(entry.item, entry.type, wanted) }
+        });
+      }
+    }
+
+    function requestCurationState(item, type, desired) {
+      const questionId = String(item?.id || '');
+      const discipline = resolveCanonicalCurriculumSubjectName(item?.subject || item?.disciplina || currentStudySubject);
+      if (!questionId || !discipline) return;
+      let entry = curationPendingSaves.get(questionId);
+      if (!entry) {
+        entry = { questionId, item, type, discipline, confirmed: isInstitutionCuratedQuestion(questionId), desired, inFlight: false };
+        curationPendingSaves.set(questionId, entry);
+      }
+      entry.desired = desired;
+      entry.item = item;
+      setLocalCurationState(item, type, desired);
+      paintCurationState(questionId, desired, { saving: true });
+      refreshCurationListsIfFiltered(type);
+      if (!entry.inFlight && entry.desired === entry.confirmed) {
+        // Voltou ao estado salvo antes de enviar: nada a gravar.
+        curationPendingSaves.delete(questionId);
+        paintCurationState(questionId, desired);
+        return;
+      }
+      flushCurationChange(questionId);
+    }
+
+    function toggleInstitutionCuratedQuestion(item, type) {
       if (!isCuratorUser()) {
         showToast('A Curadoria está disponível somente para Partner e Administradores.');
         return;
       }
       const questionId = String(item?.id || '');
-      const isAlreadyCurated = isInstitutionCuratedQuestion(questionId);
-      const discipline = resolveCanonicalCurriculumSubjectName(item?.subject || item?.disciplina || currentStudySubject);
-      if (!questionId || !discipline) return;
-      const button = type === 'quizzes'
-        ? Array.from(document.querySelectorAll('.curation-rocket-btn')).find(element => element.dataset.questionId === questionId)
-        : document.getElementById('fcCurateToggleBtn');
-      if (button) button.disabled = true;
-      try {
-        let response;
-        if (isAlreadyCurated) {
-          response = await fetch(`/api/quizzes/curadoria/${encodeURIComponent(questionId)}?disciplina=${encodeURIComponent(discipline)}`, { method: 'DELETE' });
-        } else {
-          response = await fetch('/api/quizzes/curadoria', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ discipline, question: buildCurationQuestionPayload(item, type) })
-          });
-        }
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
-        institutionCuratedStudyQuestions = isAlreadyCurated
-          ? institutionCuratedStudyQuestions.filter(question => question.id !== questionId)
-          : [...institutionCuratedStudyQuestions.filter(question => question.id !== questionId), { ...result.question, curated: true }];
-        showToast(isAlreadyCurated ? 'Questão removida da Curadoria da Instituição.' : 'Questão enviada à Curadoria da sua instituição.');
-        updateCuratedStudyToolbar();
-        if (type === 'quizzes') renderQuizzesList();
-        else renderSharedStudyItems();
-      } catch (error) {
-        console.error('[Curadoria] Não foi possível atualizar a questão:', error);
-        showToast(error.message || 'Não foi possível atualizar a questão na curadoria.');
-      } finally {
-        if (button) button.disabled = false;
-      }
+      if (!questionId) return;
+      requestCurationState(item, type, !isInstitutionCuratedQuestion(questionId));
     }
 
     function setUserRole(role) {
