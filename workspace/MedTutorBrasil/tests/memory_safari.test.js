@@ -33,7 +33,7 @@ assert(/if \(storeName === 'materials'\) dropUploadedImageCopies\(data\);\s*reso
 assert(app.includes('const { src: _uploadedCopy, ...imageWithoutCopy } = image;'), 'upload não guarda a cópia');
 
 // (B) O quiz monta a caixa só quando a questão aparece (atual e vizinhas).
-assert(app.includes('quizBox.__mtBuildQuiz = () => {'), 'caixa entra vazia');
+assert(app.includes('quizBox.__mtBuildQuiz = () => fillQuizBox(quizBox, item);'), 'caixa entra vazia');
 const show = extract('showQuizCarouselItem');
 assert(show.includes('hydrateQuizBox(boxes[i])'), 'monta a atual e as vizinhas');
 assert(extract('setupQuizCarousel').includes('boxes.forEach(hydrateQuizBox)'), 'uma questão só: monta direto');

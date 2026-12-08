@@ -13969,3 +13969,31 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 .xp-mission-toast.is-chest .xp-mission-toast-icon { font-size: 34px; animation: xpChestPop .7s cubic-bezier(.3,1.6,.5,1); }
 .xp-mission-toast.is-leaving { opacity: 0; transform: translate(-50%, -12px); transition: opacity .3s, transform .3s; }
 @keyframes xpMissionIn { from { opacity: 0; transform: translate(-50%, -20px) scale(.9); } }
+
+/* Resgate e Virada (2026-12-08): faixa da Virada e aviso na questão de resgate */
+.xp-combo-strip.is-virada{border-color:#8E9BFF;background:linear-gradient(90deg,#EEF0FF,#F6F7FF);color:#2A2F8F}
+:root[data-theme="dark"] .xp-combo-strip.is-virada,:root[data-theme="dark"] :is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip.is-virada{border-color:rgba(129,140,248,.55);background:rgba(129,140,248,.14);color:#C7CCFF}
+:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip.is-virada{border-color:#8E9BFF;background:linear-gradient(90deg,#EEF0FF,#F6F7FF);color:#2A2F8F;padding:0 6px 0 10px}
+.xp-virada-ic{font-size:16px;font-weight:800;line-height:1}
+.xp-virada-dots{display:inline-flex;gap:4px}
+.xp-virada-dot{width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;font-size:10px;font-weight:800;background:rgba(42,47,143,.1);color:#5A60B5;transition:background .25s,transform .25s}
+:root[data-theme="dark"] .xp-virada-dot{background:rgba(199,204,255,.14);color:#C7CCFF}
+.xp-virada-dot.is-on{background:#22C55E;color:#fff;box-shadow:0 0 0 3px rgba(34,197,94,.25)}
+.xp-combo-strip.is-virada.is-bump .xp-virada-dot.is-on:last-of-type,.xp-combo-strip.is-virada.is-bump .xp-virada-dot.is-on{animation:xpViradaDot .45s cubic-bezier(.2,.9,.3,1.5)}
+@keyframes xpViradaDot{0%{transform:scale(.6)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
+@media (min-width:701px){:is(.quiz-carousel-status,#quizDeck) > .xp-combo-strip.is-virada .xp-combo-copy small{display:inline;font-size:12px;opacity:.85;margin-left:6px}}
+.xp-combo-strip.is-virada-win{animation:xpViradaWin 1.4s ease-out}
+@keyframes xpViradaWin{0%{box-shadow:0 0 0 0 rgba(255,201,77,.7)}40%{box-shadow:0 0 0 10px rgba(255,201,77,.35),0 6px 22px rgba(224,162,27,.45)}100%{box-shadow:0 0 0 0 rgba(255,201,77,0)}}
+.qz-session-banner{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:14px;margin:4px 0 14px;border:1.5px solid}
+.qz-session-banner b{font-weight:700}
+.qz-session-banner > div > b{display:block;font-size:15px}
+.qz-session-banner small{display:block;font-size:13px;opacity:.88;margin-top:2px}
+.qz-session-ic{font-size:24px;line-height:1;flex:none}
+.qz-session-banner.is-rescue,.qz-session-banner.is-step{background:#EEF0FF;border-color:#C2C8FF;color:#2A2F8F}
+.qz-session-banner.is-win{background:linear-gradient(90deg,#FFF3CF,#FFE29A);border-color:#E9B949;color:#5B3A00;animation:xpViradaWin 1.4s ease-out}
+:root[data-theme="dark"] .qz-session-banner.is-rescue,:root[data-theme="dark"] .qz-session-banner.is-step{background:rgba(129,140,248,.14);border-color:rgba(129,140,248,.5);color:#C7CCFF}
+:root[data-theme="dark"] .qz-session-banner.is-win{background:rgba(250,204,21,.15);border-color:rgba(250,204,21,.55);color:#FDE68A}
+@media (prefers-reduced-motion:reduce){.xp-combo-strip.is-virada-win,.qz-session-banner.is-win,.xp-virada-dot.is-on{animation:none!important}}
+/* Revanche (2026-12-08): a questão errada volta depois de 2 min, XP ×2 */
+.qz-session-banner.is-revanche{background:#FFF0F0;border-color:#F5B5B5;color:#8F1D1D}
+:root[data-theme="dark"] .qz-session-banner.is-revanche{background:rgba(248,113,113,.13);border-color:rgba(248,113,113,.5);color:#FECACA}

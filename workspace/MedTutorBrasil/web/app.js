@@ -4637,11 +4637,11 @@ function friendlyAiModelName(model) {
     }
     // Som por cima do acerto: subir de multiplicador (3, 5, 10) ou o ×3 do 10º acerto do dia.
     function playStreakMultiplierSound(award) {
-      const type = award?.jackpot ? 'jackpot' : award?.multiplierUp ? 'multiplier' : null;
+      const type = award?.jackpot || award?.viradaDone ? 'jackpot' : award?.multiplierUp ? 'multiplier' : null;
       if (type) MedTutorGamificationPreferences.play(type).catch(() => false);
     }
     function renderComboStrips(state, { milestone = false, jackpot = false, gain = null, previousTotalXp = null } = {}) {
-      if (gain) lastComboGain = { earnedXp: gain.earnedXp, mistakeWon: Boolean(gain.mistakeWon), mult: Number(gain.streakMultiplier) || 1, at: Date.now() };
+      if (gain) lastComboGain = { earnedXp: gain.earnedXp, mistakeWon: Boolean(gain.mistakeWon), viradaDone: Boolean(gain.viradaDone), mult: Number(gain.streakMultiplier) || 1, at: Date.now() };
       else if (lastComboGain && Date.now() - lastComboGain.at < COMBO_GAIN_VISIBLE_MS) {
         gain = lastComboGain;
         previousTotalXp = null;
@@ -4651,7 +4651,9 @@ function friendlyAiModelName(model) {
       const combo = Math.max(0, Math.floor(Number(state?.combo) || 0));
       // A sequência vale até o primeiro erro, mesmo depois de pausa, de outro dia ou aparelho.
       // Com XP ganho agora a faixa aparece mesmo antes do combo 2: é ali que o XP entra.
-      const visible = combo >= 2 || Boolean(gain);
+      // Virada aberta (2026-12-08): a faixa mostra os passos até a sequência voltar.
+      const virada = state?.virada && typeof state.virada === 'object' ? state.virada : null;
+      const visible = combo >= 2 || Boolean(gain) || Boolean(virada);
       const tier = comboFlameTier(combo);
       const rules = MedTutorGamificationRules;
       const mult = rules.comboXpMultiplier(combo);
@@ -4676,6 +4678,23 @@ function friendlyAiModelName(model) {
         const fromPct = before ? (before.level === level.level ? Math.round((before.xpIntoLevel / before.xpToNextLevel) * 100) : 0) : pct;
         const gainMult = Number(gain?.mult || gain?.streakMultiplier) || 1;
         const gainHtml = gain ? `<b class="xp-combo-gain${gain.mistakeWon || gainMult >= 3 ? ' is-double' : ''}">+${Number(gain.earnedXp).toLocaleString('pt-BR')} XP${gainMult > 1 ? ` ${formatXpMultiplier(gainMult)}` : ''}</b>` : '';
+        if (virada) {
+          const steps = rules.VIRADA_STEPS;
+          const step = Math.max(0, Math.min(steps, Math.floor(Number(virada.step) || 0)));
+          const lost = Math.max(0, Math.floor(Number(virada.lost) || 0));
+          strip.className = 'xp-combo-strip is-virada';
+          strip.dataset.combo = String(combo);
+          strip.innerHTML = `<span class="xp-virada-ic" aria-hidden="true">↺</span>
+            <span class="xp-combo-copy"><strong>Virada ${step}/${steps}</strong><small>${lost > 0 ? `recupere ${lost} ${lost === 1 ? 'seguida' : 'seguidas'}` : `${steps} acertos seguidos`}</small></span>
+            <span class="xp-virada-dots" aria-hidden="true">${Array.from({ length: steps }, (_, index) => `<span class="xp-virada-dot${index < step ? ' is-on' : ''}">${index === 0 ? '🛟' : index + 1}</span>`).join('')}</span>
+            <span class="xp-combo-level" aria-hidden="true">${gainHtml}</span>
+            <span class="visually-hidden">Virada: ${step} de ${steps} acertos seguidos${lost > 0 ? ` para recuperar ${lost} seguidas` : ''}</span>`;
+          if (step > 0 && combo > previous) {
+            void strip.offsetWidth;
+            strip.classList.add('is-bump');
+          }
+          return;
+        }
         const multHtml = mult > 1 ? `<span class="xp-combo-mult" title="Cada acerto vale ${formatXpMultiplier(mult)} XP enquanto a sequência durar">${formatXpMultiplier(mult)}</span>` : '';
         const jackpotHtml = `<span class="xp-combo-jackpot${toJackpot === 1 ? ' is-next' : ''}" title="A cada ${rules.DAILY_CORRECT_JACKPOT_EVERY} acertos no dia, o acerto vale ×${rules.DAILY_CORRECT_JACKPOT_MULTIPLIER}">×${rules.DAILY_CORRECT_JACKPOT_MULTIPLIER} ${toJackpot === 1 ? 'no próximo!' : `em ${toJackpot}`}</span>`;
         strip.innerHTML = `${renderComboFlameHtml(combo, { tier })}
@@ -4690,8 +4709,9 @@ function friendlyAiModelName(model) {
         if (combo > previous) {
           strip.classList.remove('is-bump', 'is-milestone', 'is-jackpot');
           void strip.offsetWidth;
-          strip.classList.add(milestone ? 'is-milestone' : 'is-bump');
+          strip.classList.add(milestone || gain?.viradaDone ? 'is-milestone' : 'is-bump');
           if (jackpot) strip.classList.add('is-jackpot');
+          if (gain?.viradaDone && Date.now() - (gain.at || Date.now()) < 1500) strip.classList.add('is-virada-win');
         }
       });
     }
@@ -6858,11 +6878,13 @@ function friendlyAiModelName(model) {
       if (!fx) return false;
       const combo = Math.max(1, Math.floor(Number(award?.combo) || 1));
       const won = Boolean(award?.mistakeWon);
+      const viradaDone = Boolean(award?.viradaDone);
+      const viradaStep = Math.floor(Number(award?.viradaStep) || 0);
       const jackpot = Boolean(award?.jackpot);
       const multUp = Boolean(award?.multiplierUp);
       const highlight = award?.kind !== 'writing' && (isComboHighlight(combo) || multUp);
-      const big = highlight || won || jackpot;
-      const tier = jackpot || won ? 'gold' : combo >= 10 ? 't4' : combo >= 5 ? 't3' : combo >= 3 ? 't2' : 't1';
+      const big = highlight || won || jackpot || viradaDone;
+      const tier = jackpot || won || viradaDone ? 'gold' : combo >= 10 ? 't4' : combo >= 5 ? 't3' : combo >= 3 ? 't2' : 't1';
       const streakMult = Number(award?.streakMultiplier) || 1;
       const palette = ANSWER_HIT_COLORS[tier];
       const count = big ? ANSWER_HIT_PARTS : 18;
@@ -6875,8 +6897,9 @@ function friendlyAiModelName(model) {
       });
       fx.value.textContent = `+${Number(award.earnedXp).toLocaleString('pt-BR')} XP${won ? ' ×2' : ''}`;
       fx.tag.textContent = jackpot ? `${formatXpMultiplier(streakMult)} XP! ${award.correctToday}º acerto do dia`
+        : viradaDone ? `↺ Virada! ${combo} seguidas`
         : multUp ? `🔥 ${combo} seguidas · ${formatXpMultiplier(streakMult)} XP`
-        : won ? 'Erro vencido!' : highlight ? `🔥 ${combo} seguidas!` : '';
+        : won ? 'Erro vencido!' : viradaStep > 0 ? `↺ Virada ${viradaStep}/${MedTutorGamificationRules.VIRADA_STEPS}` : highlight ? `🔥 ${combo} seguidas!` : '';
       fx.mult.textContent = jackpot || multUp ? formatXpMultiplier(streakMult) : '';
       // O selo nunca sai da tela: largura estimada pelo texto, sem medir.
       const half = (fx.value.textContent.length + fx.tag.textContent.length) * (big ? 7.6 : 6.6) + (fx.tag.textContent ? 40 : 16);
@@ -25478,6 +25501,10 @@ Retorne EXCLUSIVAMENTE um JSON:
         }
       }
 
+      // Resgate (e revanche) entram logo depois da questão em que apareceram.
+      const baseList = list;
+      list = applyQuizSessionInserts(list);
+
       // Modo conceito por conceito: barra de cobertura e nova rodada acima das questões.
       const conceptCoverageHtml = renderConceptCoverageHtml(list);
       if (conceptCoverageHtml) quizDeck.insertAdjacentHTML('beforeend', conceptCoverageHtml);
@@ -25489,7 +25516,215 @@ Retorne EXCLUSIVAMENTE um JSON:
         quizDeck.appendChild(quizBox);
         // A caixa entra vazia e só é montada quando a questão aparece (ou é vizinha
         // da atual). Montar centenas de questões de uma vez pesava na memória do Safari.
-        quizBox.__mtBuildQuiz = () => {
+        quizBox.__mtBuildQuiz = () => fillQuizBox(quizBox, item);
+      });
+      setupQuizCarousel(quizDeck, baseList);
+    }
+
+    // ---- Resgate e Virada no Quiz (Fernando, 2026-12-08, opção B + C) ----
+    // No 2º erro seguido (contado na nuvem, gamification-rules.js) entra logo
+    // depois uma questão da mesma disciplina que o aluno já acertou: de
+    // preferência do mesmo conceito, depois da mesma aula, a acertada há mais
+    // tempo. Ela é o 1º passo da Virada: 3 acertos seguidos devolvem a
+    // sequência perdida (+3). O acerto é real e vale XP e moeda normais.
+    var quizSessionInserts = []; // { id, afterId, kind: 'rescue', at, lost }
+    var quizSessionInsertsSubject = '';
+    var quizAnsweredThisSession = new Map(); // id -> hora da resposta nesta aba
+    const QUIZ_RESCUE_RECENT_MS = 10 * 60 * 1000;
+    function questionMaterialKeys(question) {
+      return [question?.materialId, question?.material_id, question?.sourceMaterialId].filter(Boolean).map(String);
+    }
+    function normalizeConceptKey(value) {
+      return String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    }
+    function lastCorrectDayOf(question) {
+      const history = Array.isArray(question?.quizStats?.history) ? question.quizStats.history : [];
+      for (let index = history.length - 1; index >= 0; index -= 1) if (history[index]?.ok && history[index]?.d) return String(history[index].d);
+      return '';
+    }
+    function daysBetweenKeys(fromKey, toKey) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fromKey) || !/^\d{4}-\d{2}-\d{2}$/.test(toKey)) return 0;
+      const ms = Date.UTC(+toKey.slice(0, 4), +toKey.slice(5, 7) - 1, +toKey.slice(8, 10)) - Date.UTC(+fromKey.slice(0, 4), +fromKey.slice(5, 7) - 1, +fromKey.slice(8, 10));
+      return Math.max(0, Math.round(ms / 86400000));
+    }
+    function pickQuizRescueCandidate(bank, missed, { now = Date.now(), todayKey = getLocalDateKey(), answeredAt = quizAnsweredThisSession, exclude = [] } = {}) {
+      if (!missed) return null;
+      const subject = missed.subject || missed.disciplina || '';
+      const concept = normalizeConceptKey(missed.conceptName);
+      const materials = new Set(questionMaterialKeys(missed));
+      const skip = new Set([String(missed.id), ...exclude.map(String), ...quizSessionInserts.map(entry => entry.id)]);
+      let best = null;
+      (Array.isArray(bank) ? bank : []).forEach(question => {
+        if (!question?.id || skip.has(String(question.id)) || question.flashcardOnly) return;
+        if (!Array.isArray(question.quizOptions) || question.quizOptions.length < 2 || resolveQuizCorrectIndex(question) < 0) return;
+        if (!isSameCurriculumSubject(question.subject || question.disciplina || '', subject)) return;
+        if (question.quizStats?.lastStatus !== 'correct' || isQuizMistake(question)) return;
+        const recent = answeredAt.get(String(question.id));
+        if (recent && now - recent < QUIZ_RESCUE_RECENT_MS) return;
+        const level = coinsLevelOf(question);
+        const days = daysBetweenKeys(lastCorrectDayOf(question), todayKey);
+        const score = (concept && normalizeConceptKey(question.conceptName) === concept ? 100 : 0)
+          + (questionMaterialKeys(question).some(key => materials.has(key)) ? 50 : 0)
+          + Math.min(days, 30)
+          + (level === 1 ? 5 : level === 2 ? 2 : 0);
+        if (!best || score > best.score) best = { question, score, days };
+      });
+      return best ? best.question : null;
+    }
+    function coinsLevelOf(question) {
+      return MedTutorGamificationRules.coinsForDifficulty(question?.difficultyLevel || question?.nivel_dificuldade || question?.cognitiveLevel || getFlashcardDifficultyLabel(question));
+    }
+    function applyQuizSessionInserts(list) {
+      const subject = typeof currentStudySubject !== 'undefined' ? String(currentStudySubject || '') : '';
+      if (subject !== quizSessionInsertsSubject) { quizSessionInserts = []; quizSessionInsertsSubject = subject; }
+      if (!quizSessionInserts.length) return list;
+      let out = list.slice();
+      quizSessionInserts.forEach(entry => {
+        const afterIndex = out.findIndex(question => String(question.id) === entry.afterId);
+        const question = sharedQuestionsBank.find(candidate => String(candidate.id) === entry.id);
+        if (afterIndex < 0 || !question) return;
+        out = out.filter(candidate => String(candidate.id) !== entry.id);
+        const at = out.findIndex(candidate => String(candidate.id) === entry.afterId);
+        out.splice(at + 1, 0, question);
+      });
+      return out;
+    }
+    // Põe a questão no carrossel já aberto, logo depois da atual, sem mexer no que o aluno vê.
+    function insertQuizSessionQuestion(question, afterId, kind = 'rescue', extra = {}) {
+      const id = String(question.id);
+      quizSessionInsertsSubject = typeof currentStudySubject !== 'undefined' ? String(currentStudySubject || '') : '';
+      quizSessionInserts = quizSessionInserts.filter(entry => entry.id !== id).concat([{ id, afterId: String(afterId), kind, at: Date.now(), ...extra }]);
+      if (quizTutorChoices && typeof quizTutorChoices[id] === 'number') delete quizTutorChoices[id];
+      const deck = document.getElementById('quizDeck');
+      const afterBox = document.getElementById(`quizBox_${afterId}`);
+      if (!deck?.classList.contains('quiz-carousel') || !afterBox || afterBox.parentElement !== deck) return false;
+      document.getElementById(`quizBox_${id}`)?.remove();
+      const box = document.createElement('div');
+      box.className = 'quiz-box';
+      box.id = `quizBox_${id}`;
+      box.__mtBuildQuiz = () => fillQuizBox(box, question);
+      afterBox.after(box);
+      const boxes = Array.from(deck.querySelectorAll(':scope > .quiz-box'));
+      const active = deck.querySelector(':scope > .quiz-box.is-carousel-active') || afterBox;
+      showQuizCarouselItem(Math.max(0, boxes.indexOf(active)), { scroll: false });
+      return true;
+    }
+    function quizSessionAgoText(question) {
+      const days = daysBetweenKeys(lastCorrectDayOf(question), getLocalDateKey());
+      if (!lastCorrectDayOf(question)) return 'antes';
+      return days === 0 ? 'hoje' : days === 1 ? 'ontem' : `há ${days} dias`;
+    }
+    function viradaGoalText(lost, remaining) {
+      const steps = MedTutorGamificationRules.VIRADA_STEPS;
+      const left = remaining === steps ? `Acerte ${steps} seguidas` : `Mais ${remaining} ${remaining === 1 ? 'acerto' : 'acertos'}`;
+      return lost > 0 ? `${left} e as suas <b>${lost} ${lost === 1 ? 'seguida volta' : 'seguidas voltam'}</b>, com +${steps}.` : `${left} e a virada fecha.`;
+    }
+    function renderQuizSessionBannerHtml(item) {
+      const entry = quizSessionInserts.find(candidate => candidate.id === String(item?.id));
+      if (!entry) return '';
+      if (entry.kind === 'revanche') {
+        return `<div class="qz-session-banner is-revanche" data-session-banner="${escapeHtml(entry.id)}">
+        <span class="qz-session-ic" aria-hidden="true">⚔️</span>
+        <div><b>Revanche: a questão que você errou voltou</b><small>Passaram 2 min e 4 questões. Acertar agora vale <b>XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}</b> e tira do Caderno de Erros.</small></div>
+      </div>`;
+      }
+      if (entry.kind !== 'rescue') return '';
+      const virada = MedTutorGamification.state?.virada;
+      const lost = Number(virada?.lost ?? entry.lost) || 0;
+      return `<div class="qz-session-banner is-rescue" data-session-banner="${escapeHtml(entry.id)}">
+        <span class="qz-session-ic" aria-hidden="true">🛟</span>
+        <div><b>Resgate: você já acertou esta ${escapeHtml(quizSessionAgoText(item))}</b><small>${viradaGoalText(lost, MedTutorGamificationRules.VIRADA_STEPS)}</small></div>
+      </div>`;
+    }
+    // Atualiza (ou põe) o aviso da Virada na questão que acabou de ser respondida.
+    function showQuizViradaBanner(item, award) {
+      const box = document.getElementById(`quizBox_${item?.id}`);
+      if (!box || !award) return;
+      const steps = MedTutorGamificationRules.VIRADA_STEPS;
+      let html = '';
+      if (award.viradaDone) {
+        const mult = MedTutorGamificationRules.comboXpMultiplier(award.combo);
+        html = `<div class="qz-session-banner is-win" data-session-banner="${escapeHtml(String(item.id))}" role="status">
+          <span class="qz-session-ic" aria-hidden="true">🏆</span>
+          <div><b>Virada! ${award.viradaRestored > 0 ? `Suas ${award.viradaRestored} seguidas voltaram, +${steps}` : `${award.combo} seguidas`}</b><small>${mult > 1 ? `Agora cada acerto vale ${formatXpMultiplier(mult)} XP até errar.` : 'A sequência está de volta.'}</small></div>
+        </div>`;
+      } else if (award.viradaStep > 0) {
+        const lost = Number(award.virada?.lost) || 0;
+        html = `<div class="qz-session-banner is-step" data-session-banner="${escapeHtml(String(item.id))}" role="status">
+          <span class="qz-session-ic" aria-hidden="true">✅</span>
+          <div><b>${award.viradaStep}º passo da virada</b><small>${viradaGoalText(lost, steps - award.viradaStep)}</small></div>
+        </div>`;
+      }
+      if (!html) return;
+      box.querySelector('.qz-session-banner')?.remove();
+      const anchor = box.querySelector('.quiz-vignette-box') || box.querySelector('.quiz-question-prompt');
+      if (anchor) anchor.insertAdjacentHTML('beforebegin', html);
+    }
+    // ---- Revanche (2026-12-08, opção C) ----
+    // A questão errada volta sozinha quando as duas condições se cumprem
+    // (Fernando, 2026-12-08): pelo menos 2 minutos desde o erro e pelo menos 4
+    // outras questões respondidas. Entra logo depois da que o aluno estiver
+    // vendo e vale XP dobrado (Erro vencido).
+    const QUIZ_REVANCHE_MIN_ANSWERS = 4;
+    var quizRevancheTimers = new Map();
+    var quizRevancheDone = new Set();
+    var quizRevanchePending = new Map(); // id -> { subject, mark }
+    var quizAnswerCount = 0; // respostas contadas nesta aba
+    function scheduleQuizRevanche(item) {
+      const id = String(item?.id || '');
+      // Uma revanche por questão em cada estudo: errar de novo não vira um laço.
+      if (!id || quizStudyMode === 'exam' || quizRevancheDone.has(id)) return;
+      quizRevancheDone.add(id);
+      clearTimeout(quizRevancheTimers.get(id));
+      const subject = typeof currentStudySubject !== 'undefined' ? String(currentStudySubject || '') : '';
+      // A própria resposta errada entra na contagem logo depois; as 4 começam depois dela.
+      quizRevanchePending.set(id, { subject, mark: quizAnswerCount + 1 });
+      const wait = Math.max(0, getMistakeRetryRemainingMs(item)) + 1000;
+      quizRevancheTimers.set(id, setTimeout(() => {
+        quizRevancheTimers.delete(id);
+        tryQuizRevanches();
+      }, wait));
+    }
+    function countQuizAnswerForRevanche() {
+      quizAnswerCount += 1;
+      tryQuizRevanches();
+    }
+    function tryQuizRevanches() {
+      quizRevanchePending.forEach((entry, id) => {
+        const result = bringBackQuizRevanche(id, entry);
+        if (result !== 'wait') quizRevanchePending.delete(id);
+      });
+    }
+    // 'done' = voltou; 'drop' = não volta mais; 'wait' = falta tempo, questões ou a tela do Quiz.
+    function bringBackQuizRevanche(id, { subject, mark }) {
+      const question = sharedQuestionsBank.find(candidate => String(candidate.id) === id);
+      const currentSubject = typeof currentStudySubject !== 'undefined' ? String(currentStudySubject || '') : '';
+      if (!question || currentSubject !== subject || !isQuizMistake(question)) return 'drop';
+      if (getMistakeRetryRemainingMs(question) > 0 || quizAnswerCount - mark < QUIZ_REVANCHE_MIN_ANSWERS) return 'wait';
+      const deck = document.getElementById('quizDeck');
+      const active = deck?.offsetParent ? deck.querySelector(':scope > .quiz-box.is-carousel-active') : null;
+      const activeId = active?.id?.startsWith('quizBox_') ? active.id.slice('quizBox_'.length) : '';
+      if (!activeId || activeId === id) return 'wait';
+      if (!insertQuizSessionQuestion(question, activeId, 'revanche')) return 'wait';
+      showToast(`⚔️ Revanche: a questão que você errou voltou e está logo depois desta. Acertar vale XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}.`);
+      return 'done';
+    }
+    function handleQuizRescueAward(item, result) {
+      const award = result?.award;
+      if (!award || result.duplicate) return;
+      if (award.rescue) {
+        const deck = document.getElementById('quizDeck');
+        const active = deck?.querySelector(':scope > .quiz-box.is-carousel-active');
+        const afterId = active?.id?.startsWith('quizBox_') ? active.id.slice('quizBox_'.length) : String(item.id);
+        const candidate = pickQuizRescueCandidate(sharedQuestionsBank, item, { exclude: [afterId] });
+        if (candidate) insertQuizSessionQuestion(candidate, afterId, 'rescue', { lost: Number(award.virada?.lost) || 0 });
+      }
+      if (award.tutorHint) showToast(`${MedTutorGamificationRules.TUTOR_HINT_AFTER_MISSES} erros seguidos. Vale abrir o Tutor (botão Perguntar) nesta questão antes de seguir.`);
+      if (award.viradaStep > 0 || award.viradaDone) showQuizViradaBanner(item, award);
+    }
+
+    // Monta o conteúdo de uma caixa do Quiz (também usada para o resgate e a revanche).
+    function fillQuizBox(quizBox, item) {
 
         const areaClass = item.area || 'clinica';
         const areaLabel = item.areaLabel || 'Clínica Médica';
@@ -25566,6 +25801,7 @@ Retorne EXCLUSIVAMENTE um JSON:
             </div>
           </div>
 
+          ${renderQuizSessionBannerHtml(item)}
           ${studyVignetteText(item) ? `
             <div class="quiz-vignette-box">
               <span class="quiz-vignette-label"><span class="material-symbol-font" aria-hidden="true">stethoscope</span>Caso clínico</span>
@@ -25608,9 +25844,6 @@ Retorne EXCLUSIVAMENTE um JSON:
         if (isRevealed && hasChoice) {
           renderQuizFeedbackHtml(item, currentChoice === correctIndex, currentChoice);
         }
-        };
-      });
-      setupQuizCarousel(quizDeck, list);
     }
 
     // Quiz em carrossel: uma questão por vez, com setas, contador, teclado
@@ -25827,6 +26060,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (!isCorrect) {
         const scheduled = scheduleQuizMistakeReview(item);
         addToMistakeNotebook(item, 'quiz');
+        scheduleQuizRevanche(item);
         showToast(scheduled ? '🔁 Guardada no Caderno de Erros, sem perder XP. Acerte depois de 2 min e ela vale XP dobrado.' : '🔁 Guardada no Caderno de Erros, sem perder XP. Volte em 2 min: o acerto vale XP dobrado.');
       } else if (registerMistakeNotebookCorrect(item) === 'removed') {
         mistakeWon = true;
@@ -25834,12 +26068,14 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
       // Prêmio primeiro: o efeito e o som saem no próprio clique. Salvar e
       // redesenhar ficam para depois que a tela pintar o acerto.
-      awardQuizGamification(item, {
+      quizAnsweredThisSession.set(String(qId), Date.now());
+      countQuizAnswerForRevanche();
+      Promise.resolve(awardQuizGamification(item, {
         outcome: isCorrect ? 'correct' : 'incorrect',
         fast: answeredTooFast,
         mistakeWon,
         anchor: document.getElementById(`opt_${qId}_${correctIndex}`)
-      });
+      })).then(result => handleQuizRescueAward(item, result)).catch(() => null);
 
       runAfterNextPaint(() => {
         saveSharedQuestionsBank();
