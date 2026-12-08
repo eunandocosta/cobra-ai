@@ -46571,7 +46571,7 @@ function escapeHtmlText(str) {
       const fromLecture = (a.fontes || []).some(id => /^t\d/i.test(id));
       const articlesLabel = `${articleCount} artigo${articleCount > 1 ? 's' : ''}`;
       const basis = articleCount ? (fromLecture ? `com a aula e ${articlesLabel}` : `com ${articlesLabel}, além da aula`)
-        : (a.alem_da_aula ? 'com a aula e conhecimento geral, sem referência' : 'com base na aula');
+        : (a.alem_da_aula ? (a.buscouArtigos ? 'com conhecimento geral: busquei artigos e nenhum respondeu' : 'com a aula e conhecimento geral, sem referência') : 'com base na aula');
       return `<div class="mt-tutor-origin"><span class="material-symbol-font" aria-hidden="true">smart_toy</span><span>Respondido por ${escapeHtml(model)} · ${basis}</span></div>`;
     }
 
