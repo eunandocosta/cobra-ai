@@ -36,7 +36,7 @@ function extract(name) {
           // Etapa 1 (papel da figura): do tema, com texto que entrega a resposta.
           if (payload[0].text.includes('"assunto"')) {
             return { response: {
-              text: () => JSON.stringify({ o_que_mostra: 'página de texto', assunto: 'do_tema', imagem_entrega_resposta: false, texto_entrega_resposta: true }),
+              text: () => JSON.stringify({ o_que_mostra: 'página de texto', assunto: 'do_tema', imagem_entrega_resposta: false, texto_entrega_resposta: true, imagem_medica: { caixa: [100, 0, 900, 1000], descricao: 'diagrama' } }),
               usageMetadata: { promptTokenCount: 1200, candidatesTokenCount: 60 }
             } };
           }
@@ -99,8 +99,10 @@ function extract(name) {
     var studyFigureCrowd = new Map();
     function fetchStudyFigureCrowd() { return { then() {} }; }
     function refreshStudyFigureNodes() {}
+      var clinicalAsked = [];
+      function requestStudyClinicalPhoto(item) { clinicalAsked.push(item.id); }
     ${appSource.match(/const STUDY_IMAGE_HIDDEN_REASONS = \{[\s\S]*?\};/)[0]}
-    ${['firestoreSafeValue', 'questionImageForCloud', 'getStudySupportImage', 'studyImageAnswerMaskKey', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'getStudyImageVote', 'studyFigureVoteKey', 'getStudyImageCrowd', 'studyImageHiddenBy', 'isStudyImageHidden', 'isStudyImageApproved', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
+    ${['firestoreSafeValue', 'questionImageForCloud', 'getStudySupportImage', 'studyImageAnswerMaskKey', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'normalizeStudyImageCrop', 'renderStudyImageCropFrame', 'studyClinicalPhotoKey', 'needsStudyClinicalPhoto', 'getStudyImageVote', 'studyFigureVoteKey', 'getStudyImageCrowd', 'studyImageHiddenBy', 'isStudyImageHidden', 'isStudyImageApproved', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
   `, context);
   context.scheduleStudyImageAnswerMask = item => scheduled.push(item.id);
   const item = {

@@ -13,6 +13,7 @@ router.post('/tarja-resposta', withAccess((req, res) => imagensController.locate
 router.post('/analisar-mapeamento-material', withAccess((req, res) => imagensController.analyzeMaterialMapping(req, res)));
 router.post('/voto-figura', withAccess((req, res) => imagensController.voteFigure(req, res)));
 router.post('/consenso-figura', withAccess((req, res) => imagensController.figureConsensus(req, res)));
+router.post('/foto-clinica', withAccess((req, res) => imagensController.clinicalPhoto(req, res)));
 router.get('/votos-figura/painel', withAccess((req, res) => imagensController.figureVotesPanel(req, res)));
 
 module.exports = router;

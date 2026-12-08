@@ -5,6 +5,7 @@ const { clientErrorMessage } = require('../../shared/http-error');
 const imagensService = require('./imagens.service');
 const ilustracoesService = require('./ilustracoes.service');
 const figuraVotos = require('./figura-votos.service');
+const bancoImagens = require('./banco-imagens.service');
 const { getFirebaseAuth, getFirebaseFirestore } = require('../../shared/firebase-admin');
 
 // Uid do aluno: vem do porteiro de acesso quando ele está ligado; senão, do
@@ -145,6 +146,8 @@ class ImagensController {
       const uid = await requestUid(req);
       const { key, vote, answered, meta } = req.body || {};
       const result = await figuraVotos.recordVote({ uid, key, vote, answered: answered === true, meta: meta || {} });
+      // A turma reprovou uma foto do banco: ela sai do banco para o assunto.
+      if (result.consensus === 'down' && meta?.bankId) await bancoImagens.block(meta.bankId).catch(() => false);
       return res.json(result);
     } catch (err) {
       const status = err.statusCode || 500;
@@ -175,6 +178,19 @@ class ImagensController {
       const status = err.statusCode || 500;
       if (status >= 500) console.error('❌ [ImagensController] Erro no painel de votos:', err);
       return res.status(status).json({ error: status >= 500 ? 'Erro ao montar o painel.' : err.message });
+    }
+  }
+
+  // Foto clínica do banco compartilhado (ou busca em segundo plano).
+  async clinicalPhoto(req, res) {
+    try {
+      await requestUid(req);
+      const { key, question, answer, discipline } = req.body || {};
+      return res.json(await bancoImagens.request({ key, question, answer, discipline }));
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('❌ [ImagensController] Erro no banco de fotos clínicas:', err);
+      return res.status(status).json({ error: status >= 500 ? 'Erro ao buscar a foto clínica.' : err.message });
     }
   }
 }

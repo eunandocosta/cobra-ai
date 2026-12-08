@@ -51,8 +51,9 @@ const scabies = {
         return { response: { text: () => JSON.stringify(body), usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 50 } } };
       } };
     };
+    // Por padrão a página tem uma foto clínica (caixa do recorte).
     const ask = async value => {
-      verdict = value;
+      verdict = 'imagem_medica' in value ? value : { ...value, imagem_medica: { caixa: [200, 0, 1000, 500], descricao: 'foto' } };
       prompts.length = 0;
       return imagensService.locateAnswerRevealingRegions({
         image: { mimeType: 'image/jpeg', data: 'aGVsbG8=' },
@@ -94,6 +95,19 @@ const scabies = {
     assert.deepEqual(prompts[1].config.thinkingConfig, { thinkingBudget: 0 });
     assert.deepEqual(result.boxes, [{ top: 100, left: 100, bottom: 150, right: 900 }]);
     assert.deepEqual(result.calls.map(call => call.task), ['papel', 'tarja']);
+
+    // Recorte: só a foto clínica; slide só de texto sai da questão.
+    result = await ask({ assunto: 'do_tema', imagem_medica: { caixa: [283, 0, 1000, 510], descricao: 'pernas com nódulos' } });
+    assert.deepEqual(result.figureCrop, { top: 283, left: 0, bottom: 1000, right: 510 });
+    assert.equal(result.figureCropDescription, 'pernas com nódulos');
+    assert.match(prompts[0].text, /imagem_medica/);
+    result = await ask({ assunto: 'do_tema', imagem_medica: null, texto_entrega_resposta: true });
+    assert.equal(result.figureRole, 'sem_foto_clinica', 'slide de texto não ilustra a questão');
+    assert.equal(result.figureUnrelated, true);
+    assert.equal(prompts.length, 1, 'slide de texto não paga a tarja');
+    assert.deepEqual(imagensService.parseFigureCrop([[36, 1, 933, 999]]), { top: 36, left: 1, bottom: 933, right: 999 }, 'aceita a caixa em lista dentro de lista');
+    assert.equal(imagensService.parseFigureCrop({ caixa: [10, 10, 40, 40] }), null, 'imagem minúscula não conta');
+    assert.equal(imagensService.parseFigureCrop({ caixa: 'x' }), null);
   } finally {
     GoogleGenerativeAI.prototype.getGenerativeModel = originalGetModel;
     if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
@@ -149,8 +163,10 @@ const scabies = {
       var crowdAsked = [];
       function fetchStudyFigureCrowd(item) { crowdAsked.push(item.id); return { then() {} }; }
       function refreshStudyFigureNodes() {}
+      var clinicalAsked = [];
+      function requestStudyClinicalPhoto(item) { clinicalAsked.push(item.id); }
       ${reasons}
-      ${['getStudySupportImage', 'studyImageAnswerMaskKey', 'studyFigureVoteKey', 'getStudyImageCrowd', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'getStudyImageVote', 'studyImageHiddenBy', 'isStudyImageHidden', 'isStudyImageApproved', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
+      ${['getStudySupportImage', 'studyImageAnswerMaskKey', 'studyFigureVoteKey', 'getStudyImageCrowd', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'normalizeStudyImageCrop', 'renderStudyImageCropFrame', 'studyClinicalPhotoKey', 'needsStudyClinicalPhoto', 'getStudyImageVote', 'studyImageHiddenBy', 'isStudyImageHidden', 'isStudyImageApproved', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
     `, ctx);
     const item = { id: 'q-zoster', question: 'Na infecção pelo herpes zoster, qual é a morfologia típica da lesão?', quizOptions: ['Erupção vesicular dolorosa', 'Vesículas agrupadas', 'Placa', 'Pústulas'], correctIndex: 0,
       medicalImage: { imageUrl: 'https://img/zoster.jpg', page: 2 } };
@@ -193,8 +209,10 @@ const scabies = {
       var studyFigureCrowd = new Map();
       function fetchStudyFigureCrowd() { return { then() {} }; }
       function refreshStudyFigureNodes() {}
+      var clinicalAsked = [];
+      function requestStudyClinicalPhoto(item) { clinicalAsked.push(item.id); }
       ${reasons}
-      ${['getStudySupportImage', 'studyImageAnswerMaskKey', 'studyFigureVoteKey', 'getStudyImageCrowd', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'getStudyImageVote', 'studyImageHiddenBy', 'isStudyImageHidden', 'isStudyImageApproved', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
+      ${['getStudySupportImage', 'studyImageAnswerMaskKey', 'studyFigureVoteKey', 'getStudyImageCrowd', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'normalizeStudyImageCrop', 'renderStudyImageCropFrame', 'studyClinicalPhotoKey', 'needsStudyClinicalPhoto', 'getStudyImageVote', 'studyImageHiddenBy', 'isStudyImageHidden', 'isStudyImageApproved', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
     `, ctx);
     const item = { id: 'q-z', question: 'Herpes zoster: morfologia típica?', quizOptions: ['Vesículas em dermátomo', 'Placa', 'Pústula', 'Nódulo'], correctIndex: 0, medicalImage: { imageUrl: 'https://img/z.jpg' } };
     item.medicalImage.answerMask = { key: ctx.studyImageAnswerMaskKey(item), boxes: [], figureUnrelated: true, figureRole: 'nao_ajuda' };
@@ -232,6 +250,112 @@ const scabies = {
     assert.equal(summary.disagreements[0].checkSaysShow, false);
     assert.ok(fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8').includes('match /figura_votos/{figureKey}'), 'só o servidor mexe nos votos');
     console.log('  [PASS] Consenso da turma e painel de concordância');
+  }
+
+  // 6. Só foto clínica: recorte do slide e foto do banco quando a figura não serve.
+  {
+    const escapeHtml = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const ctx = vm.createContext({ escapeHtml, String, Number, Math, Array, JSON, console, Date, jsAttrArg: value => JSON.stringify(String(value)), formatMedicalImageCreditHtml: img => `Imagem: ${img.author} · ${img.license}`, renderMedicalImageLabelsHtml: () => '' });
+    const reasons = appSource.match(/const STUDY_IMAGE_HIDDEN_REASONS = \{[\s\S]*?\};/)[0];
+    vm.runInContext(`
+      function resolveQuizCorrectIndex(item) { return Number.isInteger(item.correctIndex) ? item.correctIndex : -1; }
+      function scheduleStudyImageAnswerMask() {}
+      var studyFigureCrowd = new Map();
+      function fetchStudyFigureCrowd() { return { then() {} }; }
+      function refreshStudyFigureNodes() {}
+      var clinicalAsked = [];
+      function requestStudyClinicalPhoto(item) { clinicalAsked.push(item.id); }
+      ${reasons}
+      ${['getStudySupportImage', 'studyImageAnswerMaskKey', 'studyFigureVoteKey', 'getStudyImageCrowd', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'normalizeStudyImageCrop', 'renderStudyImageCropFrame', 'studyClinicalPhotoKey', 'needsStudyClinicalPhoto', 'getStudyImageVote', 'studyImageHiddenBy', 'isStudyImageHidden', 'isStudyImageApproved', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
+    `, ctx);
+    const item = { id: 'q-enh', topic: 'Eritema nodoso hansênico', question: 'Qual reação hansênica cursa com nódulos dolorosos?', quizOptions: ['Reação tipo 1', 'Reação tipo 2', 'Neurite', 'Lúcio'], correctIndex: 1, medicalImage: { imageUrl: 'https://img/slide.jpg' } };
+    item.medicalImage.answerMask = { key: ctx.studyImageAnswerMaskKey(item), boxes: [{ top: 0, left: 0, bottom: 200, right: 1000 }, { top: 500, left: 100, bottom: 560, right: 300 }], figureRole: 'ajuda_sem_entregar', crop: { top: 283, left: 0, bottom: 1000, right: 510 }, cropDescription: 'pernas com nódulos eritematosos', imageAspect: 1.6 };
+    const front = ctx.renderStudySupportImage(item, { asStimulus: true });
+    assert.match(front, /class="study-image-crop"/, 'a frente mostra só o recorte da foto');
+    assert.match(front, /width: 196.078%/, 'a imagem é ampliada para o recorte caber no quadro');
+    assert.match(front, /top: -39.47%/);
+    assert.equal((front.match(/>\?<\/span>/g) || []).length, 1, 'tarja fora do recorte (o título) não aparece; a de dentro é reposicionada');
+    assert.doesNotMatch(front, /página completa/);
+    const back = ctx.renderStudySupportImage(item);
+    assert.match(back, /O que a figura mostra:<\/strong> pernas com nódulos eritematosos/, 'o verso descreve a própria figura');
+    assert.match(back, /study-image-crop/);
+    assert.equal(ctx.normalizeStudyImageCrop({ top: 0, left: 0, bottom: 1000, right: 1000 }), null, 'recorte da página inteira não muda nada');
+
+    // Slide de texto (sem foto clínica): sai da frente e pede a foto ao banco.
+    item.medicalImage.answerMask = { key: ctx.studyImageAnswerMaskKey(item), boxes: [], figureRole: 'sem_foto_clinica', figureUnrelated: true };
+    ctx.studyFigureCrowd.set(ctx.studyFigureVoteKey(item), { up: 0, down: 0, consensus: null });
+    assert.equal(ctx.renderStudySupportImage(item, { asStimulus: true }), '<span data-study-figure="q-enh" data-stimulus="1" hidden></span>');
+    assert.deepEqual([...ctx.clinicalAsked], ['q-enh'], 'pede a foto clínica do assunto');
+    assert.match(ctx.renderStudySupportImage(item), /é um slide de texto, sem foto clínica/);
+    item.clinicalPhotoTriedAt = Date.now(); item.clinicalPhotoStatus = 'sem_imagem';
+    assert.equal(ctx.needsStudyClinicalPhoto(item), false, 'busca sem resultado não se repete logo');
+
+    // Foto do banco: legenda "Observe" sem o diagnóstico e crédito da fonte.
+    const bank = { id: 'q-bank', topic: 'Herpes zoster', question: 'Qual a morfologia típica?', quizOptions: ['Vesículas em dermátomo', 'Placa'], correctIndex: 0,
+      medicalImage: { origin: 'banco_imagens', bankId: 'herpes-zoster--abc', imageUrl: 'https://img/z.jpg', author: 'Fulano', license: 'CC BY-SA 3.0', source: 'Wikimedia Commons', frontCaption: 'Observe a distribuição das lesões.', caption: 'Vesículas agrupadas em faixa unilateral.' } };
+    bank.medicalImage.answerMask = { key: ctx.studyImageAnswerMaskKey(bank), boxes: [], figureRole: 'ajuda_sem_entregar' };
+    const bankFront = ctx.renderStudySupportImage(bank, { asStimulus: true });
+    assert.match(bankFront, /<strong>Observe:<\/strong> Observe a distribuição/);
+    assert.match(bankFront, /Imagem: Fulano · CC BY-SA 3.0/);
+    assert.match(ctx.renderStudySupportImage(bank), /Vesículas agrupadas em faixa unilateral/);
+    bank.medicalImage.answerMask.figureUnrelated = true;
+    assert.equal(ctx.needsStudyClinicalPhoto(bank), false, 'foto do banco não pede outra');
+
+    const banco = require('../src/modules/imagens/banco-imagens.service');
+    assert.equal(banco.bankKey('Hanseníase: Reação Tipo 2 (ENH)'), 'hanseniase-reacao-tipo-2-enh');
+    ['Public domain', 'CC0', 'CC BY 4.0', 'CC BY-SA 3.0', 'CC-BY-SA-4.0'].forEach(license => assert.equal(banco.isFreeLicense(license), true, license));
+    ['CC BY-NC 4.0', 'CC BY-NC-SA 2.0', 'CC BY-ND 4.0', 'All rights reserved', ''].forEach(license => assert.equal(banco.isFreeLicense(license), false, license));
+    const best = banco.pickBest([{ id: 'a', data: { nota: 9, imageUrl: 'x', blocked: true } }, { id: 'b', data: { nota: 7, imageUrl: 'y' } }, { id: 'c', data: { nota: 8, imageUrl: 'z' } }]);
+    assert.equal(best.id, 'c', 'nota mínima 8 e sem bloqueio da turma');
+    assert.ok(fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8').includes('match /banco_imagens/{imageId}'));
+    console.log('  [PASS] Só foto clínica: recorte, slide de texto e foto do banco');
+  }
+
+  // 7. Banco no servidor: busca uma vez, guarda, e a próxima vem do banco sem IA.
+  {
+    const { BancoImagensService } = require('../src/modules/imagens/banco-imagens.service');
+    const store = { banco_imagens: new Map(), banco_imagens_buscas: new Map() };
+    const fakeDb = {
+      collection: name => ({
+        doc: id => ({
+          get: async () => ({ exists: store[name].has(id), get: field => store[name].get(id)?.[field], data: () => store[name].get(id) }),
+          set: async (value, opts) => { store[name].set(id, opts?.merge ? { ...(store[name].get(id) || {}), ...value } : value); }
+        }),
+        where: (field, op, value) => ({ limit: () => ({ get: async () => ({ docs: [...store[name].entries()].filter(([, v]) => v[field] === value).map(([id, v]) => ({ id, data: () => v })) }) }) })
+      })
+    };
+    const svc = new BancoImagensService();
+    let asks = 0;
+    svc.db = () => fakeDb;
+    svc.http = async (url, opts) => {
+      if (opts?.binary) return { mimeType: 'image/jpeg', data: Buffer.from('jpg') };
+      if (url.includes('commons')) return { query: { pages: { 1: { title: 'File:Herpes zoster neck.png', imageinfo: [{ thumburl: 'https://upload/z.png', descriptionurl: 'https://commons/z', extmetadata: { LicenseShortName: { value: 'CC BY-SA 3.0' }, Artist: { value: '<a>Fulano</a>' } } }] }, 2: { title: 'File:NC.jpg', imageinfo: [{ thumburl: 'https://upload/nc.jpg', extmetadata: { LicenseShortName: { value: 'CC BY-NC 2.0' } } }] } } } };
+      return { list: [] };
+    };
+    svc.ask = async parts => { asks++; return parts.length === 1 ? { buscas: ['herpes zoster rash'], termo_simples: 'herpes zoster', achado: 'vesículas' } : { escolhida: 0, nota: 9, frente: 'Observe a distribuição.', verso: 'Vesículas em faixa.' }; };
+    svc.storeCopy = async id => `https://storage/${id}.jpg`;
+    const first = await svc.request({ key: 'Herpes zóster', question: 'Morfologia?', answer: 'Vesículas', discipline: 'Dermato' });
+    assert.equal(first.status, 'buscando');
+    while (svc.running || svc.queue.length) await new Promise(r => setTimeout(r, 5));
+    const saved = [...store.banco_imagens.values()][0];
+    assert.equal(saved.license, 'CC BY-SA 3.0', 'licença NC fica de fora');
+    assert.equal(saved.author, 'Fulano');
+    assert.equal(saved.imageUrl.startsWith('https://storage/herpes-zoster--'), true, 'cópia no Storage do app');
+    assert.equal(asks, 2, 'um pedido para as buscas e um para escolher');
+    const second = await svc.request({ key: 'herpes zoster', question: 'Outra pergunta', answer: 'x' });
+    assert.equal(second.status, 'pronta', 'a próxima questão do assunto vem do banco');
+    assert.equal(second.image.frontCaption, 'Observe a distribuição.');
+    assert.equal(second.image.origin, 'banco_imagens');
+    assert.equal(asks, 2, 'sem nova chamada de IA');
+
+    svc.ask = async parts => { asks++; return parts.length === 1 ? { buscas: ['x'], termo_simples: 'y' } : { escolhida: 0, nota: 6 }; };
+    await svc.request({ key: 'Tuberculoide baciloscopia', question: 'q', answer: 'a' });
+    while (svc.running || svc.queue.length) await new Promise(r => setTimeout(r, 5));
+    assert.equal((await svc.request({ key: 'Tuberculoide baciloscopia', question: 'q', answer: 'a' })).status, 'sem_imagem', 'nota baixa: sem imagem e sem nova busca por 30 dias');
+    await svc.block(second.image.bankId);
+    assert.equal((await svc.request({ key: 'herpes zoster', question: 'q', answer: 'a' })).status, 'buscando', '👎 da turma tira a foto do banco');
+    svc.queue.length = 0;
+    console.log('  [PASS] Banco de fotos clínicas: busca uma vez e reaproveita');
   }
 })().catch(error => {
   console.error(error);

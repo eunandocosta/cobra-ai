@@ -16,7 +16,7 @@ const { getFirebaseFirestore } = require('../../shared/firebase-admin');
 const COLLECTION = 'figura_votos';
 const MIN_VOTES = 3;
 const MIN_SHARE = 0.7;
-const CHECK_HIDDEN_ROLES = ['mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda'];
+const CHECK_HIDDEN_ROLES = ['mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda', 'sem_foto_clinica'];
 
 function voterId(uid) {
   return crypto.createHash('sha256').update(`figura-voto:${uid}`).digest('hex').slice(0, 20);

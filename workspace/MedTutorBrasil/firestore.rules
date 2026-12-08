@@ -320,6 +320,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // 12. Banco de fotos clínicas (fontes abertas) e buscas já feitas: só o servidor.
+    match /banco_imagens/{imageId} {
+      allow read, write: if false;
+    }
+    match /banco_imagens_buscas/{topicKey} {
+      allow read, write: if false;
+    }
+
     // Bloqueio Global por Padrão (Default Deny)
     match /{document=**} {
       allow read, write: if false;

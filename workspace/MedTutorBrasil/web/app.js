@@ -1654,8 +1654,20 @@ function friendlyAiModelName(model) {
           figureUnrelated: image.answerMask.figureUnrelated === true,
           figureRole: String(image.answerMask.figureRole || '').slice(0, 40),
           figureShows: String(image.answerMask.figureShows || '').slice(0, 200),
+          crop: image.answerMask.crop && typeof image.answerMask.crop === 'object' ? {
+            top: Number(image.answerMask.crop.top) || 0, left: Number(image.answerMask.crop.left) || 0,
+            bottom: Number(image.answerMask.crop.bottom) || 0, right: Number(image.answerMask.crop.right) || 0
+          } : null,
+          cropDescription: String(image.answerMask.cropDescription || '').slice(0, 200),
+          imageAspect: Number(image.answerMask.imageAspect) || null,
           model: String(image.answerMask.model || '').slice(0, 60)
-        } : null
+        } : null,
+        // Foto do banco de fotos clínicas (fonte aberta): legendas e id para o 👎 da turma.
+        bankId: String(image.bankId || '').slice(0, 120) || null,
+        frontCaption: String(image.frontCaption || '').slice(0, 300) || null,
+        author: String(image.author || '').slice(0, 160) || null,
+        license: String(image.license || '').slice(0, 60) || null,
+        licenseUrl: /^https?:\/\//i.test(image.licenseUrl || '') ? image.licenseUrl : null
       }, 8000);
     }
 
@@ -10232,7 +10244,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       const context = canvas.getContext('2d', { alpha: false });
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       const encoded = canvas.toDataURL('image/jpeg', 0.72);
-      return { mimeType: 'image/jpeg', data: encoded.split(',')[1] || '' };
+      return { mimeType: 'image/jpeg', data: encoded.split(',')[1] || '', width: canvas.width, height: canvas.height };
     }
 
     function materialHasVisualAnalysis(image) {
@@ -27686,8 +27698,9 @@ Retorne EXCLUSIVAMENTE um JSON:
       let hash = 0;
       for (let index = 0; index < source.length; index++) hash = (hash * 31 + source.charCodeAt(index)) | 0;
       // m3 (2026-12-08): a checagem passou a olhar o papel da figura (mostra a
-      // resposta, outra alternativa, não ajuda). Tarjas antigas são refeitas.
-      return `m3-${(hash >>> 0).toString(36)}`;
+      // resposta, outra alternativa, não ajuda). m4: também o recorte da foto
+      // clínica e "sem foto clínica" para slide de texto. Tarjas antigas são refeitas.
+      return `m4-${(hash >>> 0).toString(36)}`;
     }
 
     function getStudyImageAnswerMask(item) {
@@ -27702,6 +27715,39 @@ Retorne EXCLUSIVAMENTE um JSON:
         .map(box => ({ top: clamp(box?.top), left: clamp(box?.left), bottom: clamp(box?.bottom), right: clamp(box?.right) }))
         .filter(box => box.bottom > box.top && box.right > box.left)
         .slice(0, 20);
+    }
+
+    // Recorte da foto clínica (0 a 1000 da página), vindo da checagem.
+    function normalizeStudyImageCrop(crop) {
+      if (!crop || typeof crop !== 'object') return null;
+      const clamp = value => Math.max(0, Math.min(1000, Math.round(Number(value) || 0)));
+      const box = { top: clamp(crop.top), left: clamp(crop.left), bottom: clamp(crop.bottom), right: clamp(crop.right) };
+      if (box.bottom - box.top < 80 || box.right - box.left < 80) return null;
+      // Recorte que é quase a página inteira não muda nada.
+      if (box.top <= 15 && box.left <= 15 && box.bottom >= 985 && box.right >= 985) return null;
+      return box;
+    }
+
+    // Mostra só o pedaço da página com a foto clínica (sem título nem texto do
+    // slide). As caixas da tarja, medidas na página, passam para o recorte.
+    function renderStudyImageCropFrame(mask, imgTag, maxHeight = 260) {
+      const crop = normalizeStudyImageCrop(mask?.crop);
+      if (!crop) return '';
+      const aspect = Number(mask.imageAspect) > 0 ? Number(mask.imageAspect) : 4 / 3;
+      const cw = (crop.right - crop.left) / 1000;
+      const ch = (crop.bottom - crop.top) / 1000;
+      const ratio = Math.round(((cw * aspect) / ch) * 1000) / 1000;
+      const pct = value => `${Math.round(value * 1000) / 1000}%`;
+      const boxes = normalizeAnswerMaskBoxes(mask.boxes).map(box => {
+        const top = Math.max(0, (box.top - crop.top) / (crop.bottom - crop.top));
+        const left = Math.max(0, (box.left - crop.left) / (crop.right - crop.left));
+        const bottom = Math.min(1, (box.bottom - crop.top) / (crop.bottom - crop.top));
+        const right = Math.min(1, (box.right - crop.left) / (crop.right - crop.left));
+        if (bottom <= top || right <= left) return '';
+        return `<span aria-hidden="true" style="position: absolute; top: ${pct(top * 100)}; left: ${pct(left * 100)}; width: ${pct((right - left) * 100)}; height: ${pct((bottom - top) * 100)}; background: #404554; border-radius: 3px; color: #fff; font: 700 12px/1 sans-serif; display: flex; align-items: center; padding-left: 6px; box-sizing: border-box; overflow: hidden;">?</span>`;
+      }).join('');
+      const img = imgTag(`position: absolute; max-width: none; max-height: none; width: ${pct(100 / cw)}; height: auto; left: ${pct((-crop.left / 1000 / cw) * 100)}; top: ${pct((-crop.top / 1000 / ch) * 100)};`);
+      return `<span class="study-image-crop" data-study-image-zoom-source data-crop-ratio="${ratio}" style="position: relative; display: block; overflow: hidden; width: min(100%, ${Math.round(maxHeight * ratio)}px); aspect-ratio: ${ratio}; margin: 0 auto; border-radius: 6px; line-height: 0; background: var(--bg-surface);">${img}${boxes}</span>`;
     }
 
     var studyImageAnswerMaskRequests = new Map();
@@ -27752,6 +27798,9 @@ Retorne EXCLUSIVAMENTE um JSON:
           figureUnrelated: result.figureUnrelated === true,
           figureRole: String(result.figureRole || ''),
           figureShows: String(result.figureShows || ''),
+          crop: normalizeStudyImageCrop(result.figureCrop),
+          cropDescription: String(result.figureCropDescription || '').slice(0, 200),
+          imageAspect: visionImage.width && visionImage.height ? Math.round((visionImage.width / visionImage.height) * 1000) / 1000 : null,
           model: String(result.model || '')
         };
         if (typeof saveSharedQuestionsBank === 'function') saveSharedQuestionsBank();
@@ -28040,6 +28089,59 @@ Retorne EXCLUSIVAMENTE um JSON:
       return request;
     }
 
+    // Banco de fotos clínicas: quando a figura do material não serve (slide de
+    // texto, outro assunto, outra alternativa, 👎), o servidor devolve a foto
+    // do assunto se já tem, ou busca uma vez em fonte aberta em segundo plano.
+    // A próxima vez que a questão abrir, a foto já vem do banco.
+    function studyClinicalPhotoKey(item) {
+      return String(item?.conceptName || item?.topic || item?.disease || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    }
+
+    var studyClinicalPhotoRequests = new Map();
+    function needsStudyClinicalPhoto(item) {
+      const image = getStudySupportImage(item);
+      if (!image?.imageUrl || image.origin === 'banco_imagens' || !isStudyImageHidden(item)) return false;
+      if (studyClinicalPhotoKey(item).length < 3) return false;
+      // "Buscando" volta a perguntar em 10 min; "sem imagem" só depois de 7 dias.
+      const wait = item.clinicalPhotoStatus === 'sem_imagem' ? 7 * 86400000 : 10 * 60000;
+      return !(Number(item.clinicalPhotoTriedAt) && Date.now() - Number(item.clinicalPhotoTriedAt) < wait);
+    }
+
+    function requestStudyClinicalPhoto(item) {
+      const key = String(item?.id || '');
+      if (!key || studyClinicalPhotoRequests.has(key) || typeof fetch !== 'function') return studyClinicalPhotoRequests.get(key) || Promise.resolve(null);
+      const options = Array.isArray(item.quizOptions) ? item.quizOptions : (Array.isArray(item.alternativas) ? item.alternativas : []);
+      const correctIndex = typeof resolveQuizCorrectIndex === 'function' ? resolveQuizCorrectIndex(item) : -1;
+      const plain = value => String(value || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+      const request = fetch('/api/imagens/foto-clinica', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          key: studyClinicalPhotoKey(item),
+          question: plain(item.question || item.pergunta).slice(0, 800),
+          answer: plain(correctIndex >= 0 ? options[correctIndex] : (item.flashcard?.back || item.answer || '')).slice(0, 300),
+          discipline: String(item.subject || item.disciplina || '').slice(0, 160)
+        })
+      }).then(response => response.ok ? response.json() : null).then(result => {
+        if (!result) return null;
+        item.clinicalPhotoTriedAt = Date.now();
+        item.clinicalPhotoStatus = result.status;
+        if (result.status === 'pronta' && result.image?.imageUrl) {
+          // Guarda a figura do material para não perder a origem.
+          item.materialImage = getStudySupportImage(item);
+          item.medicalImage = result.image;
+          item.medicalImages = [result.image];
+          refreshStudyFigureNodes(item);
+        }
+        if (typeof saveSharedQuestionsBank === 'function') saveSharedQuestionsBank();
+        return result;
+      }).catch(() => null).finally(() => {
+        setTimeout(() => studyClinicalPhotoRequests.delete(key), 60_000);
+      });
+      studyClinicalPhotoRequests.set(key, request);
+      return request;
+    }
+
     function withStudyFigureTimeout(promise, ms = 2500) {
       return Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(null), ms))]);
     }
@@ -28079,7 +28181,8 @@ Retorne EXCLUSIVAMENTE um JSON:
     const STUDY_IMAGE_HIDDEN_REASONS = {
       mostra_outra_alternativa: 'parece mostrar outra alternativa',
       sem_relacao: 'parece ser de outro assunto',
-      nao_ajuda: 'não parecia ajudar nesta pergunta'
+      nao_ajuda: 'não parecia ajudar nesta pergunta',
+      sem_foto_clinica: 'é um slide de texto, sem foto clínica'
     };
 
     function renderStudyImageVoteRow(item, { hidden = false } = {}) {
@@ -28126,6 +28229,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       nao_ajuda: 'Não ajuda',
       ajuda_sem_entregar: 'Ajuda sem entregar',
       entrega_resposta: 'Entrega a resposta',
+      sem_foto_clinica: 'Sem foto clínica',
       sem_papel: 'Sem papel'
     };
     function figureVotesPanelHtml(data) {
@@ -28212,7 +28316,8 @@ Retorne EXCLUSIVAMENTE um JSON:
             lesson: String(item.slideName || item.materialName || item.topic || ''),
             page: Number(image.page || item.pagina_origem_pdf) || null,
             imageUrl: image.imageUrl,
-            checkRole: mask?.figureRole || ''
+            checkRole: mask?.figureRole || '',
+            bankId: image.bankId || ''
           }
         })
       }).then(response => response.ok ? response.json() : null).then(result => {
@@ -28235,7 +28340,15 @@ Retorne EXCLUSIVAMENTE um JSON:
           // Escondida só pela checagem e sem o placar da turma ainda: marca o
           // lugar e pergunta à turma; se ela aprovou, a figura volta aqui.
           if (studyImageHiddenBy(item) === 'checagem' && !getStudyImageCrowd(item)) {
-            fetchStudyFigureCrowd(item).then(crowd => { if (crowd?.consensus === 'up') refreshStudyFigureNodes(item); });
+            fetchStudyFigureCrowd(item).then(crowd => {
+              if (crowd?.consensus === 'up') refreshStudyFigureNodes(item);
+              else if (needsStudyClinicalPhoto(item)) requestStudyClinicalPhoto(item);
+            });
+            return `<span ${figureAttrs} hidden></span>`;
+          }
+          // A figura do material não serve: pede uma foto clínica ao banco.
+          if (needsStudyClinicalPhoto(item)) {
+            requestStudyClinicalPhoto(item);
             return `<span ${figureAttrs} hidden></span>`;
           }
           return '';
@@ -28255,7 +28368,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
       // Figura de atlas aberto (Wikimedia/Gray) ou página do material do aluno.
       const fromAtlas = !!image.author || image.origin === 'atlas_aberto' || /wikimedia/i.test(String(image.source || ''));
-      const figureNoun = fromAtlas ? 'figura de atlas' : 'figura do material';
+      const figureNoun = image.origin === 'banco_imagens' ? 'foto clínica' : (fromAtlas ? 'figura de atlas' : 'figura do material');
       const title = escapeHtml(asStimulus ? (fromAtlas ? 'Figura de atlas' : 'Figura do material') : (image.title || item.topic || 'Imagem médica de apoio'));
       const source = fromAtlas ? formatMedicalImageCreditHtml(image) : escapeHtml(asStimulus ? 'Material enviado pelo estudante' : (image.source || 'Base médica verificada'));
       const plainText = (value, fallback) => {
@@ -28285,15 +28398,26 @@ Retorne EXCLUSIVAMENTE um JSON:
         }
         const boxes = normalizeAnswerMaskBoxes(mask.boxes).map(box => `<span aria-hidden="true" style="position: absolute; top: ${box.top / 10}%; left: ${box.left / 10}%; width: ${(box.right - box.left) / 10}%; height: ${(box.bottom - box.top) / 10}%; background: #404554; border-radius: 3px; color: #fff; font: 700 12px/1 sans-serif; display: flex; align-items: center; padding-left: 6px; box-sizing: border-box; overflow: hidden;">?</span>`).join('');
         const hiddenNote = boxes ? ' As partes que entregam a resposta estão cobertas.' : '';
+        const cropFrame = renderStudyImageCropFrame(mask, imgTag);
+        const frontText = image.frontCaption
+          ? `<strong>Observe:</strong> ${escapeHtml(image.frontCaption)}`
+          : `Use a ${figureNoun} como estímulo para responder.${cropFrame ? '' : hiddenNote} ${cropFrame || fromAtlas ? '' : 'A página completa aparece após a correção.'}`;
         return `<figure ${figureAttrs} style="${figureStyle} text-align: center;">
-        <span data-study-image-zoom-source style="position: relative; display: inline-block; max-width: 100%; line-height: 0;">${imgTag('display: block; max-width: 100%; max-height: 260px; width: auto; height: auto; border-radius: 6px; background: #fff;')}${boxes}</span>${zoomButton}
-        <figcaption style="${captionStyle} text-align: left;">Use a ${figureNoun} como estímulo para responder.${hiddenNote} ${fromAtlas ? 'A figura completa aparece após a correção.' : 'A página completa aparece após a correção.'}${fromAtlas ? `<span style="display: block; opacity: .8; margin-top: 2px;">${source}</span>` : ''}</figcaption>
+        ${cropFrame || `<span data-study-image-zoom-source style="position: relative; display: inline-block; max-width: 100%; line-height: 0;">${imgTag('display: block; max-width: 100%; max-height: 260px; width: auto; height: auto; border-radius: 6px; background: #fff;')}${boxes}</span>`}${zoomButton}
+        <figcaption style="${captionStyle} text-align: left;">${frontText}${fromAtlas ? `<span style="display: block; opacity: .8; margin-top: 2px;">${source}</span>` : ''}</figcaption>
         ${renderStudyImageVoteRow(item)}
       </figure>`;
       }
-      const caption = `🖼️ <strong>O que observar:</strong> ${title}. <strong>Estrutura/tema:</strong> ${structure}. <strong>Função/mecanismo:</strong> ${functionOrMechanism}. <strong>Se alterada:</strong> ${consequence}. ${fromAtlas ? renderMedicalImageLabelsHtml(image) : ''}<span style="opacity:.8">${fromAtlas ? source : `Fonte: ${source}`}</span>`;
+      // Descrição da própria figura quando existe (foto do banco ou recorte do
+      // material); senão, o roteiro genérico de antes.
+      const backMask = getStudyImageAnswerMask(item);
+      const describedAs = image.origin === 'banco_imagens' ? String(image.caption || '') : String(backMask?.cropDescription || '');
+      const caption = describedAs
+        ? `🖼️ <strong>O que a figura mostra:</strong> ${escapeHtml(describedAs)} <span style="opacity:.8">${fromAtlas ? source : `Fonte: ${source}`}</span>`
+        : `🖼️ <strong>O que observar:</strong> ${title}. <strong>Estrutura/tema:</strong> ${structure}. <strong>Função/mecanismo:</strong> ${functionOrMechanism}. <strong>Se alterada:</strong> ${consequence}. ${fromAtlas ? renderMedicalImageLabelsHtml(image) : ''}<span style="opacity:.8">${fromAtlas ? source : `Fonte: ${source}`}</span>`;
+      const backCrop = renderStudyImageCropFrame(backMask ? { ...backMask, boxes: [] } : null, imgTag);
       return `<figure ${figureAttrs} style="${figureStyle}">
-        ${imgTag('display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 6px; background: #fff;', ' data-study-image-zoom-source')}${zoomButton}
+        ${backCrop || imgTag('display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 6px; background: #fff;', ' data-study-image-zoom-source')}${zoomButton}
         <figcaption style="${captionStyle}">${caption}</figcaption>
         ${renderStudyImageVoteRow(item)}
       </figure>`;
@@ -28330,8 +28454,16 @@ Retorne EXCLUSIVAMENTE um JSON:
       const stage = document.createElement('div');
       stage.className = 'study-image-zoom-stage';
       const copy = source.cloneNode(true);
+      // Recorte da foto clínica: a cópia mantém o enquadramento, só maior.
+      if (source.classList.contains('study-image-crop')) {
+        const ratio = Number(source.getAttribute('data-crop-ratio')) || 1;
+        copy.querySelectorAll('img').forEach(img => { img.removeAttribute('onerror'); img.removeAttribute('loading'); });
+        copy.style.width = `min(92vw, ${Math.round(86 * ratio)}vh)`;
+        copy.style.maxWidth = 'none';
+        stage.appendChild(copy);
+      }
       // A cópia some com o modal; quem renova link vencido é a imagem do card.
-      const images = copy.tagName === 'IMG' ? [copy] : [...copy.querySelectorAll('img')];
+      const images = source.classList.contains('study-image-crop') ? [] : (copy.tagName === 'IMG' ? [copy] : [...copy.querySelectorAll('img')]);
       images.forEach(img => {
         img.removeAttribute('onerror');
         img.removeAttribute('loading');
@@ -28340,7 +28472,8 @@ Retorne EXCLUSIVAMENTE um JSON:
         // Com tarja, a cópia mantém o mesmo arquivo para as caixas caírem no lugar.
         if (fullSrc && copy.tagName === 'IMG') img.src = fullSrc;
       });
-      if (copy.tagName === 'IMG') stage.appendChild(copy);
+      if (source.classList.contains('study-image-crop')) { /* já está no palco */ }
+      else if (copy.tagName === 'IMG') stage.appendChild(copy);
       else { copy.removeAttribute('style'); [...copy.childNodes].forEach(node => stage.appendChild(node)); }
       const overlay = document.createElement('div');
       overlay.className = 'study-image-zoom';
