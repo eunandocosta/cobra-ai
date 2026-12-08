@@ -730,11 +730,15 @@ html:root[data-theme] .challenges-subnav-btn .material-symbol-font.icon { font-s
 .concept-map-dialog{width:min(100%,1040px);padding:20px 22px;display:flex;flex-direction:column;gap:14px}
 .concept-map-kicker{font-family:var(--mt-font-display);font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--mt-ink-2)}
 .concept-map-lead{font-size:13px;line-height:1.5;color:var(--mt-ink-2);margin:4px 0 0}
-.concept-map-blocks{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}
+.concept-map-blocks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr));gap:12px}
+/* Bloco com 4+ colunas ocupa a largura toda: lado a lado as colunas ficavam espremidas. */
+.concept-block.is-wide{grid-column:1/-1}
 .concept-block{background:var(--mt-surface-2);border:1px solid var(--mt-line);border-radius:var(--mt-radius-lg);padding:12px}
 .concept-block h4{font-family:var(--mt-font-display);font-size:14px;color:var(--mt-brand);margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
-.concept-table{display:flex;flex-direction:column}
-.concept-row{display:grid;grid-template-columns:24px minmax(90px,1fr) repeat(auto-fit,minmax(90px,1.3fr));gap:8px;align-items:start;padding:8px 0;border-top:1px solid var(--mt-line);font-size:12.5px;line-height:1.4;cursor:pointer}
+.concept-table{display:flex;flex-direction:column;overflow-x:auto}
+/* Número de colunas fixo (--concept-dims): com auto-fit a coluna que não cabia
+   descia para a faixa de 24px do checkbox e o texto saía letra por letra. */
+.concept-row{display:grid;grid-template-columns:24px minmax(90px,1fr) repeat(var(--concept-dims,3),minmax(80px,1.3fr));gap:8px;align-items:start;padding:8px 0;border-top:1px solid var(--mt-line);font-size:12.5px;line-height:1.4;cursor:pointer}
 .concept-row.is-head{border-top:0;cursor:default;font-family:var(--mt-font-display);font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mt-ink-2)}
 .concept-row input{width:18px;height:18px;accent-color:var(--mt-brand);margin:0}
 .concept-row.is-off{opacity:.45}
@@ -743,7 +747,10 @@ html:root[data-theme] .challenges-subnav-btn .material-symbol-font.icon { font-s
 /* Etiqueta dentro da coluna do conceito: nunca passa por cima da coluna ao
    lado. A de aula repetida quebra linha e traz o nome inteiro no title. */
 .concept-name > .concept-tag{max-width:100%;min-width:0}
-.concept-name > .concept-note{display:block;width:fit-content;white-space:normal;overflow-wrap:anywhere;line-height:1.35;border-radius:8px;padding:3px 8px}
+.concept-name > .concept-note{border:0;cursor:help;font:inherit;font-family:var(--mt-font-display);font-size:10.5px;font-weight:600;line-height:1.35;white-space:normal;text-align:left}
+.concept-note-i{display:inline-grid;place-items:center;width:13px;height:13px;border-radius:50%;border:1px solid currentColor;font-size:9px;font-style:italic;font-family:Georgia,serif;line-height:1;flex:none}
+.concept-note-pop{position:fixed;z-index:5;max-width:calc(100vw - 24px);padding:9px 12px;border-radius:10px;background:var(--mt-ink);color:var(--mt-surface);font-size:12.5px;font-weight:500;line-height:1.45;box-shadow:var(--mt-shadow-float);pointer-events:none}
+.concept-note-pop[hidden]{display:none}
 .concept-cell em{color:var(--mt-ink-3);font-style:normal}
 .concept-map-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--mt-line);padding-top:14px}
 .concept-map-count{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--mt-ink-2)}
@@ -753,6 +760,7 @@ html:root[data-theme] .challenges-subnav-btn .material-symbol-font.icon { font-s
 .concept-stepper b{min-width:26px;text-align:center}
 @media (max-width:720px){
   .concept-map-blocks{grid-template-columns:1fr}
+  .concept-table{overflow-x:visible}
   .concept-row:not(.is-head){grid-template-columns:24px 1fr}
   .concept-row.is-head{display:none}
   .concept-row .concept-cell{grid-column:2;color:var(--mt-ink-2)}
@@ -1977,3 +1985,25 @@ html:root[data-theme] .mt-corner .request-feedback-close:hover{background:var(--
 .mt-figure-wait__label{display:inline-flex;align-items:center;gap:8px;font:500 var(--mt-text-sm)/1.4 var(--mt-font-text);color:var(--mt-ink-2);text-align:center}
 @media (max-width:899px){.mt-figure-wait{min-height:110px}}
 @media (prefers-reduced-motion:reduce){.mt-corner-card,.mt-corner-card.is-leaving,html:root[data-theme] .mt-corner .request-feedback.visible{animation:none}}
+
+/* Questão "qual a diferença entre os tipos": sugestão no mapa, enunciado em linhas e quadro lado a lado */
+.concept-tag.is-diff{background:var(--mt-brand-soft);color:var(--mt-brand)}
+.concept-diff-count{color:var(--mt-brand)!important}
+.concept-diff-slot:empty{display:none}
+.concept-diff-suggest{display:flex;gap:10px;align-items:flex-start;margin-top:10px;padding:10px 12px;border-radius:12px;border:1.5px dashed var(--mt-brand);background:var(--mt-brand-soft);cursor:pointer}
+.concept-diff-suggest input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--mt-brand);flex:none}
+.concept-diff-suggest.is-off{opacity:.55;background:transparent}
+.concept-diff-body{display:flex;flex-direction:column;gap:3px;min-width:0}
+.concept-diff-title{font-family:var(--mt-font-display);font-weight:700;font-size:13px;color:var(--mt-ink);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.concept-diff-lines{display:flex;flex-direction:column;font-size:12px;line-height:1.45;color:var(--mt-ink-2)}
+.concept-diff-note{font-size:11px;color:var(--mt-ink-3,var(--mt-ink-2))}
+.quiz-question-prompt.is-diff-stem{white-space:pre-line}
+.concept-compare{margin:0 0 12px;border:1px solid var(--mt-line);border-radius:12px;background:var(--mt-surface);overflow:hidden}
+.concept-compare-title{padding:8px 12px;font-family:var(--mt-font-display);font-weight:700;font-size:12.5px;color:var(--mt-brand);border-bottom:1px solid var(--mt-line)}
+.concept-compare-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.concept-compare-table{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.4;min-width:480px}
+.concept-compare-table th,.concept-compare-table td{text-align:left;vertical-align:top;padding:7px 10px;border-top:1px solid var(--mt-line);color:var(--mt-ink)}
+.concept-compare-table thead th{border-top:0;font-family:var(--mt-font-display);font-weight:700}
+.concept-compare-table tbody th{font-weight:600;color:var(--mt-ink-2);white-space:nowrap}
+.concept-compare-table td em{color:var(--mt-ink-3,var(--mt-ink-2));font-style:normal}
+.is-diff-options .quiz-opt > span:nth-child(2){white-space:pre-line}

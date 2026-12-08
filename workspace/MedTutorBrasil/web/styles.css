@@ -14045,6 +14045,84 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 @keyframes rvConf{0%{opacity:1;transform:translate(0,0) rotate(0)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(var(--r))}}
 @media (prefers-reduced-motion:reduce){.rv-ko *{animation-duration:.01s!important;animation-delay:0s!important}}
 
+/* Questão surpresa (2026-12-08, opção A): carta que vira, aviso no cartão e "SURPRESA VENCIDA!". Laranja→rosa, nunca vermelho */
+.qz-session-banner.is-surprise{background:linear-gradient(100deg,#F59E0B 0%,#EC4899 100%);border-color:#F59E0B;color:#FFFFFF;box-shadow:inset 4px 0 0 #FEF08A}
+.qz-session-banner.is-surprise small{opacity:.95}
+.qz-session-banner.is-surprise small b{color:#FEF08A}
+:root[data-theme="dark"] .qz-session-banner.is-surprise{background:linear-gradient(100deg,#D97706 0%,#DB2777 100%);border-color:#FBBF24;color:#FFFFFF}
+.sq-full{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;overflow:hidden;background:rgba(10,16,35,.45);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);color:#fff;cursor:pointer;animation:rvFullIn .18s ease-out both}
+.sq-full.is-out{animation:rvFullOut .3s ease-in forwards}
+.sq-stage{position:relative}
+.sq-card{width:min(380px,82vw);height:min(250px,54vw);min-height:200px;perspective:1000px}
+.sq-card-in{position:relative;width:100%;height:100%;transform-style:preserve-3d;animation:sqFlip 1s .2s cubic-bezier(.5,0,.3,1.3) both}
+.sq-face{position:absolute;inset:0;border-radius:22px;-webkit-backface-visibility:hidden;backface-visibility:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px;box-shadow:0 30px 80px rgba(0,0,0,.35);border:4px solid #FEF08A}
+.sq-back{background:repeating-linear-gradient(45deg,#F59E0B 0 18px,#F97316 18px 36px);font-size:120px;font-weight:900;line-height:1}
+.sq-front{background:linear-gradient(135deg,#F59E0B,#EC4899);transform:rotateY(180deg)}
+.sq-small{font-size:13px;letter-spacing:.3em;color:#FEF08A;font-weight:800;margin-bottom:8px}
+.sq-word{font-size:clamp(32px,7vw,46px);font-weight:900;letter-spacing:.04em;line-height:1.02;text-shadow:0 4px 24px rgba(0,0,0,.25)}
+.sq-sub{font-weight:700;font-size:16px;margin-top:10px}
+.sq-sub b{color:#FEF08A}
+.sq-sparks i{position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;animation:sqSpark .9s 1s ease-out both}
+.sq-skip{position:absolute;bottom:18px;right:20px;font-size:12px;font-weight:600;opacity:.75}
+@keyframes sqFlip{0%{transform:translateY(60vh) rotateY(0) rotateZ(-14deg)}45%{transform:translateY(0) rotateY(0) rotateZ(-4deg)}100%{transform:rotateY(180deg)}}
+@keyframes sqSpark{from{transform:translate(-50%,-50%) scale(.2);opacity:1}to{transform:translate(var(--dx),var(--dy)) scale(1);opacity:0}}
+.sq-win{position:fixed;z-index:100001;pointer-events:none;width:0;height:0}
+.sq-win-stamp{position:absolute;left:-20px;top:-40px;white-space:nowrap;padding:10px 18px;border-radius:16px;background:linear-gradient(90deg,#F59E0B,#EC4899);color:#fff;font-weight:900;font-size:24px;letter-spacing:.03em;line-height:1.1;box-shadow:0 14px 40px rgba(0,0,0,.25);animation:sqStamp .5s cubic-bezier(.2,1.6,.4,1) both}
+.sq-win-stamp small{display:block;font-size:12px;letter-spacing:.12em;color:#FEF08A}
+.sq-win i{position:absolute;left:0;top:0;width:9px;height:9px;border-radius:2px;animation:sqSpark 1.1s ease-out both}
+@keyframes sqStamp{from{transform:scale(2.4) rotate(-6deg);opacity:0}to{transform:rotate(-4deg);opacity:1}}
+@media (prefers-reduced-motion:reduce){.sq-full *,.sq-win *{animation-duration:.01s!important;animation-delay:0s!important}}
+/* "Lembra dessa?" (2026-12-08): índigo→azul-céu, relógio. Mesma carta e selo da Surpresa */
+.qz-session-banner.is-lembra{background:linear-gradient(100deg,#6366F1 0%,#0EA5E9 100%);border-color:#818CF8;color:#FFFFFF;box-shadow:inset 4px 0 0 #FEF08A}
+.qz-session-banner.is-lembra small{opacity:.95}
+:root[data-theme="dark"] .qz-session-banner.is-lembra{background:linear-gradient(100deg,#4F46E5 0%,#0284C7 100%);border-color:#A5B4FC;color:#FFFFFF}
+.sq-full.is-lembra .sq-back{background:repeating-linear-gradient(45deg,#6366F1 0 18px,#4F46E5 18px 36px);font-size:96px}
+.sq-full.is-lembra .sq-front{background:linear-gradient(135deg,#6366F1,#0EA5E9)}
+.sq-win.is-lembra .sq-win-stamp{background:linear-gradient(90deg,#6366F1,#0EA5E9)}
+/* Momentos novos (2026-12-08): Chefão (âmbar→violeta, coroa), Dourada (ouro), Diagnóstico (petróleo→verde),
+   Conceito (céu→índigo), Pausa premiada (verde-menta, xícara). Nunca vermelho. */
+.qz-session-banner.is-chefao{background:linear-gradient(100deg,#F59E0B 0%,#8B5CF6 100%);border-color:#C4B5FD;color:#FFFFFF;box-shadow:inset 4px 0 0 #FEF08A}
+:root[data-theme="dark"] .qz-session-banner.is-chefao{background:linear-gradient(100deg,#D97706 0%,#7C3AED 100%);color:#FFFFFF}
+.qz-session-banner.is-chefao small b{color:#FEF08A}
+.qz-session-banner.is-dourada{background:linear-gradient(100deg,#B45309 0%,#F59E0B 45%,#FDE68A 100%);border-color:#FCD34D;color:#FFFFFF;text-shadow:0 1px 2px rgba(120,53,15,.45);box-shadow:inset 4px 0 0 #FFFBEB}
+.qz-session-banner.is-dourada small b{color:#FFFBEB}
+.quiz-box:has(.qz-session-banner.is-dourada){box-shadow:0 0 0 2px #FCD34D,0 0 26px rgba(245,158,11,.35)}
+.sq-full.is-chefao .sq-back{background:repeating-linear-gradient(45deg,#F59E0B 0 18px,#D97706 18px 36px);font-size:96px}
+.sq-full.is-chefao .sq-front{background:linear-gradient(135deg,#F59E0B,#8B5CF6)}
+.sq-win.is-chefao .sq-win-stamp{background:linear-gradient(90deg,#F59E0B,#8B5CF6)}
+.sq-win.is-dourada .sq-win-stamp{background:linear-gradient(90deg,#B45309,#F59E0B 50%,#FCD34D);text-shadow:0 1px 2px rgba(120,53,15,.5)}
+.sq-win.is-dourada .sq-win-stamp small{color:#FFFBEB}
+.sq-win.is-diagnostico .sq-win-stamp{background:linear-gradient(90deg,#0F766E,#22C55E)}
+.sq-win.is-conceito .sq-win-stamp{background:linear-gradient(90deg,#0EA5E9,#6366F1)}
+.sq-win.is-pausa .sq-win-stamp{background:linear-gradient(90deg,#10B981,#14B8A6)}
+.pp-card{position:fixed;right:18px;bottom:18px;z-index:9700;display:flex;align-items:center;gap:12px;max-width:min(440px,calc(100vw - 36px));padding:12px 14px;border-radius:16px;background:linear-gradient(100deg,#10B981,#14B8A6);color:#FFFFFF;box-shadow:0 14px 36px rgba(15,27,61,.28);animation:ppIn .4s cubic-bezier(.2,1.4,.4,1) both}
+.pp-ic{font-size:30px}
+.pp-txt b{display:block;font-size:15px}
+.pp-txt small{display:block;font-size:12.5px;line-height:1.35;opacity:.95}
+.pp-txt small b{display:inline;color:#FEF08A;font-size:inherit}
+.pp-btns{display:flex;flex-direction:column;gap:6px}
+.pp-btns button,.pp-box button{border:0;border-radius:999px;padding:7px 14px;font-weight:800;font-size:13px;cursor:pointer}
+.pp-go{background:#FFFFFF;color:#047857}
+.pp-no{background:rgba(255,255,255,.18);color:#FFFFFF}
+@keyframes ppIn{from{transform:translateY(30px);opacity:0}to{transform:none;opacity:1}}
+.pp-full{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,rgba(16,185,129,.94),rgba(13,148,136,.97));color:#FFFFFF;animation:ppFade .3s both}
+.pp-full.is-out{animation:ppFade .3s reverse both}
+@keyframes ppFade{from{opacity:0}to{opacity:1}}
+.pp-box{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:24px}
+.pp-cup{position:relative;font-size:84px;line-height:1}
+.pp-cup i{position:absolute;top:-6px;width:6px;height:26px;border-radius:6px;background:rgba(255,255,255,.7);animation:ppSteam 2.4s ease-in-out infinite}
+.pp-cup i:nth-child(1){left:34%}.pp-cup i:nth-child(2){left:48%;animation-delay:.6s}.pp-cup i:nth-child(3){left:62%;animation-delay:1.2s}
+@keyframes ppSteam{0%{transform:translateY(10px) scaleY(.6);opacity:0}40%{opacity:.9}100%{transform:translateY(-30px) scaleY(1.1);opacity:0}}
+.pp-small{font-size:13px;letter-spacing:.3em;font-weight:800;color:#FEF08A}
+.pp-clock{font-size:clamp(48px,12vw,84px);font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.pp-hint{font-weight:600;max-width:360px;opacity:.95}
+.pp-back{background:#FFFFFF;color:#047857;font-size:16px!important;padding:12px 22px!important}
+.pp-back:disabled{opacity:.5;cursor:default}
+.pp-full.is-ready .pp-back{animation:ppPulse 1.4s ease-in-out infinite}
+@keyframes ppPulse{50%{transform:scale(1.06);box-shadow:0 0 0 10px rgba(255,255,255,.18)}}
+.pp-cancel{background:transparent;color:#FFFFFF;opacity:.8;text-decoration:underline}
+@media (max-width:700px){.pp-card{left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));max-width:none}}
+@media (prefers-reduced-motion:reduce){.pp-card,.pp-full,.pp-full *{animation:none!important}}
 /* Comemoração do acerto (2026-12-08): carimbo, borda acesa, personagem, raro e fogos.
    Camada fixa, só transform/opacity; some sozinha. */
 .xp-cel{position:fixed;inset:0;z-index:9590;pointer-events:none;visibility:hidden;contain:layout style}
