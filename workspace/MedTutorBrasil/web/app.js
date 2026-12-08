@@ -1643,6 +1643,8 @@ function friendlyAiModelName(model) {
         visibleStructures: Array.isArray(image.visibleStructures) ? image.visibleStructures.slice(0, 20).map(String) : [],
         visualAssociation: String(image.visualAssociation || '').slice(0, 1500),
         // Tarja da resposta: caixas como objetos (o Firestore recusa arrays aninhados).
+        userVote: image.userVote === 'up' || image.userVote === 'down' ? image.userVote : null,
+        userVoteAt: image.userVote ? String(image.userVoteAt || '').slice(0, 40) : null,
         answerMask: image.answerMask && typeof image.answerMask.key === 'string' ? {
           key: image.answerMask.key.slice(0, 40),
           boxes: (Array.isArray(image.answerMask.boxes) ? image.answerMask.boxes : []).slice(0, 20).map(box => ({
@@ -25624,7 +25626,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (!entry) return '';
       if (entry.kind === 'revanche') {
         return `<div class="qz-session-banner is-revanche" data-session-banner="${escapeHtml(entry.id)}">
-        <span class="qz-session-ic" aria-hidden="true">⚔️</span>
+        <span class="qz-session-ic" aria-hidden="true">🥊</span>
         <div><b>Revanche: a questão que você errou voltou</b><small>Passaram 2 min e 4 questões. Acertar agora vale <b>XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}</b> e tira do Caderno de Erros.</small></div>
       </div>`;
       }
@@ -25706,7 +25708,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const activeId = active?.id?.startsWith('quizBox_') ? active.id.slice('quizBox_'.length) : '';
       if (!activeId || activeId === id) return 'wait';
       if (!insertQuizSessionQuestion(question, activeId, 'revanche')) return 'wait';
-      showToast(`⚔️ Revanche: a questão que você errou voltou e está logo depois desta. Acertar vale XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}.`);
+      showToast(`🥊 Revanche: a questão que você errou voltou e está logo depois desta. Acertar vale XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}.`);
       return 'done';
     }
     function handleQuizRescueAward(item, result) {
@@ -25770,7 +25772,7 @@ Retorne EXCLUSIVAMENTE um JSON:
                 <span style="font-size: 10px; font-weight: 700; background: rgba(183, 148, 246, 0.14); color: var(--purple-ink, #c4b5fd); border: 1px solid rgba(196, 181, 253, 0.35); padding: 2px 6px; border-radius: 4px;">✦ Inspiração do material</span>
               ` : ''}
               ${item.requer_imagem || getStudySupportImage(item)?.imageUrl ? `
-                <span data-visual-badge-for="${escapeHtml(String(item.id || ''))}" style="display: ${getStudySupportImage(item)?.imageUrl ? 'inline-block' : 'none'}; font-size: 10px; font-weight: 700; background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.3); padding: 2px 6px; border-radius: 4px;">
+                <span data-visual-badge-for="${escapeHtml(String(item.id || ''))}" style="display: ${getStudySupportImage(item)?.imageUrl && !isStudyImageHidden(item) ? 'inline-block' : 'none'}; font-size: 10px; font-weight: 700; background: rgba(255, 170, 0, 0.15); color: var(--warn-ink, #ffaa00); border: 1px solid rgba(255, 170, 0, 0.3); padding: 2px 6px; border-radius: 4px;">
                   📷 Análise Visual${item.pagina_origem_pdf ? ` (pág. ${item.pagina_origem_pdf})` : ''}
                 </span>
               ` : ''}
@@ -26772,7 +26774,7 @@ Retorne EXCLUSIVAMENTE um JSON:
             correctReason,
             distractorEntries: visibleDistractorEntries
           })}
-          ${getStudyImageAnswerMask(item)?.boxes?.length || getStudyImageAnswerMask(item)?.figureRevealsAnswer ? renderStudySupportImage(item) : ''}
+          ${getStudyImageAnswerMask(item)?.boxes?.length || getStudyImageAnswerMask(item)?.figureRevealsAnswer || isStudyImageHidden(item) ? renderStudySupportImage(item) : ''}
           <div class="quiz-explain-actions">
             <button type="button" class="btn-outline-action" onclick="openQuestionDiscussionById(${jsAttrArg(item.id)})"><span class="material-symbol-font" aria-hidden="true">school</span>Perguntar ao tutor</button>
             <button type="button" class="btn-outline-action" onclick="openDerivedQuestionModal('${item.id}', ${isCorrect ? 'true' : 'false'}, ${typeof optIdx === 'number' ? optIdx : 'null'})"><span class="material-symbol-font" aria-hidden="true">auto_awesome</span>Gerar nova pergunta com outro contexto</button>
@@ -27868,11 +27870,81 @@ Retorne EXCLUSIVAMENTE um JSON:
       });
     }
 
+    // Voto do aluno na figura (👍/👎), guardado na questão e na nuvem. O voto
+    // vale mais que a checagem automática: 👍 traz de volta uma figura que a
+    // checagem escondeu; 👎 tira da frente uma figura ruim.
+    function getStudyImageVote(item) {
+      const vote = getStudySupportImage(item)?.userVote;
+      return vote === 'up' || vote === 'down' ? vote : '';
+    }
+
+    function isStudyImageHidden(item) {
+      const vote = getStudyImageVote(item);
+      if (vote === 'down') return true;
+      return vote !== 'up' && !!getStudyImageAnswerMask(item)?.figureUnrelated;
+    }
+
+    const STUDY_IMAGE_HIDDEN_REASONS = {
+      mostra_outra_alternativa: 'parece mostrar outra alternativa',
+      sem_relacao: 'parece ser de outro assunto',
+      nao_ajuda: 'não parecia ajudar nesta pergunta'
+    };
+
+    function renderStudyImageVoteRow(item, { hidden = false } = {}) {
+      const id = escapeHtml(String(item.id || ''));
+      const vote = getStudyImageVote(item);
+      const question = hidden ? 'Ela ajudaria nesta questão sem entregar a resposta?' : 'Esta figura ajudou nesta questão?';
+      const status = vote === 'up' ? (hidden ? '' : 'Você aprovou: ela aparece antes da resposta.')
+        : vote === 'down' ? 'Você reprovou: ela só aparece aqui, depois da resposta.' : '';
+      const button = (dir, icon, label) => `<button type="button" class="study-image-vote-btn${vote === dir ? ' is-active' : ''}" aria-pressed="${vote === dir}" aria-label="${label}" title="${label}" onclick="voteStudyImage(${jsAttrArg(String(item.id || ''))}, '${dir}', event)"><span class="material-symbol-font" aria-hidden="true">${icon}</span></button>`;
+      return `<div class="study-image-vote" data-study-image-vote="${id}">
+        <span class="study-image-vote-question">${question}</span>
+        ${button('up', 'thumb_up', hidden ? 'Sim, mostrar antes da resposta' : 'Sim, ajudou')}
+        ${button('down', 'thumb_down', hidden ? 'Não, manter escondida' : 'Não, esconder')}
+        ${status ? `<span class="study-image-vote-status">${status}</span>` : ''}
+      </div>`;
+    }
+
+    function voteStudyImage(id, direction, event) {
+      if (event) { event.preventDefault(); event.stopPropagation(); }
+      const item = (Array.isArray(sharedQuestionsBank) ? sharedQuestionsBank : []).find(question => String(question?.id) === String(id));
+      const image = item ? getStudySupportImage(item) : null;
+      if (!image) { showToast('Não achei esta questão para guardar o voto.'); return; }
+      const next = image.userVote === direction ? '' : direction;
+      if (next) { image.userVote = next; image.userVoteAt = new Date().toISOString(); }
+      else { delete image.userVote; delete image.userVoteAt; }
+      if (typeof saveSharedQuestionsBank === 'function') saveSharedQuestionsBank();
+      // Redesenha só o bloco da figura (frente ou correção) desta questão.
+      document.querySelectorAll(`[data-study-figure="${CSS.escape(String(id))}"]`).forEach(node => {
+        const stimulus = node.getAttribute('data-stimulus') === '1';
+        const html = renderStudySupportImage(item, { asStimulus: stimulus });
+        if (html) node.outerHTML = html; else node.remove();
+      });
+      const hiddenByCheck = !!getStudyImageAnswerMask(item)?.figureUnrelated;
+      showToast(next === 'up' ? (hiddenByCheck ? '👍 Obrigado! A figura volta a aparecer antes da resposta.' : '👍 Obrigado pelo voto.')
+        : next === 'down' ? '👎 Obrigado! A figura sai da frente desta questão.' : 'Voto removido.');
+    }
+    window.voteStudyImage = voteStudyImage;
+
     function renderStudySupportImage(item, { asStimulus = false } = {}) {
       const image = getStudySupportImage(item);
       if (!image?.imageUrl) return '';
-      // Figura de outro assunto confunde mais do que ajuda: não aparece.
-      if (getStudyImageAnswerMask(item)?.figureUnrelated) return '';
+      const figureAttrs = `data-study-figure="${escapeHtml(String(item.id || ''))}" data-stimulus="${asStimulus ? '1' : '0'}"`;
+      // Figura escondida (pela checagem ou pelo 👎 do aluno): nunca na frente.
+      // Na correção, fica recolhida com o motivo e o voto, para o aluno poder
+      // trazer de volta uma figura que ajudaria.
+      if (isStudyImageHidden(item)) {
+        if (asStimulus) return '';
+        const role = getStudyImageAnswerMask(item)?.figureRole;
+        const reason = getStudyImageVote(item) === 'down' ? 'você a reprovou' : `a checagem achou que ela ${STUDY_IMAGE_HIDDEN_REASONS[role] || 'não ajudava nesta pergunta'}`;
+        return `<details class="study-image-hidden" ${figureAttrs}>
+          <summary><span class="material-symbol-font" aria-hidden="true">image</span><span>Figura escondida: ${escapeHtml(reason)}. <u>Ver figura</u></span></summary>
+          <div class="study-image-hidden-body">
+            <img src="${escapeHtml(image.thumbnailUrl || image.imageUrl)}" alt="Figura escondida desta questão" loading="lazy" data-question-id="${escapeHtml(item.id || '')}" data-full-src="${escapeHtml(image.imageUrl)}" onerror="handleStudyImageError(this)">
+            ${renderStudyImageVoteRow(item, { hidden: true })}
+          </div>
+        </details>`;
+      }
       // Figura de atlas aberto (Wikimedia/Gray) ou página do material do aluno.
       const fromAtlas = !!image.author || image.origin === 'atlas_aberto' || /wikimedia/i.test(String(image.source || ''));
       const figureNoun = fromAtlas ? 'figura de atlas' : 'figura do material';
@@ -27900,20 +27972,22 @@ Retorne EXCLUSIVAMENTE um JSON:
           scheduleStudyImageAnswerMask(item);
           return `<div data-answer-mask-pending="${escapeHtml(String(item.id || ''))}" style="${figureStyle} ${captionStyle} text-align: center;">🖼️ Preparando a ${figureNoun} sem a resposta…</div>`;
         }
-        if (mask.figureRevealsAnswer) {
-          return `<div style="${figureStyle} ${captionStyle}">🖼️ A ${figureNoun} entrega a resposta e aparece depois da correção.</div>`;
+        if (mask.figureRevealsAnswer && getStudyImageVote(item) !== 'up') {
+          return `<div ${figureAttrs} style="${figureStyle} ${captionStyle}">🖼️ A ${figureNoun} entrega a resposta e aparece depois da correção.</div>`;
         }
         const boxes = normalizeAnswerMaskBoxes(mask.boxes).map(box => `<span aria-hidden="true" style="position: absolute; top: ${box.top / 10}%; left: ${box.left / 10}%; width: ${(box.right - box.left) / 10}%; height: ${(box.bottom - box.top) / 10}%; background: #404554; border-radius: 3px; color: #fff; font: 700 12px/1 sans-serif; display: flex; align-items: center; padding-left: 6px; box-sizing: border-box; overflow: hidden;">?</span>`).join('');
         const hiddenNote = boxes ? ' As partes que entregam a resposta estão cobertas.' : '';
-        return `<figure style="${figureStyle} text-align: center;">
+        return `<figure ${figureAttrs} style="${figureStyle} text-align: center;">
         <span data-study-image-zoom-source style="position: relative; display: inline-block; max-width: 100%; line-height: 0;">${imgTag('display: block; max-width: 100%; max-height: 260px; width: auto; height: auto; border-radius: 6px; background: #fff;')}${boxes}</span>${zoomButton}
         <figcaption style="${captionStyle} text-align: left;">Use a ${figureNoun} como estímulo para responder.${hiddenNote} ${fromAtlas ? 'A figura completa aparece após a correção.' : 'A página completa aparece após a correção.'}${fromAtlas ? `<span style="display: block; opacity: .8; margin-top: 2px;">${source}</span>` : ''}</figcaption>
+        ${renderStudyImageVoteRow(item)}
       </figure>`;
       }
       const caption = `🖼️ <strong>O que observar:</strong> ${title}. <strong>Estrutura/tema:</strong> ${structure}. <strong>Função/mecanismo:</strong> ${functionOrMechanism}. <strong>Se alterada:</strong> ${consequence}. ${fromAtlas ? renderMedicalImageLabelsHtml(image) : ''}<span style="opacity:.8">${fromAtlas ? source : `Fonte: ${source}`}</span>`;
-      return `<figure style="${figureStyle}">
+      return `<figure ${figureAttrs} style="${figureStyle}">
         ${imgTag('display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 6px; background: #fff;', ' data-study-image-zoom-source')}${zoomButton}
         <figcaption style="${captionStyle}">${caption}</figcaption>
+        ${renderStudyImageVoteRow(item)}
       </figure>`;
     }
 
