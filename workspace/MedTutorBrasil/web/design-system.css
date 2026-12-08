@@ -1844,3 +1844,20 @@ html:root[data-theme] .mt-notice__btn:hover { background: var(--mt-brand-hover);
 @media (max-width:640px){
   .study-tag-box{position:fixed;left:12px;right:12px;top:auto;bottom:12px;width:auto;max-height:70vh;z-index:9000}
 }
+
+/* Voto do aluno na figura da questão (👍/👎) e figura escondida na correção */
+.study-image-vote{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--mt-line);font-family:var(--mt-font-text);font-size:var(--mt-text-xs,11.5px);color:var(--mt-ink-2,var(--text-secondary));text-align:left}
+.study-image-vote-question{margin-right:2px}
+.study-image-vote-btn{display:inline-grid;place-items:center;width:32px;height:28px;padding:0;border:1px solid var(--mt-line);border-radius:var(--mt-radius-pill);background:var(--mt-surface);color:var(--mt-ink-2,var(--text-secondary));cursor:pointer;transition:background .15s,color .15s,border-color .15s;-webkit-tap-highlight-color:transparent}
+.study-image-vote-btn .material-symbol-font{font-size:17px}
+.study-image-vote-btn:hover{border-color:var(--mt-brand);color:var(--mt-brand)}
+.study-image-vote-btn:focus-visible{outline:2px solid var(--mt-focus,var(--mt-brand));outline-offset:2px}
+.study-image-vote-btn.is-active[aria-label^="Sim"]{background:var(--mt-ok-soft);border-color:var(--mt-ok);color:var(--mt-ok)}
+.study-image-vote-btn.is-active[aria-label^="Não"]{background:var(--mt-bad-soft);border-color:var(--mt-bad);color:var(--mt-bad)}
+.study-image-vote-status{flex-basis:100%;font-size:10.5px;opacity:.85}
+.study-image-hidden{margin:12px 0 4px;border:1px dashed var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface);font-family:var(--mt-font-text);font-size:var(--mt-text-xs,11.5px);color:var(--mt-ink-2,var(--text-secondary))}
+.study-image-hidden>summary{display:flex;align-items:center;gap:6px;padding:8px 10px;cursor:pointer;list-style:none}
+.study-image-hidden>summary::-webkit-details-marker{display:none}
+.study-image-hidden>summary .material-symbol-font{font-size:17px}
+.study-image-hidden-body{padding:0 10px 10px;text-align:center}
+.study-image-hidden-body img{display:block;max-width:100%;max-height:260px;margin:0 auto;border-radius:6px;background:var(--mt-surface)}

@@ -136,6 +136,46 @@ const scabies = {
   assert.equal(sandbox.conceptNameMatchesOption({ conceptName: 'Hipersensibilidade tipo I', quizOptions: ['IgE e mastócitos', 'IgG', 'Imunocomplexos', 'Linfócitos T'] }), false);
   assert.ok(appSource.includes("(item.conceptDirection !== 'causa_para_efeito' || conceptNameMatchesOption(item)) ? ' is-spoiler' : ''"));
   console.log('  [PASS] Tag do conceito não mostra a resposta antes de responder');
+
+  // 4. Voto do aluno: 👍 traz de volta a figura escondida, 👎 tira da frente.
+  {
+    const escapeHtml = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const ctx = vm.createContext({ escapeHtml, String, Number, Math, Array, JSON, console, jsAttrArg: value => JSON.stringify(String(value)) });
+    const reasons = appSource.match(/const STUDY_IMAGE_HIDDEN_REASONS = \{[\s\S]*?\};/)[0];
+    vm.runInContext(`
+      function resolveQuizCorrectIndex(item) { return Number.isInteger(item.correctIndex) ? item.correctIndex : -1; }
+      function scheduleStudyImageAnswerMask() {}
+      ${reasons}
+      ${['getStudySupportImage', 'studyImageAnswerMaskKey', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'getStudyImageVote', 'isStudyImageHidden', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
+    `, ctx);
+    const item = { id: 'q-zoster', question: 'Na infecção pelo herpes zoster, qual é a morfologia típica da lesão?', quizOptions: ['Erupção vesicular dolorosa', 'Vesículas agrupadas', 'Placa', 'Pústulas'], correctIndex: 0,
+      medicalImage: { imageUrl: 'https://img/zoster.jpg', page: 2 } };
+    item.medicalImage.answerMask = { key: ctx.studyImageAnswerMaskKey(item), boxes: [], figureRevealsAnswer: false, figureUnrelated: true, figureRole: 'nao_ajuda' };
+    assert.equal(ctx.renderStudySupportImage(item, { asStimulus: true }), '', 'escondida pela checagem: nada na frente');
+    const back = ctx.renderStudySupportImage(item);
+    assert.match(back, /<details class="study-image-hidden"/, 'na correção a figura fica recolhida');
+    assert.match(back, /não parecia ajudar nesta pergunta/);
+    assert.match(back, /voteStudyImage\("q-zoster", 'up', event\)/);
+    assert.match(back, /thumb_up[\s\S]*thumb_down/);
+
+    item.medicalImage.userVote = 'up';
+    const front = ctx.renderStudySupportImage(item, { asStimulus: true });
+    assert.match(front, /<figure data-study-figure="q-zoster" data-stimulus="1"/, '👍 traz a figura para a frente');
+    assert.match(front, /Você aprovou/);
+    assert.match(front, /is-active/);
+
+    delete item.medicalImage.answerMask.figureUnrelated;
+    item.medicalImage.userVote = 'down';
+    assert.equal(ctx.renderStudySupportImage(item, { asStimulus: true }), '', '👎 tira da frente');
+    assert.match(ctx.renderStudySupportImage(item), /você a reprovou/);
+
+    item.medicalImage.userVote = 'up';
+    item.medicalImage.answerMask.figureRevealsAnswer = true;
+    assert.match(ctx.renderStudySupportImage(item, { asStimulus: true }), /<figure/, 'o voto do aluno vale mais que a checagem');
+    assert.ok(appSource.includes("userVote: image.userVote === 'up' || image.userVote === 'down' ? image.userVote : null"), 'o voto vai para a nuvem');
+    assert.ok(appSource.includes("!isStudyImageHidden(item) ? 'inline-block' : 'none'"), 'selo Análise Visual some com a figura escondida');
+    console.log('  [PASS] Joinha na figura: traz de volta, tira da frente e vai para a nuvem');
+  }
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;
