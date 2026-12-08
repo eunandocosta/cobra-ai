@@ -41,6 +41,38 @@ console.log('🧪 Iniciando testes do chat tutor...');
   assert.deepStrictEqual(ans.artigos, [], 'dentro da aula não há selo "além da aula"');
   console.log('  [PASS] Resposta em blocos só com os trechos da aula');
 
+  // Formato novo: seu erro, lado a lado, além da aula, id da fonte limpo e nome do modelo.
+  let richPrompt = '';
+  const rich = await tutor.answer({
+    question: 'por que não cabe roséola?',
+    trechos: [{ id: 't12', text: 'roséola no tronco' }, { id: 't13', text: 'sifílides em palmas' }],
+    context: { stem: 'Qual lesão acomete palmas?', options: ['Sifílides papulosas', 'Condiloma plano', 'Roséola'], answered: true, wrong: true, studentAnswer: 'B) Condiloma plano', correctAnswer: 'A) Sifílides papulosas', explanation: 'Palmas e plantas são das sifílides.', optionNotes: [{ letter: 'B', text: 'Fica em dobras.' }] }
+  }, { genAI: {}, generate: async (_g, _o, prompt) => { richPrompt = prompt; return reply({ tipo: 'alternativa', coberto: true, resposta: 'R', seu_erro: 'Condiloma fica em dobras.', comparar: { colunas: ['Lesão', 'Onde', 'Quando', 'Sobra'], linhas: [{ nome: 'Roséola', valores: ['mácula', 'tronco', 'primeira'] }, { nome: 'Sifílides', valores: ['pápula', 'palmas'] }, { nome: '', valores: ['x'] }] }, mecanismo: '', consequencia: '', no_paciente: '', para_nao_confundir: '', alem_da_aula: 'Extra.', fontes: ['[t12] Roséola', '[T13]', 't99'], teste_rapido: 'T?' }); } });
+  assert(richPrompt.includes('(ERROU a questão)') && richPrompt.includes('Explicação da questão: Palmas') && richPrompt.includes('B) Fica em dobras.'), 'prompt leva o erro, a explicação e o comentário das alternativas');
+  assert.strictEqual(rich.tipo, 'alternativa');
+  assert.strictEqual(rich.seu_erro, 'Condiloma fica em dobras.');
+  assert.deepStrictEqual(rich.comparar, { colunas: ['Lesão', 'Onde', 'Quando'], linhas: [{ nome: 'Roséola', valores: ['mácula', 'tronco', 'primeira'] }, { nome: 'Sifílides', valores: ['pápula', 'palmas', ''] }] }, 'tabela limitada a 3 colunas e sem linha vazia');
+  assert.strictEqual(rich.alem_da_aula, 'Extra.');
+  assert.deepStrictEqual(rich.fontes, ['t12', 't13'], 'id da fonte vem limpo mesmo quando o modelo escreve "[t12] título"');
+  assert.strictEqual(rich.modelo, 'flash-lite', 'a resposta diz qual modelo a escreveu');
+  const right = await tutor.answer({ question: 'por quê?', trechos: [{ id: 't1', text: 'x' }], context: { stem: 'Q', answered: true, wrong: false } }, { genAI: {}, generate: async () => reply({ resposta: 'R', seu_erro: 'não deveria aparecer', comparar: { colunas: [], linhas: [] }, fontes: [] }) });
+  assert.strictEqual(right.seu_erro, '', 'quem acertou não recebe o bloco do erro');
+  assert.strictEqual(right.comparar, null, 'sem comparação, sem tabela');
+  const quoted = await tutor.answer({ question: 'por quê?', trechos: [{ id: 't1', text: 'x' }] }, { genAI: {}, generate: async () => reply({ resposta: 'R', mecanismo: '""', consequencia: '-', alem_da_aula: '""', comparar: { colunas: ['Onde', 'Quando'], linhas: [{ nome: 'Roséola (C)', valores: ['tronco', 'antes'] }, { nome: 'Sifílides (A, certa)', valores: ['palmas', 'depois'] }] }, fontes: [] }) });
+  assert(quoted.mecanismo === '' && quoted.consequencia === '' && quoted.alem_da_aula === '', 'campo que veio só com aspas ou traço conta como vazio');
+  assert.deepStrictEqual(quoted.comparar.linhas.map(row => row.nome), ['Roséola', 'Sifílides'], 'nome da linha sem letra nem parênteses');
+  assert.deepStrictEqual(tutor.normalizeComparison({ colunas: ['Lesão', 'Onde', 'Aspecto'], linhas: [{ nome: 'A', valores: ['tronco', 'mácula'] }, { nome: 'B', valores: ['palmas', 'pápula'] }] }).colunas, ['Onde', 'Aspecto'], 'coluna do nome contada a mais é retirada');
+  console.log('  [PASS] Formato novo: erro do aluno, lado a lado, além da aula e modelo');
+
+  // Busca: a dúvida sozinha e a dúvida com o enunciado, numa chamada só.
+  let embedded = [];
+  const twoGenAI = { getGenerativeModel: () => ({ batchEmbedContents: async ({ requests }) => { embedded = requests.map(r => r.content.parts[0].text); return { embeddings: requests.map(() => ({ values: a })) }; } }) };
+  const two = await tutor.embedQuestion({ text: 'por que não roséola?', contexto: 'Qual lesão acomete palmas? Sifílides; Condiloma' }, { genAI: twoGenAI });
+  assert(embedded.length === 2 && embedded[1].includes('Condiloma') && two.vec && two.vecContexto, 'consulta devolve dois vetores');
+  const one = await tutor.embedQuestion({ text: 'por que não roséola?' }, { genAI: twoGenAI });
+  assert(embedded.length === 1 && !one.vecContexto, 'sem contexto, um vetor só');
+  console.log('  [PASS] Busca na aula com enunciado e alternativas');
+
   // Fora da aula sem artigo: não inventa.
   const none = await tutor.answer({ question: 'Pênfigo é tipo II?', trechos: [{ id: 't1', text: 'x' }], foraDaAula: true }, { genAI: {}, generate: async () => reply({ busca: 'pemphigus type II' }), search: async () => [] });
   assert.strictEqual(none.semFonte, true, 'sem fonte, avisa em vez de inventar');
@@ -89,7 +121,7 @@ console.log('🧪 Iniciando testes do chat tutor...');
   {
     const ctxSandbox = { quizStudyMode: 'tutor', quizTutorChoices: {}, quizExamState: { userChoices: {}, finished: false }, tutorState: { origin: 'quiz', material: null },
       document: { getElementById: () => null }, resolveQuizCorrectIndex: () => 2, sanitizeSharedQuestionStem: v => v };
-    vm.runInNewContext(`${fnBody('tutorQuizChoiceNow')}; ${fnBody('tutorFlashcardAnsweredNow')}; ${fnBody('tutorItemContext')}; this.f = tutorItemContext;`, ctxSandbox);
+    vm.runInNewContext(`${fnBody('tutorPlain')}; ${fnBody('tutorOptionNote')}; ${fnBody('tutorQuizChoiceNow')}; ${fnBody('tutorFlashcardAnsweredNow')}; ${fnBody('tutorItemContext')}; this.f = tutorItemContext;`, ctxSandbox);
     const item = { id: 'q2', question: 'Q?', quizOptions: ['a', 'b', 'c', 'd'], quizStats: { lastChoice: 2 }, lastEvaluation: { studentAnswer: 'antiga' } };
     let ctx = ctxSandbox.f(item);
     assert(!ctx.answered && !ctx.studentAnswer && !ctx.correctAnswer, 'questão em aberto: sem letra nem gabarito');
@@ -103,6 +135,31 @@ console.log('🧪 Iniciando testes do chat tutor...');
     assert(!ctx.answered && !ctx.correctAnswer && !ctx.studentAnswer, 'flashcard sem virar: sem verso');
   }
   console.log('  [PASS] Painel só sabe a resposta depois de responder');
+
+  // Resposta pronta (sem IA): dúvida sobre uma alternativa usa o comentário guardado na questão.
+  {
+    const box = { quizStudyMode: 'tutor', quizTutorChoices: {}, quizExamState: { userChoices: {}, finished: false }, tutorState: { origin: 'quiz', material: null }, resolveQuizCorrectIndex: () => 0 };
+    vm.runInNewContext(`${fnBody('tutorPlain')}; ${fnBody('tutorOptionNote')}; ${fnBody('tutorNorm')}; ${fnBody('tutorMentionedOption')}; ${fnBody('tutorQuizChoiceNow')}; ${fnBody('tutorReadyAnswer')}; this.f = tutorReadyAnswer;`, box);
+    const item = { id: 'q15', question: 'Qual lesão acomete palmas e plantas?', quizOptions: ['Sifílides papulosas', 'Condiloma plano', 'Roséola sifilítica', 'Placas mucosas'],
+      tripartite: { correctReason: 'Palmas, plantas, face e couro cabeludo são o padrão das sifílides papulosas.', distractorAnalysis: { 1: 'Fica em dobras e áreas de atrito, não em palmas.', 2: 'É mácula de tronco e raiz dos membros, a primeira lesão.' } } };
+    assert.strictEqual(box.f(item, 'por que nesse caso não cabe roséola sifilítica?'), null, 'antes de responder não há resposta pronta (entregaria o gabarito)');
+    box.quizTutorChoices.q15 = 1;
+    const ready = box.f(item, 'por que nesse caso não cabe roséola sifilítica?');
+    assert(ready && ready.pronta && ready.resposta.includes('Roséola sifilítica') && ready.resposta.includes('mácula de tronco'), 'responde com o comentário da alternativa perguntada');
+    assert(ready.certa.includes('Sifílides papulosas') && ready.seu_erro.includes('Condiloma plano') && ready.seu_erro.includes('dobras'), 'traz a certa e o erro do aluno');
+    assert(ready.teste_rapido.includes('Roséola sifilítica') && ready.teste_rapido.includes('Sifílides papulosas'), 'termina com teste rápido');
+    const mine = box.f(item, 'Por que a minha resposta está errada?');
+    assert(mine && mine.resposta.includes('Condiloma plano') && !mine.seu_erro, 'sugestão "por que errei" usa a alternativa marcada, sem repetir no bloco do erro');
+    assert(box.f(item, 'por que não é a C?').resposta.includes('Roséola'), 'entende a letra');
+    assert.strictEqual(box.f(item, 'por que não cabe placas mucosas?'), null, 'sem comentário guardado, vai para a IA');
+    assert.strictEqual(box.f(item, 'por que ela está no radar epidemiológico?'), null, 'pergunta livre vai para a IA');
+    assert.strictEqual(box.f(item, 'como tratar a roséola sifilítica?'), null, 'só dúvidas de "por que" usam a resposta pronta');
+    box.tutorState.origin = 'flashcard';
+    assert.strictEqual(box.f(item, 'por que não cabe roséola sifilítica?'), null, 'flashcard não usa');
+  }
+  assert(app.includes('Resposta pronta da questão · sem IA, custo zero') && app.includes('Respondido por ${escapeHtml(model)}') && app.includes("block('is-warn', 'error', 'Onde você escorregou', a.seu_erro)") && app.includes('tutorCompareHtml(a.comparar)') && app.includes("'Além da aula', a.alem_da_aula"), 'painel mostra a origem da resposta e os blocos novos');
+  assert(app.includes('contexto }, signal)') && app.includes('query.vecContexto'), 'busca na aula leva o enunciado e as alternativas');
+  console.log('  [PASS] Resposta pronta sem IA e origem da resposta');
   const sandbox = {};
   vm.runInNewContext(`${fnBody('tutorPracticeRequest')}; this.f = tutorPracticeRequest;`, sandbox);
   const req = sandbox.f({ question: 'Mulher com bolhas flácidas', subject: 'Imunologia', topic: 'Pênfigo' }, { data: { ponto_que_errou: 'Tipo II é antígeno fixo', retorno: 'r' }, test: { question: 'O que diferencia II de III?', reference: 'IgG contra desmogleína' }, answer: 'imunocomplexo' });
