@@ -80,7 +80,7 @@ assert.ok(app.includes('getMistakeRetryRemainingMs(item)) + 1000') && app.includ
 assert.ok(app.includes('quizRevancheDone.has(id)') && app.includes('!isQuizMistake(question)'), 'uma revanche por questão e só se ainda estiver no Caderno');
 console.log('revanche: ok');
 assert.ok(app.includes('const QUIZ_REVANCHE_MIN_ANSWERS = 4;') && app.includes('quizAnswerCount - mark < QUIZ_REVANCHE_MIN_ANSWERS') && app.includes('getMistakeRetryRemainingMs(question) > 0 ||'), 'a revanche só volta com 2 min e 4 questões respondidas');
-assert.ok(/quizAnsweredThisSession\.set\(String\(qId\), Date\.now\(\)\);\s*countQuizAnswerForRevanche\(\);/.test(app), 'cada resposta contada anda a contagem da revanche');
+assert.ok(/quizAnsweredThisSession\.set\(String\(qId\), Date\.now\(\)\);\s*countQuizAnswerForRevanche\(qId\);/.test(app), 'cada resposta contada anda a contagem da revanche');
 console.log('revanche 2 min + 4 questões: ok');
 
 // Entrada (faixa A + sino) e Nocaute ao vencer a Revanche (2026-12-08).
@@ -97,3 +97,8 @@ console.log('revanche 2 min + 4 questões: ok');
   for (const f of ['revanche-sino.mp3', 'revanche-nocaute.mp3']) assert.ok(fs.existsSync(require('path').join(__dirname, '..', 'web', 'assets', 'audio', 'gamification', f)), f);
   console.log('revanche faixa + nocaute: ok');
 }
+
+// Revanche e resgate não contam nas 4 questões; entre duas Revanches passam 4 normais.
+assert.ok(app.includes('if (id != null && quizSessionInserts.some(entry => entry.id === String(id))) return;'), 'Revanche e resgate não contam');
+assert.ok(app.includes('if (quizAnswerCount - quizRevancheLastShownAt < QUIZ_REVANCHE_MIN_ANSWERS) return \'wait\';') && app.includes('quizRevancheLastShownAt = quizAnswerCount;'), 'uma Revanche por vez, com 4 normais entre elas');
+console.log('revanche só conta questões normais: ok');
