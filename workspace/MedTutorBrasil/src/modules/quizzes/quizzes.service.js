@@ -1,10 +1,11 @@
 const { GoogleGenerativeAI, SchemaType } = require('@google/generative-ai');
 const crypto = require('crypto');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
-const { GENERAL_FLASH_MODELS, IMAGE_FLASH_MODELS, generateContentWithFallback, modelChain } = require('../../shared/gemini-model-fallback');
+const { GENERAL_FLASH_MODELS, IMAGE_FLASH_MODELS, generateContentWithFallback, modelChain, usableModels } = require('../../shared/gemini-model-fallback');
 const { generatePremiumClinicalCase } = require('./clinical-case-premium');
 const { buildExamplesBlock } = require('./clinical-case-examples');
 const { reviewGeneratedQuestions } = require('./question-review');
+const ambiguityCheck = require('./ambiguity-check');
 const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('./visual-reference.guard');
 const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument } = require('./vague-stem.rewrite');
 const { repairPdfLigatures } = require('./pdf-ligature.repair');
@@ -35,6 +36,15 @@ function conceptFieldsFor(question, conceptPlan, payload = {}, used = new Set())
 // Chamadas curtas no Flash-Lite (explicação, conferência), na fila de concorrência da IA.
 function limitedFlashGenerate(genAI, options, prompt, models = GENERAL_FLASH_MODELS) {
   return generateContentWithFallback(genAI, options, prompt, models, (model, request) => runWithAiLimit(() => model.generateContent(request)));
+}
+
+// Checagem cega de duas respostas certas: o 1º modelo com chave julga e o 2º confirma.
+function ambiguityDeps(genAI) {
+  return {
+    genAI,
+    models: usableModels(modelChain('ambiguity')),
+    generateWith: (ai, options, prompt, models) => limitedFlashGenerate(ai, options, prompt, models)
+  };
 }
 
 // Mesma chamada, mas com a cadeia de modelos da função (questões, correção, escrita, explicação).
@@ -630,6 +640,7 @@ const REJECTION_REASON_TEXT = {
 function describeRejectionReason(reason) {
   const value = String(reason || '');
   if (value.startsWith('evidence:')) return 'resposta não sustentada por um trecho literal do conteúdo';
+  if (value.startsWith('ai_ambiguity:')) return value === 'ai_ambiguity:gabarito_duvidoso' ? 'recusada: o gabarito não se sustenta sem a aula' : 'recusada: mais de uma alternativa responde ao enunciado';
   if (value.startsWith('ai_review:')) return `recusada na revisão: ${value.slice('ai_review:'.length).replace(/_/g, ' ')}`;
   return REJECTION_REASON_TEXT[value] || 'não passou na validação';
 }
@@ -1974,7 +1985,22 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       });
       validationDiagnostics.rejected.ai_review = review.dropped.length;
       review.dropped.forEach(entry => markCandidateRejected(entry.question.__auditIndex, `ai_review:${entry.reason}`));
-      const questoesRevisadas = review.kept;
+      // Duas respostas certas: primeiro a regra gratuita (o comentário de uma alternativa
+      // errada admite que ela também cabe), depois a checagem cega, sem gabarito.
+      const letterIndex = { A: 0, B: 1, C: 2, D: 3, E: 4 };
+      const admitted = new Set(review.kept.filter(question => {
+        if (question?.origem_pergunta === 'reaproveitada_da_fonte') return false;
+        const correctText = String((question.alternativas || [])[letterIndex[question.gabarito]] || '').trim();
+        return (Array.isArray(question.analise_distratores) ? question.analise_distratores : [])
+          .some(entry => String(entry?.alternativa || '').trim() !== correctText && ambiguityCheck.commentAdmitsItFits(entry?.explicacao));
+      }));
+      const blindCandidates = review.kept.filter(question => !admitted.has(question) && question?.origem_pergunta !== 'reaproveitada_da_fonte');
+      const blind = await ambiguityCheck.checkAmbiguity(blindCandidates, ambiguityDeps(genAI));
+      const ambiguous = new Map([...admitted].map(question => [question, 'comentario_admite']));
+      blind.results.forEach(result => { if (result.verdict !== ambiguityCheck.VERDICTS.ok) ambiguous.set(blindCandidates[result.indice], result.verdict); });
+      validationDiagnostics.rejected.ai_ambiguity = ambiguous.size;
+      ambiguous.forEach((reason, question) => markCandidateRejected(question.__auditIndex, `ai_ambiguity:${reason}`));
+      const questoesRevisadas = review.kept.filter(question => !ambiguous.has(question));
       const letterToIndex = { A: 0, B: 1, C: 2, D: 3, E: 4 };
       const getCorrectAnswer = question => {
         const correctIdx = letterToIndex[question?.gabarito] ?? 0;
@@ -2201,6 +2227,14 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
   }
 
   // "Fixe com suas palavras" → "Conferir": retorno curto, sem nota.
+  // Varredura das questões já salvas: até 30 por pedido, só enunciado, alternativas e gabarito.
+  async checkSavedQuestionsAmbiguity(payload = {}) {
+    const questions = (Array.isArray(payload.questions) ? payload.questions : []).slice(0, 30);
+    if (!questions.length) return { results: [], usage: [] };
+    const { results, usage } = await ambiguityCheck.checkAmbiguity(questions, ambiguityDeps(getGenAI()));
+    return { results: results.map(({ id, verdict, alsoFits, checked }) => ({ id, verdict, alsoFits, checked })), usage };
+  }
+
   async checkWrittenAnswer(payload = {}) {
     return explanation.checkWrittenAnswer(payload, { genAI: getGenAI(), generateWithFallback: chainGenerate('written') });
   }
