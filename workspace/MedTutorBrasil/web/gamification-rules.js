@@ -205,7 +205,7 @@
     if (!award || !(Number(award.earnedXp) > 0) || award.levelUp || award.kind === 'writing') return null;
     const combo = Math.max(0, Math.floor(Number(award.combo) || 0));
     if (award.jackpot || (combo >= 10 && combo % 10 === 0)) return { effect: 'fireworks' };
-    // Vaga reservada para a Revanche (outra thread desenha o efeito dela): vem antes do personagem.
+    // Revanche vencida: Nocaute (desenhado em showRevancheKnockout no app). Vem antes do personagem.
     if (award.revancheWon) return { effect: 'revanche' };
     if (award.mistakeWon) return { effect: 'buddy', phrase: 'Erro vencido!' };
     if (combo >= 5 && combo % 10 === 5) return { effect: 'buddy', phrase: `${combo} seguidas!` };
@@ -778,6 +778,8 @@
         outcome: isWriting ? 'writing' : (isIncorrect ? 'incorrect' : 'correct'),
         fast: isFast,
         mistakeWon: event.kind === 'mistake-won',
+        // Revanche (2026-12-08): a questão errada voltou na mesma sessão e foi vencida. Só visual.
+        revancheWon: event.kind === 'mistake-won' && event.revanche === true,
         combo: state.combo,
         missStreak: state.missStreak,
         rescue,

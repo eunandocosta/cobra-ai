@@ -3904,7 +3904,10 @@ function friendlyAiModelName(model) {
           celEdge: '/assets/audio/gamification/cel-borda.mp3',
           celBuddy: '/assets/audio/gamification/cel-personagem.mp3',
           celRare: '/assets/audio/gamification/cel-raro.mp3',
-          celFireworks: '/assets/audio/gamification/cel-fogos.mp3'
+          celFireworks: '/assets/audio/gamification/cel-fogos.mp3',
+          // Revanche (2026-12-08): sino de luta na entrada e soco + sinos no Nocaute.
+          revancheBell: '/assets/audio/gamification/revanche-sino.mp3',
+          revancheKo: '/assets/audio/gamification/revanche-nocaute.mp3'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
@@ -5606,9 +5609,9 @@ function friendlyAiModelName(model) {
       };
     }
 
-    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, anchor = null } = {}) {
+    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, revanche = false, anchor = null } = {}) {
       if (!item?.id) return Promise.resolve(null);
-      const event = mistakeWon ? makeMistakeWonEvent(item, 'quiz') : {
+      const event = mistakeWon ? { ...makeMistakeWonEvent(item, 'quiz'), ...(revanche ? { revanche: true } : {}) } : {
         eventId: makeGamificationEventId('quiz', item.id),
         kind: 'quiz',
         questionId: String(item.id),
@@ -7082,7 +7085,8 @@ function friendlyAiModelName(model) {
         html = `${celebrationBox({ left: cardRect.left, top: cardRect.top, width: w, height: h }, 'xp-cel-fw')}${parts}</div>`;
         duration = 2200;
       }
-      if (!html) return false; // efeito desenhado em outro lugar (ex.: Revanche)
+      if (pick.effect === 'revanche') return showRevancheKnockout(anchorRect);
+      if (!html) return false;
       root.innerHTML = html;
       if (canvas) root.querySelector('.xp-cel-buddy')?.appendChild(canvas);
       root.className = `xp-cel is-on is-${pick.effect}`;
@@ -7124,7 +7128,7 @@ function friendlyAiModelName(model) {
       fx.tag.textContent = jackpot ? `${formatXpMultiplier(streakMult)} XP! ${award.correctToday}º acerto do dia`
         : viradaDone ? `↺ Virada! ${combo} seguidas`
         : multUp ? `🔥 ${combo} seguidas · ${formatXpMultiplier(streakMult)} XP`
-        : won ? 'Erro vencido!' : viradaStep > 0 ? `↺ Virada ${viradaStep}/${MedTutorGamificationRules.VIRADA_STEPS}` : highlight ? `🔥 ${combo} seguidas!` : '';
+        : award?.revancheWon ? '' : won ? 'Erro vencido!' : viradaStep > 0 ? `↺ Virada ${viradaStep}/${MedTutorGamificationRules.VIRADA_STEPS}` : highlight ? `🔥 ${combo} seguidas!` : '';
       fx.mult.textContent = jackpot || multUp ? formatXpMultiplier(streakMult) : '';
       // O selo nunca sai da tela: largura estimada pelo texto, sem medir.
       const half = (fx.value.textContent.length + fx.tag.textContent.length) * (big ? 7.6 : 6.6) + (fx.tag.textContent ? 40 : 16);
@@ -25922,6 +25926,70 @@ Retorne EXCLUSIVAMENTE um JSON:
       });
     }
     // 'done' = voltou; 'drop' = não volta mais; 'wait' = falta tempo, questões ou a tela do Quiz.
+    // Entrada da Revanche (Fernando, 2026-12-08, faixa A): faixa diagonal na tela inteira
+    // com "ROUND 2 · REVANCHE" e o sino de luta, uma vez por Revanche. Um toque fecha.
+    const QUIZ_REVANCHE_INTRO_MS = 1700;
+    function isQuizRevancheInsert(id) {
+      return quizSessionInserts.some(entry => entry.id === String(id) && entry.kind === 'revanche');
+    }
+    function maybePlayQuizRevancheIntro(box) {
+      const id = String(box?.id || '').replace(/^quizBox_/, '');
+      const entry = id && quizSessionInserts.find(candidate => candidate.id === id && candidate.kind === 'revanche');
+      if (!entry || entry.introShown) return false;
+      const item = (sharedQuestionsBank || []).find(question => String(question.id) === id);
+      if (item?.quizStats?.lastStatus === 'correct') return false;
+      entry.introShown = true;
+      return playQuizRevancheIntro();
+    }
+    function playQuizRevancheIntro() {
+      if (typeof document === 'undefined' || document.querySelector('.rv-full')) return false;
+      MedTutorGamificationPreferences.play('revancheBell').catch(() => false);
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return true;
+      const el = document.createElement('div');
+      el.className = 'rv-full';
+      el.setAttribute('role', 'status');
+      el.innerHTML = `<div class="rv-full-band"><span class="rv-full-glove" aria-hidden="true">🥊</span><div class="rv-full-mid"><div class="rv-full-round">ROUND 2</div><div class="rv-full-word">REVANCHE</div><div class="rv-full-sub">A questão que você errou voltou. Acertar vale <b>XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}</b>.</div></div><span class="rv-full-glove is-right" aria-hidden="true">🥊</span></div><div class="rv-full-skip">toque para lutar</div>`;
+      let closed = false;
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        el.classList.add('is-out');
+        setTimeout(() => el.remove(), 320);
+      };
+      el.addEventListener('click', close);
+      document.body.appendChild(el);
+      setTimeout(close, QUIZ_REVANCHE_INTRO_MS);
+      return true;
+    }
+    // Nocaute: a luva soca a alternativa certa, selo "NOCAUTE!" e confete verde e amarelo.
+    function showRevancheKnockout(anchorRect) {
+      if (!anchorRect) return false;
+      MedTutorGamificationPreferences.play('revancheKo').catch(() => false);
+      const x = Math.round(anchorRect.left + Math.min(anchorRect.width * 0.55, anchorRect.width - 30));
+      const y = Math.round(anchorRect.top + anchorRect.height / 2);
+      const el = document.createElement('div');
+      el.className = 'rv-ko';
+      el.setAttribute('aria-hidden', 'true');
+      el.style.cssText = `left:${x}px;top:${y}px`;
+      const colors = ['#FEF08A', '#34D399', '#22D3EE', '#FFFFFF', '#FDE047'];
+      let confetti = '';
+      for (let index = 0; index < 26; index++) {
+        const angle = Math.random() * Math.PI * 2;
+        const reach = 70 + Math.random() * 90;
+        confetti += `<i style="background:${colors[index % colors.length]};--dx:${Math.round(Math.cos(angle) * reach)}px;--dy:${Math.round(Math.sin(angle) * reach + 30)}px;--r:${Math.round(Math.random() * 540)}deg"></i>`;
+      }
+      el.innerHTML = `<div class="rv-ko-boom"></div><span class="rv-ko-glove">🥊</span><div class="rv-ko-stamp">NOCAUTE!<small>ERRO VENCIDO · XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}</small></div>${confetti}`;
+      document.body.appendChild(el);
+      const stamp = el.querySelector('.rv-ko-stamp');
+      const stampWidth = (stamp?.offsetWidth || 230) + 30;
+      if (stamp) {
+        stamp.style.left = `${Math.min(0, window.innerWidth - x - stampWidth)}px`;
+        if (y > window.innerHeight - 150) stamp.style.top = '-110px';
+      }
+      setTimeout(() => el.remove(), 1900);
+      return true;
+    }
+
     function bringBackQuizRevanche(id, { subject, mark }) {
       const question = sharedQuestionsBank.find(candidate => String(candidate.id) === id);
       const currentSubject = typeof currentStudySubject !== 'undefined' ? String(currentStudySubject || '') : '';
@@ -26176,6 +26244,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         box.setAttribute('aria-hidden', active ? 'false' : 'true');
       });
       const current = boxes[quizCarouselIndex];
+      maybePlayQuizRevancheIntro(current);
       const answered = current.querySelector('.quiz-opt.correct, .quiz-opt.incorrect, .quiz-opt.selected-exam-choice');
       if (!answered && current.id.startsWith('quizBox_')) markStudyItemShown(current.id.slice('quizBox_'.length));
       deck.querySelectorAll('.quiz-carousel-counter').forEach(el => {
@@ -26300,6 +26369,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         outcome: isCorrect ? 'correct' : 'incorrect',
         fast: answeredTooFast,
         mistakeWon,
+        revanche: mistakeWon && isQuizRevancheInsert(qId),
         anchor: document.getElementById(`opt_${qId}_${correctIndex}`)
       })).then(result => handleQuizRescueAward(item, result)).catch(() => null);
 
