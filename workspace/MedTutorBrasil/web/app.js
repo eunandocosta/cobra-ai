@@ -3931,7 +3931,10 @@ function quizModelBadgeHtml(item) {
           // Questão surpresa (2026-12-08): brilho subindo na carta e acorde no acerto.
           surpriseCard: '/assets/audio/gamification/surpresa-carta.mp3',
           surpriseWin: '/assets/audio/gamification/surpresa-vencida.mp3',
-          lembraClock: '/assets/audio/gamification/lembra-relogio.mp3'
+          lembraClock: '/assets/audio/gamification/lembra-relogio.mp3',
+          // Pomodoro (2026-12-08): sino suave no fim do foco e três notas quando a pausa acaba.
+          pomodoroBell: '/assets/audio/gamification/pomodoro-sino.mp3',
+          pomodoroReady: '/assets/audio/gamification/pomodoro-pronto.mp3'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
@@ -4074,7 +4077,7 @@ function quizModelBadgeHtml(item) {
         const result = MedTutorGamificationRules.applyStudyTimeProgress(MedTutorGamification.state, session.id, session.cumulativeSeconds, now);
         MedTutorGamification.state = result.state;
         MedTutorGamification.render();
-        if (session.cumulativeSeconds % 30 === 0) { try { maybeOfferPremiumPause(); } catch (error) { /* sem pausa agora */ } }
+        if (session.cumulativeSeconds % 30 === 0) { try { maybeSuggestPomodoro(session.cumulativeSeconds); } catch (error) { /* sem convite agora */ } }
         if (now - this.lastLocalSaveAt >= this.localSaveMs) {
           this.lastLocalSaveAt = now;
           this.persistSession();
@@ -4312,6 +4315,8 @@ function quizModelBadgeHtml(item) {
         const instant = quiet ? null : this.showInstantReward(event, anchor);
         const task = this.queue.then(() => this.processAward(event, quiet, anchor, instant));
         this.queue = task.catch(() => null);
+        // Foco do Pomodoro no fim esperando a resposta: a pausa abre depois desta.
+        if (['quiz', 'flashcard', 'mistake-won', 'writing'].includes(event?.kind) && typeof MedTutorPomodoro !== 'undefined') MedTutorPomodoro.onAnswer();
         return task;
       },
 
@@ -4403,6 +4408,7 @@ function quizModelBadgeHtml(item) {
         renderGamificationProfile();
         renderComboStrips(this.state);
         renderCoinBalance(this.state);
+        if (typeof MedTutorPomodoro !== 'undefined') MedTutorPomodoro.render();
       },
 
       showReward(award, event, previousTotalXp = this.state.totalXp - (Number(award?.earnedXp) || 0), { anchor = null, instant = null } = {}) {
@@ -26628,87 +26634,353 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (questions.length < 3) return '';
       return questions.every(question => question.quizStats?.lastStatus === 'correct' && !isQuizMistake(question)) ? key : '';
     }
-    // ---- Pausa premiada (a cada 45 min de estudo) ----
-    // Pausar de 5 a 15 min vale +10 XP e conta para as molduras. O momento de
-    // oferecer vem do tempo de estudo da nuvem; o prêmio tem id por bloco de 45 min,
-    // então não se repete em outro aparelho.
-    var premiumPauseState = null;
-    function maybeOfferPremiumPause() {
-      if (premiumPauseState || typeof document === 'undefined' || document.querySelector('.pp-card, .pp-full')) return false;
-      const seconds = Number(MedTutorGamification.state?.totalStudySeconds) || 0;
-      const block = Math.floor(seconds / MedTutorGamificationRules.PAUSE_EVERY_STUDY_SECONDS);
-      let last = null;
-      try { last = localStorage.getItem('medtutor_pause_block'); } catch (error) { /* sem armazenamento */ }
-      if (last === null) { try { localStorage.setItem('medtutor_pause_block', String(block)); } catch (error) { /* ok */ } return false; }
-      if (block <= Number(last)) return false;
-      try { localStorage.setItem('medtutor_pause_block', String(block)); } catch (error) { /* ok */ }
-      if (typeof quizStudyMode !== 'undefined' && quizStudyMode === 'exam') return false;
-      showPremiumPauseOffer(block);
-      return true;
+    // ---- Estudar com Pomodoro (Fernando, 2026-12-08) ----
+    // A Pausa premiada é a pausa do fim de cada foco. O relógio fica na pílula do
+    // topo; as opções ficam no cartão do Hoje. O estado (fase, horário de fim,
+    // ciclo, opções) fica na nuvem, então o relógio é o mesmo em qualquer aparelho.
+    var MedTutorPomodoro = {
+      draft: null,
+      timer: null,
+      waitingSince: 0,
+      bellFor: 0,
+      readyFor: 0,
+      staleFor: 0,
+      MID_QUESTION_MS: 60000,
+      WAIT_ANSWER_MS: 3 * 60000,
+      STALE_MS: 30 * 60000,
+      rules() { return MedTutorGamificationRules; },
+      get() { return this.rules().normalizePomodoro(this.draft || MedTutorGamification.state?.pomodoro); },
+      act(action, extra = {}) {
+        const now = Date.now();
+        const p = this.get();
+        const studySeconds = Number(MedTutorGamification.state?.totalStudySeconds) || 0;
+        // Fim de foco, volta e pulo têm id da fase: dois aparelhos não contam duas vezes.
+        const stable = ['focus-end', 'pause-done', 'skip'].includes(action);
+        const eventId = makeGamificationEventId('pomodoro', stable ? `${action}@${p.startedAt}` : `${action}@${now}`);
+        const preview = this.rules().applyPomodoroAction(p, action, now, { studySeconds, settings: extra.settings, dayKey: getLocalDateKey() });
+        if (preview.changed) this.draft = preview.pomodoro;
+        this.render();
+        const event = { eventId, kind: 'pomodoro', action, studySeconds, createdAt: now };
+        if (extra.settings) event.settings = extra.settings;
+        const task = MedTutorGamification.award(event, { quiet: true });
+        task.then(() => { this.draft = null; this.render(); }, () => { this.draft = null; this.render(); });
+        return task;
+      },
+      init() {
+        if (this.timer || typeof document === 'undefined') return;
+        this.timer = setInterval(() => { try { this.tick(); } catch (error) { /* próximo segundo */ } }, 1000);
+        document.addEventListener('click', event => {
+          const pop = document.getElementById('pmPop');
+          if (pop && !pop.contains(event.target) && !event.target.closest?.('#pmPill')) pop.remove();
+        });
+        this.render();
+      },
+      inExam() { return typeof quizStudyMode !== 'undefined' && quizStudyMode === 'exam' && currentTab === 'quizzes'; },
+      isMidQuestion() {
+        return ['quizzes', 'flashcards', 'sce'].includes(currentTab)
+          && document.visibilityState === 'visible'
+          && Date.now() - (MedTutorStudyTimeTracker.lastInteractionAt || 0) < this.MID_QUESTION_MS;
+      },
+      signal(type) {
+        if (!this.get().settings.sound) return;
+        MedTutorGamificationPreferences.play(type).catch(() => false);
+        try { navigator.vibrate?.([140, 90, 140]); } catch (error) { /* sem vibração */ }
+      },
+      tick() {
+        const p = this.get();
+        const now = Date.now();
+        // Relógio esquecido (app fechado por muito tempo): desliga em vez de abrir uma pausa velha.
+        if (p.phase !== 'off' && !p.heldMs && now > p.endsAt + this.rules().POMODORO_LATE_MS + this.STALE_MS) {
+          if (this.staleFor !== p.startedAt) { this.staleFor = p.startedAt; this.act('stop'); }
+          return;
+        }
+        if (p.phase === 'focus' && !p.heldMs && now >= p.endsAt) {
+          if (!this.waitingSince) {
+            this.waitingSince = now;
+            if (this.bellFor !== p.endsAt) { this.bellFor = p.endsAt; this.signal('pomodoroBell'); }
+            if (!this.isMidQuestion() && !this.inExam()) { this.endFocus(); return; }
+          } else if (now - this.waitingSince > this.WAIT_ANSWER_MS && !this.inExam()) { this.endFocus(); return; }
+        } else if (this.waitingSince && p.phase !== 'focus') {
+          this.waitingSince = 0;
+        }
+        if (p.phase === 'pause') {
+          this.showPause(p, now);
+          if (now >= p.endsAt && this.readyFor !== p.endsAt) { this.readyFor = p.endsAt; this.signal('pomodoroReady'); }
+        } else {
+          document.getElementById('pmPause')?.remove();
+        }
+        this.renderPill(p, now);
+        this.renderHomeStatus(p, now);
+        // O Hoje se remonta ao trocar de tela: o cartão volta no segundo seguinte.
+        if (!document.getElementById('pmHomeCard')?.isConnected && document.getElementById('homeGoalCard')) renderPomodoroHomeCard(p);
+      },
+      endFocus() {
+        this.waitingSince = 0;
+        document.getElementById('pmTip')?.remove();
+        return this.act('focus-end');
+      },
+      // Respondeu a questão com o foco já no fim: a pausa abre logo depois do efeito do acerto.
+      onAnswer() {
+        if (!this.waitingSince) return;
+        setTimeout(() => { if (this.waitingSince && !this.inExam()) this.endFocus(); }, 1600);
+      },
+      fmt(ms) {
+        const total = Math.max(0, Math.ceil(ms / 1000));
+        return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+      },
+      dotsHtml(p, cls) {
+        const every = p.settings.longEvery;
+        const done = p.phase === 'pause' ? (p.cycle % every || every) : p.cycle % every;
+        return `<span class="${cls}" aria-hidden="true">${Array.from({ length: every }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')}</span>`;
+      },
+      label(p, now = Date.now()) {
+        const s = p.settings;
+        const nFocus = (p.cycle % s.longEvery) + 1;
+        if (p.phase === 'focus') {
+          if (p.heldMs) return `Foco ${nFocus} de ${s.longEvery} · relógio parado em ${this.fmt(p.heldMs)}`;
+          if (now >= p.endsAt) return `Foco ${nFocus} de ${s.longEvery} · termine a questão`;
+          return `Foco ${nFocus} de ${s.longEvery} · faltam ${this.fmt(p.endsAt - now)}`;
+        }
+        if (p.phase === 'pause') return `${p.long ? 'Pausa longa' : 'Pausa'} · ${now < p.endsAt ? `faltam ${this.fmt(p.endsAt - now)}` : 'pode voltar'}`;
+        return 'Desligado';
+      },
+      renderPill(p = this.get(), now = Date.now()) {
+        const coin = document.getElementById('topbarCoinChip');
+        if (!coin) return;
+        let pill = document.getElementById('pmPill');
+        if (!pill) {
+          pill = document.createElement('button');
+          pill.type = 'button';
+          pill.id = 'pmPill';
+          pill.addEventListener('click', event => { event.stopPropagation(); this.togglePop(); });
+          coin.parentElement.insertBefore(pill, coin);
+        }
+        const waiting = p.phase === 'focus' && !p.heldMs && now >= p.endsAt;
+        if (p.phase === 'off') {
+          pill.className = 'pm-pill is-off';
+          pill.innerHTML = '<span class="pm-ic" aria-hidden="true">⏱</span><span class="pm-lbl">Pomodoro</span>';
+          pill.setAttribute('aria-label', 'Estudar com Pomodoro');
+        } else {
+          const s = p.settings;
+          const total = (p.phase === 'pause' ? (p.long ? s.longMin : s.pauseMin) : s.focusMin) * 60000;
+          const left = p.heldMs || Math.max(0, p.endsAt - now);
+          const pct = Math.round(Math.max(0, Math.min(1, left / total)) * 100);
+          const text = p.heldMs ? `⏸ ${this.fmt(left)}` : waiting ? '0:00' : this.fmt(left);
+          pill.className = `pm-pill${p.phase === 'pause' ? ' is-pause' : ''}${waiting ? ' is-last' : ''}${s.showMinutes ? '' : ' no-time'}`;
+          pill.innerHTML = `<span class="pm-ring" style="--p:${pct}%"></span><span class="pm-time">${text}</span>${this.dotsHtml(p, 'pm-dots')}`;
+          pill.setAttribute('aria-label', `Pomodoro: ${this.label(p, now)}`);
+        }
+        let tip = document.getElementById('pmTip');
+        if (waiting && this.waitingSince) {
+          if (!tip) {
+            tip = document.createElement('div');
+            tip.id = 'pmTip';
+            tip.className = 'pm-tip';
+            tip.setAttribute('role', 'status');
+            tip.textContent = this.inExam() ? 'Foco no fim. A pausa abre quando o simulado acabar.' : 'Termine esta questão. A pausa abre em seguida.';
+            document.body.appendChild(tip);
+          }
+          const r = pill.getBoundingClientRect();
+          tip.style.top = `${Math.round(r.bottom + 10)}px`;
+          tip.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right - 6))}px`;
+        } else if (tip) tip.remove();
+      },
+      momentLine() {
+        const count = Number(MedTutorGamification.state?.moments?.pausa) || 0;
+        const next = [50, 100, 250, 500, 1000, 2000].find(n => n > count);
+        return next ? `${count} de ${next}` : `${count}`;
+      },
+      togglePop() {
+        const old = document.getElementById('pmPop');
+        if (old) { old.remove(); return; }
+        const p = this.get();
+        const R = this.rules();
+        const pop = document.createElement('div');
+        pop.id = 'pmPop';
+        pop.className = 'pm-pop';
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', 'Pomodoro');
+        const s = p.settings;
+        if (p.phase === 'off') {
+          const presetKey = this.presetKey(s);
+          const opt = (key, title, sub) => `<button type="button" class="pm-opt${presetKey === key ? ' sel' : ''}" data-preset="${key}"><span><b>${title}</b><small>${sub}</small></span><span class="r"></span></button>`;
+          pop.innerHTML = `<h4>⏱ Estudar com Pomodoro</h4><div class="sub">Blocos de foco com pausa no fim. Cada pausa cumprida vale XP e conta para a moldura Pausa premiada.</div>
+            ${opt('curto', 'Curto · 15 + 5', 'Bom para começar ou dias difíceis')}
+            ${opt('classico', 'Clássico · 25 + 5', `Pausa longa de ${R.POMODORO_PRESETS.classico.longMin} min a cada 4 focos`)}
+            ${opt('longo', 'Longo · 50 + 10', `Pausa longa de ${R.POMODORO_PRESETS.longo.longMin} min a cada 4 focos`)}
+            ${presetKey ? '' : `<div class="pm-own">Seu jeito: ${s.focusMin} + ${s.pauseMin}, longa de ${s.longMin} a cada ${s.longEvery}</div>`}
+            <button type="button" class="pm-go">Começar foco de ${s.focusMin} min</button>
+            <button type="button" class="pm-more">Mais opções no Hoje</button>`;
+          pop.querySelectorAll('[data-preset]').forEach(button => button.addEventListener('click', () => {
+            this.act('settings', { settings: R.POMODORO_PRESETS[button.dataset.preset] });
+            pop.remove();
+            this.togglePop();
+          }));
+          pop.querySelector('.pm-go').addEventListener('click', () => { pop.remove(); this.act('start'); });
+        } else {
+          const now = Date.now();
+          pop.innerHTML = `<h4>⏱ ${escapeHtml(this.label(p, now))}</h4><div class="sub">${s.focusMin} + ${s.pauseMin}, pausa longa de ${s.longMin} min a cada ${s.longEvery} focos.</div>
+            <div class="pm-ctrl">${p.phase === 'focus' ? `<button type="button" data-a="${p.heldMs ? 'unhold' : 'hold'}">${p.heldMs ? '▶ Continuar relógio' : '⏸ Pausar relógio'}</button><button type="button" data-a="skip">Pular foco</button>` : '<button type="button" data-a="show">Ver a pausa</button>'}</div>
+            <div class="pm-ctrl"><button type="button" data-a="stop">Desligar Pomodoro</button></div>
+            <div class="pm-row"><span>Pausas premiadas hoje</span><b>${p.pausesToday} ☕</b></div>
+            <div class="pm-row"><span>Moldura Pausa premiada</span><b>${this.momentLine()}</b></div>
+            <button type="button" class="pm-more">Opções no Hoje</button>`;
+          pop.querySelectorAll('[data-a]').forEach(button => button.addEventListener('click', () => {
+            pop.remove();
+            if (button.dataset.a === 'show') { this.tick(); return; }
+            this.act(button.dataset.a);
+          }));
+        }
+        pop.querySelector('.pm-more').addEventListener('click', () => {
+          pop.remove();
+          navigateTab('home');
+          setTimeout(() => document.getElementById('pmHomeCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
+        });
+        document.body.appendChild(pop);
+        const r = document.getElementById('pmPill').getBoundingClientRect();
+        pop.style.top = `${Math.round(r.bottom + 10)}px`;
+        pop.style.left = `${Math.round(Math.max(12, Math.min(r.right - pop.offsetWidth, window.innerWidth - 12 - pop.offsetWidth)))}px`;
+      },
+      presetKey(s) {
+        return Object.entries(this.rules().POMODORO_PRESETS).find(([, v]) => v.focusMin === s.focusMin && v.pauseMin === s.pauseMin && v.longMin === s.longMin && v.longEvery === s.longEvery)?.[0] || '';
+      },
+      showPause(p, now) {
+        let el = document.getElementById('pmPause');
+        const key = String(p.startedAt);
+        const R = this.rules();
+        const xp = p.long ? R.POMODORO_LONG_XP : R.POMODORO_PAUSE_XP;
+        if (!el || el.dataset.key !== key) {
+          el?.remove();
+          el = document.createElement('div');
+          el.id = 'pmPause';
+          el.dataset.key = key;
+          el.className = 'pp-full pm-pause';
+          el.setAttribute('role', 'dialog');
+          el.setAttribute('aria-label', p.long ? 'Pausa longa' : 'Pausa premiada');
+          const every = p.settings.longEvery;
+          const done = p.cycle % every || every;
+          el.innerHTML = `<div class="pp-box"><div class="pp-cup" aria-hidden="true">☕<i></i><i></i><i></i></div><div class="pp-small">${p.long ? 'PAUSA LONGA' : 'PAUSA PREMIADA'}</div>${this.dotsHtml(p, 'pm-cyc')}<div class="pm-cyct">${p.long ? `Ciclo de ${every} focos completo` : `${done} de ${every} focos feitos`}</div><div class="pp-clock"></div><div class="pp-hint"></div><button type="button" class="pp-back"></button><button type="button" class="pp-cancel">Continuar estudando sem a pausa</button></div>`;
+          el.querySelector('.pp-back').addEventListener('click', () => this.backFromPause());
+          el.querySelector('.pp-cancel').addEventListener('click', () => {
+            el.remove();
+            this.act('skip');
+            showToast('Pausa pulada. Sem o XP desta vez; o próximo foco já começou e a sequência segue.');
+          });
+          document.body.appendChild(el);
+        }
+        const clock = el.querySelector('.pp-clock');
+        const hint = el.querySelector('.pp-hint');
+        const back = el.querySelector('.pp-back');
+        const cancel = el.querySelector('.pp-cancel');
+        const late = now > p.endsAt + R.POMODORO_LATE_MS;
+        const ready = now >= p.endsAt && !late;
+        el.classList.toggle('is-ready', ready && p.focusOk);
+        cancel.hidden = now >= p.endsAt;
+        if (now < p.endsAt) {
+          clock.textContent = this.fmt(p.endsAt - now);
+          hint.textContent = p.long ? 'Ciclo completo. Coma algo, ande um pouco, olhe para longe.' : 'Levante, beba água, olhe para longe.';
+          back.disabled = true;
+          back.textContent = p.focusOk ? `Voltar e ganhar +${xp} XP` : 'Voltar ao estudo';
+        } else if (ready) {
+          clock.textContent = 'Pronto!';
+          hint.textContent = p.focusOk ? `Pode voltar até ${this.fmt(p.endsAt + R.POMODORO_LATE_MS - now)}. O próximo foco começa quando você voltar.` : 'Este foco teve pouco estudo, então a pausa não vale XP desta vez.';
+          back.disabled = false;
+          back.textContent = p.focusOk ? `Voltar e ganhar +${xp} XP` : 'Voltar ao estudo';
+        } else {
+          clock.textContent = 'Passou do tempo';
+          hint.textContent = 'A pausa passou de 10 min do fim e não vale XP desta vez.';
+          back.disabled = false;
+          back.textContent = 'Voltar ao estudo';
+        }
+      },
+      backFromPause() {
+        const el = document.getElementById('pmPause');
+        const rect = el?.querySelector('.pp-back')?.getBoundingClientRect();
+        if (el) { el.classList.add('is-out'); setTimeout(() => el.remove(), 320); }
+        return this.act('pause-done').then(result => {
+          const award = result?.award;
+          if (!award || !(award.earnedXp > 0)) return;
+          showSurpriseWin(rect, award, { title: award.long ? 'PAUSA LONGA!' : 'PAUSA PREMIADA!', detail: 'Voltou descansado', cls: 'is-pausa' });
+          setTimeout(() => { try { syncFrameCatalogUnlocks(); } catch (error) { /* próxima checagem */ } }, 1500);
+        }).catch(() => null);
+      },
+      renderHomeStatus(p = this.get(), now = Date.now()) {
+        const status = document.getElementById('pmHomeStatus');
+        if (status) status.textContent = this.label(p, now);
+      },
+      render() {
+        try {
+          this.renderPill();
+          renderPomodoroHomeCard(this.get());
+        } catch (error) { /* tela ainda montando */ }
+      }
+    };
+
+    function renderPomodoroHomeCard(p) {
+      const goalCard = document.getElementById('homeGoalCard');
+      if (!goalCard) return;
+      let card = document.getElementById('pmHomeCard');
+      if (!card) {
+        card = document.createElement('section');
+        card.id = 'pmHomeCard';
+        card.className = 'pm-home';
+        card.setAttribute('aria-label', 'Pomodoro');
+        card.addEventListener('click', event => {
+          const button = event.target.closest('button');
+          if (!button) return;
+          const current = MedTutorPomodoro.get();
+          const R = MedTutorGamificationRules;
+          if (button.dataset.preset) MedTutorPomodoro.act('settings', { settings: R.POMODORO_PRESETS[button.dataset.preset] });
+          else if (button.dataset.step) {
+            const [key, delta] = button.dataset.step.split(':');
+            MedTutorPomodoro.act('settings', { settings: { [key]: current.settings[key] + Number(delta) } });
+          } else if (button.dataset.toggle) {
+            const key = button.dataset.toggle;
+            MedTutorPomodoro.act('settings', { settings: { [key]: !current.settings[key] } });
+          } else if (button.dataset.a === 'show') MedTutorPomodoro.tick();
+          else if (button.dataset.a) MedTutorPomodoro.act(button.dataset.a);
+        });
+      }
+      const missions = document.getElementById('homeMissionsCard');
+      const after = missions && missions.parentElement === goalCard.parentElement ? missions : goalCard;
+      if (card.previousElementSibling !== after) after.insertAdjacentElement('afterend', card);
+      const R = MedTutorGamificationRules;
+      const s = p.settings;
+      const presetKey = MedTutorPomodoro.presetKey(s);
+      const chip = (key, text) => `<button type="button" class="pm-chip${presetKey === key ? ' sel' : ''}" data-preset="${key}">${text}</button>`;
+      const L = R.POMODORO_LIMITS;
+      const stepper = (key, label, unit, step) => `<div class="pm-step"><span>${label}</span><div><button type="button" data-step="${key}:-${step}" aria-label="Menos" ${s[key] <= L[key][0] ? 'disabled' : ''}>−</button><b>${s[key]} ${unit}</b><button type="button" data-step="${key}:${step}" aria-label="Mais" ${s[key] >= L[key][1] ? 'disabled' : ''}>+</button></div></div>`;
+      const toggle = (key, label) => `<button type="button" class="pm-toggle" data-toggle="${key}" aria-pressed="${s[key]}"><span>${label}</span><span class="pm-sw${s[key] ? '' : ' offsw'}"></span></button>`;
+      const actions = p.phase === 'off'
+        ? `<button type="button" class="pm-go" data-a="start">Começar foco de ${s.focusMin} min</button>`
+        : p.phase === 'focus'
+          ? `<div class="pm-ctrl"><button type="button" data-a="${p.heldMs ? 'unhold' : 'hold'}">${p.heldMs ? '▶ Continuar relógio' : '⏸ Pausar relógio'}</button><button type="button" data-a="skip">Pular foco</button><button type="button" data-a="stop">Desligar</button></div>`
+          : '<div class="pm-ctrl"><button type="button" data-a="show">Ver a pausa</button><button type="button" data-a="stop">Desligar</button></div>';
+      card.classList.toggle('is-on', p.phase !== 'off');
+      card.innerHTML = `<header class="pm-home-head"><span class="pm-home-ic" aria-hidden="true">⏱</span><span><strong>Pomodoro</strong><small id="pmHomeStatus">${escapeHtml(MedTutorPomodoro.label(p))}</small></span>${p.phase !== 'off' ? MedTutorPomodoro.dotsHtml(p, 'pm-dots') : ''}</header>
+        <div class="pm-chips">${chip('curto', 'Curto 15 + 5')}${chip('classico', 'Clássico 25 + 5')}${chip('longo', 'Longo 50 + 10')}${presetKey ? '' : '<span class="pm-chip sel is-own">Seu jeito</span>'}</div>
+        <div class="pm-steps">${stepper('focusMin', 'Foco', 'min', 5)}${stepper('pauseMin', 'Pausa', 'min', 1)}${stepper('longMin', 'Pausa longa', 'min', 5)}${stepper('longEvery', 'Longa a cada', 'focos', 1)}</div>
+        <div class="pm-toggles">${toggle('showMinutes', 'Mostrar os minutos no relógio')}${toggle('sound', 'Som e vibração no fim')}</div>
+        ${actions}
+        <p class="pm-home-note">Cada pausa cumprida vale <b>+${R.POMODORO_PAUSE_XP} XP</b> (a longa, <b>+${R.POMODORO_LONG_XP}</b>) e conta para a moldura Pausa premiada. Vale quando o foco teve estudo de verdade. Hoje: ${p.focusToday} ${p.focusToday === 1 ? 'foco' : 'focos'} e ${p.pausesToday} ${p.pausesToday === 1 ? 'pausa premiada' : 'pausas premiadas'} · moldura ${MedTutorPomodoro.momentLine()}.${p.phase !== 'off' ? ' Mudanças valem a partir do próximo foco.' : ''}</p>`;
     }
-    function showPremiumPauseOffer(block) {
-      const minutes = Math.round(MedTutorGamificationRules.PAUSE_EVERY_STUDY_SECONDS / 60);
+
+    // Sem Pomodoro ligado, depois de 45 min de estudo, uma vez por dia: "Que tal Pomodoro?".
+    function maybeSuggestPomodoro(sessionSeconds) {
+      if (typeof document === 'undefined' || sessionSeconds < MedTutorGamificationRules.PAUSE_EVERY_STUDY_SECONDS) return false;
+      if (MedTutorPomodoro.get().phase !== 'off' || MedTutorPomodoro.inExam() || document.querySelector('.pp-card, .pp-full')) return false;
+      const today = getLocalDateKey();
+      try { if (localStorage.getItem('medtutor_pomodoro_hint_day') === today) return false; localStorage.setItem('medtutor_pomodoro_hint_day', today); } catch (error) { return false; }
       const card = document.createElement('div');
       card.className = 'pp-card';
       card.setAttribute('role', 'dialog');
-      card.setAttribute('aria-label', 'Pausa premiada');
-      card.innerHTML = `<span class="pp-ic" aria-hidden="true">☕</span><div class="pp-txt"><b>Pausa premiada</b><small>${minutes} min de estudo. Descanse de 5 a 15 min e ganhe <b>+${MedTutorGamificationRules.PAUSE_XP} XP</b>. A sequência não se perde.</small></div><div class="pp-btns"><button type="button" class="pp-go">Pausar agora</button><button type="button" class="pp-no">Depois</button></div>`;
+      card.setAttribute('aria-label', 'Estudar com Pomodoro');
+      card.innerHTML = `<span class="pp-ic" aria-hidden="true">⏱</span><div class="pp-txt"><b>45 min de estudo. Que tal Pomodoro?</b><small>Com ele, cada pausa no fim do foco vale <b>+${MedTutorGamificationRules.POMODORO_PAUSE_XP} XP</b> e conta para a moldura.</small></div><div class="pp-btns"><button type="button" class="pp-go">Ligar</button><button type="button" class="pp-no">Agora não</button></div>`;
       card.querySelector('.pp-no').addEventListener('click', () => card.remove());
-      card.querySelector('.pp-go').addEventListener('click', () => { card.remove(); startPremiumPause(block); });
+      card.querySelector('.pp-go').addEventListener('click', () => { card.remove(); MedTutorPomodoro.act('start'); });
       document.body.appendChild(card);
       MedTutorGamificationPreferences.play('lembraClock').catch(() => false);
       setTimeout(() => card.remove(), 60000);
-    }
-    function startPremiumPause(block, now = Date.now()) {
-      const minMs = MedTutorGamificationRules.PAUSE_MIN_MS;
-      const maxMs = MedTutorGamificationRules.PAUSE_MAX_MS;
-      const el = document.createElement('div');
-      el.className = 'pp-full';
-      el.setAttribute('role', 'dialog');
-      el.setAttribute('aria-label', 'Pausa premiada');
-      el.innerHTML = `<div class="pp-box"><div class="pp-cup" aria-hidden="true">☕<i></i><i></i><i></i></div><div class="pp-small">PAUSA PREMIADA</div><div class="pp-clock">5:00</div><div class="pp-hint">Levante, beba água, olhe para longe. Volte entre 5 e 15 min.</div><button type="button" class="pp-back" disabled>Voltar e ganhar +${MedTutorGamificationRules.PAUSE_XP} XP</button><button type="button" class="pp-cancel">Cancelar pausa</button></div>`;
-      document.body.appendChild(el);
-      premiumPauseState = { block, startedAt: now, el };
-      const clock = el.querySelector('.pp-clock');
-      const back = el.querySelector('.pp-back');
-      const hint = el.querySelector('.pp-hint');
-      const fmt = ms => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
-      const tick = () => {
-        if (!premiumPauseState) return;
-        const away = Date.now() - premiumPauseState.startedAt;
-        if (away < minMs) { clock.textContent = fmt(minMs - away); back.disabled = true; return; }
-        back.disabled = away > maxMs;
-        el.classList.toggle('is-ready', away <= maxMs);
-        clock.textContent = away <= maxMs ? 'Pronto!' : 'Passou de 15 min';
-        hint.textContent = away <= maxMs ? `Pode voltar até ${fmt(maxMs - away)}.` : 'A pausa passou do tempo e não vale XP desta vez.';
-      };
-      premiumPauseState.timer = setInterval(tick, 1000);
-      tick();
-      const finish = () => {
-        const state = premiumPauseState;
-        if (!state) return;
-        clearInterval(state.timer);
-        premiumPauseState = null;
-        const awayMs = Date.now() - state.startedAt;
-        const rect = back.getBoundingClientRect();
-        el.classList.add('is-out');
-        setTimeout(() => el.remove(), 320);
-        if (awayMs < minMs || awayMs > maxMs) return;
-        MedTutorGamification.award({ eventId: `pause:${state.block}`, kind: 'pause-done', awayMs }, { quiet: true })
-          .then(result => {
-            if (!result?.award?.momentUp) return;
-            showSurpriseWin(rect, result.award, { title: 'PAUSA PREMIADA!', detail: 'Voltou descansado', cls: 'is-pausa' });
-            setTimeout(() => { try { syncFrameCatalogUnlocks(); } catch (error) { /* próxima checagem */ } }, 1500);
-          })
-          .catch(() => null);
-      };
-      back.addEventListener('click', finish);
-      el.querySelector('.pp-cancel').addEventListener('click', () => {
-        if (!premiumPauseState) return;
-        clearInterval(premiumPauseState.timer);
-        premiumPauseState = null;
-        el.remove();
-      });
       return true;
     }
     function handleQuizRescueAward(item, result) {
@@ -47309,6 +47581,7 @@ function escapeHtmlText(str) {
     // Inicialização do Serviço de Autenticação e Persistência Dual-Layer (Zero Perda de F5)
     MedTutorGamification.hydrate(MedTutorAuthService?.currentUser?.uid || 'local');
     MedTutorStudyTimeTracker.init();
+    MedTutorPomodoro.init();
     if (typeof MedTutorAuthService !== 'undefined') {
       MedTutorAuthService.init();
     }

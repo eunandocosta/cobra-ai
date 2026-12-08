@@ -76,7 +76,8 @@ assert.strictEqual(pick([q('hoje', { day: '2026-12-08' })], q('atual'), { random
 
 const sw = fs.readFileSync(path.join(web, 'service-worker.js'), 'utf8');
 const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
-assert.ok(sw.includes('/app.min.js?v=20261208-momentos-v4') && html.includes('/app.min.js?v=20261208-momentos-v4'), 'versão do app');
+const appVersion = (html.match(/\/app\.min\.js\?v=([\w-]+)/) || [])[1];
+assert.ok(appVersion && sw.includes(`/app.min.js?v=${appVersion}`), 'versão do app igual no SW e no index');
 assert.ok(/medtutor-static-v(\d+)/.test(sw) && Number(sw.match(/medtutor-static-v(\d+)/)[1]) >= 362, 'SW v360+');
 
 console.log('quiz_surprise: ok');
