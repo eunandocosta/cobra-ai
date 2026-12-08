@@ -6,6 +6,14 @@ function friendlyAiModelName(model) {
   if (/^gemini-/i.test(id)) return id.replace(/^gemini-/i, 'Gemini ').replace(/-flash-lite$/i, ' Flash-Lite').replace(/-flash$/i, ' Flash').replace(/-hydrogen$/i, ' Hydrogen');
   return id || 'IA';
 }
+// Etiqueta do Quiz com o modelo que gerou a questão (questão antiga, sem modelo guardado, não mostra nada).
+function quizModelBadgeHtml(item) {
+  const names = String(item?.generatorModel || '').split(',').map(part => part.trim()).filter(Boolean).map(friendlyAiModelName);
+  if (!names.length) return '';
+  const label = [...new Set(names)].join(' + ');
+  const safe = label.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  return `<span class="quiz-model-badge" style="font-size: 10px; font-weight: 700; background: rgba(140, 158, 255, 0.15); color: var(--model-ink, #8c9eff); border: 1px solid rgba(140, 158, 255, 0.3); padding: 2px 6px; border-radius: 4px; white-space: nowrap;" title="Modelo de IA que gerou esta questão">✨ ${safe}</span>`;
+}
     // O bundle foi baixado e começou a executar. Este sinal acontece antes
     // das renderizações pesadas do app para que navegadores mais lentos não
     // confundam inicialização demorada com falha de carregamento.
@@ -26317,6 +26325,7 @@ Retorne EXCLUSIVAMENTE um JSON:
                 </span>
               ` : ''}
               <span class="mt-tag-pills" data-question-tags="${escapeHtml(String(item.id))}">${typeof renderQuestionTagPillsHtml === 'function' ? renderQuestionTagPillsHtml(item.id) : ''}</span>
+              ${quizModelBadgeHtml(item)}
             </div>
             <div class="quiz-card-actions">
               ${(typeof isCuratorUser === 'function' && isCuratorUser()) ? `
