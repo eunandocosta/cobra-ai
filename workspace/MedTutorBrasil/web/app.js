@@ -1650,6 +1650,8 @@ function friendlyAiModelName(model) {
           })),
           figureRevealsAnswer: image.answerMask.figureRevealsAnswer === true,
           figureUnrelated: image.answerMask.figureUnrelated === true,
+          figureRole: String(image.answerMask.figureRole || '').slice(0, 40),
+          figureShows: String(image.answerMask.figureShows || '').slice(0, 200),
           model: String(image.answerMask.model || '').slice(0, 60)
         } : null
       }, 8000);
@@ -25522,7 +25524,7 @@ Retorne EXCLUSIVAMENTE um JSON:
               <span style="font-size: 10px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;">
                 ${diffLabel}
               </span>
-              ${item.conceptName ? `<span class="concept-tag is-question${!isRevealed && item.conceptDirection !== 'causa_para_efeito' ? ' is-spoiler' : ''}" title="${escapeHtml(item.conceptBlock || '')}">🧩 ${escapeHtml(item.conceptName)}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
+              ${item.conceptName ? `<span class="concept-tag is-question${!isRevealed && (item.conceptDirection !== 'causa_para_efeito' || conceptNameMatchesOption(item)) ? ' is-spoiler' : ''}" title="${escapeHtml(item.conceptBlock || '')}">🧩 ${escapeHtml(item.conceptName)}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
               ${item.externalEvidence ? `<span class="concept-tag is-external" title="${escapeHtml(item.complement?.reference || 'Questão criada a partir de artigo científico')}">🔬 Além da aula · ${escapeHtml(item.complement?.cite || 'artigo')}</span>` : ''}
               ${isRevealed && ['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px;">
@@ -27296,6 +27298,20 @@ Retorne EXCLUSIVAMENTE um JSON:
       window.getActiveQuizPrintQuestions = getActiveQuizPrintQuestions;
     }
 
+    // O nome do conceito na tag entrega a resposta quando ele é uma das
+    // alternativas. O sentido da questão vem da IA e pode vir trocado
+    // (caso real: "Escabiose Crostosa" aparecendo antes de responder).
+    function conceptNameMatchesOption(item) {
+      const norm = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^[a-e][).]\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+      const name = norm(item?.conceptName);
+      if (name.length < 3) return false;
+      const options = Array.isArray(item?.quizOptions) ? item.quizOptions : (Array.isArray(item?.alternativas) ? item.alternativas : []);
+      return options.some(option => {
+        const text = norm(option);
+        return text && (text === name || (text.length >= 4 && (text.includes(name) || name.includes(text))));
+      });
+    }
+
     function getStudySupportImage(item) {
       return item?.medicalImage || item?.image || (Array.isArray(item?.medicalImages) ? item.medicalImages[0] : null);
     }
@@ -27310,7 +27326,9 @@ Retorne EXCLUSIVAMENTE um JSON:
       const source = `${item?.question || item?.pergunta || ''}|${answer || ''}|${getStudySupportImage(item)?.imageUrl || ''}`;
       let hash = 0;
       for (let index = 0; index < source.length; index++) hash = (hash * 31 + source.charCodeAt(index)) | 0;
-      return `m2-${(hash >>> 0).toString(36)}`;
+      // m3 (2026-12-08): a checagem passou a olhar o papel da figura (mostra a
+      // resposta, outra alternativa, não ajuda). Tarjas antigas são refeitas.
+      return `m3-${(hash >>> 0).toString(36)}`;
     }
 
     function getStudyImageAnswerMask(item) {
@@ -27370,6 +27388,8 @@ Retorne EXCLUSIVAMENTE um JSON:
           boxes: normalizeAnswerMaskBoxes(result.boxes),
           figureRevealsAnswer: result.figureRevealsAnswer === true,
           figureUnrelated: result.figureUnrelated === true,
+          figureRole: String(result.figureRole || ''),
+          figureShows: String(result.figureShows || ''),
           model: String(result.model || '')
         };
         if (typeof saveSharedQuestionsBank === 'function') saveSharedQuestionsBank();
@@ -27410,6 +27430,24 @@ Retorne EXCLUSIVAMENTE um JSON:
       return [...new Set(normalizeVisualMatchText(value).split(' ').filter(word => word.length >= 4 && !ignored.has(word)))];
     }
 
+    // Palavras que distinguem as alternativas entre si (as que nem todas têm),
+    // uma lista por alternativa. Sem alternativas (flashcard), as palavras do
+    // nome do conceito, quando a resposta é ele. Uma figura que cita só uma
+    // dessas listas aponta para uma alternativa.
+    function studyItemAnswerWords(item) {
+      const options = (Array.isArray(item?.quizOptions) ? item.quizOptions : (Array.isArray(item?.alternativas) ? item.alternativas : []))
+        .map(option => new Set(getVisualKeywords(String(option || '').replace(/^[A-E][).]\s*/, ''))));
+      if (options.length >= 2) {
+        return options.map(set => new Set([...set].filter(word => !options.every(other => other.has(word))))).filter(set => set.size);
+      }
+      if (item?.conceptName && item.conceptDirection !== 'causa_para_efeito') {
+        const stem = new Set(getVisualKeywords(item.question || item.pergunta || ''));
+        const words = new Set(getVisualKeywords(item.conceptName).filter(word => !stem.has(word)));
+        return words.size ? [words] : [];
+      }
+      return [];
+    }
+
     function attachMaterialImagesToStudyItems(items, preferredMaterial = null) {
       const pool = preferredMaterial ? [preferredMaterial] : (Array.isArray(chatDriveMaterials) ? chatDriveMaterials : []);
       let attached = 0;
@@ -27428,17 +27466,30 @@ Retorne EXCLUSIVAMENTE um JSON:
         const candidates = materials.flatMap(material => (material.clinicalImages || []).filter(image => !image?.hiddenFromFigures).map(image => ({ image, material })));
         if (!candidates.length) return;
 
-        const targetText = `${item.question || item.pergunta || ''} ${item.topic || ''} ${item.disease || ''}`;
-        const keywords = getVisualKeywords(targetText);
+        // A página é escolhida pelo enunciado, nunca pela resposta: no modo
+        // conceitos o tema da questão é o nome do conceito, que é o gabarito.
+        // Caso real (2026-12-08): "Escabiose Crostosa" puxava qualquer página
+        // de escabiose. Palavras que só algumas alternativas têm (crostosa,
+        // nodular...) não contam. Página que cita só uma das alternativas fica
+        // de fora: ou entrega a resposta ou mostra um distrator. Página que
+        // compara duas ou mais segue para a tarja, que cobre os rótulos.
+        const answerGroups = studyItemAnswerWords(item);
+        const answerWords = new Set(answerGroups.flatMap(group => [...group]));
+        const targetText = `${item.question || item.pergunta || ''} ${item.conceptName ? (item.conceptBlock || '') : `${item.topic || ''} ${item.disease || ''}`}`;
+        const keywords = getVisualKeywords(targetText).filter(keyword => !answerWords.has(keyword));
         const expectedPage = Number(item.pagina_origem_pdf || item.sourcePage) || null;
         const ranked = candidates.map(candidate => {
           const imageText = normalizeVisualMatchText(`${candidate.image.title || ''} ${candidate.image.clinicalLabel || ''} ${candidate.image.visualAssociation || ''} ${(candidate.image.visibleStructures || []).join(' ')} ${candidate.image.studyQuestion || ''} ${String(candidate.image.transcription || '').slice(0, 600)}`);
+          const imageWords = new Set(imageText.split(' '));
+          const citedAlternatives = answerGroups.filter(group => [...group].some(word => imageWords.has(word))).length;
+          if (citedAlternatives === 1) return { ...candidate, score: -1 };
           let score = expectedPage && Number(candidate.image.page) === expectedPage ? 100 : 0;
           score += keywords.reduce((sum, keyword) => sum + (imageText.includes(keyword) ? 3 : 0), 0);
           if (candidate.image.visualAssociation || (candidate.image.visibleStructures || []).length) score += 1;
           return { ...candidate, score };
         }).sort((a, b) => b.score - a.score);
         const best = ranked[0];
+        if (!best || best.score < 0) return;
         // Sem referência explícita de página, só usamos a figura se houver
         // correspondência temática suficiente; isso evita ilustrações aleatórias.
         if (!best || (!expectedPage && best.score < 4)) return;

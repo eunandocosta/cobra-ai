@@ -11,6 +11,7 @@ const { plainMeta, formatCredit } = require('./ilustracoes.service');
 const ilustracoesService = () => require('./ilustracoes.service');
 
 const CACHE_TTL_MS = Number(process.env.IMAGE_CACHE_TTL_MS || 30 * 60 * 1000);
+const FIGURE_ROLES = ['entrega_resposta', 'mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda', 'ajuda_sem_entregar'];
 const MAX_CACHE_ENTRIES = Number(process.env.IMAGE_CACHE_MAX_ENTRIES || 250);
 
 function getGenAI() {
@@ -182,8 +183,15 @@ ${answerBlock}
 
 Marque as regiões MÍNIMAS da imagem (linhas de texto, rótulos, legendas, células de tabela) que permitiriam a um estudante acertar a resposta só lendo a página. Inclua frases que digam a resposta com outras palavras. Não marque títulos genéricos nem a figura em si, a menos que um rótulo nela entregue a resposta.
 Se, mesmo cobrindo textos e rótulos, o próprio desenho continuar mostrando a resposta (por exemplo setas de um circuito ou a posição de uma estrutura), marque figura_entrega_resposta=true.
-Diga também se a página ajuda a pensar na pergunta: figura_relacionada=false quando ela trata de outro assunto (ex.: pergunta sobre camadas da pele e página sobre o sistema imune da pele sem mostrar as camadas).
-Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}],"figura_entrega_resposta":false,"figura_relacionada":true} com coordenadas de 0 a 1000. Lista vazia se nada na página entrega a resposta.`;
+Olhe a figura em si, não só o texto. Em "o_que_mostra" diga em poucas palavras o que a figura mostra (ex.: "foto de placas descamativas no cotovelo", "esquema das camadas da pele"). Em foto clínica, diga qual lesão ou forma ela parece mostrar.
+Depois classifique o papel da figura nesta questão, em "papel":
+- "entrega_resposta": a figura mostra a resposta correta (ex.: foto típica da forma que é o gabarito), mesmo com a tarja.
+- "mostra_outra_alternativa": a figura mostra o que uma alternativa ERRADA descreve, ou outra doença/forma/estrutura que não é a resposta. Ela engana o aluno.
+- "sem_relacao": a página trata de outro assunto.
+- "nao_ajuda": é do tema, mas não ajuda a pensar nesta pergunta (foto genérica, capa, tabela de outro ponto).
+- "ajuda_sem_entregar": a figura ajuda a raciocinar e, com a tarja, não entrega a resposta.
+Na dúvida entre "ajuda_sem_entregar" e outro papel, escolha o outro.
+Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}],"o_que_mostra":"...","papel":"ajuda_sem_entregar","figura_entrega_resposta":false,"figura_relacionada":true} com coordenadas de 0 a 1000. Lista vazia se nada na página entrega a resposta.`;
     const modelOptions = { generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 4096 } };
     const generated = await generateContentWithFallback(genAI, modelOptions, [
       { text: prompt },
@@ -201,12 +209,17 @@ Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}],"figu
       // Objeto, não array aninhado: o Firestore recusa arrays dentro de arrays.
       .map(([top, left, bottom, right]) => ({ top, left, bottom, right }));
     const usage = response.usageMetadata || {};
+    // Papel da figura na questão. Falha fechada: papel ausente ou fora da
+    // lista conta como "não ajuda" e a figura não vai para a frente.
+    const role = FIGURE_ROLES.includes(parsed?.papel) ? parsed.papel : 'nao_ajuda';
     return {
       model: generated.modelName,
       boxes,
-      figureRevealsAnswer: parsed?.figura_entrega_resposta === true,
-      // Só false explícito esconde a figura: na dúvida ela continua.
-      figureUnrelated: parsed?.figura_relacionada === false,
+      figureRole: role,
+      figureShows: String(parsed?.o_que_mostra || '').trim().slice(0, 200),
+      figureRevealsAnswer: parsed?.figura_entrega_resposta === true || role === 'entrega_resposta',
+      // Figura de outro assunto, de outra alternativa ou que não ajuda não aparece.
+      figureUnrelated: parsed?.figura_relacionada === false || ['mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda'].includes(role),
       usage: {
         inputTokens: Number(usage.promptTokenCount) || 0,
         outputTokens: (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0),
