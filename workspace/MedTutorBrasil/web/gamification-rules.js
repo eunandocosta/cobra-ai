@@ -67,7 +67,20 @@
   }
   // Momentos especiais (Fernando, 2026-12-08): cada um conta quantas vezes foi
   // vencido (na nuvem). As contagens liberam as molduras de 50 a 2000 da Coleção.
-  const MOMENT_KEYS = ['surprise', 'virada', 'revanche', 'lembra'];
+  const MOMENT_KEYS = ['surprise', 'virada', 'revanche', 'lembra', 'chefao', 'dourada', 'pausa', 'reta', 'diagnostico', 'conceito', 'escrita'];
+  // Chefão da aula vale XP ×2; Questão dourada (rara, ~1 em 40) vale XP ×3.
+  const CHEFAO_XP_MULTIPLIER = 2;
+  const GOLDEN_XP_MULTIPLIER = 3;
+  const GOLDEN_ONE_IN = 40;
+  // Diagnóstico certeiro: 5 casos clínicos certos seguidos.
+  const DIAGNOSTICO_STREAK = 5;
+  // Pausa premiada: convite a cada 45 min de estudo; voltar de 5 a 15 min depois vale +10 XP.
+  const PAUSE_EVERY_STUDY_SECONDS = 45 * 60;
+  const PAUSE_MIN_MS = 5 * 60 * 1000;
+  const PAUSE_MAX_MS = 15 * 60 * 1000;
+  const PAUSE_XP = 10;
+  const MAX_DONE_KEYS = 3000;
+  const normalizeDoneKeys = value => (Array.isArray(value) ? [...new Set(value.map(item => String(item).slice(0, 160)).filter(Boolean))].slice(-MAX_DONE_KEYS) : []);
   function normalizeMoments(value) {
     const raw = value && typeof value === 'object' ? value : {};
     return Object.fromEntries(MOMENT_KEYS.map(key => [key, Math.max(0, Math.floor(Number(raw[key]) || 0))]));
@@ -235,6 +248,10 @@
     // Questão surpresa vencida: selo "SURPRESA VENCIDA!" (desenhado em showSurpriseWin no app).
     if (award.surpriseWon) return { effect: 'surprise' };
     if (award.lembraWon) return { effect: 'lembra' };
+    if (award.chefaoWon) return { effect: 'chefao' };
+    if (award.goldenWon) return { effect: 'dourada' };
+    if (award.diagnosticoWon) return { effect: 'diagnostico' };
+    if (award.conceitoWon) return { effect: 'conceito' };
     if (award.mistakeWon) return { effect: 'buddy', phrase: 'Erro vencido!' };
     if (combo >= 5 && combo % 10 === 5) return { effect: 'buddy', phrase: `${combo} seguidas!` };
     if (combo === 3) return { effect: 'edge' };
@@ -280,6 +297,9 @@
       virada: null,
       surprise: normalizeSurprise(null),
       lembraAnswers: 0,
+      clinicalStreak: 0,
+      conceptsDone: [],
+      chefaoDone: [],
       moments: normalizeMoments(null),
       recentEventIds: [],
       dailyDecks: {},
@@ -391,6 +411,9 @@
       surprise: normalizeSurprise(state.surprise),
       lembraAnswers: Math.max(0, Math.floor(Number(state.lembraAnswers) || 0)),
       moments: normalizeMoments(state.moments),
+      clinicalStreak: Math.max(0, Math.floor(Number(state.clinicalStreak) || 0)),
+      conceptsDone: normalizeDoneKeys(state.conceptsDone),
+      chefaoDone: normalizeDoneKeys(state.chefaoDone),
       recentEventIds: Array.isArray(state.recentEventIds) ? state.recentEventIds.map(String).slice(-MAX_RECENT_EVENTS) : [],
       dailyDecks: pruneDailyDecks(state.dailyDecks && typeof state.dailyDecks === 'object' ? state.dailyDecks : {}),
       goalDays: normalizeGoalDays(state.goalDays),
@@ -588,6 +611,9 @@
       surprise: { ...newer.surprise, count: Math.max(a.surprise.count, b.surprise.count) },
       lembraAnswers: newer.lembraAnswers,
       moments: Object.fromEntries(MOMENT_KEYS.map(key => [key, Math.max(a.moments[key], b.moments[key])])),
+      clinicalStreak: newer.clinicalStreak,
+      conceptsDone: [...a.conceptsDone, ...b.conceptsDone],
+      chefaoDone: [...a.chefaoDone, ...b.chefaoDone],
       dailyDecks: { ...a.dailyDecks, ...b.dailyDecks },
       totalXp: Math.max(a.totalXp, b.totalXp),
       totalStudySeconds: Math.max(a.totalStudySeconds, b.totalStudySeconds),
@@ -672,21 +698,32 @@
     }
     // Bônus fixos, sem mexer no combo: Turma (100 meta batida, 30 participação),
     // medalha da questão (prata +5, ouro +15) e meta do dia (+20, registra o dia).
-    if (event.kind === 'turma-bonus' || event.kind === 'medal' || event.kind === 'goal-day') {
+    if (event.kind === 'turma-bonus' || event.kind === 'medal' || event.kind === 'goal-day' || event.kind === 'pause-done') {
       let earnedXp = 0;
       if (event.kind === 'turma-bonus') earnedXp = event.bonus === 'hit' ? TURMA_HIT_XP : event.bonus === 'participation' ? TURMA_PARTICIPATION_XP : 0;
       if (event.kind === 'medal') earnedXp = MEDAL_XP[Math.floor(Number(event.medal) || 0)] || 0;
+      let bonusMoment = '';
       if (event.kind === 'goal-day') {
         earnedXp = GOAL_DAY_XP;
         state.goalDays = normalizeGoalDays([...state.goalDays, dateKey]);
+        // Reta final: cada meta do dia fechada conta para as molduras do momento.
+        bonusMoment = 'reta';
       }
+      if (event.kind === 'pause-done') {
+        const away = Number(event.awayMs) || 0;
+        if (away < PAUSE_MIN_MS || away > PAUSE_MAX_MS) return { state, duplicate: false, award: { base: 0, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: 0, kind: event.kind, outcome: 'bonus', fast: false, mistakeWon: false, combo: state.combo, level: getLevel(state.totalXp).level, levelUp: false, ok: false } };
+        earnedXp = PAUSE_XP;
+        bonusMoment = 'pausa';
+      }
+      state.moments = normalizeMoments(state.moments);
+      if (bonusMoment) state.moments[bonusMoment] += 1;
       const previousLevel = getLevel(state.totalXp).level;
       state.totalXp += earnedXp;
       state.recentEventIds.push(eventId);
       state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
       const level = getLevel(state.totalXp).level;
       const outcome = event.kind === 'goal-day' ? 'goal' : 'bonus';
-      return { state, duplicate: false, award: { base: earnedXp, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp, kind: event.kind, outcome, fast: false, mistakeWon: false, combo: state.combo, level, levelUp: level > previousLevel, ...(event.kind === 'goal-day' ? { goalDay: dateKey } : {}) } };
+      return { state, duplicate: false, award: { momentUp: bonusMoment, momentsUp: bonusMoment ? [bonusMoment] : [], moments: { ...state.moments }, base: earnedXp, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp, kind: event.kind, outcome, fast: false, mistakeWon: false, combo: state.combo, level, levelUp: level > previousLevel, ...(event.kind === 'goal-day' ? { goalDay: dateKey } : {}) } };
     }
     if (state.quizQuestionsDay !== dateKey) {
       state.quizQuestionsDay = dateKey;
@@ -763,9 +800,23 @@
       if (state.lembraAnswers >= LEMBRA_EVERY_ANSWERS) { lembraDue = true; state.lembraAnswers = 0; }
     }
     const lembraWon = event.lembra === true && event.kind === 'quiz' && !isIncorrect && !isFast;
+    const quizCorrect = event.kind === 'quiz' && !isIncorrect && !isFast && !isWriting;
+    const chefaoKey = String(event.chefaoKey || '').slice(0, 160);
+    const chefaoWon = quizCorrect && event.chefao === true && !!chefaoKey && !state.chefaoDone.includes(chefaoKey);
+    const goldenWon = quizCorrect && event.golden === true;
+    // Diagnóstico certeiro: só casos clínicos mexem na contagem.
+    let diagnosticoWon = false;
+    if (isQuizLike && !isFast && event.clinical === true) {
+      state.clinicalStreak = isIncorrect ? 0 : Math.max(0, Math.floor(Number(state.clinicalStreak) || 0)) + 1;
+      if (state.clinicalStreak >= DIAGNOSTICO_STREAK) { diagnosticoWon = true; state.clinicalStreak = 0; }
+    }
+    const conceptKey = String(event.conceptDone || '').slice(0, 160);
+    const conceitoWon = quizCorrect && !!conceptKey && !state.conceptsDone.includes(conceptKey);
+    const escritaWon = isWriting && String(event.kind) === 'writing';
 
     const earnsXp = !isIncorrect && !isFast;
-    const base = earnsXp ? baseXp(event) * (surpriseWon ? SURPRISE_XP_MULTIPLIER : 1) : 0;
+    const momentMultiplier = goldenWon ? GOLDEN_XP_MULTIPLIER : (surpriseWon ? SURPRISE_XP_MULTIPLIER : (chefaoWon ? CHEFAO_XP_MULTIPLIER : 1));
+    const base = earnsXp ? baseXp(event) * momentMultiplier : 0;
     // O bônus fixo dos degraus deu lugar ao multiplicador (2026-12-07).
     const comboBonus = 0;
     const countsAsCorrect = earnsXp && !isWriting;
@@ -810,11 +861,16 @@
     const earnedXp = earnsXp ? Math.round((base + deckBonus) * xpMultiplier * streakMultiplier) : 0;
     // Contagem dos momentos vencidos (molduras da Coleção).
     const revancheWon = event.kind === 'mistake-won' && event.revanche === true && earnsXp;
-    const momentUp = surpriseWon ? 'surprise' : viradaRestored !== null ? 'virada' : revancheWon ? 'revanche' : lembraWon ? 'lembra' : '';
+    // Um acerto pode fechar mais de um momento (ex.: surpresa + virada): conta todos.
+    const momentsUp = [
+      surpriseWon && 'surprise', viradaRestored !== null && 'virada', revancheWon && 'revanche', lembraWon && 'lembra',
+      chefaoWon && 'chefao', goldenWon && 'dourada', diagnosticoWon && 'diagnostico', conceitoWon && 'conceito', escritaWon && earnsXp && 'escrita'
+    ].filter(Boolean);
+    const momentUp = momentsUp[0] || '';
     state.moments = normalizeMoments(state.moments);
-    if (momentUp) state.moments[momentUp] += 1;
-    // A Virada pode fechar no mesmo acerto de uma surpresa: conta as duas.
-    if (viradaRestored !== null && momentUp !== 'virada') state.moments.virada += 1;
+    momentsUp.forEach(key => { state.moments[key] += 1; });
+    if (chefaoWon) state.chefaoDone = normalizeDoneKeys([...state.chefaoDone, chefaoKey]);
+    if (conceitoWon) state.conceptsDone = normalizeDoneKeys([...state.conceptsDone, conceptKey]);
     const coins = countsAsCorrect && COIN_EVENT_KINDS.includes(String(event.kind)) ? coinsForDifficulty(event.difficulty) : 0;
     state.coinsEarned += coins;
     const missions = isWriting ? { completed: [], chest: false, coins: 0 } : applyMissionProgress(state, dateKey, { kind: String(event.kind || ''), countsAsCorrect, isQuizLike, answered: !isFast, incorrect: isIncorrect, difficulty: event.difficulty });
@@ -852,7 +908,13 @@
         revancheWon: event.kind === 'mistake-won' && event.revanche === true,
         lembraDue,
         lembraWon,
+        chefaoWon,
+        goldenWon,
+        diagnosticoWon,
+        conceitoWon,
+        clinicalStreak: state.clinicalStreak,
         momentUp,
+        momentsUp,
         moments: { ...state.moments },
         // Questão surpresa: surpriseDue pede a próxima; surpriseWon é o acerto dela (XP ×2).
         surpriseDue,
@@ -907,6 +969,14 @@
     MOMENT_KEYS,
     LEMBRA_EVERY_ANSWERS,
     LEMBRA_MIN_DAYS,
+    CHEFAO_XP_MULTIPLIER,
+    GOLDEN_XP_MULTIPLIER,
+    GOLDEN_ONE_IN,
+    DIAGNOSTICO_STREAK,
+    PAUSE_EVERY_STUDY_SECONDS,
+    PAUSE_MIN_MS,
+    PAUSE_MAX_MS,
+    PAUSE_XP,
     MIN_ANSWER_MS,
     comboMilestoneBonus,
     CELEBRATION_STAMP_PHRASES,

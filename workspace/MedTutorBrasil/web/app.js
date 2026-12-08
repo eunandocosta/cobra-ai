@@ -4062,6 +4062,7 @@ function quizModelBadgeHtml(item) {
         const result = MedTutorGamificationRules.applyStudyTimeProgress(MedTutorGamification.state, session.id, session.cumulativeSeconds, now);
         MedTutorGamification.state = result.state;
         MedTutorGamification.render();
+        if (session.cumulativeSeconds % 30 === 0) { try { maybeOfferPremiumPause(); } catch (error) { /* sem pausa agora */ } }
         if (now - this.lastLocalSaveAt >= this.localSaveMs) {
           this.lastLocalSaveAt = now;
           this.persistSession();
@@ -5248,7 +5249,7 @@ function quizModelBadgeHtml(item) {
         neuroAnswered: `Por responder ${n} questões de Sistema Nervoso.`,
         answered: `Por responder ${n} questões diferentes.`,
         curatedAnswered: `Por responder ${n} questões da curadoria.`,
-        moment: ({ surprise: `Por vencer ${n} questões surpresa.`, virada: `Por completar ${n} viradas depois de um resgate.`, revanche: `Por vencer ${n} revanches.`, lembra: `Por acertar de novo ${n} questões vistas há 7 dias ou mais.` })[rule.key],
+        moment: ({ surprise: `Por vencer ${n} questões surpresa.`, virada: `Por completar ${n} viradas depois de um resgate.`, revanche: `Por vencer ${n} revanches.`, lembra: `Por acertar de novo ${n} questões vistas há 7 dias ou mais.`, chefao: `Por vencer ${n} chefões de aula.`, dourada: `Por acertar ${n} questões douradas.`, pausa: `Por fazer ${n} pausas premiadas.`, reta: `Por fechar a meta do dia ${n} vezes.`, diagnostico: `Por acertar ${n} sequências de 5 casos clínicos.`, conceito: `Por dominar ${n} conceitos.`, escrita: `Por reescrever ${n} respostas depois do erro.` })[rule.key],
         monthAnswered: `Por responder ${n} questões no ${frame.title}.`,
         yearAnswered: `Por responder ${n} questões em ${rule.year}. Só dava para conquistar neste ano!`
       }[rule.type] || '';
@@ -5624,7 +5625,7 @@ function quizModelBadgeHtml(item) {
       };
     }
 
-    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, revanche = false, surprise = false, lembra = false, anchor = null } = {}) {
+    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, revanche = false, surprise = false, lembra = false, golden = false, anchor = null } = {}) {
       if (!item?.id) return Promise.resolve(null);
       const event = mistakeWon ? { ...makeMistakeWonEvent(item, 'quiz'), ...(revanche ? { revanche: true } : {}) } : {
         eventId: makeGamificationEventId('quiz', item.id),
@@ -5636,6 +5637,18 @@ function quizModelBadgeHtml(item) {
       if (fast && outcome !== 'incorrect') event.fast = true;
       if (surprise && event.kind === 'quiz') event.surprise = true;
       if (lembra && event.kind === 'quiz') event.lembra = true;
+      if (golden && event.kind === 'quiz') event.golden = true;
+      if (event.kind === 'quiz' && isQuizChefaoInsert(item.id)) {
+        const entry = quizSessionInserts.find(candidate => candidate.id === String(item.id) && candidate.kind === 'chefao');
+        event.chefao = true;
+        event.chefaoKey = entry?.chefaoKey || quizLessonKey(item);
+      }
+      // Diagnóstico certeiro: só casos clínicos (com caso no enunciado) contam.
+      if (studyVignetteText(item)) event.clinical = true;
+      if (event.kind === 'quiz' && outcome !== 'incorrect') {
+        const conceptKey = quizConceptDoneKey(item);
+        if (conceptKey) event.conceptDone = conceptKey;
+      }
       // Modo prova não conta para a questão surpresa.
       if (typeof quizStudyMode !== 'undefined' && quizStudyMode === 'exam') event.noSurprise = true;
       return MedTutorGamification.award(event, { quiet, anchor });
@@ -7107,6 +7120,10 @@ function quizModelBadgeHtml(item) {
       if (pick.effect === 'revanche') return showRevancheKnockout(anchorRect);
       if (pick.effect === 'surprise') return showSurpriseWin(anchorRect, award);
       if (pick.effect === 'lembra') return showSurpriseWin(anchorRect, award, { title: 'LEMBROU!', detail: 'Ficou na memória', cls: 'is-lembra' });
+      if (pick.effect === 'chefao') return showSurpriseWin(anchorRect, award, { title: 'CHEFÃO VENCIDO!', detail: `Aula fechada · XP ×${MedTutorGamificationRules.CHEFAO_XP_MULTIPLIER}`, cls: 'is-chefao' });
+      if (pick.effect === 'dourada') return showSurpriseWin(anchorRect, award, { title: 'QUESTÃO DOURADA!', detail: `XP ×${MedTutorGamificationRules.GOLDEN_XP_MULTIPLIER}`, cls: 'is-dourada' });
+      if (pick.effect === 'diagnostico') return showSurpriseWin(anchorRect, award, { title: 'DIAGNÓSTICO CERTEIRO!', detail: `${MedTutorGamificationRules.DIAGNOSTICO_STREAK} casos clínicos seguidos`, cls: 'is-diagnostico' });
+      if (pick.effect === 'conceito') return showSurpriseWin(anchorRect, award, { title: 'CONCEITO DOMINADO!', detail: 'Todas as questões dele certas', cls: 'is-conceito' });
       if (!html) return false;
       root.innerHTML = html;
       if (canvas) root.querySelector('.xp-cel-buddy')?.appendChild(canvas);
@@ -7711,6 +7728,7 @@ function quizModelBadgeHtml(item) {
     // Chamada (com atraso) depois de cada resposta salva: atualiza o cartão da
     // Home e comemora uma vez por dia quando a meta é batida.
     var dailyGoalRefreshTimer = null;
+    var dailyGoalRetaShown = '';
     function scheduleDailyGoalRefresh() {
       clearTimeout(dailyGoalRefreshTimer);
       dailyGoalRefreshTimer = setTimeout(() => {
@@ -7718,11 +7736,17 @@ function quizModelBadgeHtml(item) {
         renderDailyGoalCard();
         const today = localDayKey();
         if (!status.reached && status.done >= status.goal - 3) preloadGoalFireSound();
+        // Reta final: avisa quando faltam 3, 2 e 1 para a meta (uma vez cada por dia).
+        const left = status.goal - status.done;
+        if (!status.reached && left >= 1 && left <= 3 && status.done > 0 && dailyGoalRetaShown !== `${today}:${left}`) {
+          dailyGoalRetaShown = `${today}:${left}`;
+          showToast(left === 1 ? '🏁 Reta final: falta 1 para a meta do dia!' : `🏁 Reta final: faltam ${left} para a meta do dia.`);
+        }
         if (status.reached && status.done > 0 && status.settings.celebratedDay !== today) {
           writeDailyGoalSettings({ ...status.settings, celebratedDay: today });
           MedTutorGamification.award({ eventId: `${today}:goal-day`, kind: 'goal-day', dayKey: today }, { quiet: true })
             .catch(() => null)
-            .then(() => { renderDailyGoalCard(); celebrateDailyGoal(status); });
+            .then(() => { renderDailyGoalCard(); celebrateDailyGoal(status); setTimeout(() => { try { syncFrameCatalogUnlocks(); } catch (error) { /* próxima checagem */ } }, 2500); });
         }
       }, 400);
     }
@@ -26094,7 +26118,14 @@ Retorne EXCLUSIVAMENTE um JSON:
     }
     function renderQuizSessionBannerHtml(item) {
       const entry = quizSessionInserts.find(candidate => candidate.id === String(item?.id));
-      if (!entry) return '';
+      if (!entry) {
+        if (!isQuizGoldenQuestion(item)) return '';
+        quizGoldenSeen.add(String(item.id));
+        return `<div class="qz-session-banner is-dourada" data-session-banner="${escapeHtml(String(item.id))}">
+        <span class="qz-session-ic" aria-hidden="true">✨</span>
+        <div><b>Questão dourada</b><small>Sai em cerca de 1 a cada ${MedTutorGamificationRules.GOLDEN_ONE_IN} questões. Acertar de primeira hoje vale <b>XP ×${MedTutorGamificationRules.GOLDEN_XP_MULTIPLIER}</b>.</small></div>
+      </div>`;
+      }
       if (entry.kind === 'revanche') {
         return `<div class="qz-session-banner is-revanche" data-session-banner="${escapeHtml(entry.id)}">
         <span class="qz-session-ic" aria-hidden="true">🥊</span>
@@ -26116,7 +26147,14 @@ Retorne EXCLUSIVAMENTE um JSON:
         <div><b>Lembra dessa? Você acertou ${escapeHtml(ago)}</b><small>Acertar de novo mostra que ficou na memória e conta para as molduras do momento.</small></div>
       </div>`;
       }
-      if (entry.kind !== 'rescue') return '';
+      if (entry?.kind === 'chefao') {
+        const lesson = quizSurpriseLessonName(item);
+        return `<div class="qz-session-banner is-chefao" data-session-banner="${escapeHtml(entry.id)}">
+        <span class="qz-session-ic" aria-hidden="true">👑</span>
+        <div><b>Chefão da aula${lesson ? `: ${escapeHtml(lesson)}` : ''}</b><small>Você acertou todas desta aula. Esta é a que mais te deu trabalho. Vencer vale <b>XP ×${MedTutorGamificationRules.CHEFAO_XP_MULTIPLIER}</b> e um troféu de chefão.</small></div>
+      </div>`;
+      }
+      if (entry?.kind !== 'rescue') return '';
       const virada = MedTutorGamification.state?.virada;
       const lost = Number(virada?.lost ?? entry.lost) || 0;
       return `<div class="qz-session-banner is-rescue" data-session-banner="${escapeHtml(entry.id)}">
@@ -26450,6 +26488,186 @@ Retorne EXCLUSIVAMENTE um JSON:
       const item = (sharedQuestionsBank || []).find(question => String(question.id) === id);
       return playQuizMomentIntro({ cls: 'is-lembra', back: '🕰️', small: 'VOLTA NO TEMPO', word: 'LEMBRA<br>DESSA?', sub: `Você acertou esta ${escapeHtml(quizSessionAgoText(item))}`, sound: 'lembraClock' });
     }
+    // ---- Chefão da aula e Questão dourada (Fernando, 2026-12-08) ----
+    // Chefão: quando todas as questões do Quiz de uma aula (4 ou mais) estão
+    // certas, volta a mais difícil delas como chefão (XP ×2, uma vez por aula,
+    // lista na nuvem). Dourada: ~1 em 40 questões não respondidas hoje, sorteio
+    // fixo por dia (dá o mesmo em qualquer aparelho), vale XP ×3.
+    var quizChefaoPending = null;
+    var quizGoldenSeen = new Set();
+    var quizGoldenUsed = new Set();
+    function quizMomentHash(text) {
+      let hash = 2166136261;
+      for (let index = 0; index < text.length; index += 1) { hash ^= text.charCodeAt(index); hash = Math.imul(hash, 16777619); }
+      return hash >>> 0;
+    }
+    function isQuizGoldenQuestion(item, todayKey = getLocalDateKey()) {
+      if (!item?.id || quizStudyMode === 'exam') return false;
+      const id = String(item.id);
+      if (quizGoldenSeen.has(id)) return true;
+      if (quizSessionInserts.some(entry => entry.id === id)) return false;
+      if (lastAnsweredDayOf(item) === todayKey) return false;
+      return quizMomentHash(`${todayKey}|${id}`) % MedTutorGamificationRules.GOLDEN_ONE_IN === 0;
+    }
+    // Só o 1º acerto da dourada no dia vale ×3.
+    function takeQuizGolden(item) {
+      const id = String(item?.id || '');
+      if (!id || quizGoldenUsed.has(id) || !isQuizGoldenQuestion(item)) return false;
+      quizGoldenSeen.add(id);
+      quizGoldenUsed.add(id);
+      return true;
+    }
+    function quizLessonKey(question) {
+      const lesson = normalizeStudyComparisonText(quizSurpriseLessonName(question));
+      const subject = normalizeStudyComparisonText(question?.subject || question?.disciplina || '');
+      return lesson ? `${subject}|${lesson}`.slice(0, 160) : '';
+    }
+    function quizLessonQuestions(key, bank = sharedQuestionsBank) {
+      return (Array.isArray(bank) ? bank : []).filter(question => question?.id && !question.flashcardOnly
+        && Array.isArray(question.quizOptions) && question.quizOptions.length >= 2 && quizLessonKey(question) === key);
+    }
+    // A aula está fechada quando todas as questões do Quiz dela estão certas.
+    function quizLessonClosedKey(item, bank = sharedQuestionsBank) {
+      const key = quizLessonKey(item);
+      if (!key || (MedTutorGamification.state?.chefaoDone || []).includes(key)) return '';
+      const questions = quizLessonQuestions(key, bank);
+      if (questions.length < 4) return '';
+      return questions.every(question => question.quizStats?.lastStatus === 'correct' && !isQuizMistake(question)) ? key : '';
+    }
+    // A "mais difícil": a que você mais errou; empate pela dificuldade marcada.
+    function pickQuizChefaoCandidate(key, current, bank = sharedQuestionsBank) {
+      const level = question => ({ dificil: 3, 'difícil': 3, alta: 3, medio: 2, 'médio': 2, media: 2, 'média': 2 })[normalizeStudyComparisonText(getFlashcardDifficultyLabel(question)).split(' ')[0]] || 1;
+      const score = question => {
+        const attempts = Number(question.quizStats?.attempts) || 0;
+        const correct = Number(question.quizStats?.correct) || 0;
+        return (attempts ? (attempts - correct) / attempts : 0) * 10 + level(question);
+      };
+      const pool = quizLessonQuestions(key, bank).filter(question => String(question.id) !== String(current?.id || ''));
+      return pool.sort((a, b) => score(b) - score(a))[0] || null;
+    }
+    function isQuizChefaoInsert(id) {
+      return quizSessionInserts.some(entry => entry.id === String(id) && entry.kind === 'chefao');
+    }
+    function tryQuizChefao(item) {
+      if (quizStudyMode === 'exam') return false;
+      const key = quizChefaoPending || quizLessonClosedKey(item);
+      if (!key || quizSessionInserts.some(entry => entry.kind === 'chefao' && entry.chefaoKey === key)) return false;
+      const deck = document.getElementById('quizDeck');
+      const active = deck?.querySelector(':scope > .quiz-box.is-carousel-active');
+      const afterId = active?.id?.startsWith('quizBox_') ? active.id.slice('quizBox_'.length) : String(item?.id || '');
+      if (!afterId) return false;
+      // Outro momento já marcado logo depois: o chefão espera a próxima resposta.
+      if (quizSessionInserts.some(entry => entry.afterId === afterId)) { quizChefaoPending = key; return false; }
+      const candidate = pickQuizChefaoCandidate(key, item);
+      quizChefaoPending = null;
+      if (!candidate) return false;
+      return insertQuizSessionQuestion(candidate, afterId, 'chefao', { chefaoKey: key });
+    }
+    function maybePlayQuizChefaoIntro(box) {
+      const id = String(box?.id || '').replace(/^quizBox_/, '');
+      const entry = id && quizSessionInserts.find(candidate => candidate.id === id && candidate.kind === 'chefao');
+      if (!entry || entry.introShown) return false;
+      entry.introShown = true;
+      const item = (sharedQuestionsBank || []).find(question => String(question.id) === id);
+      const lesson = quizSurpriseLessonName(item);
+      return playQuizMomentIntro({ cls: 'is-chefao', back: '👑', small: 'VOCÊ FECHOU A AULA', word: 'CHEFÃO<br>DA AULA', sub: `${lesson ? `${escapeHtml(lesson)} · ` : ''}vale <b>XP ×${MedTutorGamificationRules.CHEFAO_XP_MULTIPLIER}</b>`, sound: 'surpriseCard' });
+    }
+    // Conceito dominado: todas as questões do conceito (3 ou mais) certas e nenhuma no Caderno.
+    function quizConceptDoneKey(item, bank = sharedQuestionsBank) {
+      const name = normalizeStudyComparisonText(item?.conceptName || '');
+      if (!name || item?.quizStats?.lastStatus !== 'correct') return '';
+      const subject = normalizeStudyComparisonText(item.subject || item.disciplina || '');
+      const key = `${subject}|${name}`.slice(0, 160);
+      if ((MedTutorGamification.state?.conceptsDone || []).includes(key)) return '';
+      const questions = (Array.isArray(bank) ? bank : []).filter(question => question?.id && !question.flashcardOnly
+        && normalizeStudyComparisonText(question.conceptName || '') === name
+        && normalizeStudyComparisonText(question.subject || question.disciplina || '') === subject);
+      if (questions.length < 3) return '';
+      return questions.every(question => question.quizStats?.lastStatus === 'correct' && !isQuizMistake(question)) ? key : '';
+    }
+    // ---- Pausa premiada (a cada 45 min de estudo) ----
+    // Pausar de 5 a 15 min vale +10 XP e conta para as molduras. O momento de
+    // oferecer vem do tempo de estudo da nuvem; o prêmio tem id por bloco de 45 min,
+    // então não se repete em outro aparelho.
+    var premiumPauseState = null;
+    function maybeOfferPremiumPause() {
+      if (premiumPauseState || typeof document === 'undefined' || document.querySelector('.pp-card, .pp-full')) return false;
+      const seconds = Number(MedTutorGamification.state?.totalStudySeconds) || 0;
+      const block = Math.floor(seconds / MedTutorGamificationRules.PAUSE_EVERY_STUDY_SECONDS);
+      let last = null;
+      try { last = localStorage.getItem('medtutor_pause_block'); } catch (error) { /* sem armazenamento */ }
+      if (last === null) { try { localStorage.setItem('medtutor_pause_block', String(block)); } catch (error) { /* ok */ } return false; }
+      if (block <= Number(last)) return false;
+      try { localStorage.setItem('medtutor_pause_block', String(block)); } catch (error) { /* ok */ }
+      if (typeof quizStudyMode !== 'undefined' && quizStudyMode === 'exam') return false;
+      showPremiumPauseOffer(block);
+      return true;
+    }
+    function showPremiumPauseOffer(block) {
+      const minutes = Math.round(MedTutorGamificationRules.PAUSE_EVERY_STUDY_SECONDS / 60);
+      const card = document.createElement('div');
+      card.className = 'pp-card';
+      card.setAttribute('role', 'dialog');
+      card.setAttribute('aria-label', 'Pausa premiada');
+      card.innerHTML = `<span class="pp-ic" aria-hidden="true">☕</span><div class="pp-txt"><b>Pausa premiada</b><small>${minutes} min de estudo. Descanse de 5 a 15 min e ganhe <b>+${MedTutorGamificationRules.PAUSE_XP} XP</b>. A sequência não se perde.</small></div><div class="pp-btns"><button type="button" class="pp-go">Pausar agora</button><button type="button" class="pp-no">Depois</button></div>`;
+      card.querySelector('.pp-no').addEventListener('click', () => card.remove());
+      card.querySelector('.pp-go').addEventListener('click', () => { card.remove(); startPremiumPause(block); });
+      document.body.appendChild(card);
+      MedTutorGamificationPreferences.play('lembraClock').catch(() => false);
+      setTimeout(() => card.remove(), 60000);
+    }
+    function startPremiumPause(block, now = Date.now()) {
+      const minMs = MedTutorGamificationRules.PAUSE_MIN_MS;
+      const maxMs = MedTutorGamificationRules.PAUSE_MAX_MS;
+      const el = document.createElement('div');
+      el.className = 'pp-full';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-label', 'Pausa premiada');
+      el.innerHTML = `<div class="pp-box"><div class="pp-cup" aria-hidden="true">☕<i></i><i></i><i></i></div><div class="pp-small">PAUSA PREMIADA</div><div class="pp-clock">5:00</div><div class="pp-hint">Levante, beba água, olhe para longe. Volte entre 5 e 15 min.</div><button type="button" class="pp-back" disabled>Voltar e ganhar +${MedTutorGamificationRules.PAUSE_XP} XP</button><button type="button" class="pp-cancel">Cancelar pausa</button></div>`;
+      document.body.appendChild(el);
+      premiumPauseState = { block, startedAt: now, el };
+      const clock = el.querySelector('.pp-clock');
+      const back = el.querySelector('.pp-back');
+      const hint = el.querySelector('.pp-hint');
+      const fmt = ms => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
+      const tick = () => {
+        if (!premiumPauseState) return;
+        const away = Date.now() - premiumPauseState.startedAt;
+        if (away < minMs) { clock.textContent = fmt(minMs - away); back.disabled = true; return; }
+        back.disabled = away > maxMs;
+        el.classList.toggle('is-ready', away <= maxMs);
+        clock.textContent = away <= maxMs ? 'Pronto!' : 'Passou de 15 min';
+        hint.textContent = away <= maxMs ? `Pode voltar até ${fmt(maxMs - away)}.` : 'A pausa passou do tempo e não vale XP desta vez.';
+      };
+      premiumPauseState.timer = setInterval(tick, 1000);
+      tick();
+      const finish = () => {
+        const state = premiumPauseState;
+        if (!state) return;
+        clearInterval(state.timer);
+        premiumPauseState = null;
+        const awayMs = Date.now() - state.startedAt;
+        const rect = back.getBoundingClientRect();
+        el.classList.add('is-out');
+        setTimeout(() => el.remove(), 320);
+        if (awayMs < minMs || awayMs > maxMs) return;
+        MedTutorGamification.award({ eventId: `pause:${state.block}`, kind: 'pause-done', awayMs }, { quiet: true })
+          .then(result => {
+            if (!result?.award?.momentUp) return;
+            showSurpriseWin(rect, result.award, { title: 'PAUSA PREMIADA!', detail: 'Voltou descansado', cls: 'is-pausa' });
+            setTimeout(() => { try { syncFrameCatalogUnlocks(); } catch (error) { /* próxima checagem */ } }, 1500);
+          })
+          .catch(() => null);
+      };
+      back.addEventListener('click', finish);
+      el.querySelector('.pp-cancel').addEventListener('click', () => {
+        if (!premiumPauseState) return;
+        clearInterval(premiumPauseState.timer);
+        premiumPauseState = null;
+        el.remove();
+      });
+      return true;
+    }
     function handleQuizRescueAward(item, result) {
       const award = result?.award;
       if (!award || result.duplicate) return;
@@ -26465,7 +26683,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (quizSurprisePending && !award.rescue) tryQuizSurprise(item);
       if (award.lembraDue) quizLembraPending = true;
       if (quizLembraPending && !award.rescue) tryQuizLembra(item);
-      // Surpresa, Virada, Revanche e Lembra dessa? liberam as molduras dos momentos.
+      if (!award.rescue && item?.quizStats?.lastStatus === 'correct' && !isQuizChefaoInsert(item.id)) tryQuizChefao(item);
+      // Todos os momentos liberam as molduras deles.
       if (award.momentUp) setTimeout(() => { try { syncFrameCatalogUnlocks(); } catch (error) { /* próxima checagem */ } }, 1500);
       if (award.tutorHint) showToast(`${MedTutorGamificationRules.TUTOR_HINT_AFTER_MISSES} erros seguidos. Vale abrir o Tutor (botão Perguntar) nesta questão antes de seguir.`);
       if (award.viradaStep > 0 || award.viradaDone) showQuizViradaBanner(item, award);
@@ -26702,6 +26921,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       maybePlayQuizRevancheIntro(current);
       maybePlayQuizSurpriseIntro(current);
       maybePlayQuizLembraIntro(current);
+      maybePlayQuizChefaoIntro(current);
       const answered = current.querySelector('.quiz-opt.correct, .quiz-opt.incorrect, .quiz-opt.selected-exam-choice');
       if (!answered && current.id.startsWith('quizBox_')) markStudyItemShown(current.id.slice('quizBox_'.length));
       deck.querySelectorAll('.quiz-carousel-counter').forEach(el => {
@@ -26801,6 +27021,8 @@ Retorne EXCLUSIVAMENTE um JSON:
         return;
       }
 
+      // A dourada vale só na 1ª resposta dela no dia (certa ou errada).
+      const goldenHit = quizStudyMode !== 'exam' && takeQuizGolden(item) && isCorrect;
       // Atualiza estatísticas da questão
       if (!item.quizStats) item.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
       item.quizStats.attempts++;
@@ -26829,6 +27051,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         revanche: mistakeWon && isQuizRevancheInsert(qId),
         surprise: isQuizSurpriseInsert(qId),
         lembra: isQuizLembraInsert(qId),
+        golden: goldenHit,
         anchor: document.getElementById(`opt_${qId}_${correctIndex}`)
       })).then(result => handleQuizRescueAward(item, result)).catch(() => null);
 
@@ -27213,6 +27436,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         return Promise.resolve(null);
       }
       return MedTutorGamification.award({ eventId, kind: 'writing' }, { anchor: input }).then(outcome => {
+        if (outcome?.award?.momentUp) setTimeout(() => { try { syncFrameCatalogUnlocks(); } catch (error) { /* próxima checagem */ } }, 1500);
         if (outcome?.award?.earnedXp > 0) {
           appendNote(`<span class="study-written-xp-badge"><span class="material-symbol-font" aria-hidden="true">edit_note</span>+${outcome.award.earnedXp} XP pela escrita</span><span class="study-written-xp-count">${countWritingsToday()} escritas hoje</span>`);
         }

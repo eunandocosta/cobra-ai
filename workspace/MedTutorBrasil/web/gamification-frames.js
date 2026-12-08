@@ -253,8 +253,17 @@
     ['surprise', 'Questão surpresa', 'card', 'Surpresa', 'Vença {n} questões surpresa'],
     ['virada', 'Resgate e Virada', 'buoy', 'Virada', 'Complete {n} viradas depois de um resgate'],
     ['revanche', 'Revanche', 'glove', 'Revanche', 'Vença {n} revanches (nocautes)'],
-    ['lembra', 'Lembra dessa?', 'clock', 'Lembra dessa?', 'Acerte de novo {n} questões vistas há 7 dias ou mais']
+    ['lembra', 'Lembra dessa?', 'clock', 'Lembra dessa?', 'Acerte de novo {n} questões vistas há 7 dias ou mais'],
+    ['chefao', 'Chefão da aula', 'crown', 'Chefão', 'Derrote {n} chefões de aula', 'rare'],
+    ['dourada', 'Questão dourada', 'star', 'Dourada', 'Acerte {n} questões douradas', 'rare'],
+    ['pausa', 'Pausa premiada', 'cup', 'Pausa', 'Volte a tempo de {n} pausas premiadas'],
+    ['reta', 'Reta final', 'flag', 'Reta final', 'Feche a meta do dia {n} vezes'],
+    ['diagnostico', 'Diagnóstico certeiro', 'stetho', 'Diagnóstico', 'Acerte 5 casos clínicos seguidos {n} vezes'],
+    ['conceito', 'Conceito dominado', 'target', 'Conceito', 'Domine {n} conceitos (todas as questões certas)'],
+    ['escrita', 'Escrita de ouro', 'pen', 'Escrita', 'Faça {n} reescritas completas']
   ];
+  // Chefão e Dourada são raros: marcos menores (10 a 500) para a moldura ser alcançável.
+  const RARE_MOMENT_MINS = [10, 25, 50, 100, 250, 500];
   const MOMENT_TIERS = [
     ['Bronze', 50, ['#cd7f32', '#ffd8b0', '#4a2a10']], ['Prata', 100, ['#c0c8d2', '#ffffff', '#3b4450']],
     ['Ouro', 250, ['#ffc83d', '#fff4cc', '#6b4b00']], ['Esmeralda', 500, ['#34d399', '#d1fae5', '#064e3b']],
@@ -324,7 +333,7 @@
       rule: { type: 'curatedAnswered', min }, svg: c => curadoriaSvg(c, index + 1, min)
     })),
     // Na Coleção o cartão mostra o fim do título: "Surpresa 50", "Virada 100"...
-    ...MOMENTS.flatMap(([key, name, sym, short, verb]) => MOMENT_TIERS.map(([tierName, min, colors], index) => ({
+    ...MOMENTS.flatMap(([key, name, sym, short, verb, rare]) => MOMENT_TIERS.map(([tierName, baseMin, colors], index) => ({ tierName, colors, index, min: rare ? RARE_MOMENT_MINS[index] : baseMin })).map(({ tierName, min, colors, index }) => ({
       id: `momento-${key}-${index + 1}`, family: 'momentos', title: `${name} ${tierName} · ${short} ${min}`, colors, glow: index + 1 >= 4,
       moment: key, sym, tier: index + 1, verb, rule: { type: 'moment', key, min }
     })))
@@ -442,6 +451,13 @@
       card: (c) => `<g transform="rotate(-10)"><rect x="-13" y="-19" width="26" height="38" rx="5" fill="none" stroke="${c}" stroke-width="3.4"/><text x="0" y="9" text-anchor="middle" font-family="Inter, Arial" font-size="24" font-weight="900" fill="${c}">?</text></g>`,
       buoy: (c) => `<circle r="16" fill="none" stroke="${c}" stroke-width="8"/>` + [45, 135, 225, 315].map(a => `<path d="M0 -20 V-12" transform="rotate(${a})" stroke="#000" stroke-opacity=".45" stroke-width="5"/>`).join('') + `<circle r="21" fill="none" stroke="${c}" stroke-width="1.6"/>`,
       glove: (c) => `<path d="M-12 -6 C-14 -18 -2 -22 6 -18 C14 -22 20 -14 16 -4 C18 4 14 10 8 12 L8 20 H-10 L-10 12 C-16 8 -16 0 -12 -6Z" fill="${c}"/><path d="M-10 13 H8" stroke="#000" stroke-opacity=".35" stroke-width="2.4"/><path d="M-4 -6 C0 -10 6 -10 9 -6" stroke="#000" stroke-opacity=".3" stroke-width="2" fill="none"/>`,
+      crown: (c) => `<path d="M-18 12 L-20 -10 L-9 0 L0 -16 L9 0 L20 -10 L18 12Z" fill="${c}" stroke-linejoin="round"/><rect x="-18" y="13" width="36" height="6" rx="2" fill="${c}"/>`,
+      star: (c) => `<path d="M0 -21 L6 -7 L21 -6 L9 4 L13 19 L0 11 L-13 19 L-9 4 L-21 -6 L-6 -7Z" fill="${c}" stroke-linejoin="round"/>`,
+      cup: (c) => `<path d="M-15 -4 H11 V8 C11 15 6 19 -2 19 C-10 19 -15 15 -15 8Z" fill="${c}"/><path d="M11 0 C19 0 19 10 11 10" fill="none" stroke="${c}" stroke-width="3.4"/><path d="M-8 -9 C-11 -13 -5 -15 -8 -20 M0 -9 C-3 -13 3 -15 0 -20" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>`,
+      flag: (c) => `<line x1="-14" y1="-20" x2="-14" y2="21" stroke="${c}" stroke-width="3.4" stroke-linecap="round"/>` + [0, 1, 2, 3].map(r => [0, 1, 2, 3].map(k => ((r + k) % 2 ? '' : `<rect x="${-12 + k * 7.5}" y="${-19 + r * 6}" width="7.5" height="6" fill="${c}"/>`)).join('')).join('') + `<rect x="-12" y="-19" width="30" height="24" fill="none" stroke="${c}" stroke-width="1.6"/>`,
+      stetho: (c) => `<path d="M-12 -20 V-6 C-12 4 12 4 12 -6 V-20" fill="none" stroke="${c}" stroke-width="3.4" stroke-linecap="round"/><path d="M0 2 V8 C0 16 12 18 14 10" fill="none" stroke="${c}" stroke-width="3.4" stroke-linecap="round"/><circle cx="14" cy="8" r="6" fill="${c}"/>`,
+      target: (c) => `<circle r="19" fill="none" stroke="${c}" stroke-width="3.4"/><circle r="11" fill="none" stroke="${c}" stroke-width="3.4"/><circle r="4" fill="${c}"/>`,
+      pen: (c) => `<path d="M-16 18 L-12 6 L10 -16 C13 -19 18 -14 15 -11 L-7 11Z" fill="${c}"/><path d="M-16 18 L-12 6 L-7 11Z" fill="#000" fill-opacity=".35"/><path d="M-4 20 H18" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`,
       clock: (c) => `<circle r="17" fill="none" stroke="${c}" stroke-width="3.6"/><path d="M0 -10 V0 L8 6" fill="none" stroke="${c}" stroke-width="3.6" stroke-linecap="round"/><path d="M-20 -12 A23 23 0 0 1 -12 -20" stroke="${c}" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M-21 -20 L-12 -20 L-19 -12" fill="${c}"/>`,
       text: (c, t, size = 22) => `<text x="0" y="${F(size * .36)}" text-anchor="middle" font-family="Sora, Inter, Arial" font-size="${size}" font-weight="800" fill="${c}" letter-spacing="-.5">${t}</text>`,
     };
@@ -576,6 +592,17 @@
         for (let i = 0; i < 12; i++) { const [x1, y1] = P(61, i * 30); const [x2, y2] = P(i % 3 ? 65 : 68, i * 30); s += `<line x1="${F(x1)}" y1="${F(y1)}" x2="${F(x2)}" y2="${F(y2)}" stroke="${i % 3 ? l : '#fff'}" stroke-width="${i % 3 ? 1.6 : 3}" stroke-linecap="round"/>`; }
         s += `<g><circle cx="80" cy="14" r="3" fill="${l}"/><animateTransform attributeName="transform" type="rotate" values="0 80 80;360 80 80" dur="6s" repeatCount="indefinite"/></g>`;
       }
+      const miniCrown = `<path d="M-9 6 L-10 -5 L-4 0 L0 -8 L4 0 L10 -5 L9 6Z" fill="${m}" stroke="${d}" stroke-width="1.2" stroke-linejoin="round"/>`;
+      if (k === 'crown') [62, 118, 242, 298].forEach(a => { s += at(70, a, miniCrown, a); });
+      if (k === 'star') for (let i = 0; i < 8; i++) s += at(69, i * 45 + 22.5, `<path d="M0 -7 L2 -2 L7 -2 L3 1.5 L4.5 7 L0 3.5 L-4.5 7 L-3 1.5 L-7 -2 L-2 -2Z" fill="#FFE27A" stroke="${d}" stroke-width=".8"><animate attributeName="opacity" values="1;.35;1" dur="${(1.6 + i * .2).toFixed(1)}s" repeatCount="indefinite"/></path>`, 0);
+      if (k === 'cup') [[-10, 0], [0, .4], [10, .8]].forEach(([dx, dl]) => { s += `<path d="M${80 + dx} 22 C${74 + dx} 16 ${86 + dx} 12 ${80 + dx} 6" fill="none" stroke="${l}" stroke-width="2.4" stroke-linecap="round" opacity=".9"><animate attributeName="opacity" values="0;.9;0" dur="2.4s" begin="${dl}s" repeatCount="indefinite"/></path>`; });
+      if (k === 'flag') s += `<circle cx="80" cy="80" r="63" fill="none" stroke="#111" stroke-width="5"/><circle cx="80" cy="80" r="63" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="4.95 4.95"/>`;
+      if (k === 'stetho') {
+        const [ax, ay] = P(66, 235), [bx, by] = P(66, 125);
+        s += `<path d="M${F(ax)} ${F(ay)} A66 66 0 0 1 ${F(bx)} ${F(by)}" fill="none" stroke="${d}" stroke-width="5" stroke-linecap="round"/><path d="M${F(ax)} ${F(ay)} A66 66 0 0 1 ${F(bx)} ${F(by)}" fill="none" stroke="${m}" stroke-width="3" stroke-linecap="round"/>` + at(66, 125, `<circle r="7" fill="${m}" stroke="${d}" stroke-width="1.6"/><circle r="3.5" fill="${l}"/>`, 0);
+      }
+      if (k === 'target') s += `<circle cx="80" cy="80" r="63" fill="none" stroke="${l}" stroke-width="1.6" stroke-dasharray="2 4"/><circle cx="80" cy="80" r="68" fill="none" stroke="${m}" stroke-width="1.4"/>` + at(70, 45, `<path d="M0 -16 V10 M-4 -10 L0 -16 L4 -10 M-4 10 L0 6 L4 10" stroke="${l}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`, 225);
+      if (k === 'pen') [[115, 1], [245, -1]].forEach(([a, f]) => { s += at(70, a, `<path d="M0 -14 C6 -6 6 6 0 14 C-6 6 -6 -6 0 -14Z" fill="${l}" stroke="${d}" stroke-width="1.2"/><path d="M0 -12 V12" stroke="${d}" stroke-width="1"/>`, a + f * 20); });
       return s;
     }
     // Camadas temáticas das Conquistas: a moldura inteira lembra o tema.

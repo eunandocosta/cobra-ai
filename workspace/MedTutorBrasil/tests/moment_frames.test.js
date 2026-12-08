@@ -36,13 +36,14 @@ assert.deepStrictEqual([r.award.viradaDone, r.award.momentUp, state.moments.vira
 
 // Nuvem: contagens sobem pelo maior valor e o aparelho com mais avisa a sincronização.
 const merged = rules.mergeStates({ ...rules.createInitialState(), moments: { surprise: 7, virada: 1 } }, { ...rules.createInitialState(), moments: { surprise: 3, virada: 4, lembra: 2 } });
-assert.deepStrictEqual(merged.moments, { surprise: 7, virada: 4, revanche: 0, lembra: 2 });
+assert.deepStrictEqual([merged.moments.surprise, merged.moments.virada, merged.moments.revanche, merged.moments.lembra], [7, 4, 0, 2]);
 assert.ok(rules.hasProgressBeyond({ moments: { revanche: 1 } }, {}));
 
-// Molduras: 4 momentos × 6 marcos (50 a 2000), liberadas pela contagem.
+// Molduras: 11 momentos × 6 marcos (50 a 2000; Chefão e Dourada de 10 a 500), liberadas pela contagem.
 const defs = catalog.getDefinitions().filter(item => item.family === 'momentos');
-assert.strictEqual(defs.length, 24);
-assert.deepStrictEqual([...new Set(defs.map(item => item.moment))], ['surprise', 'virada', 'revanche', 'lembra']);
+assert.strictEqual(defs.length, 66);
+assert.deepStrictEqual([...new Set(defs.map(item => item.moment))], ['surprise', 'virada', 'revanche', 'lembra', 'chefao', 'dourada', 'pausa', 'reta', 'diagnostico', 'conceito', 'escrita']);
+assert.deepStrictEqual(defs.filter(item => item.moment === 'chefao').map(item => item.rule.min), [10, 25, 50, 100, 250, 500]);
 assert.deepStrictEqual(defs.filter(item => item.moment === 'virada').map(item => item.rule.min), [50, 100, 250, 500, 1000, 2000]);
 assert.ok(catalog.FAMILIES.some(family => family.id === 'momentos'));
 const metrics = catalog.metricsFromProgress({}, { moments: { surprise: 120, revanche: 49 } });
