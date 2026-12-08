@@ -28,6 +28,8 @@ function extract(name) {
   let lastPrompt = '';
   try {
     process.env.GEMINI_API_KEY = 'test-api-key';
+    // Só o Gemini simulado: sem isso, uma chave OpenAI no ambiente chamaria o Luna de verdade.
+    process.env.AI_CHAIN_FIGURE = 'gemini-3.5-flash-lite';
     GoogleGenerativeAI.prototype.getGenerativeModel = function () {
       return {
         generateContent: async payload => {
@@ -93,7 +95,9 @@ function extract(name) {
   const context = vm.createContext({ escapeHtml, String, Number, Math, Array, JSON, Promise, console });
   vm.runInContext(`
     function resolveQuizCorrectIndex(item) { return Number.isInteger(item.correctIndex) ? item.correctIndex : -1; }
-    ${['firestoreSafeValue', 'questionImageForCloud', 'getStudySupportImage', 'studyImageAnswerMaskKey', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'renderStudySupportImage'].map(extract).join('\n')}
+    function jsAttrArg(value) { return JSON.stringify(String(value)); }
+    ${appSource.match(/const STUDY_IMAGE_HIDDEN_REASONS = \{[\s\S]*?\};/)[0]}
+    ${['firestoreSafeValue', 'questionImageForCloud', 'getStudySupportImage', 'studyImageAnswerMaskKey', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'getStudyImageVote', 'isStudyImageHidden', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
   `, context);
   context.scheduleStudyImageAnswerMask = item => scheduled.push(item.id);
   const item = {
