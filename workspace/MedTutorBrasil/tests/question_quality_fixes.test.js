@@ -1,3 +1,4 @@
+require('./helpers_blind_check_ok');
 'use strict';
 
 // Correções vindas do teste de qualidade com o material M007 (30 gerações reais):

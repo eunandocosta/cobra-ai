@@ -29,7 +29,7 @@ function normalizeQuestion(question = {}, index = 0) {
   return {
     indice: index,
     id: question.id == null ? '' : String(question.id),
-    pergunta: String(question.pergunta || '').replace(/\s+/g, ' ').trim().slice(0, 1500),
+    pergunta: String(question.pergunta || '').replace(/\s+/g, ' ').trim().slice(0, 2500),
     alternativas: options.map(option => option.slice(0, 300)),
     gabarito: LETTERS.slice(0, options.length).includes(key) ? key : ''
   };
@@ -69,66 +69,114 @@ function usageOf(generated) {
 
 async function askBlind(items, models, { genAI, generateWith }, usage) {
   const answers = new Map();
-  for (let start = 0; start < items.length; start += BATCH_SIZE) {
-    const batch = items.slice(start, start + BATCH_SIZE);
+  const batches = [];
+  for (let start = 0; start < items.length; start += BATCH_SIZE) batches.push(items.slice(start, start + BATCH_SIZE));
+  await Promise.all(batches.map(async batch => {
     try {
       const generated = await generateWith(genAI, { generationConfig: { temperature: 0, responseMimeType: 'application/json' } }, buildBlindPrompt(batch), models);
       usage.push(usageOf(generated));
       parseBlindReply(generated.result.response.text(), batch).forEach((letters, indice) => answers.set(indice, letters));
     } catch (error) {
-      // Sem veredito, a questão segue como está: a checagem nunca derruba por falha.
-      console.warn('[Quiz Engine] Checagem cega de duas respostas indisponível neste lote.', error?.message || error);
+      // Sem resposta, o lote fica SEM veredito deste modelo: quem chama decide (a geração
+      // não entrega questão sem os vereditos exigidos; as salvas tentam de novo depois).
+      console.warn(`[Quiz Engine] Checagem cega de duas respostas indisponível neste lote (${models.join(', ')}).`, error?.message || error);
     }
-  }
+  }));
   return answers;
 }
 
+// Quantos modelos diferentes julgam cada questão. 1 = o custo de sempre (o 2º modelo só
+// confirma gabarito recusado); 2 = barreira dupla (AMBIGUITY_JUDGES=2), ~4x o custo.
+const DEFAULT_JUDGES = 1;
+// Segunda barreira: fração sorteada das questões que o juiz aprovou e que um SEGUNDO
+// modelo confere de novo (AMBIGUITY_SECOND_SAMPLE, 0 a 1). Pega parte do que o primeiro
+// deixou passar e mede, nos logs, quanto ele deixa passar.
+const DEFAULT_SECOND_SAMPLE = 0.25;
+
 /**
+ * `judges` modelos diferentes julgam às cegas (1 por padrão). Basta UM apontar outra
+ * alternativa junto com o gabarito para a questão ser acusada (duas_respostas).
+ * Gabarito recusado: com 1 juiz, outro modelo confirma e só vale se os dois recusarem;
+ * com 2 juízes no modo estrito (geração), basta um recusar.
+ * Modelo que falha é substituído pelo próximo da cadeia; questão que não juntou os
+ * vereditos exigidos sai com checked=false (falha fechada: quem gera não entrega).
+ *
  * @param {object[]} questions  cada uma com pergunta, alternativas[], gabarito (letra) e, opcional, id
- * @param {{genAI: object, generateWith: Function, models: string[]}} deps
+ * @param {{genAI: object, generateWith: Function, models: string[], strict?: boolean, judges?: number}} deps
  *   generateWith(genAI, options, prompt, models) => { result, modelName }
- *   models: cadeia já filtrada pelos fornecedores com chave; o 1º julga, o 2º confirma gabarito duvidoso
- * @returns {Promise<{results: {indice:number,id:string,verdict:string,alsoFits:string[],satisfy:string[],checked:boolean}[], usage: object[]}>}
+ *   models: cadeia já filtrada pelos fornecedores com chave
+ * @returns {Promise<{results: {indice:number,id:string,verdict:string,alsoFits:string[],satisfy:string[],checkable:boolean,checked:boolean,judges:number}[], usage: object[]}>}
  */
 async function checkAmbiguity(questions, deps = {}) {
-  const { genAI, generateWith, models = [] } = deps;
+  const { genAI, generateWith, models = [], strict = false, judges = DEFAULT_JUDGES, secondSample = 0, random = Math.random } = deps;
   const items = (Array.isArray(questions) ? questions : []).map(normalizeQuestion);
-  const results = items.map(item => ({ indice: item.indice, id: item.id, verdict: VERDICTS.ok, alsoFits: [], satisfy: [], checked: false }));
+  const results = items.map(item => ({ indice: item.indice, id: item.id, verdict: VERDICTS.ok, alsoFits: [], satisfy: [], checkable: isCheckable(item), checked: false, judges: 0 }));
   const usage = [];
   const checkable = items.filter(isCheckable);
   if (!checkable.length || !generateWith || !models.length) return { results, usage };
 
-  const first = await askBlind(checkable, [models[0]], { genAI, generateWith }, usage);
-  const doubtful = [];
-  for (const item of checkable) {
-    const letters = first.get(item.indice);
-    if (!letters) continue;
-    const result = results[item.indice];
-    result.checked = true;
-    result.satisfy = letters;
-    const others = letters.filter(letter => letter !== item.gabarito);
-    if (!others.length) continue;
-    if (letters.includes(item.gabarito)) {
-      result.verdict = VERDICTS.twoAnswers;
-      result.alsoFits = others;
-    } else {
-      doubtful.push(item);
+  const required = Math.max(1, Math.min(Number(judges) || DEFAULT_JUDGES, 2, models.length));
+  const verdicts = new Map(checkable.map(item => [item.indice, []]));
+  const judgedBy = new Map(checkable.map(item => [item.indice, []]));
+  const ask = async (list, model) => (await askBlind(list, [model], { genAI, generateWith }, usage)).forEach((letters, indice) => { verdicts.get(indice)?.push(letters); judgedBy.get(indice)?.push(model); });
+  // Os juízes julgam em paralelo; os demais modelos só entram para cobrir quem falhou.
+  await Promise.all(models.slice(0, required).map(model => ask(checkable, model)));
+  for (const model of models.slice(required)) {
+    const missing = checkable.filter(item => verdicts.get(item.indice).length < required);
+    if (!missing.length) break;
+    await ask(missing, model);
+  }
+  // Com um juiz só, gabarito recusado pede a confirmação de outro modelo (é onde um
+  // modelo sozinho mais erra). Só as recusadas vão, então o custo quase não muda.
+  if (required === 1) {
+    for (const model of models) {
+      const doubtful = checkable.filter(item => {
+        const judged = verdicts.get(item.indice);
+        return judged.length === 1 && judged[0].length && !judged[0].includes(item.gabarito) && !judgedBy.get(item.indice).includes(model);
+      });
+      if (doubtful.length) await ask(doubtful, model);
     }
   }
-  // Gabarito recusado: só conta se um segundo modelo, de outro fornecedor, também recusar.
-  if (doubtful.length && models[1]) {
-    const second = await askBlind(doubtful, [models[1]], { genAI, generateWith }, usage);
-    for (const item of doubtful) {
-      const letters = second.get(item.indice);
-      if (!letters || letters.includes(item.gabarito)) continue;
-      const others = letters.filter(letter => results[item.indice].satisfy.includes(letter));
-      if (!others.length) continue;
-      results[item.indice].verdict = VERDICTS.doubtfulKey;
-      results[item.indice].alsoFits = others;
+
+  // Sorteio da segunda barreira: só entre as que o juiz aprovou (só o gabarito satisfaz).
+  const sampled = new Set();
+  const rate = Math.max(0, Math.min(Number(secondSample) || 0, 1));
+  if (required === 1 && rate > 0) {
+    const approved = checkable.filter(item => {
+      const judged = verdicts.get(item.indice);
+      return judged.length === 1 && judged[0].length === 1 && judged[0][0] === item.gabarito && random() < rate;
+    });
+    const second = approved.length ? models.find(model => approved.some(item => !judgedBy.get(item.indice).includes(model))) : null;
+    if (second) {
+      const list = approved.filter(item => !judgedBy.get(item.indice).includes(second));
+      list.forEach(item => sampled.add(item.indice));
+      await ask(list, second);
+    }
+  }
+
+  for (const item of checkable) {
+    const result = results[item.indice];
+    const judged = verdicts.get(item.indice);
+    result.sampled = sampled.has(item.indice) && judged.length > 1;
+    result.judges = judged.length;
+    result.checked = judged.length >= required;
+    result.satisfy = [...new Set(judged.flat())].sort();
+    const accepting = judged.filter(letters => letters.includes(item.gabarito));
+    const twoAnswers = [...new Set(accepting.flatMap(letters => letters.filter(letter => letter !== item.gabarito)))].sort();
+    const refusing = judged.filter(letters => !letters.includes(item.gabarito));
+    if (twoAnswers.length) {
+      result.verdict = VERDICTS.twoAnswers;
+      result.alsoFits = twoAnswers;
+    } else if (refusing.length && refusing.flat().length && ((strict && required >= 2) || (refusing.length >= 2 && refusing.length === judged.length))) {
+      result.verdict = VERDICTS.doubtfulKey;
+      result.alsoFits = [...new Set(refusing.flat())].sort();
     }
   }
   const flagged = results.filter(result => result.verdict !== VERDICTS.ok);
-  console.info(`[Quiz Engine] Checagem cega: ${checkable.length} conferida(s), ${flagged.length} com duas respostas ou gabarito duvidoso.`);
+  const unchecked = results.filter(result => result.checkable && !result.checked);
+  const resampled = results.filter(result => result.sampled);
+  if (resampled.length) console.info(`[Quiz Engine] Segunda barreira (sorteio de ${Math.round(rate * 100)}%): ${resampled.length} reconferida(s), ${resampled.filter(result => result.verdict !== VERDICTS.ok).length} que o primeiro modelo tinha aprovado foram barradas.`);
+  console.info(`[Quiz Engine] Checagem cega (${required} modelo(s)): ${checkable.length} questão(ões), ${flagged.length} com duas respostas ou gabarito duvidoso, ${unchecked.length} sem os vereditos exigidos.`);
   return { results, usage };
 }
 
@@ -151,4 +199,4 @@ function admittedDistractors(comments, correctIndex) {
     .filter(index => index >= 0);
 }
 
-module.exports = { VERDICTS, BATCH_SIZE, buildBlindPrompt, parseBlindReply, checkAmbiguity, commentAdmitsItFits, admittedDistractors };
+module.exports = { VERDICTS, BATCH_SIZE, DEFAULT_JUDGES, DEFAULT_SECOND_SAMPLE, buildBlindPrompt, parseBlindReply, checkAmbiguity, commentAdmitsItFits, admittedDistractors };

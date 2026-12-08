@@ -1236,10 +1236,6 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.is-suggested{color:var(
 .study-group-filter-chip.is-loading{display:inline-flex;align-items:center;gap:6px;background:var(--mt-brand);border-color:var(--mt-brand);color:var(--mt-on-brand)}
 .study-group-bar .study-group-recent{padding:6px 12px;font-size:12px}
 .study-group-bar .study-group-recent.is-on{background:var(--mt-brand-soft);border-color:var(--mt-brand)}
-.study-group-bar .study-ambiguity-toggle.has-items{border-color:var(--mt-warn);color:var(--mt-warn)}
-.study-ambiguity-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--mt-ink-2)}
-.study-ambiguity-head .btn-outline-action{padding:6px 12px;font-size:12px}
-.study-ambiguity-row .study-recent-info strong{font-weight:600;white-space:normal}
 .study-recent-panel{display:flex;flex-direction:column;gap:6px;flex-basis:100%;padding-top:6px;border-top:1px solid var(--mt-line)}
 .study-recent-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface)}
 .study-recent-info{display:flex;flex-direction:column;gap:2px;flex:1 1 220px;min-width:0;font-size:13px;color:var(--mt-ink)}
