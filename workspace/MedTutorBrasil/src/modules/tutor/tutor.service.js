@@ -17,7 +17,7 @@ const CHUNK_CHARS = 900;
 const MAX_MATERIAL_CHARS = 200_000;
 const MAX_CHUNKS_PER_ANSWER = 5;
 const MAX_QUESTION_CHARS = 1_200;
-const MAX_ARTICLES = 2;
+const MAX_ARTICLES = 3;
 
 const clean = (value, max = 4000) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -166,10 +166,12 @@ Primeiro identifique o tipo de pergunta:
 - comparacao ("diferença entre X e Y", "com o que confundir").
 
 "resposta" (2 a 4 frases): a resposta direta. Em pergunta do tipo alternativa, comece pelo dado do ENUNCIADO que decide a dúvida: diga o que nele exclui a alternativa perguntada e o que aponta para a certa. Em "por que", dê a razão de verdade (a causa), nunca a própria afirmação com outras palavras.
-"seu_erro": só quando o contexto diz que o aluno ERROU a questão: 1 a 2 frases que começam por "Você marcou ..." e dizem por que essa alternativa não cabe e qual foi a provável confusão. Não comente a pergunta dele nem estas regras. Se a dúvida já é sobre a alternativa que ele marcou, ou se ele acertou, deixe "".
-"comparar": nos tipos alternativa e comparacao, uma tabela curta. "colunas": 2 ou 3 critérios que separam os itens (ex.: "Como é", "Onde", "Quando"; ou "Mecanismo", "Uso"). O nome do item NÃO é uma coluna: ele vai em "nome". "linhas": os itens envolvidos (a alternativa perguntada, a certa e a que o aluno marcou; no máximo 3), cada um com "nome" (só o nome, sem letra nem parênteses) e "valores" na ordem das colunas, em poucas palavras. Nos outros tipos, colunas e linhas vazias.
+"seu_erro": só quando o contexto diz que o aluno ERROU a questão: 1 a 2 frases que começam por "Você marcou ..." e dizem por que essa alternativa não cabe e qual foi a provável confusão. Não comente a pergunta dele nem estas regras.
+"comparar": nos tipos alternativa e comparacao, uma tabela curta. "colunas": 2 ou 3 critérios, cada um com até 3 palavras, que separam os itens (ex.: "Como é", "Onde", "Quando"; ou "Mecanismo", "Uso"). O nome do item NÃO é uma coluna: ele vai em "nome". "linhas": os itens envolvidos (a alternativa perguntada, a certa e a que o aluno marcou; no máximo 3). Se o aluno pede a diferença "para as outras" ou entre todas, inclua as alternativas da questão, até 4, e diga em cada linha o que define aquela forma, cada um com "nome" (só o nome, sem letra nem parênteses) e "valores" na ordem das colunas, em poucas palavras. Nos outros tipos, colunas e linhas vazias.
 Blocos opcionais (mecanismo, consequencia, no_paciente, para_nao_confundir): preencha no máximo DOIS, e só quando trazem algo que ainda não foi dito; senão deixe a string vazia. Nos tipos alternativa e comparacao deixe os quatro vazios, porque a tabela já compara.
 "alem_da_aula": use quando as fontes afirmam o fato mas não trazem o motivo que o aluno pediu. Nesse caso "resposta" fica em 1 frase honesta ("A aula só afirma que ..., sem dizer o motivo.") e aqui (2 a 4 frases) vêm os motivos ESPECÍFICOS do caso perguntado, com conhecimento médico consolidado de livro-texto: por que justamente essa doença, esse fármaco ou esse achado, e não a definição geral do termo. Sem números ou datas de que você não tenha certeza. Se as fontes já trazem o motivo, deixe "".
+
+"coberto": ausência não é resposta. Se as fontes não afirmam nem negam explicitamente o que o aluno perguntou (você só consegue dizer "a aula não diz" ou concluir pelo silêncio dela), marque coberto=false: o app vai buscar artigos para completar.
 
 Regras de precisão:
 - Cada característica (tamanho, cor, relevo, local, tempo, dose) pertence a UMA lesão, doença ou fármaco: escreva sempre de quem ela é. Nunca junte numa frase o atributo de um com o nome de outro.
@@ -215,6 +217,28 @@ const checkSchema = {
   required: ['acertou', 'retorno', 'para_lembrar', 'ponto_que_errou']
 };
 
+// Segunda etapa: a aula não bastou, então os artigos completam a resposta.
+const complementSchema = {
+  type: T.OBJECT,
+  properties: {
+    responde: { type: T.BOOLEAN, description: 'true se algum artigo fala do tema da dúvida, mesmo sem resolvê-la por completo' },
+    alem_da_aula: { type: T.STRING, description: '2 a 4 frases com o que os artigos dizem sobre a dúvida, citando (Autor et al., ano)' },
+    fontes: { type: T.ARRAY, items: { type: T.STRING }, description: 'ids dos artigos usados (a1, a2...)' }
+  },
+  required: ['responde', 'alem_da_aula', 'fontes']
+};
+
+// Teste da troca, em chamada própria e curta: junto da resposta o modelo tende a defender o gabarito.
+const swapSchema = {
+  type: T.OBJECT,
+  properties: {
+    defensavel: { type: T.BOOLEAN, description: 'true se o enunciado continua verdadeiro com a alternativa do aluno no lugar da certa' },
+    motivo: { type: T.STRING, description: '1 frase: por que a alternativa do aluno também satisfaz o enunciado; "" se não satisfaz' },
+    o_que_faltou: { type: T.STRING, description: '1 frase: o dado que o enunciado deveria trazer para apontar só para a certa; "" se não se aplica' }
+  },
+  required: ['defensavel', 'motivo', 'o_que_faltou']
+};
+
 const querySchema = {
   type: T.OBJECT,
   properties: { busca: { type: T.STRING, description: '3 a 6 palavras-chave em inglês para o PubMed' } },
@@ -227,10 +251,10 @@ function normalizeExcerpts(trechos) {
     .filter(item => item.text);
 }
 
-// Tabela "Lado a lado": 2 a 3 colunas, até 3 linhas, cada célula curta.
+// Tabela "Lado a lado": 2 a 3 colunas, até 4 linhas (as 4 alternativas), cada célula curta.
 function normalizeComparison(raw) {
   const columns = (Array.isArray(raw?.colunas) ? raw.colunas : []).map(column => field(column, 30)).filter(Boolean).slice(0, 3);
-  const rows = (Array.isArray(raw?.linhas) ? raw.linhas : []).slice(0, 3).map(row => ({
+  const rows = (Array.isArray(raw?.linhas) ? raw.linhas : []).slice(0, 4).map(row => ({
     // Sem "(C)" ou "(A, certa)": a tela marca sozinha qual é a certa e qual o aluno marcou.
     nome: field(String(row?.nome || '').replace(/\s*\([^)]{0,30}\)\s*$/, ''), 80),
     valores: columns.map((_, index) => field(Array.isArray(row?.valores) ? row.valores[index] : '', 160))
@@ -245,7 +269,8 @@ function normalizeComparison(raw) {
 
 // Campo "vazio" que o modelo devolveu como aspas, traço ou "nenhum".
 function field(value, max) {
-  const text = clean(value, max);
+  // Marcação do modelo nunca chega ao aluno: corta no primeiro campo vazado e tira tags soltas.
+  const text = clean(String(value || '').split(/<parameter\s+name=/i)[0].replace(/<\/?[a-z_]{3,30}>/gi, ' '), max);
   return /^(?:["'“”‘’`\s.\-–—]*|n\/a|nenhum[ao]?|vazio|null|none)$/i.test(text) ? '' : text;
 }
 
@@ -294,6 +319,65 @@ async function findArticles(question, theme, { genAI, generate = flashGenerate, 
   }
 }
 
+// O aluno errou: a alternativa dele também satisfaz o enunciado? (questão mal formulada)
+async function swapTest(context = {}, { genAI, generate = flashGenerate }) {
+  const options = Array.isArray(context.options) ? context.options.slice(0, 6) : [];
+  if (!context.answered || !context.wrong || !context.stem || !context.studentAnswer || !context.correctAnswer || options.length < 2) return null;
+  try {
+    const generated = await generate(genAI, { generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: swapSchema } },
+      `Você revisa uma questão de medicina. Ignore qual alternativa o gabarito marca e julgue só o enunciado.
+Enunciado: ${clean(context.stem, 1500)}
+Alternativas: ${options.map((opt, i) => `${String.fromCharCode(65 + i)}) ${clean(opt, 200)}`).join(' | ')}
+Gabarito: ${clean(context.correctAnswer, 300)}
+Alternativa que o aluno marcou: ${clean(context.studentAnswer, 300)}
+
+Teste da troca: leia o enunciado com a alternativa do aluno como resposta. Pelo conhecimento médico consolidado, a afirmação do enunciado também é verdadeira para ela? Só marque defensavel=true se a característica que o enunciado usa para decidir realmente vale para a alternativa do aluno (ex.: o enunciado pede "doença com protocolo de tratamento no SUS" e a alternativa dele também tem protocolo no SUS). Se o enunciado traz um dado que só a certa tem, marque false.`);
+    const out = parseJson(generated.result.response.text()) || {};
+    return { defensavel: out.defensavel === true, motivo: field(out.motivo, 300), oQueFaltou: field(out.o_que_faltou, 300), usage: usageOf(generated.result, generated.modelName) };
+  } catch (error) {
+    console.warn('[Tutor] Teste da troca falhou:', error?.message || error);
+    return null;
+  }
+}
+
+// A aula não bastou: monta a busca com a dúvida e o enunciado, lê até 3 resumos e
+// escreve o complemento citando autor e ano. Sem artigo que responda, devolve vazio.
+async function complementWithArticles({ question, context = {}, data = {} }, { genAI, generate = flashGenerate, search }) {
+  const usage = [];
+  const empty = { articles: [], text: '', usage };
+  const stem = context.answered || !context.stem ? clean(context.stem, 300) : '';
+  let found;
+  try {
+    found = await findArticles(`${question}${stem ? ` (questão: ${stem})` : ''}`, context.materialName || context.subject, { genAI, generate, search: search || evidencias.searchEvidence });
+  } catch (error) {
+    console.warn('[Tutor] Busca de artigos falhou:', error?.message || error);
+    return empty;
+  }
+  if (found.usage) usage.push(found.usage);
+  if (!found.articles.length) return empty;
+  try {
+    const prompt = `Dúvida do aluno: ${question}
+${stem ? `Questão que ele está estudando: ${stem}\n` : ''}O que a aula dele já respondeu: ${field(data.resposta, 600) || '(nada)'}
+
+Artigos (resumos em inglês):
+${found.articles.map(article => `[${article.sourceId}] ${evidencias.citeAuthors(article).parenthetical}: ${clean(article.title, 200)}. ${clean(article.abstract, 2500)}`).join('\n')}
+
+A aula não bastou para esta dúvida. Escreva "alem_da_aula" em português (2 a 4 frases): o que estes artigos dizem que responde ou esclarece a dúvida, citando no texto a referência entre parênteses, exatamente como dada acima. Use só o que está nos resumos; não repita o que a aula já respondeu. Se os artigos falam do tema mas não afirmam exatamente o que foi perguntado, conte o que eles descrevem e diga com clareza que não afirmam isso: ainda é responde=true. Marque responde=false e deixe alem_da_aula vazio só se os artigos forem de outro assunto. Em "fontes", os ids dos artigos que você usou.${context.stem && !context.answered ? ' O aluno ainda não respondeu a questão: não diga qual alternativa está certa.' : ''}`;
+    const generated = await generate(genAI, { generationConfig: { temperature: 0.2, responseMimeType: 'application/json', responseSchema: complementSchema } }, prompt);
+    usage.push(usageOf(generated.result, generated.modelName));
+    const out = parseJson(generated.result.response.text()) || {};
+    const text = field(out.alem_da_aula, 900);
+    if (out.responde === false || !text) return empty;
+    const ids = (Array.isArray(out.fontes) ? out.fontes : []).map(id => (String(id || '').match(/a\d/i) || [''])[0].toLowerCase());
+    // Vale o id devolvido ou a citação que aparece no texto; sem nenhum dos dois, todos os lidos.
+    const used = found.articles.filter(article => ids.includes(article.sourceId) || text.includes(evidencias.citeAuthors(article).parenthetical.replace(/[()]/g, '').split(',')[0]));
+    return { articles: used.length ? used : found.articles, text, usage };
+  } catch (error) {
+    console.warn('[Tutor] Complemento com artigos falhou:', error?.message || error);
+    return empty;
+  }
+}
+
 function publicArticle(article) {
   return {
     id: article.sourceId,
@@ -334,7 +418,16 @@ async function answer(payload = {}, deps = {}) {
       fontes: [], artigos: [], usage
     };
   }
-  const prompt = `${contextBlock(payload.context)}
+  // Veredito guardado pelo app para esta questão evita repetir a chamada a cada pergunta.
+  const cached = payload.context?.troca && typeof payload.context.troca.defensavel === 'boolean' ? payload.context.troca : null;
+  const swap = cached
+    ? { defensavel: cached.defensavel, motivo: field(cached.motivo, 300), oQueFaltou: field(cached.oQueFaltou, 300) }
+    : await swapTest(payload.context, { genAI, generate });
+  if (swap?.usage) usage.push(swap.usage);
+  const swapNote = swap?.defensavel
+    ? `\nRevisão independente desta questão: a alternativa que o aluno marcou TAMBÉM satisfaz o enunciado${swap.motivo ? ` (${swap.motivo})` : ''}. O enunciado está mal formulado. Não defenda o gabarito: em "resposta" diga com franqueza que o enunciado não separa as duas e qual é a diferença real entre elas; em "seu_erro" diga que o raciocínio dele cabia${swap.oQueFaltou ? ` e o que faltou no enunciado (${swap.oQueFaltou})` : ''}.`
+    : '';
+  const prompt = `${contextBlock(payload.context)}${swapNote}
 
 Fontes (a questão acima e estas fontes são a base de todos os campos, menos de alem_da_aula; os artigos estão em inglês, responda em português):
 ${sources.join('\n')}
@@ -348,6 +441,21 @@ Se as fontes não bastarem, marque coberto=false; fora de alem_da_aula, escreva 
   }, prompt);
   usage.push(usageOf(generated.result, generated.modelName));
   const data = parseJson(generated.result.response.text()) || {};
+  // A aula cobre só em parte (ou o modelo precisou de conhecimento geral): busca artigos
+  // e reescreve o "Além da aula" com referência. É o que o aluno não acha sozinho na aula.
+  let complement = null;
+  // "A aula não diz..." com coberto=true: o modelo respondeu pelo silêncio da aula. Conta como insuficiente.
+  const silent = /\b(?:aula|fontes?|material|trechos?)\b[^.]{0,60}\bn[aã]o\s+(?:diz|dizem|afirma|afirmam|menciona|mencionam|traz|trazem|descreve|descrevem|explica|explicam|detalha|detalham|fala|falam|informa|informam)\b/i.test(String(data.resposta || ''));
+  if (silent) data.coberto = false;
+  if (!articles.length && (data.coberto === false || field(data.alem_da_aula, 700))) {
+    complement = await complementWithArticles({ question, context: payload.context, data }, { genAI, generate, search: deps.search });
+    usage.push(...complement.usage);
+    if (complement.articles.length) {
+      articles = complement.articles;
+      data.alem_da_aula = complement.text;
+      data.fontes = [...(Array.isArray(data.fontes) ? data.fontes : []), ...complement.articles.map(article => article.sourceId)];
+    }
+  }
   const knownIds = new Set([...excerpts.map(item => item.id), ...articles.map(article => article.sourceId)]);
   // Os modelos às vezes devolvem "[t12]" ou "[t12] Sífilis": fica só o id.
   const usedIds = [...new Set((Array.isArray(data.fontes) ? data.fontes : [])
@@ -359,8 +467,13 @@ Se as fontes não bastarem, marque coberto=false; fora de alem_da_aula, escreva 
     resposta: field(data.resposta, 900),
     // Só fala do erro de quem errou, e nunca antes de o aluno responder.
     seu_erro: payload.context?.answered && payload.context?.wrong ? field(data.seu_erro, 500) : '',
+    defensavel: Boolean(swap?.defensavel),
+    troca: swap ? { defensavel: swap.defensavel, motivo: swap.motivo, oQueFaltou: swap.oQueFaltou } : null,
     comparar: normalizeComparison(data.comparar),
-    alem_da_aula: field(data.alem_da_aula, 700),
+    alem_da_aula: field(data.alem_da_aula, 900),
+    // Buscou artigos e nenhum respondeu: o complemento é conhecimento geral, e a tela avisa.
+    semReferencia: Boolean(field(data.alem_da_aula, 900)) && !articles.length,
+    buscouArtigos: Boolean(complement) || Boolean(payload.foraDaAula),
     modelo: generated.modelName || '',
     mecanismo: field(data.mecanismo, 600),
     consequencia: field(data.consequencia, 600),

@@ -10,7 +10,7 @@ const REVIEW_REASONS = {
   sobre_material: 'pergunta sobre o documento, a aula, a disciplina, o curso ou o exercício',
   dado_de_paciente: 'pede um dado de um paciente específico do material em vez de um conceito',
   sem_objetivo_medico: 'não verifica nenhum conhecimento médico útil',
-  mais_de_uma_correta: 'mais de uma alternativa é defensável',
+  mais_de_uma_correta: 'mais de uma alternativa é defensável: a característica que o enunciado usa para decidir também vale para outra alternativa',
   gabarito_errado: 'a alternativa marcada como correta está errada',
   enunciado_incompleto: 'o enunciado não diz de que doença, estrutura ou situação fala',
   resposta_no_enunciado: 'o enunciado entrega a resposta: a alternativa correta repete ou parafraseia palavras do próprio enunciado',
@@ -36,6 +36,7 @@ Descarte SOMENTE se houver um destes problemas, e diga qual:
 ${Object.entries(reviewReasonsFor(clinicalCaseStyle)).map(([code, text]) => `- ${code}: ${text}`).join('\n')}
 
 Na dúvida, mantenha. Uma questão simples, mas correta e sobre medicina, deve ser mantida.
+Exceção: faça sempre o teste da troca. Leia o enunciado com cada alternativa errada no lugar da resposta; se a frase continuar verdadeira para alguma delas, descarte com mais_de_uma_correta e escreva em "tambem_cabe" qual alternativa também cabe. Exemplo que deve ser DESCARTADO: "Qual doença dermatológica de interesse em saúde pública é associada a protocolos e diretrizes de tratamento no SUS?" com A) Melanoma B) Hanseníase C) Psoríase D) Dermatite de contato (hanseníase e psoríase também têm protocolo no SUS). Exemplo que deve ser MANTIDO: "Qual doença dermatológica é de notificação compulsória?" com as mesmas alternativas (só a hanseníase é).
 Exceção: confira sempre se as 4 alternativas são do mesmo tipo (todas estruturas, todas funções, todas camadas, todas doenças...). Se a correta é a única do tipo pedido, descarte com alternativas_fora_da_pergunta, mesmo que o resto da questão esteja bom.
 Exemplos que devem ser DESCARTADOS: "Qual é a disciplina associada ao roteiro de anamnese?" (sobre_material); "Qual é a profissão da paciente Maria Helena?" (dado_de_paciente); "Para onde o paciente relata que a dor irradia?" (dado_de_paciente); "Na recepção sensorial da pele, qual mecanismo ou estrutura executa essa função?" com A) Ajusta parâmetros térmicos B) Terminações nervosas e receptores C) Atua contra agentes externos D) Atividade glandular (alternativas_fora_da_pergunta: só B é estrutura).
 Exemplos que devem ser MANTIDOS: "Um paciente descreve a dor torácica como 'em aperto'. Qual atributo semiológico essa descrição caracteriza?"; "Por que a dor visceral da cólica biliar é percebida no epigástrio?".
@@ -45,7 +46,15 @@ ${items.map(item => `[${item.indice}]${clinicalCaseStyle && item.nivel ? ` (nív
     alternativas: ${item.alternativas.map((option, index) => `${'ABCDE'[index]}) ${option}`).join(' | ')}
     correta: ${item.gabarito}${item.objetivo ? `\n    objetivo declarado: ${item.objetivo}` : ''}`).join('\n')}
 
-Retorne JSON: {"revisoes":[{"indice":0,"veredito":"manter","motivo":""}]}`;
+Em "motivo" escreva SOMENTE o código do problema (ex.: mais_de_uma_correta), sem explicação.
+Retorne JSON: {"revisoes":[{"indice":0,"veredito":"manter","motivo":"","tambem_cabe":""}]}`;
+}
+
+function reviewReasonCode(raw, reasons) {
+  const text = String(raw || '').trim().toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(reasons, text)) return text;
+  const first = (text.match(/^[\s"'`*\[(]*([a-z_]+)/) || [])[1] || '';
+  return Object.prototype.hasOwnProperty.call(reasons, first) ? first : '';
 }
 
 function parseReview(text) {
@@ -89,11 +98,13 @@ async function reviewGeneratedQuestions(questions, deps) {
   const dropReasons = new Map();
   verdicts.forEach(verdict => {
     const index = Number(verdict?.indice);
-    const reason = String(verdict?.motivo || '').trim();
+    // O modelo às vezes escreve "mais_de_uma_correta: hanseníase também tem protocolo".
+    // Vale o código que estiver no começo; antes, o descarte era ignorado.
+    const reason = reviewReasonCode(verdict?.motivo, reasons);
     if (String(verdict?.veredito || '').toLowerCase() !== 'descartar') return;
     if (!items.some(item => item.indice === index)) return;
     // Motivo fora da lista não basta para descartar: "na dúvida, mantenha".
-    if (!Object.prototype.hasOwnProperty.call(reasons, reason)) return;
+    if (!reason) return;
     dropReasons.set(index, reason);
   });
   if (list.every((question, index) => dropReasons.has(index))) {
@@ -111,4 +122,4 @@ async function reviewGeneratedQuestions(questions, deps) {
   return { kept, dropped };
 }
 
-module.exports = { REVIEW_REASONS, CLINICAL_CASE_REVIEW_REASONS, buildReviewPrompt, reviewGeneratedQuestions };
+module.exports = { reviewReasonCode, REVIEW_REASONS, CLINICAL_CASE_REVIEW_REASONS, buildReviewPrompt, reviewGeneratedQuestions };
