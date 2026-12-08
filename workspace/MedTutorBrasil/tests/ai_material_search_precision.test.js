@@ -81,7 +81,7 @@ console.log('ai_material_search_precision ok');
   assert.deepEqual([...preview.selected], ['a0:c1', 'a0:c2', 'a1:c1'], 'IgM já tem 2 no deck e Fab repete a Aula A');
   assert.equal(preview.duplicates, 1);
   assert.equal(preview.covered, 1);
-  assert.equal(preview.notes.get('a1:c0'), 'repete Aula A');
+  assert.equal(preview.notes.get('a1:c0').text, 'já está em Aula A');
   assert.equal(preview.deckCounts.get('a0:c0'), 2);
   assert.equal(preview.map.blocks[1].name, 'Aula B · Bloco');
   assert.deepEqual({ ...preview.map.confusions[1] }, { a: 'a1:c0', b: 'a1:c1', criterion: 'x' });
