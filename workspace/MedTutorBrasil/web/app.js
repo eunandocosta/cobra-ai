@@ -26093,7 +26093,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const lost = Number(virada?.lost ?? entry.lost) || 0;
       return `<div class="qz-session-banner is-rescue" data-session-banner="${escapeHtml(entry.id)}">
         <span class="qz-session-ic" aria-hidden="true">🛟</span>
-        <div><b>Resgate: você já acertou esta ${escapeHtml(quizSessionAgoText(item))}</b><small>${viradaGoalText(lost, MedTutorGamificationRules.VIRADA_STEPS)}</small></div>
+        <div><b>Resgate: você já acertou esta ${escapeHtml(quizSessionAgoText(item))}</b><small>${lost >= MedTutorGamificationRules.VIRADA_MIN_LOST ? viradaGoalText(lost, MedTutorGamificationRules.VIRADA_STEPS) : 'Uma que você já sabe, para recomeçar a sequência.'}</small></div>
       </div>`;
     }
     // Atualiza (ou põe) o aviso da Virada na questão que acabou de ser respondida.
@@ -26145,14 +26145,22 @@ Retorne EXCLUSIVAMENTE um JSON:
         tryQuizRevanches();
       }, wait));
     }
-    function countQuizAnswerForRevanche() {
+    // Só questões normais contam para liberar a Revanche (Fernando, 2026-12-08): Revanche
+    // e resgate não entram nas 4, senão vinha uma Revanche atrás da outra. Entre duas
+    // Revanches também passam 4 questões normais.
+    var quizRevancheLastShownAt = -Infinity;
+    function countQuizAnswerForRevanche(id) {
+      if (id != null && quizSessionInserts.some(entry => entry.id === String(id))) return;
       quizAnswerCount += 1;
       tryQuizRevanches();
     }
     function tryQuizRevanches() {
+      let shown = false;
       quizRevanchePending.forEach((entry, id) => {
+        if (shown) return;
         const result = bringBackQuizRevanche(id, entry);
         if (result !== 'wait') quizRevanchePending.delete(id);
+        if (result === 'done') shown = true;
       });
     }
     // 'done' = voltou; 'drop' = não volta mais; 'wait' = falta tempo, questões ou a tela do Quiz.
@@ -26225,11 +26233,13 @@ Retorne EXCLUSIVAMENTE um JSON:
       const currentSubject = typeof currentStudySubject !== 'undefined' ? String(currentStudySubject || '') : '';
       if (!question || currentSubject !== subject || !isQuizMistake(question)) return 'drop';
       if (getMistakeRetryRemainingMs(question) > 0 || quizAnswerCount - mark < QUIZ_REVANCHE_MIN_ANSWERS) return 'wait';
+      if (quizAnswerCount - quizRevancheLastShownAt < QUIZ_REVANCHE_MIN_ANSWERS) return 'wait';
       const deck = document.getElementById('quizDeck');
       const active = deck?.offsetParent ? deck.querySelector(':scope > .quiz-box.is-carousel-active') : null;
       const activeId = active?.id?.startsWith('quizBox_') ? active.id.slice('quizBox_'.length) : '';
       if (!activeId || activeId === id) return 'wait';
       if (!insertQuizSessionQuestion(question, activeId, 'revanche')) return 'wait';
+      quizRevancheLastShownAt = quizAnswerCount;
       showToast(`🥊 Revanche: a questão que você errou voltou e está logo depois desta. Acertar vale XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}.`);
       return 'done';
     }
@@ -26595,7 +26605,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       // Prêmio primeiro: o efeito e o som saem no próprio clique. Salvar e
       // redesenhar ficam para depois que a tela pintar o acerto.
       quizAnsweredThisSession.set(String(qId), Date.now());
-      countQuizAnswerForRevanche();
+      countQuizAnswerForRevanche(qId);
       Promise.resolve(awardQuizGamification(item, {
         outcome: isCorrect ? 'correct' : 'incorrect',
         fast: answeredTooFast,
