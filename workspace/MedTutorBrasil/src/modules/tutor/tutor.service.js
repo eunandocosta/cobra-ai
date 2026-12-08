@@ -306,18 +306,18 @@ function contextBlock(context = {}) {
 
 // Aula não cobre: busca artigos no tema. A busca específica costuma voltar vazia (a base
 // exige todas as palavras), então há uma segunda, mais ampla, só com a doença ou o tema.
-// A busca internacional vai à Europe PMC com o PubMed direto de reserva; em paralelo, a
+// A busca internacional vai ao PubMed direto com a Europe PMC de reserva; em paralelo, a
 // SciELO traz um artigo em português ou de autores brasileiros quando houver.
 async function findArticles(question, theme, { genAI, generate = flashGenerate, search, searchPt }) {
   // Busca injetada (testes): a SciELO só entra se também for injetada.
   const searchScielo = searchPt !== undefined ? searchPt : (search ? null : evidencias.searchScielo);
-  const searchMain = search || evidencias.searchEvidenceWithFallback;
+  const searchMain = search || ((query, options) => evidencias.searchEvidenceWithFallback(query, { ...options, focused: true }));
   let queries = [];
   let queryPt = '';
   let usage = null;
   try {
     const generated = await generate(genAI, { generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: querySchema } },
-      `Tema da aula: ${clean(theme, 160) || 'medicina'}.\nDúvida do aluno: ${clean(question, 600)}\nEscreva em "busca" uma busca em inglês (3 a 6 palavras-chave do PubMed) que encontre artigos de revisão sobre a DÚVIDA (a questão entre parênteses, se houver, só dá o contexto). Em "busca_ampla", 2 a 3 palavras-chave só com a doença ou o tema, para o caso de a primeira não achar nada. Em "busca_pt", 2 a 4 palavras-chave em português sobre a dúvida, para achar artigos brasileiros.`);
+      `Tema da aula: ${clean(theme, 160) || 'medicina'}.\nDúvida do aluno: ${clean(question, 600)}\nEscreva em "busca" uma busca em inglês (3 a 6 palavras-chave do PubMed) que encontre artigos de revisão sobre a DÚVIDA (a questão entre parênteses, se houver, só dá o contexto). Em "busca_ampla", 2 a 3 palavras-chave só com a doença ou o tema, para o caso de a primeira não achar nada. Em "busca_pt", 2 a 4 palavras-chave em português para achar artigos brasileiros: primeiro o nome da doença, depois o ponto da dúvida.`);
     const parsed = parseJson(generated.result.response.text()) || {};
     queries = [...new Set([clean(parsed.busca, 120), clean(parsed.busca_ampla, 80)].filter(Boolean))];
     queryPt = clean(parsed.busca_pt, 100);
@@ -326,7 +326,9 @@ async function findArticles(question, theme, { genAI, generate = flashGenerate, 
     console.warn('[Tutor] Não foi possível montar a busca:', error?.message || error);
     return { articles: [], usage };
   }
-  const withAbstract = found => (Array.isArray(found) ? found : []).filter(article => clean(article.abstract).length >= 200);
+  // Só artigo com resumo serve de fonte; revisões vêm primeiro.
+  const withAbstract = found => (Array.isArray(found) ? found : []).filter(article => clean(article.abstract).length >= 200)
+    .sort((a, b) => Number(Boolean(b.review)) - Number(Boolean(a.review)));
   const international = (async () => {
     let lastQuery = '';
     for (const query of queries) {

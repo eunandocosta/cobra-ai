@@ -1,4 +1,4 @@
-// Bases de artigos: PubMed direto como reserva da Europe PMC e SciELO (via Crossref,
+// Bases de artigos: PubMed direto com a Europe PMC de reserva e SciELO (via Crossref,
 // prefixo de DOI 10.1590) para referências em português. Sem rede: fetch simulado.
 const assert = require('assert');
 const fs = require('fs');
@@ -49,7 +49,7 @@ const CROSSREF = { message: { items: [{
     assert.strictEqual(evidencias.citeAuthors(pubmed[0]).parenthetical, '(Mari e Leprosy Study Group, 2019)');
     console.log('  [PASS] PubMed direto: PMIDs por relevância e resumos lidos do XML');
 
-    // Reserva: Europe PMC fora do ar ou vazia chama o PubMed; com resultado, não chama.
+    // Reserva: primeira base fora do ar ou vazia chama a segunda; com resultado, não chama.
     let backupCalls = 0;
     const backup = async () => { backupCalls += 1; return pubmed; };
     const down = await evidencias.searchEvidenceWithFallback('q', {}, { primary: async () => { throw new Error('HTTP 503'); }, backup });
@@ -59,11 +59,12 @@ const CROSSREF = { message: { items: [{
     assert.strictEqual(backupCalls, 2);
     const fine = await evidencias.searchEvidenceWithFallback('q', {}, { primary: async () => [{ title: 'x' }], backup });
     assert.strictEqual(fine[0].title, 'x');
-    assert.strictEqual(backupCalls, 2, 'Europe PMC com resultado não gasta o PubMed');
+    assert.strictEqual(backupCalls, 2, 'a primeira base com resultado não gasta a reserva');
     await assert.rejects(() => evidencias.searchEvidenceWithFallback('q', {}, { primary: async () => { throw new Error('HTTP 503'); }, backup: async () => { throw new Error('HTTP 429'); } }), /503/);
     const bothEmpty = await evidencias.searchEvidenceWithFallback('q', {}, { primary: async () => [], backup: async () => { throw new Error('HTTP 429'); } });
     assert.deepStrictEqual(bothEmpty, []);
-    console.log('  [PASS] Europe PMC fora do ar ou vazia cai no PubMed direto');
+    assert(/primary = searchPubMed, backup = searchEvidence/.test(fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'evidencias', 'evidencias.service.js'), 'utf8')), 'PubMed primeiro, Europe PMC de reserva');
+    console.log('  [PASS] PubMed fora do ar ou vazio cai na Europe PMC');
 
     // SciELO pela Crossref: prefixo 10.1590, só com resumo, JATS limpo.
     calls.length = 0;
@@ -71,8 +72,9 @@ const CROSSREF = { message: { items: [{
     const scielo = await evidencias.searchScielo('reação hansênica prognóstico', { maxResults: 4 });
     assert(calls[0].startsWith('https://api.crossref.org/works?'));
     assert(decodeURIComponent(calls[0]).includes('filter=prefix:10.1590,has-abstract:true,type:journal-article'));
-    assert(calls[0].includes('rows=4'));
+    assert(calls[0].includes('rows=12'), 'pede mais para poder filtrar');
     assert(!/mailto|@/.test(calls[0]), 'nenhum e-mail vai para o serviço externo');
+    assert(!decodeURIComponent(calls[0]).includes('language'), 'a Crossref recusa o campo language no select');
     assert.strictEqual(scielo[0].title, 'Reações hansênicas: diagnóstico e tratamento');
     assert.deepStrictEqual(scielo[0].authors, [{ lastName: 'Nery', initials: 'JADC' }, { lastName: 'Sales', initials: 'AM' }]);
     assert.strictEqual(scielo[0].abstract, 'As reações hansênicas são episódios inflamatórios agudos & causam incapacidade.');
@@ -81,8 +83,22 @@ const CROSSREF = { message: { items: [{
     assert.strictEqual(scielo[0].base, 'SciELO');
     assert.strictEqual(evidencias.citeAuthors(scielo[0]).parenthetical, '(Nery e Sales, 2013)');
     assert(evidencias.formatReference(scielo[0]).includes('An. Bras. Dermatol. 2013;88(5):787-792'));
+    // Artigo que só casa uma palavra solta da busca fica de fora.
+    global.fetch = async () => respond({ message: { items: [{ ...CROSSREF.message.items[0], title: ['Reação de resistência à Giberela em trigo'], abstract: '<jats:p>Cultivares de trigo.</jats:p>' }, CROSSREF.message.items[0]] } });
+    const filtered = await evidencias.searchScielo('reação hansênica prognóstico');
+    assert.deepStrictEqual(filtered.map(article => article.title), ['Reações hansênicas: diagnóstico e tratamento']);
     global.fetch = async () => respond({}, false, 500);
     await assert.rejects(() => evidencias.searchScielo('x'), /HTTP 500/);
+    // Europe PMC focada: palavras no título ou resumo, só PubMed com resumo.
+    calls.length = 0;
+    global.fetch = async url => { calls.push(String(url)); return respond({ resultList: { result: [{ title: 'Leprosy reactions.', pmid: '1', pubYear: '2014', abstractText: '<h4>Background</h4>Reactions damage nerves.', pubTypeList: { pubType: ['Review'] } }] } }); };
+    const focused = await evidencias.searchEvidence('leprosy (reaction): "prognosis"', { focused: true });
+    assert(decodeURIComponent(calls[0]).includes('query=TITLE_ABS:(leprosy reaction prognosis) AND HAS_ABSTRACT:y AND SRC:MED'), 'busca focada no título e no resumo');
+    assert.strictEqual(focused[0].abstract, 'Background Reactions damage nerves.');
+    assert.strictEqual(focused[0].review, true);
+    await evidencias.searchEvidence('aula hemostasia');
+    assert(decodeURIComponent(calls[1]).includes('query=aula hemostasia&'), 'os outros usos da busca não mudam');
+    console.log('  [PASS] Europe PMC focada no título e no resumo; revisão marcada');
     console.log('  [PASS] SciELO: busca pela Crossref com o prefixo da coleção e resumo limpo');
   } finally {
     global.fetch = realFetch;

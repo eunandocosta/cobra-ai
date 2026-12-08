@@ -70,7 +70,8 @@ function normalizeArticle(item = {}) {
     pmid,
     doi,
     // Resumo: só para conferir se o artigo sustenta um complemento de explicação.
-    abstract: cleanText(item.abstractText),
+    abstract: cleanText(String(item.abstractText || '').replace(/<[^>]*>/g, ' ')),
+    review: /review/i.test(JSON.stringify(item.pubTypeList || item.pubType || '')),
     url: pmid ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/` : (doi ? `https://doi.org/${doi}` : '')
   };
 }
@@ -165,9 +166,14 @@ async function fetchWithTimeout(url, { timeoutMs = 8000, accept = 'application/j
   }
 }
 
-async function searchEvidence(query, { maxResults = 5, timeoutMs = 8000 } = {}) {
+// focused: a busca comum da Europe PMC procura no texto inteiro dos artigos e devolve os
+// mais recentes, quase sempre fora do assunto. Com focused, as palavras têm de estar no
+// título ou no resumo de um artigo do PubMed que tenha resumo.
+async function searchEvidence(query, { maxResults = 5, timeoutMs = 8000, focused = false } = {}) {
   if (!query) return [];
-  const url = `${EUROPE_PMC_SEARCH}?query=${encodeURIComponent(query)}&format=json&pageSize=${maxResults}&resultType=core`;
+  const terms = String(query).replace(/[()":\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+  const fullQuery = focused ? `TITLE_ABS:(${terms}) AND HAS_ABSTRACT:y AND SRC:MED` : query;
+  const url = `${EUROPE_PMC_SEARCH}?query=${encodeURIComponent(fullQuery)}&format=json&pageSize=${maxResults}&resultType=core`;
   const response = await fetchWithTimeout(url, { timeoutMs });
   if (!response.ok) throw new Error(`Europe PMC respondeu HTTP ${response.status}`);
   const data = await response.json();
@@ -215,6 +221,7 @@ function parsePubMedXml(xml) {
       pmid,
       doi,
       abstract,
+      review: /<PublicationType[^>]*>[^<]*Review/i.test(block),
       url: pmid ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/` : (doi ? `https://doi.org/${doi}` : ''),
       base: 'PubMed'
     };
@@ -225,30 +232,41 @@ function parsePubMedXml(xml) {
 async function searchPubMed(query, { maxResults = 5, timeoutMs = 8000 } = {}) {
   if (!query) return [];
   const common = `db=pubmed&tool=medtutorbrasil${process.env.NCBI_API_KEY ? `&api_key=${encodeURIComponent(process.env.NCBI_API_KEY)}` : ''}`;
-  const found = await fetchWithTimeout(`${PUBMED_EUTILS}/esearch.fcgi?${common}&retmode=json&sort=relevance&retmax=${maxResults}&term=${encodeURIComponent(query)}`, { timeoutMs });
+  // Sem chave o PubMed aceita 3 pedidos por segundo: um 429 ganha uma segunda tentativa.
+  const get = async (url, options) => {
+    let response = await fetchWithTimeout(url, options);
+    if (response.status === 429) {
+      await new Promise(resolve => setTimeout(resolve, 700));
+      response = await fetchWithTimeout(url, options);
+    }
+    return response;
+  };
+  const found = await get(`${PUBMED_EUTILS}/esearch.fcgi?${common}&retmode=json&sort=relevance&retmax=${maxResults}&term=${encodeURIComponent(query)}`, { timeoutMs });
   if (!found.ok) throw new Error(`PubMed respondeu HTTP ${found.status}`);
   const ids = ((await found.json()).esearchresult?.idlist || []).filter(id => /^\d+$/.test(String(id))).slice(0, maxResults);
   if (!ids.length) return [];
-  const fetched = await fetchWithTimeout(`${PUBMED_EUTILS}/efetch.fcgi?${common}&retmode=xml&id=${ids.join(',')}`, { timeoutMs, accept: 'application/xml' });
+  const fetched = await get(`${PUBMED_EUTILS}/efetch.fcgi?${common}&retmode=xml&id=${ids.join(',')}`, { timeoutMs, accept: 'application/xml' });
   if (!fetched.ok) throw new Error(`PubMed respondeu HTTP ${fetched.status}`);
   return parsePubMedXml(await fetched.text());
 }
 
-// Europe PMC primeiro; se estiver fora do ar ou não achar nada, o PubMed direto.
-async function searchEvidenceWithFallback(query, options = {}, { primary = searchEvidence, backup = searchPubMed } = {}) {
+// PubMed direto primeiro: ordena por relevância, enquanto a Europe PMC privilegia os
+// artigos mais recentes. Se o PubMed estiver fora do ar, recusar por limite de pedidos
+// ou não achar nada, entra a Europe PMC.
+async function searchEvidenceWithFallback(query, options = {}, { primary = searchPubMed, backup = searchEvidence } = {}) {
   let articles = [];
   let failure = null;
   try {
     articles = await primary(query, options);
   } catch (error) {
     failure = error;
-    console.warn('[Evidências] Europe PMC indisponível, tentando o PubMed direto:', error?.message || error);
+    console.warn('[Evidências] Primeira base indisponível, tentando a reserva:', error?.message || error);
   }
   if (articles.length) return articles;
   try {
     return await backup(query, options);
   } catch (error) {
-    console.warn('[Evidências] PubMed direto indisponível:', error?.message || error);
+    console.warn('[Evidências] Base de reserva indisponível:', error?.message || error);
     if (failure) throw failure;
     return [];
   }
@@ -277,7 +295,6 @@ function normalizeCrossrefArticle(item = {}) {
     // O resumo vem em JATS (<jats:title>Resumo</jats:title><jats:p>...): sai o título e as marcas.
     abstract: cleanText(decodeXml(String(item.abstract || '').replace(/<jats:title[^>]*>[\s\S]*?<\/jats:title>/gi, ' ').replace(/<[^>]*>/g, ' '))),
     url: doi ? `https://doi.org/${doi}` : cleanText(item.URL),
-    language: String(item.language || ''),
     base: 'SciELO'
   };
 }
@@ -285,12 +302,21 @@ function normalizeCrossrefArticle(item = {}) {
 // SciELO: artigos de periódicos da coleção (prefixo de DOI 10.1590) que têm resumo.
 async function searchScielo(query, { maxResults = 5, timeoutMs = 8000 } = {}) {
   if (!query) return [];
-  const url = `${CROSSREF_WORKS}?query.bibliographic=${encodeURIComponent(query)}&filter=${encodeURIComponent(`prefix:${SCIELO_DOI_PREFIX},has-abstract:true,type:journal-article`)}&rows=${maxResults}`
-    + `&select=${encodeURIComponent('DOI,title,author,container-title,short-container-title,issued,volume,issue,page,abstract,URL,language')}`;
+  const url = `${CROSSREF_WORKS}?query.bibliographic=${encodeURIComponent(query)}&filter=${encodeURIComponent(`prefix:${SCIELO_DOI_PREFIX},has-abstract:true,type:journal-article`)}&rows=${Math.min(maxResults * 3, 20)}`
+    + `&select=${encodeURIComponent('DOI,title,author,container-title,short-container-title,issued,volume,issue,page,abstract,URL')}`;
   const response = await fetchWithTimeout(url, { timeoutMs });
   if (!response.ok) throw new Error(`Crossref (SciELO) respondeu HTTP ${response.status}`);
   const data = await response.json();
-  return (data.message?.items || []).map(normalizeCrossrefArticle).filter(article => article.title);
+  // A Crossref casa palavras soltas ("reação" traz artigo de trigo): só fica o artigo
+  // que traz no título ou no resumo pelo menos duas palavras da busca.
+  // Radical da palavra (sem as 2 últimas letras), para o plural e o gênero não atrapalharem.
+  const words = [...new Set((normalizeWords(query).match(/[a-z]{5,}/g) || []).map(word => word.slice(0, Math.max(4, word.length - 2))))];
+  const needed = Math.min(2, words.length);
+  return (data.message?.items || []).map(normalizeCrossrefArticle).filter(article => {
+    if (!article.title) return false;
+    const text = normalizeWords(`${article.title} ${article.abstract}`);
+    return words.filter(word => text.includes(word)).length >= needed;
+  }).slice(0, maxResults);
 }
 
 // Bloco que vai ao prompt: referências para validar e complementar, sem alterar o material.
