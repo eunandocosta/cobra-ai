@@ -572,6 +572,18 @@
       font-variation-settings: 'FILL' 1;
     }
 
+    /* Gravando na nuvem: o foguete já mudou, só pulsa de leve até confirmar. */
+    .btn-curate-inline.is-saving .material-symbol-font {
+      animation: curateSavingPulse 0.9s ease-in-out infinite;
+    }
+    @keyframes curateSavingPulse {
+      0%, 100% { opacity: 1; transform: translateY(0); }
+      50% { opacity: 0.55; transform: translateY(-1px); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .btn-curate-inline.is-saving .material-symbol-font { animation: none; opacity: 0.7; }
+    }
+
     .curated-study-menu-wrap {
       position: relative;
     }
