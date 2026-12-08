@@ -370,6 +370,15 @@ class QuizzesController {
     }
   }
 
+  async checkAmbiguity(req, res) {
+    try {
+      return res.json(await quizzesService.checkSavedQuestionsAmbiguity(req.body || {}));
+    } catch (err) {
+      console.error('❌ Erro ao conferir duas respostas:', err);
+      return res.status(err.statusCode || 500).json({ error: clientErrorMessage(err) || 'Não foi possível conferir as questões agora.' });
+    }
+  }
+
   async checkWrittenAnswer(req, res) {
     try {
       return res.json(await quizzesService.checkWrittenAnswer(req.body || {}));
