@@ -1865,3 +1865,98 @@ html:root[data-theme] .mt-notice__btn:hover { background: var(--mt-brand-hover);
 .study-image-hidden>summary .material-symbol-font{font-size:17px}
 .study-image-hidden-body{padding:0 10px 10px;text-align:center}
 .study-image-hidden-body img{display:block;max-width:100%;max-height:260px;margin:0 auto;border-radius:6px;background:var(--mt-surface)}
+
+/* ===================== PILHA DE AVISOS DO CANTO (opção A), 2026-12-08 =====================
+   Progresso da geração, falhas (#requestFeedback), resultado da geração e
+   "versão nova" ficam empilhados no canto de baixo, todos no mesmo molde:
+   faixa de cor do tipo à esquerda, ícone em quadrado, título, linha e ações.
+   No celular a pilha ocupa a largura, acima da barra de navegação.
+   ========================================================================================== */
+.mt-corner{position:fixed;right:24px;bottom:24px;z-index:9650;width:min(380px,calc(100vw - 32px));display:flex;flex-direction:column;align-items:stretch;gap:10px;pointer-events:none}
+.mt-corner > *{pointer-events:auto}
+.mt-corner:empty{display:none}
+@media (max-width:899px){.mt-corner{left:10px;right:10px;width:auto;bottom:calc(76px + env(safe-area-inset-bottom))}}
+/* ordem fixa: novidade em cima, progresso perto do canto */
+#appUpdateBanner{order:1}#mtStudyResultCard{order:2}.mt-corner #requestFeedback{order:3}.mt-corner .mt-corner-card{order:2}.mt-corner #studyGenerationOverlay{order:4}.mt-corner #mtProgressPill{order:5}
+
+/* Molde comum */
+.mt-corner-card,
+html:root[data-theme] .mt-corner .request-feedback,
+.mt-corner .mt-progress-card{
+  position:relative !important;inset:auto !important;width:auto !important;max-width:none;margin:0;box-sizing:border-box;
+  background:var(--mt-surface);color:var(--mt-ink);border:1px solid var(--mt-line);border-radius:14px;box-shadow:var(--mt-shadow-float);overflow:hidden;
+  font-family:var(--mt-font-text)
+}
+.mt-corner-card,.mt-corner .request-feedback,.mt-corner .mt-progress-card{--tone:var(--mt-brand);--tone-soft:var(--mt-brand-soft)}
+.mt-corner-card::before,.mt-corner .request-feedback::before,.mt-corner .mt-progress-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--tone)}
+.mt-corner-card.is-ok,.mt-corner .request-feedback.is-success,html:root[data-theme] .mt-corner .request-feedback.is-success{--tone:var(--mt-ok);--tone-soft:var(--mt-ok-soft)}
+.mt-corner-card.is-bad,.mt-corner .request-feedback.is-error,html:root[data-theme] .mt-corner .request-feedback.is-error{border-color:var(--mt-line);--tone:var(--mt-bad);--tone-soft:var(--mt-bad-soft)}
+.mt-corner-card.is-warn{--tone:var(--mt-warn);--tone-soft:var(--mt-warn-soft)}
+.mt-corner-card{padding:12px 8px 12px 14px;animation:mt-corner-in .24s cubic-bezier(.16,1,.3,1)}
+.mt-corner-card.is-leaving{animation:mt-corner-out .2s ease forwards}
+@keyframes mt-corner-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes mt-corner-out{to{opacity:0;transform:translateY(10px)}}
+.mt-corner-card__head{display:flex;align-items:flex-start;gap:12px}
+.mt-corner-card__icon{flex:0 0 36px;width:36px;height:36px;border-radius:9px;display:grid;place-items:center;background:var(--tone-soft);color:var(--tone)}
+.mt-corner-card__icon .material-symbol-font{font-size:20px;font-variation-settings:'FILL' 1}
+.mt-corner-card__body{flex:1;min-width:0;padding-top:1px}
+.mt-corner-card__title{font:600 var(--mt-text-md)/1.3 var(--mt-font-text);color:var(--mt-ink);overflow-wrap:anywhere}
+.mt-corner-card__text{margin-top:2px;font:400 var(--mt-text-sm)/1.4 var(--mt-font-text);color:var(--mt-ink-2);overflow-wrap:anywhere}
+html:root[data-theme] .mt-corner-card__x{flex:0 0 30px;width:30px;height:30px;min-height:30px;padding:0;display:grid;place-items:center;border:0;border-radius:var(--mt-radius-sm);background:none;color:var(--mt-ink-3);cursor:pointer}
+html:root[data-theme] .mt-corner-card__x:hover{background:var(--mt-surface-2);color:var(--mt-ink)}
+.mt-corner-card__x .material-symbol-font{font-size:18px}
+.mt-corner-card__acts{display:flex;gap:8px;margin:12px 6px 0 0}
+html:root[data-theme] .mt-corner-card__act{flex:1 1 0;min-height:38px;padding:0 12px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface);color:var(--mt-brand);font:600 var(--mt-text-sm)/1 var(--mt-font-text);cursor:pointer;white-space:nowrap}
+html:root[data-theme] .mt-corner-card__act:hover{background:var(--mt-brand-soft)}
+html:root[data-theme] .mt-corner-card__act.is-primary{background:var(--mt-brand);border-color:var(--mt-brand);color:var(--mt-on-brand)}
+html:root[data-theme] .mt-corner-card__act.is-primary:hover{background:var(--mt-brand-hover);border-color:var(--mt-brand-hover)}
+/* Versão nova: ação na mesma linha */
+#appUpdateBanner .mt-corner-card__head{align-items:center}
+#appUpdateBanner .mt-corner-card__act{flex:0 0 auto}
+
+/* Resultado da geração */
+.mt-result-nums{display:flex;align-items:flex-end;gap:20px;margin:12px 6px 10px 0}
+.mt-result-nums div{display:grid;gap:3px}
+.mt-result-nums b{font:700 18px/1 var(--mt-font-display);color:var(--mt-ink);font-variant-numeric:tabular-nums}
+.mt-result-nums b.is-big{font-size:28px;color:var(--mt-ok)}
+.mt-result-nums span{font:400 var(--mt-text-sm)/1.2 var(--mt-font-text);color:var(--mt-ink-2)}
+.mt-result-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 6px 10px 0}
+.mt-result-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:6px;background:var(--mt-surface-2);color:var(--mt-ink-2);font:600 12px/1.4 var(--mt-font-text)}
+.mt-result-chip.is-tag{background:var(--mt-brand-soft);color:var(--mt-brand)}
+.mt-result-chip .material-symbol-font{font-size:14px}
+.mt-result-details{margin:0 6px 0 0;padding-top:8px;border-top:1px solid var(--mt-line);font:400 var(--mt-text-sm)/1.45 var(--mt-font-text);color:var(--mt-ink-2)}
+.mt-result-details summary{list-style:none;display:flex;align-items:center;gap:6px;font-weight:600;color:var(--mt-ink);cursor:pointer;min-height:28px}
+.mt-result-details summary::-webkit-details-marker{display:none}
+.mt-result-details summary .material-symbol-font{font-size:18px;color:var(--mt-warn);font-variation-settings:'FILL' 1}
+.mt-result-details summary .mt-result-caret{margin-left:auto;color:var(--mt-ink-3);transition:transform .15s}
+.mt-result-details[open] .mt-result-caret{transform:rotate(180deg)}
+.mt-result-details ul{margin:6px 0 4px;padding-left:18px;max-height:140px;overflow:auto}
+.mt-result-details li{margin:3px 0;overflow-wrap:anywhere}
+.mt-result-details p{margin:4px 0 0}
+.mt-result-note{margin:8px 6px 0 0;font:400 12px/1.4 var(--mt-font-text);color:var(--mt-ink-3)}
+
+/* Falhas e operações (#requestFeedback) no molde */
+html:root[data-theme] .mt-corner .request-feedback{display:none;align-items:flex-start;gap:12px;padding:12px 8px 12px 14px;opacity:1;transform:none;transition:none;animation:none}
+html:root[data-theme] .mt-corner .request-feedback.visible{display:flex;animation:mt-corner-in .24s cubic-bezier(.16,1,.3,1)}
+html:root[data-theme] .mt-corner .request-feedback.is-leaving{animation:mt-corner-out .2s ease forwards}
+.mt-corner .request-feedback-icon{flex:0 0 36px;width:36px;height:36px;border-radius:9px;display:grid;place-items:center;background:var(--tone-soft);color:var(--tone)}
+.mt-corner .request-feedback-icon .material-symbol-font{font-size:20px;font-variation-settings:'FILL' 1}
+.mt-corner .request-feedback-content{padding-top:1px}
+.mt-corner .request-feedback-content strong{font:600 var(--mt-text-md)/1.3 var(--mt-font-text);color:var(--mt-ink)}
+.mt-corner .request-feedback-content span{font:400 var(--mt-text-sm)/1.4 var(--mt-font-text);color:var(--mt-ink-2)}
+html:root[data-theme] .mt-corner .request-feedback-support{align-self:center;min-height:34px;padding:0 10px;border:0;border-radius:var(--mt-radius-md);background:none;color:var(--mt-brand);font:600 var(--mt-text-sm)/1 var(--mt-font-text)}
+html:root[data-theme] .mt-corner .request-feedback-support:hover{background:var(--mt-brand-soft)}
+html:root[data-theme] .mt-corner .request-feedback-close{width:30px;height:30px;min-height:30px;padding:0;border-radius:var(--mt-radius-sm);color:var(--mt-ink-3);font-size:20px}
+html:root[data-theme] .mt-corner .request-feedback-close:hover{background:var(--mt-surface-2);color:var(--mt-ink)}
+
+/* Progresso da geração no molde (o cartão mantém o conteúdo de antes) */
+.mt-corner .mt-progress-card{display:grid;padding:14px 12px 14px 16px}
+.mt-corner .mt-progress-card.is-hidden{display:none}
+.mt-corner .mt-progress-pill{position:static;align-self:flex-end;border-radius:14px}
+
+/* Figura da questão esperando a tarja: bloco no tamanho da figura */
+.mt-figure-wait{margin:12px 0 4px;min-height:150px;border:1px solid var(--mt-line);border-radius:12px;display:grid;place-items:center;padding:12px;
+  background:linear-gradient(100deg,var(--mt-surface-2) 30%,color-mix(in srgb,var(--mt-brand) 8%,var(--mt-surface-2)) 50%,var(--mt-surface-2) 70%)}
+.mt-figure-wait__label{display:inline-flex;align-items:center;gap:8px;font:500 var(--mt-text-sm)/1.4 var(--mt-font-text);color:var(--mt-ink-2);text-align:center}
+@media (max-width:899px){.mt-figure-wait{min-height:110px}}
+@media (prefers-reduced-motion:reduce){.mt-corner-card,.mt-corner-card.is-leaving,html:root[data-theme] .mt-corner .request-feedback.visible{animation:none}}
