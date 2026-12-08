@@ -173,6 +173,15 @@ const { hasLengthCue, balanceAlternativeLengths } = require('../src/modules/quiz
   assert.deepStrictEqual(reviewed.kept.map(q => q.gabarito), ['B', 'C', 'D'], 'só a pergunta sobre o material sai; motivo fora da lista não descarta');
   assert.strictEqual(reviewed.dropped[0].reason, 'sobre_material');
   assert(!reviewPromptSeen.includes('Questão autoral do professor'), 'questão autoral não vai para a revisão');
+  // O modelo escreve o código seguido de explicação: o descarte tem de valer.
+  const explained = await reviewGeneratedQuestions(reviewInput, { genAI: {}, modelOptions: {}, generateWithFallback: async () => ({ result: { response: { text: () => JSON.stringify({ revisoes: [
+    { indice: 1, veredito: 'descartar', motivo: 'mais_de_uma_correta: hanseníase e psoríase também têm protocolo no SUS', tambem_cabe: 'B' },
+    { indice: 2, veredito: 'descartar', motivo: 'Mais_de_uma_correta' },
+    { indice: 3, veredito: 'descartar', motivo: 'acho que mais_de_uma_correta talvez' }
+  ] }) } } }) });
+  assert.deepStrictEqual(explained.dropped.map(entry => entry.reason), ['mais_de_uma_correta', 'mais_de_uma_correta'], 'motivo com explicação ou maiúscula ainda descarta; código no meio da frase não');
+  const { buildReviewPrompt } = require('../src/modules/quizzes/question-review');
+  assert(buildReviewPrompt([{ indice: 0, pergunta: 'Q', alternativas: ['a', 'b'], gabarito: 'A' }]).includes('teste da troca'), 'revisão faz o teste da troca');
   const failOpen = await reviewGeneratedQuestions(reviewInput, { genAI: {}, modelOptions: {}, generateWithFallback: async () => { throw new Error('429'); } });
   assert.strictEqual(failOpen.kept.length, 4, 'falha na revisão mantém as questões');
   console.log('  [PASS] Revisão pela IA descarta só pelos motivos listados e não bloqueia se falhar');

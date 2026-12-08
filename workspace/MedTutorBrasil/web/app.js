@@ -46496,7 +46496,11 @@ function escapeHtmlText(str) {
       }
       const model = tutorModelLabel(a.modelo || (Array.isArray(a.usage) && a.usage.length ? a.usage[a.usage.length - 1].model : ''));
       if (!model) return '';
-      const basis = (a.artigos || []).length ? 'com artigos, além da aula' : (a.alem_da_aula ? 'com a aula e conhecimento geral' : 'com base na aula');
+      const articleCount = (a.artigos || []).length;
+      const fromLecture = (a.fontes || []).some(id => /^t\d/i.test(id));
+      const articlesLabel = `${articleCount} artigo${articleCount > 1 ? 's' : ''}`;
+      const basis = articleCount ? (fromLecture ? `com a aula e ${articlesLabel}` : `com ${articlesLabel}, além da aula`)
+        : (a.alem_da_aula ? 'com a aula e conhecimento geral, sem referência' : 'com base na aula');
       return `<div class="mt-tutor-origin"><span class="material-symbol-font" aria-hidden="true">smart_toy</span><span>Respondido por ${escapeHtml(model)} · ${basis}</span></div>`;
     }
 
@@ -46667,14 +46671,14 @@ function escapeHtmlText(str) {
       const articles = (a.artigos || []).map(article => `<a class="mt-tutor-src is-extra" href="${escapeHtml(article.url || '#')}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(article.reference || '')}"><span class="material-symbol-font" aria-hidden="true">article</span>${escapeHtml(article.cite || article.title || 'Artigo')}<i>além da aula</i></a>`).join('');
       return `<div class="mt-tutor-who"><span class="mt-tutor-avatar sm"><span class="material-symbol-font" aria-hidden="true">school</span></span>Tutor${a.coberto === false && !(a.artigos || []).length ? ' · a aula cobre só em parte' : ''}</div>
         ${a.resposta ? `<div class="mt-tutor-blk is-answer"><p>${studyRichInline(a.resposta)}</p></div>` : ''}
-        ${block('is-warn', 'error', 'Onde você escorregou', a.seu_erro)}
+        ${a.defensavel ? block('is-ex', 'balance', 'Sua resposta é defensável', a.seu_erro) : block('is-warn', 'error', 'Onde você escorregou', a.seu_erro)}
         ${block('is-ex', 'check_circle', 'A certa', a.certa)}
         ${tutorCompareHtml(a.comparar)}
         ${block('', 'settings', 'Mecanismo', a.mecanismo)}
         ${block('', 'trending_flat', 'Consequência', a.consequencia)}
         ${block('is-ex', 'stethoscope', 'No paciente', a.no_paciente)}
         ${block('is-warn', 'error', 'Para não confundir', a.para_nao_confundir)}
-        ${block('is-beyond', 'public', 'Além da aula', a.alem_da_aula)}
+        ${block('is-beyond', 'public', (a.artigos || []).length ? 'Além da aula · com referência' : 'Além da aula · sem referência', a.alem_da_aula)}
         ${(chips || articles) ? `<div class="mt-tutor-srcs">${chips}${articles}</div>` : ''}
         ${a.teste_rapido ? `<div class="mt-tutor-test"><h4><span class="material-symbol-font" aria-hidden="true">quiz</span>Teste rápido</h4><p>${studyRichInline(a.teste_rapido)}</p></div>` : ''}
         ${tutorOriginHtml(a, tutorState.messages.indexOf(message))}`;
@@ -46917,8 +46921,10 @@ function escapeHtmlText(str) {
           question: text,
           trechos,
           foraDaAula,
-          context: { ...tutorItemContext(state.item), summary: state.summary }
+          context: { ...tutorItemContext(state.item), summary: state.summary, troca: state.swap && state.swap.id === state.item?.id && state.swap.wrong === tutorItemContext(state.item).studentAnswer ? state.swap.verdict : null }
         }, signal);
+        // Guarda o teste da troca desta questão e desta resposta: a próxima pergunta não paga de novo.
+        if (data.troca) state.swap = { id: state.item?.id, wrong: tutorItemContext(state.item).studentAnswer, verdict: data.troca };
         tutorRecordCost('Tutor: responder', data.usage);
         state.messages.push({ role: 'tutor', data, trechos });
         state.summary = `${state.summary} Aluno perguntou: "${text.slice(0, 140)}".`.slice(-600);
