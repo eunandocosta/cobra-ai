@@ -37,10 +37,11 @@ assert.ok(review.REVIEW_REASONS.resposta_no_enunciado && review.REVIEW_REASONS.a
 assert.ok(review.buildReviewPrompt([{ indice: 0, pergunta: 'x', alternativas: ['a', 'b', 'c', 'd'], gabarito: 'A' }]).includes('alternativas_fora_da_pergunta'));
 
 const images = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'imagens', 'imagens.service.js'), 'utf8');
-assert.ok(images.includes("figureUnrelated: ['mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda'].includes(role)"));
+assert.ok(images.includes("figureUnrelated: HIDDEN_FIGURE_ROLES.includes(role)"));
+assert.ok(images.includes("const HIDDEN_FIGURE_ROLES = ['mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda', 'sem_foto_clinica']"));
 const app = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
-assert.ok(app.includes("return vote !== 'up' && !!getStudyImageAnswerMask(item)?.figureUnrelated;"));
-assert.ok(app.includes('return `m3-${(hash >>> 0).toString(36)}`;'), 'figuras antigas passam pela nova checagem');
+assert.ok(app.includes("return getStudyImageAnswerMask(item)?.figureUnrelated ? 'checagem' : '';"));
+assert.ok(app.includes('return `m4-${(hash >>> 0).toString(36)}`;'), 'figuras antigas passam pela nova checagem');
 
 console.log('answer_leak: ok');
 

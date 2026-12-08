@@ -4,6 +4,18 @@
 const { clientErrorMessage } = require('../../shared/http-error');
 const imagensService = require('./imagens.service');
 const ilustracoesService = require('./ilustracoes.service');
+const figuraVotos = require('./figura-votos.service');
+const bancoImagens = require('./banco-imagens.service');
+const { getFirebaseAuth, getFirebaseFirestore } = require('../../shared/firebase-admin');
+
+// Uid do aluno: vem do porteiro de acesso quando ele está ligado; senão, do
+// token da sessão (o fetch do app manda o Bearer em toda rota /api/).
+async function requestUid(req) {
+  if (req.authenticatedUser?.uid) return req.authenticatedUser.uid;
+  const token = String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i)?.[1] || '';
+  if (!token) { const error = new Error('Entre na sua conta para continuar.'); error.statusCode = 401; throw error; }
+  return (await getFirebaseAuth().verifyIdToken(token)).uid;
+}
 
 class ImagensController {
   async search(req, res) {
@@ -125,6 +137,60 @@ class ImagensController {
     } catch (err) {
       console.error('❌ [ImagensController] Erro no mapeamento Gemini:', err);
       return res.status(500).json({ error: 'Erro ao mapear material com Gemini', details: clientErrorMessage(err) });
+    }
+  }
+
+  // 👍/👎 do aluno numa figura de questão, juntado para a turma.
+  async voteFigure(req, res) {
+    try {
+      const uid = await requestUid(req);
+      const { key, vote, answered, meta } = req.body || {};
+      const result = await figuraVotos.recordVote({ uid, key, vote, answered: answered === true, meta: meta || {} });
+      // A turma reprovou uma foto do banco: ela sai do banco para o assunto.
+      if (result.consensus === 'down' && meta?.bankId) await bancoImagens.block(meta.bankId).catch(() => false);
+      return res.json(result);
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('❌ [ImagensController] Erro ao gravar voto da figura:', err);
+      return res.status(status).json({ error: status >= 500 ? 'Erro ao gravar o voto.' : err.message });
+    }
+  }
+
+  async figureConsensus(req, res) {
+    try {
+      await requestUid(req);
+      const keys = Array.isArray(req.body?.keys) ? req.body.keys : [];
+      return res.json({ consensus: await figuraVotos.getConsensus(keys) });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      return res.status(status).json({ error: status >= 500 ? 'Erro ao ler os votos.' : err.message });
+    }
+  }
+
+  // Painel só do admin: concordância da checagem automática com a turma.
+  async figureVotesPanel(req, res) {
+    try {
+      const uid = await requestUid(req);
+      const profile = await getFirebaseFirestore().collection('users').doc(uid).get();
+      if (!profile.exists || profile.get('role') !== 'admin') return res.status(403).json({ error: 'Acesso restrito à administração.' });
+      return res.json(await figuraVotos.panel());
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('❌ [ImagensController] Erro no painel de votos:', err);
+      return res.status(status).json({ error: status >= 500 ? 'Erro ao montar o painel.' : err.message });
+    }
+  }
+
+  // Foto clínica do banco compartilhado (ou busca em segundo plano).
+  async clinicalPhoto(req, res) {
+    try {
+      await requestUid(req);
+      const { key, question, answer, discipline } = req.body || {};
+      return res.json(await bancoImagens.request({ key, question, answer, discipline }));
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('❌ [ImagensController] Erro no banco de fotos clínicas:', err);
+      return res.status(status).json({ error: status >= 500 ? 'Erro ao buscar a foto clínica.' : err.message });
     }
   }
 }
