@@ -27,6 +27,7 @@ assert.deepStrictEqual([r.award.momentUp, r.award.lembraWon, r.state.moments.lem
 assert.strictEqual(r.award.earnedXp > 0 && rules.pickCorrectCelebration(r.award, () => 0.99).effect, 'lembra');
 r = apply(r.state, { eventId: 'mw1', kind: 'mistake-won', sourceKind: 'quiz', outcome: 'correct', revanche: true, difficulty: 'iniciante', dayKey: '2026-12-08' });
 assert.deepStrictEqual([r.award.momentUp, r.state.moments.revanche], ['revanche', 1]);
+for (let i = 0; i < 5; i++) r = apply(r.state, ev('correct')); // a Virada só vale com 5+ seguidas perdidas
 r = apply(r.state, ev('incorrect', { lembra: true }));
 assert.deepStrictEqual([r.award.momentUp, r.state.moments.lembra], ['', 1]);
 state = r.state;
@@ -66,7 +67,7 @@ const css = fs.readFileSync(path.join(web, 'styles.css'), 'utf8');
 assert.ok(css.includes('.qz-session-banner.is-lembra{') && !/is-lembra[^{]*\{[^}]*#(EF4444|DC2626|B91C1C)/i.test(css));
 const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(web, 'service-worker.js'), 'utf8');
-assert.ok(html.includes('/gamification-frames.js?v=20261208-momentos-v1') && sw.includes('/gamification-frames.js?v=20261208-momentos-v1'));
+assert.ok(html.includes('/gamification-frames.js?v=20261208-momentos-v2') && sw.includes('/gamification-frames.js?v=20261208-momentos-v2'));
 
 // Sorteio do Lembra: só acertadas há 7+ dias, da disciplina, fora do Caderno e da fila à frente.
 const start = app.indexOf('function pickQuizLembraCandidate');
