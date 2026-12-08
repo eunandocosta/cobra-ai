@@ -19,7 +19,7 @@ const APP_SHELL = [
   '/gamification-rules.js?v=20261208-surpresa-v1',
   '/avatar/avatar.js?v=20261208-moldura-avatar-v1',
   '/avatar/avatar.css?v=20261208-moldura-avatar-v1',
-  '/gamification-frames.js?v=20261207-molduras-metal-v1',
+  '/gamification-frames.js?v=20261208-momentos-v1',
   '/announcement-prompt.js?v=20261005-consent-prompt-v1',
   '/app.min.js?v=20261208-surpresa-v1',
   '/manifest.webmanifest',

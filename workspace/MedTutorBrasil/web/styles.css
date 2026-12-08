@@ -14072,6 +14072,13 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 .sq-win i{position:absolute;left:0;top:0;width:9px;height:9px;border-radius:2px;animation:sqSpark 1.1s ease-out both}
 @keyframes sqStamp{from{transform:scale(2.4) rotate(-6deg);opacity:0}to{transform:rotate(-4deg);opacity:1}}
 @media (prefers-reduced-motion:reduce){.sq-full *,.sq-win *{animation-duration:.01s!important;animation-delay:0s!important}}
+/* "Lembra dessa?" (2026-12-08): índigo→azul-céu, relógio. Mesma carta e selo da Surpresa */
+.qz-session-banner.is-lembra{background:linear-gradient(100deg,#6366F1 0%,#0EA5E9 100%);border-color:#818CF8;color:#FFFFFF;box-shadow:inset 4px 0 0 #FEF08A}
+.qz-session-banner.is-lembra small{opacity:.95}
+:root[data-theme="dark"] .qz-session-banner.is-lembra{background:linear-gradient(100deg,#4F46E5 0%,#0284C7 100%);border-color:#A5B4FC;color:#FFFFFF}
+.sq-full.is-lembra .sq-back{background:repeating-linear-gradient(45deg,#6366F1 0 18px,#4F46E5 18px 36px);font-size:96px}
+.sq-full.is-lembra .sq-front{background:linear-gradient(135deg,#6366F1,#0EA5E9)}
+.sq-win.is-lembra .sq-win-stamp{background:linear-gradient(90deg,#6366F1,#0EA5E9)}
 /* Comemoração do acerto (2026-12-08): carimbo, borda acesa, personagem, raro e fogos.
    Camada fixa, só transform/opacity; some sozinha. */
 .xp-cel{position:fixed;inset:0;z-index:9590;pointer-events:none;visibility:hidden;contain:layout style}

@@ -3918,7 +3918,8 @@ function quizModelBadgeHtml(item) {
           revancheKo: '/assets/audio/gamification/revanche-nocaute.mp3?v=2',
           // Questão surpresa (2026-12-08): brilho subindo na carta e acorde no acerto.
           surpriseCard: '/assets/audio/gamification/surpresa-carta.mp3',
-          surpriseWin: '/assets/audio/gamification/surpresa-vencida.mp3'
+          surpriseWin: '/assets/audio/gamification/surpresa-vencida.mp3',
+          lembraClock: '/assets/audio/gamification/lembra-relogio.mp3'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
@@ -5117,7 +5118,9 @@ function quizModelBadgeHtml(item) {
         level: MedTutorGamificationRules.getLevel(MedTutorGamification.state.totalXp).level,
         challengerVotes: Math.max(0, Number(profile.challengerThumbsUp) || 0),
         answered: new Set(answered.map(question => String(question.id))).size,
-        neuroAnswered: new Set(answered.filter(isNeuroQuestion).map(question => String(question.id))).size
+        neuroAnswered: new Set(answered.filter(isNeuroQuestion).map(question => String(question.id))).size,
+        // Momentos especiais vencidos (contagem na nuvem, estado da gamificação).
+        moments: { ...(MedTutorGamification.state.moments || {}) }
       });
     }
     function saveFrameCatalogUnlocksToProfile(progress) {
@@ -5245,6 +5248,7 @@ function quizModelBadgeHtml(item) {
         neuroAnswered: `Por responder ${n} questões de Sistema Nervoso.`,
         answered: `Por responder ${n} questões diferentes.`,
         curatedAnswered: `Por responder ${n} questões da curadoria.`,
+        moment: ({ surprise: `Por vencer ${n} questões surpresa.`, virada: `Por completar ${n} viradas depois de um resgate.`, revanche: `Por vencer ${n} revanches.`, lembra: `Por acertar de novo ${n} questões vistas há 7 dias ou mais.` })[rule.key],
         monthAnswered: `Por responder ${n} questões no ${frame.title}.`,
         yearAnswered: `Por responder ${n} questões em ${rule.year}. Só dava para conquistar neste ano!`
       }[rule.type] || '';
@@ -5620,7 +5624,7 @@ function quizModelBadgeHtml(item) {
       };
     }
 
-    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, revanche = false, surprise = false, anchor = null } = {}) {
+    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, revanche = false, surprise = false, lembra = false, anchor = null } = {}) {
       if (!item?.id) return Promise.resolve(null);
       const event = mistakeWon ? { ...makeMistakeWonEvent(item, 'quiz'), ...(revanche ? { revanche: true } : {}) } : {
         eventId: makeGamificationEventId('quiz', item.id),
@@ -5631,6 +5635,7 @@ function quizModelBadgeHtml(item) {
       };
       if (fast && outcome !== 'incorrect') event.fast = true;
       if (surprise && event.kind === 'quiz') event.surprise = true;
+      if (lembra && event.kind === 'quiz') event.lembra = true;
       // Modo prova não conta para a questão surpresa.
       if (typeof quizStudyMode !== 'undefined' && quizStudyMode === 'exam') event.noSurprise = true;
       return MedTutorGamification.award(event, { quiet, anchor });
@@ -7101,6 +7106,7 @@ function quizModelBadgeHtml(item) {
       }
       if (pick.effect === 'revanche') return showRevancheKnockout(anchorRect);
       if (pick.effect === 'surprise') return showSurpriseWin(anchorRect, award);
+      if (pick.effect === 'lembra') return showSurpriseWin(anchorRect, award, { title: 'LEMBROU!', detail: 'Ficou na memória', cls: 'is-lembra' });
       if (!html) return false;
       root.innerHTML = html;
       if (canvas) root.querySelector('.xp-cel-buddy')?.appendChild(canvas);
@@ -26129,6 +26135,13 @@ Retorne EXCLUSIVAMENTE um JSON:
         <div><b>Questão surpresa${lesson ? ` da ${/^aula\b/i.test(lesson) ? '' : 'aula '}${escapeHtml(lesson)}` : ''}</b><small>${ago ? `Você viu esta aula ${escapeHtml(ago)}. ` : ''}Acertar vale <b>XP ×${MedTutorGamificationRules.SURPRISE_XP_MULTIPLIER}</b>.</small></div>
       </div>`;
       }
+      if (entry.kind === 'lembra') {
+        const ago = quizSessionAgoText(item);
+        return `<div class="qz-session-banner is-lembra" data-session-banner="${escapeHtml(entry.id)}">
+        <span class="qz-session-ic" aria-hidden="true">🕰️</span>
+        <div><b>Lembra dessa? Você acertou ${escapeHtml(ago)}</b><small>Acertar de novo mostra que ficou na memória e conta para as molduras do momento.</small></div>
+      </div>`;
+      }
       if (entry.kind !== 'rescue') return '';
       const virada = MedTutorGamification.state?.virada;
       const lost = Number(virada?.lost ?? entry.lost) || 0;
@@ -26349,11 +26362,15 @@ Retorne EXCLUSIVAMENTE um JSON:
     }
     // Carta laranja com "?" sobe, gira e mostra QUESTÃO SURPRESA. Um toque fecha.
     function playQuizSurpriseIntro() {
+      return playQuizMomentIntro({ back: '?', small: `A CADA ${MedTutorGamificationRules.SURPRISE_EVERY_ANSWERS} QUESTÕES`, word: 'QUESTÃO<br>SURPRESA', sub: `Da sua disciplina · vale <b>XP ×${MedTutorGamificationRules.SURPRISE_XP_MULTIPLIER}</b>`, sound: 'surpriseCard' });
+    }
+    // Carta que sobe e vira (Surpresa e Lembra dessa?). Os textos já vêm escapados.
+    function playQuizMomentIntro({ cls = '', back = '?', small = '', word = '', sub = '', sound = 'surpriseCard' } = {}) {
       if (typeof document === 'undefined' || document.querySelector('.sq-full')) return false;
-      MedTutorGamificationPreferences.play('surpriseCard').catch(() => false);
+      MedTutorGamificationPreferences.play(sound).catch(() => false);
       if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return true;
       const el = document.createElement('div');
-      el.className = 'sq-full';
+      el.className = `sq-full ${cls}`.trim();
       el.setAttribute('role', 'status');
       let sparks = '';
       const reach = window.innerWidth < 700 ? 190 : 270;
@@ -26362,7 +26379,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         const distance = reach * (0.5 + Math.random() * 0.6);
         sparks += `<i style="--dx:${Math.round(Math.cos(angle) * distance)}px;--dy:${Math.round(Math.sin(angle) * distance)}px;background:${['#FEF08A', '#FFFFFF', '#FDBA74'][index % 3]}"></i>`;
       }
-      el.innerHTML = `<div class="sq-stage"><div class="sq-card"><div class="sq-card-in"><div class="sq-face sq-back" aria-hidden="true">?</div><div class="sq-face sq-front"><div class="sq-small">A CADA ${MedTutorGamificationRules.SURPRISE_EVERY_ANSWERS} QUESTÕES</div><div class="sq-word">QUESTÃO<br>SURPRESA</div><div class="sq-sub">Da sua disciplina · vale <b>XP ×${MedTutorGamificationRules.SURPRISE_XP_MULTIPLIER}</b></div></div></div></div><div class="sq-sparks" aria-hidden="true">${sparks}</div></div><div class="sq-skip">toque para abrir</div>`;
+      el.innerHTML = `<div class="sq-stage"><div class="sq-card"><div class="sq-card-in"><div class="sq-face sq-back" aria-hidden="true">${back}</div><div class="sq-face sq-front"><div class="sq-small">${small}</div><div class="sq-word">${word}</div><div class="sq-sub">${sub}</div></div></div></div><div class="sq-sparks" aria-hidden="true">${sparks}</div></div><div class="sq-skip">toque para abrir</div>`;
       let closed = false;
       const close = () => {
         if (closed) return;
@@ -26376,13 +26393,13 @@ Retorne EXCLUSIVAMENTE um JSON:
       return true;
     }
     // Acerto da surpresa: selo "SURPRESA VENCIDA!" com brilhos, perto da alternativa certa.
-    function showSurpriseWin(anchorRect, award) {
+    function showSurpriseWin(anchorRect, award, { title = 'SURPRESA VENCIDA!', detail = `XP ×${MedTutorGamificationRules.SURPRISE_XP_MULTIPLIER}`, cls = '' } = {}) {
       if (!anchorRect) return false;
       MedTutorGamificationPreferences.play('surpriseWin').catch(() => false);
       const x = Math.round(anchorRect.left + Math.min(anchorRect.width * 0.55, anchorRect.width - 30));
       const y = Math.round(anchorRect.top + anchorRect.height / 2);
       const el = document.createElement('div');
-      el.className = 'sq-win';
+      el.className = `sq-win ${cls}`.trim();
       el.setAttribute('aria-hidden', 'true');
       el.style.cssText = `left:${x}px;top:${y}px`;
       const colors = ['#FEF08A', '#F472B6', '#34D399', '#FFFFFF', '#FDBA74'];
@@ -26393,7 +26410,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         sparks += `<i style="background:${colors[index % colors.length]};--dx:${Math.round(Math.cos(angle) * reach)}px;--dy:${Math.round(Math.sin(angle) * reach)}px"></i>`;
       }
       const xp = Number(award?.earnedXp) > 0 ? ` · +${Math.round(award.earnedXp)} XP` : '';
-      el.innerHTML = `<div class="sq-win-stamp">SURPRESA VENCIDA!<small>XP ×${MedTutorGamificationRules.SURPRISE_XP_MULTIPLIER}${xp}</small></div>${sparks}`;
+      el.innerHTML = `<div class="sq-win-stamp">${escapeHtml(title)}<small>${escapeHtml(detail)}${xp}</small></div>${sparks}`;
       document.body.appendChild(el);
       const stamp = el.querySelector('.sq-win-stamp');
       const stampWidth = (stamp?.offsetWidth || 260) + 14;
@@ -26403,6 +26420,61 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
       setTimeout(() => el.remove(), 2000);
       return true;
+    }
+    // ---- "Lembra dessa?" (Fernando, 2026-12-08) ----
+    // A cada 10 questões do Quiz (contagem na nuvem) entra logo depois da atual
+    // uma questão da disciplina que você acertou há 7 dias ou mais. Sem XP extra:
+    // conta para as molduras do momento (e a medalha de retenção segue a regra dela).
+    var quizLembraPending = false;
+    function pickQuizLembraCandidate(bank, current, { now = Date.now(), todayKey = getLocalDateKey(), answeredAt = quizAnsweredThisSession, exclude = [], random = Math.random } = {}) {
+      const subject = (typeof currentStudySubject !== 'undefined' && currentStudySubject) || current?.subject || current?.disciplina || '';
+      if (!subject) return null;
+      const minDays = MedTutorGamificationRules.LEMBRA_MIN_DAYS;
+      const skip = new Set([...exclude.map(String), ...quizSessionInserts.map(entry => entry.id)]);
+      if (current?.id) skip.add(String(current.id));
+      const pool = [];
+      (Array.isArray(bank) ? bank : []).forEach(question => {
+        if (!question?.id || skip.has(String(question.id)) || question.flashcardOnly) return;
+        if (!Array.isArray(question.quizOptions) || question.quizOptions.length < 2 || resolveQuizCorrectIndex(question) < 0) return;
+        if (!isSameCurriculumSubject(question.subject || question.disciplina || '', subject)) return;
+        if (question.quizStats?.lastStatus !== 'correct' || isQuizMistake(question)) return;
+        const recent = answeredAt.get(String(question.id));
+        if (recent && now - recent < QUIZ_RESCUE_RECENT_MS) return;
+        const day = lastCorrectDayOf(question);
+        const days = day ? daysBetweenKeys(day, todayKey) : 0;
+        if (days < minDays) return;
+        pool.push({ question, weight: Math.min(days, 60) });
+      });
+      if (!pool.length) return null;
+      let roll = random() * pool.reduce((sum, entry) => sum + entry.weight, 0);
+      for (const entry of pool) { roll -= entry.weight; if (roll < 0) return entry.question; }
+      return pool[pool.length - 1].question;
+    }
+    function isQuizLembraInsert(id) {
+      return quizSessionInserts.some(entry => entry.id === String(id) && entry.kind === 'lembra');
+    }
+    function tryQuizLembra(item) {
+      if (quizStudyMode === 'exam') { quizLembraPending = false; return false; }
+      const deck = document.getElementById('quizDeck');
+      const active = deck?.querySelector(':scope > .quiz-box.is-carousel-active');
+      const afterId = active?.id?.startsWith('quizBox_') ? active.id.slice('quizBox_'.length) : String(item?.id || '');
+      if (!afterId) return false;
+      // Já tem Resgate, Revanche ou Surpresa logo depois: espera a próxima resposta.
+      if (quizSessionInserts.some(entry => entry.afterId === afterId)) return false;
+      const boxes = Array.from(deck?.querySelectorAll(':scope > .quiz-box') || []);
+      const ahead = boxes.slice(Math.max(0, boxes.indexOf(active)) + 1).map(box => box.id.replace(/^quizBox_/, ''));
+      const candidate = pickQuizLembraCandidate(sharedQuestionsBank, item, { exclude: [afterId, ...ahead] });
+      quizLembraPending = false;
+      if (!candidate) return false;
+      return insertQuizSessionQuestion(candidate, afterId, 'lembra');
+    }
+    function maybePlayQuizLembraIntro(box) {
+      const id = String(box?.id || '').replace(/^quizBox_/, '');
+      const entry = id && quizSessionInserts.find(candidate => candidate.id === id && candidate.kind === 'lembra');
+      if (!entry || entry.introShown) return false;
+      entry.introShown = true;
+      const item = (sharedQuestionsBank || []).find(question => String(question.id) === id);
+      return playQuizMomentIntro({ cls: 'is-lembra', back: '🕰️', small: 'VOLTA NO TEMPO', word: 'LEMBRA<br>DESSA?', sub: `Você acertou esta ${escapeHtml(quizSessionAgoText(item))}`, sound: 'lembraClock' });
     }
     function handleQuizRescueAward(item, result) {
       const award = result?.award;
@@ -26417,6 +26489,10 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (award.surpriseDue) quizSurprisePending = true;
       // Não entra junto com o Resgate: espera a próxima resposta.
       if (quizSurprisePending && !award.rescue) tryQuizSurprise(item);
+      if (award.lembraDue) quizLembraPending = true;
+      if (quizLembraPending && !award.rescue) tryQuizLembra(item);
+      // Surpresa, Virada, Revanche e Lembra dessa? liberam as molduras dos momentos.
+      if (award.momentUp) setTimeout(() => { try { syncFrameCatalogUnlocks(); } catch (error) { /* próxima checagem */ } }, 1500);
       if (award.tutorHint) showToast(`${MedTutorGamificationRules.TUTOR_HINT_AFTER_MISSES} erros seguidos. Vale abrir o Tutor (botão Perguntar) nesta questão antes de seguir.`);
       if (award.viradaStep > 0 || award.viradaDone) showQuizViradaBanner(item, award);
     }
@@ -26651,6 +26727,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const current = boxes[quizCarouselIndex];
       maybePlayQuizRevancheIntro(current);
       maybePlayQuizSurpriseIntro(current);
+      maybePlayQuizLembraIntro(current);
       const answered = current.querySelector('.quiz-opt.correct, .quiz-opt.incorrect, .quiz-opt.selected-exam-choice');
       if (!answered && current.id.startsWith('quizBox_')) markStudyItemShown(current.id.slice('quizBox_'.length));
       deck.querySelectorAll('.quiz-carousel-counter').forEach(el => {
@@ -26777,6 +26854,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         mistakeWon,
         revanche: mistakeWon && isQuizRevancheInsert(qId),
         surprise: isQuizSurpriseInsert(qId),
+        lembra: isQuizLembraInsert(qId),
         anchor: document.getElementById(`opt_${qId}_${correctIndex}`)
       })).then(result => handleQuizRescueAward(item, result)).catch(() => null);
 

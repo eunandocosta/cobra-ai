@@ -65,6 +65,16 @@
       count: Math.max(0, Math.floor(Number(raw.count) || 0))
     };
   }
+  // Momentos especiais (Fernando, 2026-12-08): cada um conta quantas vezes foi
+  // vencido (na nuvem). As contagens liberam as molduras de 50 a 2000 da Coleção.
+  const MOMENT_KEYS = ['surprise', 'virada', 'revanche', 'lembra'];
+  function normalizeMoments(value) {
+    const raw = value && typeof value === 'object' ? value : {};
+    return Object.fromEntries(MOMENT_KEYS.map(key => [key, Math.max(0, Math.floor(Number(raw[key]) || 0))]));
+  }
+  // "Lembra dessa?": a cada 10 questões do Quiz volta uma que você acertou há 7 dias ou mais.
+  const LEMBRA_EVERY_ANSWERS = 10;
+  const LEMBRA_MIN_DAYS = 7;
   const MAX_STORED_DECKS = 20;
   const MAX_RECENT_EVENTS = 500;
   const MAX_STUDY_SESSIONS = 250;
@@ -224,6 +234,7 @@
     if (award.revancheWon) return { effect: 'revanche' };
     // Questão surpresa vencida: selo "SURPRESA VENCIDA!" (desenhado em showSurpriseWin no app).
     if (award.surpriseWon) return { effect: 'surprise' };
+    if (award.lembraWon) return { effect: 'lembra' };
     if (award.mistakeWon) return { effect: 'buddy', phrase: 'Erro vencido!' };
     if (combo >= 5 && combo % 10 === 5) return { effect: 'buddy', phrase: `${combo} seguidas!` };
     if (combo === 3) return { effect: 'edge' };
@@ -268,6 +279,8 @@
       lostCombo: 0,
       virada: null,
       surprise: normalizeSurprise(null),
+      lembraAnswers: 0,
+      moments: normalizeMoments(null),
       recentEventIds: [],
       dailyDecks: {},
       goalDays: [],
@@ -376,6 +389,8 @@
       lostCombo: Math.max(0, Math.floor(Number(state.lostCombo) || 0)),
       virada: normalizeVirada(state.virada),
       surprise: normalizeSurprise(state.surprise),
+      lembraAnswers: Math.max(0, Math.floor(Number(state.lembraAnswers) || 0)),
+      moments: normalizeMoments(state.moments),
       recentEventIds: Array.isArray(state.recentEventIds) ? state.recentEventIds.map(String).slice(-MAX_RECENT_EVENTS) : [],
       dailyDecks: pruneDailyDecks(state.dailyDecks && typeof state.dailyDecks === 'object' ? state.dailyDecks : {}),
       goalDays: normalizeGoalDays(state.goalDays),
@@ -571,6 +586,8 @@
       virada: newer.virada,
       // A contagem da surpresa segue o aparelho mais recente; o total de surpresas nunca volta.
       surprise: { ...newer.surprise, count: Math.max(a.surprise.count, b.surprise.count) },
+      lembraAnswers: newer.lembraAnswers,
+      moments: Object.fromEntries(MOMENT_KEYS.map(key => [key, Math.max(a.moments[key], b.moments[key])])),
       dailyDecks: { ...a.dailyDecks, ...b.dailyDecks },
       totalXp: Math.max(a.totalXp, b.totalXp),
       totalStudySeconds: Math.max(a.totalStudySeconds, b.totalStudySeconds),
@@ -601,6 +618,7 @@
       || l.coinsEarned > r.coinsEarned
       || Object.keys(l.purchases).some(key => !(key in r.purchases))
       || (l.wish?.at || 0) > (r.wish?.at || 0)
+      || MOMENT_KEYS.some(key => l.moments[key] > r.moments[key])
       || (l.missions.day > r.missions.day)
       || (l.missions.day === r.missions.day && (l.missions.paid.some(id => !r.missions.paid.includes(id)) || Object.keys(l.missions.counts).some(key => l.missions.counts[key] > r.missions.counts[key])));
   }
@@ -739,6 +757,12 @@
       state.surprise = surprise;
     }
     const surpriseWon = event.surprise === true && event.kind === 'quiz' && !isIncorrect && !isFast;
+    let lembraDue = false;
+    if (isQuizLike && !isFast && event.noSurprise !== true && event.lembra !== true) {
+      state.lembraAnswers = Math.max(0, Math.floor(Number(state.lembraAnswers) || 0)) + 1;
+      if (state.lembraAnswers >= LEMBRA_EVERY_ANSWERS) { lembraDue = true; state.lembraAnswers = 0; }
+    }
+    const lembraWon = event.lembra === true && event.kind === 'quiz' && !isIncorrect && !isFast;
 
     const earnsXp = !isIncorrect && !isFast;
     const base = earnsXp ? baseXp(event) * (surpriseWon ? SURPRISE_XP_MULTIPLIER : 1) : 0;
@@ -784,6 +808,13 @@
       ? getDailyQuizXpMultiplier(state.quizQuestionsAnsweredToday)
       : 1;
     const earnedXp = earnsXp ? Math.round((base + deckBonus) * xpMultiplier * streakMultiplier) : 0;
+    // Contagem dos momentos vencidos (molduras da Coleção).
+    const revancheWon = event.kind === 'mistake-won' && event.revanche === true && earnsXp;
+    const momentUp = surpriseWon ? 'surprise' : viradaRestored !== null ? 'virada' : revancheWon ? 'revanche' : lembraWon ? 'lembra' : '';
+    state.moments = normalizeMoments(state.moments);
+    if (momentUp) state.moments[momentUp] += 1;
+    // A Virada pode fechar no mesmo acerto de uma surpresa: conta as duas.
+    if (viradaRestored !== null && momentUp !== 'virada') state.moments.virada += 1;
     const coins = countsAsCorrect && COIN_EVENT_KINDS.includes(String(event.kind)) ? coinsForDifficulty(event.difficulty) : 0;
     state.coinsEarned += coins;
     const missions = isWriting ? { completed: [], chest: false, coins: 0 } : applyMissionProgress(state, dateKey, { kind: String(event.kind || ''), countsAsCorrect, isQuizLike, answered: !isFast, incorrect: isIncorrect, difficulty: event.difficulty });
@@ -819,6 +850,10 @@
         mistakeWon: event.kind === 'mistake-won',
         // Revanche (2026-12-08): a questão errada voltou na mesma sessão e foi vencida. Só visual.
         revancheWon: event.kind === 'mistake-won' && event.revanche === true,
+        lembraDue,
+        lembraWon,
+        momentUp,
+        moments: { ...state.moments },
         // Questão surpresa: surpriseDue pede a próxima; surpriseWon é o acerto dela (XP ×2).
         surpriseDue,
         surpriseWon,
@@ -869,6 +904,9 @@
     SURPRISE_EVERY_ANSWERS,
     SURPRISE_EVERY_STUDY_SECONDS,
     SURPRISE_XP_MULTIPLIER,
+    MOMENT_KEYS,
+    LEMBRA_EVERY_ANSWERS,
+    LEMBRA_MIN_DAYS,
     MIN_ANSWER_MS,
     comboMilestoneBonus,
     CELEBRATION_STAMP_PHRASES,
