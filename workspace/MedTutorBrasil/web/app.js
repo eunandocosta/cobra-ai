@@ -14576,11 +14576,56 @@ ${cleanText}
     }
 
     // Etiqueta de aviso ao lado do nome do conceito (ex.: conceito que já está em outra aula da busca).
+    // Mostra um selo curto; a descrição completa abre num balão ao passar o mouse ou ao tocar
+    // (o title sozinho não aparece no toque do celular).
     function conceptNoteHtml(note) {
       if (!note) return '';
-      const text = typeof note === 'string' ? note : note.text;
+      const text = typeof note === 'string' ? note : (note.badge || note.text);
       const title = typeof note === 'string' ? note : (note.title || note.text);
-      return text ? ` <span class="concept-tag is-cited concept-note" title="${escapeHtml(title)}">${escapeHtml(text)}</span>` : '';
+      return text ? ` <button type="button" class="concept-tag is-cited concept-note" data-note-pop="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${escapeHtml(text)}<span class="concept-note-i" aria-hidden="true">i</span></button>` : '';
+    }
+
+    // Balão da etiqueta: hover no computador, toque no celular. Um só balão por janela.
+    function bindConceptNotePop(root) {
+      const pop = document.createElement('div');
+      pop.className = 'concept-note-pop';
+      pop.setAttribute('role', 'tooltip');
+      pop.hidden = true;
+      root.appendChild(pop);
+      let current = null;
+      const hide = () => { pop.hidden = true; if (current) current.setAttribute('aria-expanded', 'false'); current = null; };
+      const show = badge => {
+        current = badge;
+        badge.setAttribute('aria-expanded', 'true');
+        pop.textContent = badge.dataset.notePop;
+        pop.hidden = false;
+        const r = badge.getBoundingClientRect();
+        const width = Math.min(300, window.innerWidth - 24);
+        pop.style.width = `${width}px`;
+        const left = Math.max(12, Math.min(r.left, window.innerWidth - width - 12));
+        const below = r.bottom + 8 + pop.offsetHeight < window.innerHeight - 8;
+        pop.style.left = `${left}px`;
+        pop.style.top = `${below ? r.bottom + 8 : Math.max(8, r.top - 8 - pop.offsetHeight)}px`;
+      };
+      const canHover = () => window.matchMedia?.('(hover: hover)').matches;
+      root.addEventListener('click', event => {
+        const badge = event.target.closest?.('[data-note-pop]');
+        if (!badge) { if (!event.target.closest?.('.concept-note-pop')) hide(); return; }
+        // A linha é um <label>: o toque no selo não pode marcar/desmarcar o conceito.
+        event.preventDefault();
+        event.stopPropagation();
+        if (current === badge && !canHover()) hide(); else show(badge);
+      }, true);
+      root.addEventListener('mouseover', event => {
+        const badge = event.target.closest?.('[data-note-pop]');
+        if (badge && badge !== current && canHover()) show(badge);
+      });
+      root.addEventListener('mouseout', event => {
+        const badge = event.target.closest?.('[data-note-pop]');
+        if (badge && badge === current && !badge.contains(event.relatedTarget) && canHover()) hide();
+      });
+      root.addEventListener('scroll', hide, true);
+      return hide;
     }
 
     // Tela "Mapa da aula": devolve { selected, perConcept } ou null se o aluno voltar.
@@ -14602,9 +14647,9 @@ ${cleanText}
             <p class="concept-map-lead">${lead || `A IA leu a aula inteira e encontrou <b>${conceptCount} conceitos em ${map.blocks.length} blocos</b>. Desmarque o que não quer estudar. Os marcados como <span class="concept-tag is-cited">só citado</span> geram questões só com o que a aula diz deles.${extraFor.length ? ' Os conceitos que você errou ganham uma questão a mais.' : ''}`}</p>
           </div>
           <div class="concept-map-blocks">
-            ${map.blocks.map(block => `<section class="concept-block">
+            ${map.blocks.map(block => `<section class="concept-block${block.dimensions.length >= 4 ? ' is-wide' : ''}">
               <h4>${escapeHtml(decodeConceptText(block.name))} <span class="concept-tag">${block.concepts.length}</span></h4>
-              <div class="concept-table" role="table">
+              <div class="concept-table" role="table" style="--concept-dims:${block.dimensions.length}">
                 <div class="concept-row is-head" role="row"><span></span><span>Conceito</span>${block.dimensions.map(dimension => `<span>${escapeHtml(dimension)}</span>`).join('')}</div>
                 ${block.concepts.map(concept => `<label class="concept-row" role="row" data-concept-row="${escapeHtml(concept.id)}">
                   <input type="checkbox" data-concept-id="${escapeHtml(concept.id)}" ${chosen.has(concept.id) ? 'checked' : ''}>
@@ -14660,7 +14705,12 @@ ${cleanText}
           overlay.remove();
           resolve(value);
         };
-        const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); finish(null); } };
+        const hideNotePop = bindConceptNotePop(overlay);
+        const onKey = event => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          if (overlay.querySelector('.concept-note-pop:not([hidden])')) hideNotePop(); else finish(null);
+        };
         overlay.addEventListener('change', event => {
           const diffBlock = event.target?.dataset?.diffBlock;
           if (diffBlock) {
@@ -21369,7 +21419,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
               const inDeck = deckByName.get(key) || 0;
               conceptCount += 1;
               if (inDeck) deckCounts.set(id, inDeck);
-              if (seen.has(key)) { notes.set(id, { text: `já está em ${short(seen.get(key))}`, title: `Também está na aula "${seen.get(key)}". Fica desmarcado aqui para não gerar questão repetida.` }); duplicates += 1; }
+              if (seen.has(key)) { notes.set(id, { badge: 'já está em outra aula', text: `já está em ${short(seen.get(key))}`, title: `Também está na aula "${seen.get(key)}". Fica desmarcado aqui para não gerar questão repetida.` }); duplicates += 1; }
               else if (inDeck >= perConcept) { seen.set(key, lessonName); covered += 1; }
               else { seen.set(key, lessonName); selected.push(id); }
               return { ...concept, id };
