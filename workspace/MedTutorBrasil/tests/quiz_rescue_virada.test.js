@@ -66,3 +66,6 @@ assert.ok(/addToMistakeNotebook\(item, 'quiz'\);\s*scheduleQuizRevanche\(item\);
 assert.ok(app.includes('getMistakeRetryRemainingMs(item)) + 1000') && app.includes("insertQuizSessionQuestion(question, activeId, 'revanche')"), 'volta quando os 2 min passam, depois da questão atual');
 assert.ok(app.includes('quizRevancheDone.has(id)') && app.includes('!isQuizMistake(question)'), 'uma revanche por questão e só se ainda estiver no Caderno');
 console.log('revanche: ok');
+assert.ok(app.includes('const QUIZ_REVANCHE_MIN_ANSWERS = 4;') && app.includes('quizAnswerCount - mark < QUIZ_REVANCHE_MIN_ANSWERS') && app.includes('getMistakeRetryRemainingMs(question) > 0 ||'), 'a revanche só volta com 2 min e 4 questões respondidas');
+assert.ok(/quizAnsweredThisSession\.set\(String\(qId\), Date\.now\(\)\);\s*countQuizAnswerForRevanche\(\);/.test(app), 'cada resposta contada anda a contagem da revanche');
+console.log('revanche 2 min + 4 questões: ok');
