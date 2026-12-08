@@ -337,22 +337,51 @@
     }).catch(() => null);
   }
 
-  // ---------- topo: troca as iniciais pelo rosto ----------
+  // ---------- rosto no lugar das iniciais (topo, perfil e molduras) ----------
+  // Onde há moldura, o rosto entra no miolo (.profile-frame-initials) e o anel
+  // fica. "self" = o próprio elemento pode receber o rosto quando não há miolo.
   const FACE_CROP = { x: 12, y: 10, w: 40, h: 40 };
+  const FACE_HOSTS = [
+    ['topbarUserAvatarInitials', true], ['dropdownUserAvatar', true], ['sidebarProfileAvatar', true],
+    ['gamificationProfileAvatar', true], ['gamificationCollectionEquipped', false], ['gamificationFrameGrid', false]
+  ];
+  let faceCache = null;
+  function faceCanvas(fig) {
+    const key = serialize(fig);
+    if (!faceCache || faceCache.key !== key) faceCache = { key, canvas: render(fig, null, FACE_CROP) };
+    const c = document.createElement('canvas'); c.width = FACE_CROP.w; c.height = FACE_CROP.h;
+    c.getContext('2d').drawImage(faceCache.canvas, 0, 0); c.classList.add('mt-avatar-canvas');
+    return c;
+  }
+  function faceSlots(el, self) {
+    const inner = Array.from(el.querySelectorAll('.profile-frame-initials'));
+    if (inner.length) return inner;
+    return self ? [el] : [];
+  }
   function decorateTopbar() {
     const fig = getSaved(); if (!fig) return;
     load().then(() => {
-      ['topbarUserAvatarInitials', 'dropdownUserAvatar'].forEach(id => {
+      FACE_HOSTS.forEach(([id, self]) => {
         const el = document.getElementById(id); if (!el) return;
-        el.classList.add('has-pixel-avatar'); el.setAttribute('aria-label', 'Seu personagem');
-        el.textContent = ''; el.appendChild(render(fig, null, FACE_CROP));
+        faceSlots(el, self).forEach(slot => {
+          if (slot.querySelector('canvas')) return;
+          slot.classList.add('has-pixel-avatar'); slot.setAttribute('aria-label', 'Seu personagem');
+          slot.textContent = ''; slot.appendChild(faceCanvas(fig));
+        });
+        if (el.classList.contains('has-pixel-avatar') && !faceSlots(el, self).includes(el)) el.classList.remove('has-pixel-avatar');
       });
     }).catch(() => {});
   }
   function watchTopbar() {
-    ['topbarUserAvatarInitials', 'dropdownUserAvatar'].forEach(id => {
-      const el = document.getElementById(id); if (!el || !root.MutationObserver) return;
-      new MutationObserver(() => { if (getSaved() && !el.querySelector('canvas')) decorateTopbar(); }).observe(el, { childList: true, characterData: true, subtree: true });
+    if (!root.MutationObserver) return;
+    let queued = false;
+    const check = () => { queued = false; decorateTopbar(); };
+    FACE_HOSTS.forEach(([id, self]) => {
+      const el = document.getElementById(id); if (!el) return;
+      new MutationObserver(() => {
+        if (queued || !getSaved()) return;
+        if (faceSlots(el, self).some(slot => !slot.querySelector('canvas'))) { queued = true; requestAnimationFrame(check); }
+      }).observe(el, { childList: true, characterData: true, subtree: true });
     });
   }
 
