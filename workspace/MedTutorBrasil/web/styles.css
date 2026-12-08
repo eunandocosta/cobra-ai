@@ -13994,3 +13994,6 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 :root[data-theme="dark"] .qz-session-banner.is-rescue,:root[data-theme="dark"] .qz-session-banner.is-step{background:rgba(129,140,248,.14);border-color:rgba(129,140,248,.5);color:#C7CCFF}
 :root[data-theme="dark"] .qz-session-banner.is-win{background:rgba(250,204,21,.15);border-color:rgba(250,204,21,.55);color:#FDE68A}
 @media (prefers-reduced-motion:reduce){.xp-combo-strip.is-virada-win,.qz-session-banner.is-win,.xp-virada-dot.is-on{animation:none!important}}
+/* Revanche (2026-12-08): a questão errada volta depois de 2 min, XP ×2 */
+.qz-session-banner.is-revanche{background:#FFF0F0;border-color:#F5B5B5;color:#8F1D1D}
+:root[data-theme="dark"] .qz-session-banner.is-revanche{background:rgba(248,113,113,.13);border-color:rgba(248,113,113,.5);color:#FECACA}
