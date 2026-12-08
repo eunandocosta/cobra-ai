@@ -38,7 +38,7 @@ vm.runInContext(`${mimeLine}
   function saveSharedQuestionsBank() { savedCount++; }
   ${['readZipEntries', 'inflateZipEntry', 'mapPptxMediaToSlides', 'extractPptxEmbeddedImages', 'extractTextFromPptx',
     'firestoreSafeValue', 'questionImageForCloud', 'supabaseSignedImagePath', 'getStudySupportImage',
-    'normalizeVisualMatchText', 'getVisualKeywords', 'attachMaterialImagesToStudyItems'].map(extractFunction).join('\n')}
+    'normalizeVisualMatchText', 'getVisualKeywords', 'studyItemAnswerWords', 'attachMaterialImagesToStudyItems'].map(extractFunction).join('\n')}
   var studyImageRelinkTried = new Set();
   ${extractFunction('relinkMissingStudyImages')}`, sandbox);
 
