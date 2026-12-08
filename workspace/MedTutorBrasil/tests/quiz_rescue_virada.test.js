@@ -42,7 +42,18 @@ r = apply(state, ev('incorrect'));
 assert.deepStrictEqual([r.award.viradaLost, r.state.virada, r.award.rescue], [true, null, false]);
 r = apply(r.state, ev('incorrect'));
 assert.strictEqual(r.award.rescue, true, '2 erros seguidos de novo trazem outro resgate');
-assert.strictEqual(r.state.virada.lost, 1, 'o que se recupera agora é a sequência curta do meio');
+assert.strictEqual(r.state.virada, null, 'sequência curta (1) não abre Virada: só o resgate');
+
+// Virada só com 5 ou mais seguidas perdidas (Fernando, 2026-12-08).
+for (const [streak, opens] of [[0, false], [1, false], [4, false], [5, true]]) {
+  let st = rules.createInitialState();
+  for (let i = 0; i < streak; i++) st = apply(st, ev('correct')).state;
+  st = apply(st, ev('incorrect')).state;
+  const rr = apply(st, ev('incorrect'));
+  assert.strictEqual(rr.award.rescue, true, `resgate com ${streak} seguidas`);
+  assert.strictEqual(Boolean(rr.state.virada), opens, `Virada com ${streak} seguidas perdidas`);
+}
+assert.strictEqual(rules.normalizeState({ ...rules.createInitialState(), virada: { lost: 1, step: 0, at: 1 } }).virada, null, 'Virada antiga de 1 seguida some ao carregar');
 
 // 4 erros seguidos: sugere o Tutor e não traz outro resgate.
 state = rules.createInitialState();
@@ -51,8 +62,10 @@ for (let i = 0; i < 4; i++) { r = apply(state, ev('incorrect')); state = r.state
 assert.deepStrictEqual(flags, [[false, false], [true, false], [false, false], [false, true]]);
 
 // Escrever não mexe; a Virada vai para a nuvem e sobrevive ao merge e à normalização.
-const normalized = rules.normalizeState(JSON.parse(JSON.stringify(rules.applyEvent(rules.applyEvent(rules.createInitialState(), ev('incorrect')).state, ev('incorrect')).state)));
-assert.deepStrictEqual(normalized.virada && [normalized.virada.lost, normalized.virada.step], [0, 0]);
+let base = rules.createInitialState();
+for (let i = 0; i < 6; i++) base = rules.applyEvent(base, ev('correct')).state;
+const normalized = rules.normalizeState(JSON.parse(JSON.stringify(rules.applyEvent(rules.applyEvent(base, ev('incorrect')).state, ev('incorrect')).state)));
+assert.deepStrictEqual(normalized.virada && [normalized.virada.lost, normalized.virada.step], [6, 0]);
 const older = { ...rules.createInitialState(), lastActivityAt: 1 };
 const merged = rules.mergeStates(older, { ...normalized, lastActivityAt: 99 });
 assert.ok(merged.virada && merged.missStreak === 2, 'o aparelho mais recente leva a Virada');

@@ -26093,7 +26093,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const lost = Number(virada?.lost ?? entry.lost) || 0;
       return `<div class="qz-session-banner is-rescue" data-session-banner="${escapeHtml(entry.id)}">
         <span class="qz-session-ic" aria-hidden="true">🛟</span>
-        <div><b>Resgate: você já acertou esta ${escapeHtml(quizSessionAgoText(item))}</b><small>${viradaGoalText(lost, MedTutorGamificationRules.VIRADA_STEPS)}</small></div>
+        <div><b>Resgate: você já acertou esta ${escapeHtml(quizSessionAgoText(item))}</b><small>${lost >= MedTutorGamificationRules.VIRADA_MIN_LOST ? viradaGoalText(lost, MedTutorGamificationRules.VIRADA_STEPS) : 'Uma que você já sabe, para recomeçar a sequência.'}</small></div>
       </div>`;
     }
     // Atualiza (ou põe) o aviso da Virada na questão que acabou de ser respondida.
