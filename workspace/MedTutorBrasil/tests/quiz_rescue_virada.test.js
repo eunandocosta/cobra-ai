@@ -42,7 +42,18 @@ r = apply(state, ev('incorrect'));
 assert.deepStrictEqual([r.award.viradaLost, r.state.virada, r.award.rescue], [true, null, false]);
 r = apply(r.state, ev('incorrect'));
 assert.strictEqual(r.award.rescue, true, '2 erros seguidos de novo trazem outro resgate');
-assert.strictEqual(r.state.virada.lost, 1, 'o que se recupera agora é a sequência curta do meio');
+assert.strictEqual(r.state.virada, null, 'sequência curta (1) não abre Virada: só o resgate');
+
+// Virada só com 5 ou mais seguidas perdidas (Fernando, 2026-12-08).
+for (const [streak, opens] of [[0, false], [1, false], [4, false], [5, true]]) {
+  let st = rules.createInitialState();
+  for (let i = 0; i < streak; i++) st = apply(st, ev('correct')).state;
+  st = apply(st, ev('incorrect')).state;
+  const rr = apply(st, ev('incorrect'));
+  assert.strictEqual(rr.award.rescue, true, `resgate com ${streak} seguidas`);
+  assert.strictEqual(Boolean(rr.state.virada), opens, `Virada com ${streak} seguidas perdidas`);
+}
+assert.strictEqual(rules.normalizeState({ ...rules.createInitialState(), virada: { lost: 1, step: 0, at: 1 } }).virada, null, 'Virada antiga de 1 seguida some ao carregar');
 
 // 4 erros seguidos: sugere o Tutor e não traz outro resgate.
 state = rules.createInitialState();
@@ -51,8 +62,10 @@ for (let i = 0; i < 4; i++) { r = apply(state, ev('incorrect')); state = r.state
 assert.deepStrictEqual(flags, [[false, false], [true, false], [false, false], [false, true]]);
 
 // Escrever não mexe; a Virada vai para a nuvem e sobrevive ao merge e à normalização.
-const normalized = rules.normalizeState(JSON.parse(JSON.stringify(rules.applyEvent(rules.applyEvent(rules.createInitialState(), ev('incorrect')).state, ev('incorrect')).state)));
-assert.deepStrictEqual(normalized.virada && [normalized.virada.lost, normalized.virada.step], [0, 0]);
+let base = rules.createInitialState();
+for (let i = 0; i < 6; i++) base = rules.applyEvent(base, ev('correct')).state;
+const normalized = rules.normalizeState(JSON.parse(JSON.stringify(rules.applyEvent(rules.applyEvent(base, ev('incorrect')).state, ev('incorrect')).state)));
+assert.deepStrictEqual(normalized.virada && [normalized.virada.lost, normalized.virada.step], [6, 0]);
 const older = { ...rules.createInitialState(), lastActivityAt: 1 };
 const merged = rules.mergeStates(older, { ...normalized, lastActivityAt: 99 });
 assert.ok(merged.virada && merged.missStreak === 2, 'o aparelho mais recente leva a Virada');
@@ -67,7 +80,7 @@ assert.ok(app.includes('getMistakeRetryRemainingMs(item)) + 1000') && app.includ
 assert.ok(app.includes('quizRevancheDone.has(id)') && app.includes('!isQuizMistake(question)'), 'uma revanche por questão e só se ainda estiver no Caderno');
 console.log('revanche: ok');
 assert.ok(app.includes('const QUIZ_REVANCHE_MIN_ANSWERS = 4;') && app.includes('quizAnswerCount - mark < QUIZ_REVANCHE_MIN_ANSWERS') && app.includes('getMistakeRetryRemainingMs(question) > 0 ||'), 'a revanche só volta com 2 min e 4 questões respondidas');
-assert.ok(/quizAnsweredThisSession\.set\(String\(qId\), Date\.now\(\)\);\s*countQuizAnswerForRevanche\(\);/.test(app), 'cada resposta contada anda a contagem da revanche');
+assert.ok(/quizAnsweredThisSession\.set\(String\(qId\), Date\.now\(\)\);\s*countQuizAnswerForRevanche\(qId\);/.test(app), 'cada resposta contada anda a contagem da revanche');
 console.log('revanche 2 min + 4 questões: ok');
 
 // Entrada (faixa A + sino) e Nocaute ao vencer a Revanche (2026-12-08).
@@ -84,3 +97,8 @@ console.log('revanche 2 min + 4 questões: ok');
   for (const f of ['revanche-sino.mp3', 'revanche-nocaute.mp3']) assert.ok(fs.existsSync(require('path').join(__dirname, '..', 'web', 'assets', 'audio', 'gamification', f)), f);
   console.log('revanche faixa + nocaute: ok');
 }
+
+// Revanche e resgate não contam nas 4 questões; entre duas Revanches passam 4 normais.
+assert.ok(app.includes('if (id != null && quizSessionInserts.some(entry => entry.id === String(id))) return;'), 'Revanche e resgate não contam');
+assert.ok(app.includes('if (quizAnswerCount - quizRevancheLastShownAt < QUIZ_REVANCHE_MIN_ANSWERS) return \'wait\';') && app.includes('quizRevancheLastShownAt = quizAnswerCount;'), 'uma Revanche por vez, com 4 normais entre elas');
+console.log('revanche só conta questões normais: ok');

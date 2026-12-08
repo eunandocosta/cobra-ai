@@ -45,8 +45,12 @@
   const RESCUE_AFTER_MISSES = 2;
   const VIRADA_STEPS = 3;
   const TUTOR_HINT_AFTER_MISSES = 4;
+  // Virada só quando a sequência perdida vale a pena (Fernando, 2026-12-08: 5 ou mais).
+  // Abaixo disso o 2º erro ainda traz a questão de resgate, sem a faixa da Virada.
+  const VIRADA_MIN_LOST = 5;
   function normalizeVirada(value) {
     if (!value || typeof value !== 'object') return null;
+    if (Math.floor(Number(value.lost) || 0) < VIRADA_MIN_LOST) return null;
     const step = Math.max(0, Math.min(VIRADA_STEPS - 1, Math.floor(Number(value.step) || 0)));
     return { lost: Math.max(0, Math.floor(Number(value.lost) || 0)), step, at: Math.max(0, Math.floor(Number(value.at) || 0)) };
   }
@@ -698,7 +702,7 @@
         state.missStreak += 1;
         state.combo = 0;
         if (state.missStreak === RESCUE_AFTER_MISSES) {
-          state.virada = { lost: state.lostCombo, step: 0, at: now };
+          if (state.lostCombo >= VIRADA_MIN_LOST) state.virada = { lost: state.lostCombo, step: 0, at: now };
           rescue = true;
         }
         if (state.missStreak === TUTOR_HINT_AFTER_MISSES) tutorHint = true;
@@ -837,6 +841,7 @@
     comboXpMultiplier,
     isDailyCorrectJackpot,
     RESCUE_AFTER_MISSES,
+    VIRADA_MIN_LOST,
     VIRADA_STEPS,
     TUTOR_HINT_AFTER_MISSES,
     WRITING_XP,
