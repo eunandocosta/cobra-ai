@@ -55,7 +55,7 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   }
   const sandbox = { isInMistakeNotebook: item => Boolean(item.errorNotebook?.active) };
   vm.createContext(sandbox);
-  vm.runInContext(['var CONCEPT_BATCH_SIZE = 8;', ...['conceptSeededOrder', 'buildConceptStudyPlan', 'chunkConceptPlan', 'computeConceptCoverage'].map(extract),
+  vm.runInContext(['var CONCEPT_BATCH_SIZE = 8;', ...['conceptSeededOrder', 'buildConceptStudyPlan', 'chunkConceptPlan', 'decodeConceptText', 'computeConceptCoverage'].map(extract),
     'this.api = { buildConceptStudyPlan, chunkConceptPlan, computeConceptCoverage };'].join('\n'), sandbox);
   const ui = sandbox.api;
   const plan = JSON.parse(JSON.stringify(ui.buildConceptStudyPlan(map, { perConcept: 2 })));
@@ -213,7 +213,7 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   assert.ok(index.includes('<option value="concepts" selected>'));
   assert.ok(index.includes('id="generateStudyModeBox"') && index.includes('id="generateStudyPerConceptRow"'));
   assert.ok(app.includes("conceptMapId: typeof q.conceptMapId === 'string'"), 'o conceito sobe com a questão');
-  assert.ok(app.includes('renderConceptCoverageHtml(list)'));
+  assert.ok(app.includes("renderConceptCoverageHtml(list, list[quizCarouselIndex]?.conceptMapId || '')"));
 
   console.log('concept_mode: ok');
 })().catch(error => { console.error(error); process.exit(1); });
