@@ -140,37 +140,68 @@ async function indexMaterial({ text } = {}, deps = {}) {
   };
 }
 
-async function embedQuestion({ text } = {}, deps = {}) {
+async function embedQuestion({ text, contexto } = {}, deps = {}) {
   const question = clean(text, MAX_QUESTION_CHARS);
   if (!question) throw badRequest('Escreva a sua dúvida.');
-  const [vector] = await embedTexts([question], 'RETRIEVAL_QUERY', deps);
-  return { vec: quantize(vector || []), usage: { model: EMBED_MODEL, embedTokens: approxTokens([question]) } };
+  // Segundo vetor: a dúvida junto do enunciado e das alternativas. Uma dúvida curta
+  // ("por que não cabe roséola?") sozinha não acha o trecho da alternativa que o aluno marcou.
+  const extra = clean(contexto, MAX_QUESTION_CHARS);
+  const texts = extra ? [question, clean(`${question} ${extra}`, MAX_QUESTION_CHARS * 2)] : [question];
+  const vectors = await embedTexts(texts, 'RETRIEVAL_QUERY', deps);
+  return {
+    vec: quantize(vectors[0] || []),
+    ...(extra ? { vecContexto: quantize(vectors[1] || []) } : {}),
+    usage: { model: EMBED_MODEL, embedTokens: approxTokens(texts) }
+  };
 }
 
 const RULES = `Você é o tutor do MedTutor Brasil. Seus alunos são estudantes de medicina que aprendem fazendo exercícios; muitos têm TDAH.
-Responda em português do Brasil, curto e didático. Primeiro identifique o tipo de pergunta e responda a ela de forma direta em "resposta" (1 a 2 frases, sem rodeio):
-- definicao ("o que é X", "o que significa"): diga o que é, em linguagem simples. Os blocos ficam vazios, salvo uma confusão comum real em para_nao_confundir.
-- porque ("por que", "por que errei", "como funciona"): explique em mecanismo e consequencia.
-- clinica ("como aparece no paciente", conduta, diagnóstico): use no_paciente; mecanismo só se ajudar.
-- comparacao ("diferença entre", "confundir"): use para_nao_confundir com o ponto que separa os dois.
-Preencha um bloco só quando ele acrescenta algo à resposta; senão deixe "". Não repita a resposta nos blocos.
-Nunca copie frases do professor como "veremos hoje". Não revele a alternativa correta de uma questão que o aluno ainda não respondeu.
-Termine com um teste rápido curto sobre o mesmo ponto, para o aluno responder escrevendo.`;
+Responda em português do Brasil, direto, preciso e didático. Responda EXATAMENTE o que o aluno perguntou, não um resumo do tema.
+
+Primeiro identifique o tipo de pergunta:
+- alternativa ("por que não cabe X", "por que não é a B", "por que errei", "por que a A está certa"): a dúvida é sobre as alternativas da questão.
+- definicao ("o que é X", "o que significa").
+- porque (mecanismo, causa, "como funciona", "por que isso acontece").
+- clinica ("como aparece no paciente", conduta, diagnóstico).
+- comparacao ("diferença entre X e Y", "com o que confundir").
+
+"resposta" (2 a 4 frases): a resposta direta. Em pergunta do tipo alternativa, comece pelo dado do ENUNCIADO que decide a dúvida: diga o que nele exclui a alternativa perguntada e o que aponta para a certa. Em "por que", dê a razão de verdade (a causa), nunca a própria afirmação com outras palavras.
+"seu_erro": só quando o contexto diz que o aluno ERROU a questão: 1 a 2 frases que começam por "Você marcou ..." e dizem por que essa alternativa não cabe e qual foi a provável confusão. Não comente a pergunta dele nem estas regras. Se a dúvida já é sobre a alternativa que ele marcou, ou se ele acertou, deixe "".
+"comparar": nos tipos alternativa e comparacao, uma tabela curta. "colunas": 2 ou 3 critérios que separam os itens (ex.: "Como é", "Onde", "Quando"; ou "Mecanismo", "Uso"). O nome do item NÃO é uma coluna: ele vai em "nome". "linhas": os itens envolvidos (a alternativa perguntada, a certa e a que o aluno marcou; no máximo 3), cada um com "nome" (só o nome, sem letra nem parênteses) e "valores" na ordem das colunas, em poucas palavras. Nos outros tipos, colunas e linhas vazias.
+Blocos opcionais (mecanismo, consequencia, no_paciente, para_nao_confundir): preencha no máximo DOIS, e só quando trazem algo que ainda não foi dito; senão deixe a string vazia. Nos tipos alternativa e comparacao deixe os quatro vazios, porque a tabela já compara.
+"alem_da_aula": use quando as fontes afirmam o fato mas não trazem o motivo que o aluno pediu. Nesse caso "resposta" fica em 1 frase honesta ("A aula só afirma que ..., sem dizer o motivo.") e aqui (2 a 4 frases) vêm os motivos ESPECÍFICOS do caso perguntado, com conhecimento médico consolidado de livro-texto: por que justamente essa doença, esse fármaco ou esse achado, e não a definição geral do termo. Sem números ou datas de que você não tenha certeza. Se as fontes já trazem o motivo, deixe "".
+
+Regras de precisão:
+- Cada característica (tamanho, cor, relevo, local, tempo, dose) pertence a UMA lesão, doença ou fármaco: escreva sempre de quem ela é. Nunca junte numa frase o atributo de um com o nome de outro.
+- Não repita a mesma informação em dois campos.
+- Não use frases genéricas ("é importante lembrar", "deve levar à suspeita", "é uma prioridade").
+- Nunca copie frases do professor como "veremos hoje". Não revele a alternativa correta de uma questão que o aluno ainda não respondeu.
+Termine com um teste rápido curto sobre a distinção que o aluno confundiu ou perguntou, para ele responder escrevendo.`;
 
 const answerSchema = {
   type: T.OBJECT,
   properties: {
-    tipo: { type: T.STRING, enum: ['definicao', 'porque', 'clinica', 'comparacao', 'outro'], description: 'tipo da pergunta do aluno' },
+    tipo: { type: T.STRING, enum: ['alternativa', 'definicao', 'porque', 'clinica', 'comparacao', 'outro'], description: 'tipo da pergunta do aluno' },
     coberto: { type: T.BOOLEAN, description: 'true se as fontes dadas bastam para responder' },
-    resposta: { type: T.STRING, description: '1 a 2 frases que respondem diretamente a pergunta' },
+    resposta: { type: T.STRING, description: '2 a 4 frases que respondem diretamente a pergunta' },
+    seu_erro: { type: T.STRING, description: 'Por que a alternativa que o aluno marcou não cabe; "" se ele acertou ou se a dúvida já é sobre ela' },
+    comparar: {
+      type: T.OBJECT,
+      properties: {
+        colunas: { type: T.ARRAY, items: { type: T.STRING }, description: '2 ou 3 critérios; vazio se não for comparação' },
+        linhas: { type: T.ARRAY, items: { type: T.OBJECT, properties: { nome: { type: T.STRING }, valores: { type: T.ARRAY, items: { type: T.STRING } } }, required: ['nome', 'valores'] } }
+      },
+      required: ['colunas', 'linhas']
+    },
     mecanismo: { type: T.STRING, description: '1 a 2 frases: como funciona; "" se não acrescentar' },
     consequencia: { type: T.STRING, description: '1 a 2 frases: o que isso causa; "" se não acrescentar' },
-    no_paciente: { type: T.STRING, description: '1 frase com um exemplo clínico concreto; "" se não acrescentar ou se as fontes não trouxerem' },
+    no_paciente: { type: T.STRING, description: '1 frase com um exemplo clínico concreto; "" se não acrescentar' },
     para_nao_confundir: { type: T.STRING, description: '1 frase com a confusão mais comum; "" se não houver' },
+    alem_da_aula: { type: T.STRING, description: 'Complemento de conhecimento geral quando a aula não explica o porquê; "" se a aula basta' },
     fontes: { type: T.ARRAY, items: { type: T.STRING }, description: 'ids das fontes usadas (t3, a1...)' },
     teste_rapido: { type: T.STRING, description: 'Pergunta curta para o aluno responder escrevendo' }
   },
-  required: ['tipo', 'coberto', 'resposta', 'mecanismo', 'consequencia', 'no_paciente', 'para_nao_confundir', 'fontes', 'teste_rapido']
+  required: ['tipo', 'coberto', 'resposta', 'seu_erro', 'comparar', 'mecanismo', 'consequencia', 'no_paciente', 'para_nao_confundir', 'alem_da_aula', 'fontes', 'teste_rapido']
 };
 
 const checkSchema = {
@@ -196,6 +227,28 @@ function normalizeExcerpts(trechos) {
     .filter(item => item.text);
 }
 
+// Tabela "Lado a lado": 2 a 3 colunas, até 3 linhas, cada célula curta.
+function normalizeComparison(raw) {
+  const columns = (Array.isArray(raw?.colunas) ? raw.colunas : []).map(column => field(column, 30)).filter(Boolean).slice(0, 3);
+  const rows = (Array.isArray(raw?.linhas) ? raw.linhas : []).slice(0, 3).map(row => ({
+    // Sem "(C)" ou "(A, certa)": a tela marca sozinha qual é a certa e qual o aluno marcou.
+    nome: field(String(row?.nome || '').replace(/\s*\([^)]{0,30}\)\s*$/, ''), 80),
+    valores: columns.map((_, index) => field(Array.isArray(row?.valores) ? row.valores[index] : '', 160))
+  })).filter(row => row.nome && row.valores.some(Boolean));
+  // Modelo que contou o nome como coluna: a última célula fica vazia em todas as linhas.
+  if (columns.length === 3 && rows.length && rows.every(row => !row.valores[2] && row.valores[0] && row.valores[1])) {
+    columns.shift();
+    rows.forEach(row => row.valores.pop());
+  }
+  return columns.length >= 2 && rows.length >= 2 ? { colunas: columns, linhas: rows } : null;
+}
+
+// Campo "vazio" que o modelo devolveu como aspas, traço ou "nenhum".
+function field(value, max) {
+  const text = clean(value, max);
+  return /^(?:["'“”‘’`\s.\-–—]*|n\/a|nenhum[ao]?|vazio|null|none)$/i.test(text) ? '' : text;
+}
+
 function contextBlock(context = {}) {
   const lines = [];
   if (context.materialName) lines.push(`Aula: ${clean(context.materialName, 160)}`);
@@ -203,8 +256,12 @@ function contextBlock(context = {}) {
   const options = Array.isArray(context.options) ? context.options.slice(0, 6) : [];
   if (options.length) lines.push(`Alternativas: ${options.map((opt, i) => `${String.fromCharCode(65 + i)}) ${clean(opt, 200)}`).join(' | ')}`);
   if (context.answered) {
-    if (context.studentAnswer) lines.push(`O aluno respondeu: ${clean(context.studentAnswer, 400)}`);
+    if (context.studentAnswer) lines.push(`O aluno respondeu: ${clean(context.studentAnswer, 400)}${context.wrong ? ' (ERROU a questão)' : (context.correctAnswer ? ' (acertou)' : '')}`);
     if (context.correctAnswer) lines.push(`Resposta certa: ${clean(context.correctAnswer, 400)}`);
+    if (context.explanation) lines.push(`Explicação da questão: ${clean(context.explanation, 900)}`);
+    const notes = (Array.isArray(context.optionNotes) ? context.optionNotes : []).slice(0, 6)
+      .map(note => ({ letter: clean(note?.letter, 2), text: clean(note?.text, 300) })).filter(note => note.letter && note.text);
+    if (notes.length) lines.push(`Comentário de cada alternativa errada: ${notes.map(note => `${note.letter}) ${note.text}`).join(' | ')}`);
   } else if (context.stem) {
     lines.push('O aluno AINDA NÃO RESPONDEU esta questão. Não diga qual alternativa está certa, não elimine alternativas pela letra e não escreva o gabarito, nem se ele pedir. Explique o conceito e dê pistas para ele raciocinar e responder sozinho.');
   }
@@ -279,12 +336,12 @@ async function answer(payload = {}, deps = {}) {
   }
   const prompt = `${contextBlock(payload.context)}
 
-Fontes (use SOMENTE estas; os artigos estão em inglês, responda em português):
+Fontes (a questão acima e estas fontes são a base de todos os campos, menos de alem_da_aula; os artigos estão em inglês, responda em português):
 ${sources.join('\n')}
 
 Dúvida do aluno: ${question}
 
-Se as fontes não bastarem, marque coberto=false e responda só o que elas sustentam, sem inventar.${articles.length ? ' Ao usar um artigo, cite o id dele (a1, a2) em fontes.' : ''}`;
+Se as fontes não bastarem, marque coberto=false; fora de alem_da_aula, escreva só o que elas sustentam, sem inventar.${articles.length ? ' Ao usar um artigo, cite o id dele (a1, a2) em fontes.' : ''}`;
   const generated = await generate(genAI, {
     systemInstruction: RULES,
     generationConfig: { temperature: 0.3, responseMimeType: 'application/json', responseSchema: answerSchema }
@@ -292,17 +349,24 @@ Se as fontes não bastarem, marque coberto=false e responda só o que elas suste
   usage.push(usageOf(generated.result, generated.modelName));
   const data = parseJson(generated.result.response.text()) || {};
   const knownIds = new Set([...excerpts.map(item => item.id), ...articles.map(article => article.sourceId)]);
-  const usedIds = (Array.isArray(data.fontes) ? data.fontes : []).map(id => clean(id, 12)).filter(id => knownIds.has(id));
+  // Os modelos às vezes devolvem "[t12]" ou "[t12] Sífilis": fica só o id.
+  const usedIds = [...new Set((Array.isArray(data.fontes) ? data.fontes : [])
+    .map(id => (String(id || '').match(/[a-z]\d{1,4}/i) || [''])[0].toLowerCase()).filter(id => knownIds.has(id)))];
   const usedArticles = articles.filter(article => usedIds.includes(article.sourceId));
   return {
     coberto: data.coberto !== false,
-    tipo: ['definicao', 'porque', 'clinica', 'comparacao'].includes(data.tipo) ? data.tipo : 'outro',
-    resposta: clean(data.resposta, 500),
-    mecanismo: clean(data.mecanismo, 600),
-    consequencia: clean(data.consequencia, 600),
-    no_paciente: clean(data.no_paciente, 400),
-    para_nao_confundir: clean(data.para_nao_confundir, 400),
-    teste_rapido: clean(data.teste_rapido, 300),
+    tipo: ['alternativa', 'definicao', 'porque', 'clinica', 'comparacao'].includes(data.tipo) ? data.tipo : 'outro',
+    resposta: field(data.resposta, 900),
+    // Só fala do erro de quem errou, e nunca antes de o aluno responder.
+    seu_erro: payload.context?.answered && payload.context?.wrong ? field(data.seu_erro, 500) : '',
+    comparar: normalizeComparison(data.comparar),
+    alem_da_aula: field(data.alem_da_aula, 700),
+    modelo: generated.modelName || '',
+    mecanismo: field(data.mecanismo, 600),
+    consequencia: field(data.consequencia, 600),
+    no_paciente: field(data.no_paciente, 400),
+    para_nao_confundir: field(data.para_nao_confundir, 400),
+    teste_rapido: field(data.teste_rapido, 300),
     fontes: usedIds,
     // Artigos só entram quando a resposta os usou: o selo "Além da aula" tem de ser verdadeiro.
     artigos: (usedArticles.length ? usedArticles : (payload.foraDaAula ? articles : [])).map(publicArticle),
@@ -331,11 +395,12 @@ Confira a resposta com base nas fontes. Seja gentil e direto. Escrever com as pr
     retorno: clean(data.retorno, 500),
     para_lembrar: clean(data.para_lembrar, 300),
     ponto_que_errou: data.acertou === true ? '' : clean(data.ponto_que_errou, 300),
+    modelo: generated.modelName || '',
     usage: [usageOf(generated.result, generated.modelName)]
   };
 }
 
 module.exports = {
-  chunkText, stripNonText, quantize, dequantize, cosine, indexMaterial, embedQuestion, answer, checkQuickTest,
+  chunkText, stripNonText, normalizeComparison, quantize, dequantize, cosine, indexMaterial, embedQuestion, answer, checkQuickTest,
   EMBED_MODEL, EMBED_DIMS, MAX_MATERIAL_CHARS
 };

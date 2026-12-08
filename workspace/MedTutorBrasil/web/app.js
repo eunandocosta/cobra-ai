@@ -46197,6 +46197,106 @@ function escapeHtmlText(str) {
       return Boolean(box?.classList.contains('flipped') || dock?.classList.contains('is-evaluated'));
     }
 
+    function tutorPlain(value, max = 600) {
+      return String(value || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+    }
+
+    // Comentário que a questão já guarda para uma alternativa errada (feito na geração).
+    function tutorOptionNote(item, index) {
+      const analysis = item?.tripartite?.distractorAnalysis || item?.distractorAnalysis || {};
+      return tutorPlain(analysis[index] ?? analysis[String(index)] ?? analysis[`opt${String.fromCharCode(65 + index)}`] ?? '', 400);
+    }
+
+    function tutorNorm(value) {
+      return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    }
+
+    // De qual alternativa o aluno está falando? Pelo texto dela ou pela letra.
+    function tutorMentionedOption(text, options) {
+      const norm = ` ${tutorNorm(text)} `;
+      let best = -1;
+      let bestLength = 0;
+      options.forEach((option, index) => {
+        const name = tutorNorm(option);
+        if (name.length < 4 || name.length <= bestLength) return;
+        const words = name.split(' ').filter(word => word.length > 3);
+        const whole = norm.includes(` ${name} `);
+        const byWords = words.length >= 1 && words.length <= 4 && name.split(' ').length <= 5 && words.every(word => norm.includes(` ${word} `));
+        if (whole || byWords) { best = index; bestLength = name.length; }
+      });
+      if (best >= 0) return best;
+      const letter = norm.match(/ (?:alternativa|letra|opcao|item) ([a-e]) /) || norm.match(/ (?:nao e|nao seria|nao cabe|nao pode ser|errei|marquei|por que|porque|pq) a ([a-d]) /);
+      const index = letter ? letter[1].charCodeAt(0) - 97 : -1;
+      return index >= 0 && index < options.length ? index : -1;
+    }
+
+    // Resposta pronta, sem IA: quando a dúvida é sobre uma alternativa de uma questão já
+    // respondida, o comentário guardado com a questão responde na hora e de graça.
+    function tutorReadyAnswer(item, text) {
+      if (!item || tutorState.origin === 'flashcard') return null;
+      const options = Array.isArray(item.quizOptions || item.alternativas) ? (item.quizOptions || item.alternativas) : [];
+      const correct = typeof resolveQuizCorrectIndex === 'function' ? resolveQuizCorrectIndex(item) : -1;
+      const chosen = tutorQuizChoiceNow(item);
+      if (!options.length || correct < 0 || typeof chosen !== 'number') return null;
+      const norm = ` ${tutorNorm(text)} `;
+      if (norm.length > 140 || !/ (por que|porque|pq|explique|explica) /.test(norm)) return null;
+      const wrong = chosen !== correct;
+      let target = tutorMentionedOption(text, options);
+      if (target < 0 && wrong && /(errei|minha resposta|marquei|esta errad)/.test(norm)) target = chosen;
+      if (target < 0 && /(resposta|alternativa|opcao) (certa|correta)|gabarito/.test(norm)) target = correct;
+      if (target < 0) return null;
+      const name = index => String(options[index] || '').replace(/[.;\s]+$/, '');
+      const correctReason = tutorPlain(item.tripartite?.correctReason || item.explanation || item.justificativa || '', 700);
+      const targetNote = target === correct ? correctReason : tutorOptionNote(item, target);
+      if (!targetNote || targetNote.length < 25) return null;
+      const data = { pronta: true, tipo: 'alternativa', coberto: true, fontes: [], artigos: [], pergunta: text };
+      if (target === correct) {
+        data.resposta = `**${name(correct)}** é a certa. ${targetNote}`;
+        const chosenNote = wrong ? tutorOptionNote(item, chosen) : '';
+        if (chosenNote) data.seu_erro = `Você marcou **${name(chosen)}**. ${chosenNote}`;
+      } else {
+        data.resposta = `**${name(target)}** não cabe. ${targetNote}`;
+        if (correctReason) data.certa = `**${name(correct)}**. ${correctReason}`;
+        const chosenNote = wrong && chosen !== target ? tutorOptionNote(item, chosen) : '';
+        if (chosenNote) data.seu_erro = `Você marcou **${name(chosen)}**. ${chosenNote}`;
+      }
+      const other = target === correct ? (wrong ? chosen : -1) : target;
+      data.teste_rapido = other >= 0
+        ? `Com as suas palavras: o que separa ${name(other)} de ${name(correct)}?`
+        : `Com as suas palavras: por que a resposta é ${name(correct)}?`;
+      return data;
+    }
+
+    var TUTOR_MODEL_LABELS = { 'claude-haiku-5-5': 'Claude Haiku 5.5', 'gpt-6-luna': 'GPT-6 Luna', 'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite', 'gemini-3.5-flash': 'Gemini 3.5 Flash', 'gemini-3.8-flash': 'Gemini 3.8 Flash' };
+    function tutorModelLabel(model) {
+      const id = String(model || '').trim();
+      return TUTOR_MODEL_LABELS[id] || id;
+    }
+
+    // Linha discreta no fim da resposta: quem respondeu e com base em quê.
+    function tutorOriginHtml(a, index) {
+      if (a.pronta) {
+        return `<div class="mt-tutor-origin"><span class="material-symbol-font" aria-hidden="true">bolt</span><span>Resposta pronta da questão · sem IA, custo zero</span><button type="button" onclick="askTutorWithAi(${index})">Pedir mais detalhes à IA</button></div>`;
+      }
+      const model = tutorModelLabel(a.modelo || (Array.isArray(a.usage) && a.usage.length ? a.usage[a.usage.length - 1].model : ''));
+      if (!model) return '';
+      const basis = (a.artigos || []).length ? 'com artigos, além da aula' : (a.alem_da_aula ? 'com a aula e conhecimento geral' : 'com base na aula');
+      return `<div class="mt-tutor-origin"><span class="material-symbol-font" aria-hidden="true">smart_toy</span><span>Respondido por ${escapeHtml(model)} · ${basis}</span></div>`;
+    }
+
+    function tutorCompareHtml(compare) {
+      const columns = Array.isArray(compare?.colunas) ? compare.colunas : [];
+      const rows = Array.isArray(compare?.linhas) ? compare.linhas : [];
+      if (columns.length < 2 || rows.length < 2) return '';
+      // Marca a linha da alternativa certa e a da que o aluno marcou.
+      const ctx = tutorItemContext(tutorState.item);
+      const same = (name, answer) => Boolean(answer) && tutorNorm(String(answer).replace(/^[A-E]\)\s*/, '')) === tutorNorm(name);
+      const tag = name => !ctx.answered ? '' : (same(name, ctx.correctAnswer) ? '<i class="is-ok">certa</i>' : (ctx.wrong && same(name, ctx.studentAnswer) ? '<i class="is-bad">você marcou</i>' : ''));
+      return `<div class="mt-tutor-blk is-compare"><h4><span class="material-symbol-font" aria-hidden="true">compare_arrows</span>Lado a lado</h4>
+          <div class="mt-tutor-table"><table><thead><tr><th></th>${columns.map(column => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead>
+          <tbody>${rows.map(row => `<tr><th scope="row">${studyRichInline(row.nome)}${tag(row.nome)}</th>${columns.map((column, i) => `<td data-label="${escapeHtml(column)}">${studyRichInline((row.valores || [])[i] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+    }
+
     function tutorItemContext(item) {
       const options = Array.isArray(item?.quizOptions || item?.alternativas) ? (item.quizOptions || item.alternativas) : [];
       const correctIndex = typeof resolveQuizCorrectIndex === 'function' ? resolveQuizCorrectIndex(item) : -1;
@@ -46215,6 +46315,9 @@ function escapeHtmlText(str) {
         options: fromFlashcard ? [] : options,
         answered,
         wrong: typeof choice === 'number' && correctIndex >= 0 && choice !== correctIndex,
+        // Só depois de responder: a explicação e o comentário de cada alternativa entregam o gabarito.
+        explanation: answered ? tutorPlain(item?.tripartite?.correctReason || item?.explanation || item?.justificativa || '', 900) : '',
+        optionNotes: answered && !fromFlashcard ? options.map((_, index) => ({ letter: String.fromCharCode(65 + index), text: index === correctIndex ? '' : tutorOptionNote(item, index) })).filter(note => note.text) : [],
         subject: item?.subject || '',
         materialName: tutorState.material?.name || item?.slideName || item?.topic || ''
       };
@@ -46348,12 +46451,17 @@ function escapeHtmlText(str) {
       const articles = (a.artigos || []).map(article => `<a class="mt-tutor-src is-extra" href="${escapeHtml(article.url || '#')}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(article.reference || '')}"><span class="material-symbol-font" aria-hidden="true">article</span>${escapeHtml(article.cite || article.title || 'Artigo')}<i>além da aula</i></a>`).join('');
       return `<div class="mt-tutor-who"><span class="mt-tutor-avatar sm"><span class="material-symbol-font" aria-hidden="true">school</span></span>Tutor${a.coberto === false && !(a.artigos || []).length ? ' · a aula cobre só em parte' : ''}</div>
         ${a.resposta ? `<div class="mt-tutor-blk is-answer"><p>${studyRichInline(a.resposta)}</p></div>` : ''}
+        ${block('is-warn', 'error', 'Onde você escorregou', a.seu_erro)}
+        ${block('is-ex', 'check_circle', 'A certa', a.certa)}
+        ${tutorCompareHtml(a.comparar)}
         ${block('', 'settings', 'Mecanismo', a.mecanismo)}
         ${block('', 'trending_flat', 'Consequência', a.consequencia)}
         ${block('is-ex', 'stethoscope', 'No paciente', a.no_paciente)}
         ${block('is-warn', 'error', 'Para não confundir', a.para_nao_confundir)}
+        ${block('is-beyond', 'public', 'Além da aula', a.alem_da_aula)}
         ${(chips || articles) ? `<div class="mt-tutor-srcs">${chips}${articles}</div>` : ''}
-        ${a.teste_rapido ? `<div class="mt-tutor-test"><h4><span class="material-symbol-font" aria-hidden="true">quiz</span>Teste rápido</h4><p>${studyRichInline(a.teste_rapido)}</p></div>` : ''}`;
+        ${a.teste_rapido ? `<div class="mt-tutor-test"><h4><span class="material-symbol-font" aria-hidden="true">quiz</span>Teste rápido</h4><p>${studyRichInline(a.teste_rapido)}</p></div>` : ''}
+        ${tutorOriginHtml(a, tutorState.messages.indexOf(message))}`;
     }
 
     // "Virar treino": o ponto errado no teste rápido vira um caso clínico novo + flashcard.
@@ -46557,17 +46665,35 @@ function escapeHtmlText(str) {
           done();
           return;
         }
+        const ready = state.forceAi ? null : tutorReadyAnswer(state.item, text);
+        state.forceAi = false;
+        if (ready) {
+          state.messages.push({ role: 'tutor', data: ready, trechos: [] });
+          state.summary = `${state.summary} Aluno perguntou: "${text.slice(0, 140)}".`.slice(-600);
+          state.pendingTest = { question: ready.teste_rapido, trechos: [], reference: [ready.resposta, ready.certa, ready.seu_erro].filter(Boolean).join(' ').replace(/\*\*/g, '') };
+          done();
+          return;
+        }
         let trechos = [];
         let foraDaAula = true;
         if (state.material) {
           if (!state.index) state.index = await tutorEnsureIndex(state.material);
           if (stopped()) throw new DOMException('Parado', 'AbortError');
           if (state.index) {
-            const query = await tutorPostJson('/api/tutor/consulta', { text: `${text} ${state.item?.topic || ''}`.trim() }, signal);
+            // A dúvida sozinha decide se a aula cobre; a dúvida com o enunciado e as
+            // alternativas traz também os trechos das alternativas (a certa e a marcada).
+            const ctx = tutorItemContext(state.item);
+            const contexto = `${ctx.stem.slice(0, 400)} ${(ctx.options || []).join('; ')}`.trim();
+            const query = await tutorPostJson('/api/tutor/consulta', { text: `${text} ${state.item?.topic || ''}`.trim(), contexto }, signal);
             tutorRecordCost('Tutor: buscar na aula', query.usage);
             const ranked = tutorRankChunks(state.index, tutorDecodeVector(query.vec));
             foraDaAula = !ranked.length || ranked[0].score < TUTOR_MIN_SCORE;
-            trechos = foraDaAula ? [] : ranked.map(({ id, text: chunk }) => ({ id, text: chunk }));
+            const byContext = query.vecContexto ? tutorRankChunks(state.index, tutorDecodeVector(query.vecContexto)) : [];
+            const merged = [];
+            [...ranked.slice(0, 3), ...byContext.slice(0, 3), ...ranked.slice(3)].forEach(chunk => {
+              if (merged.length < 5 && !merged.some(other => other.id === chunk.id)) merged.push(chunk);
+            });
+            trechos = foraDaAula ? [] : merged.map(({ id, text: chunk }) => ({ id, text: chunk }));
           }
         }
         setPhase(foraDaAula && state.material ? 'articles' : 'write');
@@ -46581,7 +46707,7 @@ function escapeHtmlText(str) {
         state.messages.push({ role: 'tutor', data, trechos });
         state.summary = `${state.summary} Aluno perguntou: "${text.slice(0, 140)}".`.slice(-600);
         if (data.teste_rapido) {
-          state.pendingTest = { question: data.teste_rapido, trechos: trechos.filter(t => (data.fontes || []).includes(t.id)), reference: [data.resposta, data.mecanismo, data.consequencia].filter(Boolean).join(' ') };
+          state.pendingTest = { question: data.teste_rapido, trechos: trechos.filter(t => (data.fontes || []).includes(t.id)), reference: [data.resposta, data.seu_erro, data.mecanismo, data.consequencia, data.alem_da_aula].filter(Boolean).join(' ') };
         }
         done();
       } catch (error) {
@@ -46596,6 +46722,17 @@ function escapeHtmlText(str) {
       }
     }
 
+    // "Pedir mais detalhes à IA": refaz a mesma pergunta sem usar a resposta pronta.
+    function askTutorWithAi(index) {
+      const question = tutorState.messages[index]?.data?.pergunta;
+      if (!question || tutorState.busy) return;
+      tutorState.pendingTest = null;
+      tutorState.forceAi = true;
+      const input = ensureTutorPanel().querySelector('[data-tutor-input]');
+      if (input) input.value = question;
+      submitTutorMessage();
+    }
+
     // A conversa antiga sobre a questão passa a abrir o tutor.
     openQuestionDiscussion = function (item, origin) { openTutorPanel(item, origin); };
     document.addEventListener('keydown', event => {
@@ -46603,5 +46740,5 @@ function escapeHtmlText(str) {
     });
 
     if (typeof window !== 'undefined') {
-      Object.assign(window, { openTutorPanel, refreshTutorPanelIfOpen, closeTutorPanel, submitTutorMessage, tutorSendOrStop, stopTutorMessage, askTutorSuggestion, skipTutorQuickTest, toggleTutorSource, turnTutorMistakeIntoPractice, trainTutorPractice, openQuestionDiscussion });
+      Object.assign(window, { openTutorPanel, refreshTutorPanelIfOpen, closeTutorPanel, submitTutorMessage, tutorSendOrStop, stopTutorMessage, askTutorSuggestion, askTutorWithAi, skipTutorQuickTest, toggleTutorSource, turnTutorMistakeIntoPractice, trainTutorPractice, openQuestionDiscussion });
     }
