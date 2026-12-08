@@ -22,6 +22,7 @@ const IMAGE_FLASH_MODELS = Object.freeze([
 //   o Haiku foi duro com respostas certas em linguagem informal e ficou de fora).
 // - explain: "Explicar melhor" (o Luna escreve explicações curtas, então fica por último).
 // - tutor: chat tutor por trechos da aula.  chat: chat livre com a aula inteira.
+// - figure: classifica a figura da questão (entrega, distrator, ajuda); as caixas da tarja seguem no Gemini.
 // - vision: descrição/transcrição de páginas enviadas pelo aluno. Tarefas com coordenadas
 //   (tarja da resposta, recorte de figuras) continuam no Gemini, que não foi comparado nisso.
 const DEFAULT_CHAINS = Object.freeze({
@@ -31,7 +32,11 @@ const DEFAULT_CHAINS = Object.freeze({
   explain: ['claude-haiku-5-5', 'gemini-3.5-flash-lite', 'gpt-6-luna'],
   tutor: ['claude-haiku-5-5', 'gpt-6-luna', 'gemini-3.5-flash-lite'],
   chat: ['claude-haiku-5-5', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
-  vision: ['claude-haiku-5-5', 'gpt-6-luna', 'gemini-3.5-flash', 'gemini-3.6-flash']
+  vision: ['claude-haiku-5-5', 'gpt-6-luna', 'gemini-3.5-flash', 'gemini-3.6-flash'],
+  // figure: papel da figura na questão (etapa barata da tarja). Teste de 08/12/2026,
+  // 20 casos reais: Luna e Flash-Lite 20/20 na decisão mostrar/esconder; o Haiku
+  // estourou o limite de saída em 3 casos e ficou de fora.
+  figure: ['gpt-6-luna', 'gemini-3.5-flash-lite']
 });
 
 function modelChain(task) {
