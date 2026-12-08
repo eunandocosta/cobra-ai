@@ -199,7 +199,7 @@
   // Comemoração do acerto (Fernando, 2026-12-08): um efeito por acerto, que cresce
   // com a sequência. Só visual: não muda XP nem moedas. Prioridade quando coincidem:
   // fogos > personagem > borda acesa > acerto raro > carimbo.
-  const CELEBRATION_STAMP_PHRASES = ['CERTO', 'NA MOSCA', 'EXATO', 'PRECEPTOR APROVOU', 'DIAGNÓSTICO CERTEIRO', 'MANDOU BEM'];
+  const CELEBRATION_STAMP_PHRASES = ['CERTO', 'NA MOSCA', 'EXATO', 'APROVADO', 'DIAGNÓSTICO CERTEIRO', 'MANDOU BEM'];
   const CELEBRATION_RARE_CHANCE = 1 / 8;
   function pickCorrectCelebration(award, random = Math.random) {
     if (!award || !(Number(award.earnedXp) > 0) || award.levelUp || award.kind === 'writing') return null;
