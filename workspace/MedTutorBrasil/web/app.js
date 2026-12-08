@@ -25624,7 +25624,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (!entry) return '';
       if (entry.kind === 'revanche') {
         return `<div class="qz-session-banner is-revanche" data-session-banner="${escapeHtml(entry.id)}">
-        <span class="qz-session-ic" aria-hidden="true">⚔️</span>
+        <span class="qz-session-ic" aria-hidden="true">🥊</span>
         <div><b>Revanche: a questão que você errou voltou</b><small>Passaram 2 min e 4 questões. Acertar agora vale <b>XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}</b> e tira do Caderno de Erros.</small></div>
       </div>`;
       }
@@ -25706,7 +25706,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       const activeId = active?.id?.startsWith('quizBox_') ? active.id.slice('quizBox_'.length) : '';
       if (!activeId || activeId === id) return 'wait';
       if (!insertQuizSessionQuestion(question, activeId, 'revanche')) return 'wait';
-      showToast(`⚔️ Revanche: a questão que você errou voltou e está logo depois desta. Acertar vale XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}.`);
+      showToast(`🥊 Revanche: a questão que você errou voltou e está logo depois desta. Acertar vale XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}.`);
       return 'done';
     }
     function handleQuizRescueAward(item, result) {
