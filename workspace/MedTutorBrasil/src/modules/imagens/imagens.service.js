@@ -12,6 +12,19 @@ const ilustracoesService = () => require('./ilustracoes.service');
 
 const CACHE_TTL_MS = Number(process.env.IMAGE_CACHE_TTL_MS || 30 * 60 * 1000);
 const FIGURE_SUBJECTS = ['mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda', 'do_tema'];
+const HIDDEN_FIGURE_ROLES = ['mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda', 'sem_foto_clinica'];
+
+// Caixa da imagem médica (0 a 1000). Aceita o formato pedido e os desvios
+// vistos no teste ([[...]] ou [caixa, descrição]). Caixa minúscula ou inválida
+// conta como "sem imagem".
+function parseFigureCrop(value) {
+  let box = value && typeof value === 'object' && !Array.isArray(value) ? value.caixa : value;
+  while (Array.isArray(box) && Array.isArray(box[0])) box = box[0];
+  if (!Array.isArray(box) || box.length !== 4 || !box.every(n => Number.isFinite(Number(n)))) return null;
+  const [top, left, bottom, right] = box.map(n => Math.max(0, Math.min(1000, Math.round(Number(n)))));
+  if (bottom - top < 80 || right - left < 80) return null;
+  return { top, left, bottom, right };
+}
 const MAX_CACHE_ENTRIES = Number(process.env.IMAGE_CACHE_MAX_ENTRIES || 250);
 
 function getGenAI() {
@@ -213,8 +226,9 @@ Olhe a figura em si (foto, desenho, título, rótulos) e responda:
 Na dúvida entre "do_tema" e outro valor, escolha o outro.
 3. "imagem_entrega_resposta": true se uma foto ou desenho (sem contar o texto escrito) mostra a resposta correta, por exemplo a foto típica da forma que é o gabarito ou um desenho que é a própria resposta.
 4. "texto_entrega_resposta": true se algum texto escrito na figura (título, frase, rótulo, legenda, tabela) diz a resposta correta, mesmo com outras palavras.
-Retorne só JSON: {"o_que_mostra":"...","assunto":"...","imagem_entrega_resposta":false,"texto_entrega_resposta":false}`;
-    const classifyOptions = { generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 800 } };
+5. "imagem_medica": a maior imagem médica da página que serve a esta pergunta (foto clínica, lâmina, exame de imagem, dermatoscopia, desenho anatômico). Dê a caixa SÓ da imagem, sem título, texto, legenda, rótulo ou margem: {"caixa":[ymin,xmin,ymax,xmax] de 0 a 1000,"descricao":"o que se vê nela, em até 20 palavras"}. Se houver várias, escolha a que mais serve à pergunta. Use null se a página é só texto, tabela ou esquema de texto, ou se a imagem é pequena ou ilegível (menos de um décimo da página).
+Retorne só JSON: {"o_que_mostra":"...","assunto":"...","imagem_entrega_resposta":false,"texto_entrega_resposta":false,"imagem_medica":null}`;
+    const classifyOptions = { generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 900 } };
     const classified = await generateContentWithFallback(genAI, classifyOptions, [{ text: classifyPrompt }, imagePart],
       modelChain('figure'), (model, payload) => runWithAiLimit(() => model.generateContent(payload)));
     usageOf(classified, 'papel');
@@ -229,8 +243,13 @@ Retorne só JSON: {"o_que_mostra":"...","assunto":"...","imagem_entrega_resposta
     const imageReveals = verdict?.imagem_entrega_resposta === true;
     const textReveals = verdict?.texto_entrega_resposta === true;
     const figureShows = String(verdict?.o_que_mostra || '').trim().slice(0, 200);
+    // Recorte (teste de 08/12/2026): só a foto clínica, sem título nem texto do
+    // slide. Página sem imagem médica não ilustra a questão.
+    const crop = parseFigureCrop(verdict?.imagem_medica);
+    const cropDescription = String(verdict?.imagem_medica?.descricao || '').trim().slice(0, 200);
     let role;
     if (subject === 'mostra_outra_alternativa' || subject === 'sem_relacao') role = subject;
+    else if (!crop) role = 'sem_foto_clinica';
     else if (imageReveals) role = 'entrega_resposta';
     else if (textReveals || subject === 'do_tema') role = 'ajuda_sem_entregar';
     else role = 'nao_ajuda';
@@ -268,9 +287,12 @@ Retorne JSON: {"regioes":[{"box_2d":[ymin,xmin,ymax,xmax],"motivo":"..."}]} com 
       boxes,
       figureRole: role,
       figureShows,
+      figureCrop: crop,
+      figureCropDescription: cropDescription,
       figureRevealsAnswer: role === 'entrega_resposta' || textRevealsAnswer,
-      // Figura de outro assunto, de outra alternativa ou que não ajuda não aparece.
-      figureUnrelated: ['mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda'].includes(role),
+      // Figura de outro assunto, de outra alternativa, que não ajuda ou sem
+      // foto clínica não aparece.
+      figureUnrelated: HIDDEN_FIGURE_ROLES.includes(role),
       usage: { inputTokens: total('inputTokens'), outputTokens: total('outputTokens'), cachedTokens: total('cachedTokens') }
     };
   }
@@ -1175,3 +1197,5 @@ const imagensServiceInstance = new ImagensService();
 module.exports = imagensServiceInstance;
 module.exports.ImagensService = ImagensService;
 module.exports.default = imagensServiceInstance;
+module.exports.parseFigureCrop = parseFigureCrop;
+module.exports.HIDDEN_FIGURE_ROLES = HIDDEN_FIGURE_ROLES;

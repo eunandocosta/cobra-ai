@@ -314,6 +314,20 @@ service cloud.firestore {
       allow create, update: if isAuthenticated();
     }
 
+    // 11. Votos 👍/👎 nas figuras das questões: só o servidor lê e grava
+    // (anônimo por resumo do uid; consenso e painel saem pelos endpoints).
+    match /figura_votos/{figureKey} {
+      allow read, write: if false;
+    }
+
+    // 12. Banco de fotos clínicas (fontes abertas) e buscas já feitas: só o servidor.
+    match /banco_imagens/{imageId} {
+      allow read, write: if false;
+    }
+    match /banco_imagens_buscas/{topicKey} {
+      allow read, write: if false;
+    }
+
     // Bloqueio Global por Padrão (Default Deny)
     match /{document=**} {
       allow read, write: if false;
