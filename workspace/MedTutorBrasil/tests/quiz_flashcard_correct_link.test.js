@@ -1,3 +1,4 @@
+require('./helpers_blind_check_ok');
 require('dotenv').config();
 const assert = require('assert');
 const fs = require('fs');
