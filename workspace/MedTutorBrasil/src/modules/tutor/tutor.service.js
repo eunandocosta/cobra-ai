@@ -239,10 +239,19 @@ const swapSchema = {
   required: ['defensavel', 'motivo', 'o_que_faltou']
 };
 
+const generalSchema = {
+  type: T.OBJECT,
+  properties: { alem_da_aula: { type: T.STRING, description: '2 a 4 frases que respondem a dúvida com conhecimento de livro-texto' } },
+  required: ['alem_da_aula']
+};
+
 const querySchema = {
   type: T.OBJECT,
-  properties: { busca: { type: T.STRING, description: '3 a 6 palavras-chave em inglês para o PubMed' } },
-  required: ['busca']
+  properties: {
+    busca: { type: T.STRING, description: '3 a 6 palavras-chave em inglês para o PubMed, sobre a dúvida' },
+    busca_ampla: { type: T.STRING, description: '2 a 3 palavras-chave em inglês: só a doença ou o tema, para o caso de a primeira não achar nada' }
+  },
+  required: ['busca', 'busca_ampla']
 };
 
 function normalizeExcerpts(trechos) {
@@ -294,29 +303,35 @@ function contextBlock(context = {}) {
   return lines.join('\n');
 }
 
-// Aula não cobre: busca 2 artigos no tema e responde só com os resumos deles.
+// Aula não cobre: busca artigos no tema. A busca específica costuma voltar vazia (a base
+// exige todas as palavras), então há uma segunda, mais ampla, só com a doença ou o tema.
 async function findArticles(question, theme, { genAI, generate = flashGenerate, search = evidencias.searchEvidence }) {
-  let query = '';
+  let queries = [];
   let usage = null;
   try {
     const generated = await generate(genAI, { generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: querySchema } },
-      `Tema da aula: ${clean(theme, 160) || 'medicina'}.\nDúvida do aluno: ${clean(question, 600)}\nEscreva uma busca em inglês (3 a 6 palavras-chave do PubMed) que encontre artigos de revisão sobre essa dúvida.`);
-    query = clean(parseJson(generated.result.response.text())?.busca, 120);
+      `Tema da aula: ${clean(theme, 160) || 'medicina'}.\nDúvida do aluno: ${clean(question, 600)}\nEscreva em "busca" uma busca em inglês (3 a 6 palavras-chave do PubMed) que encontre artigos de revisão sobre a DÚVIDA (a questão entre parênteses, se houver, só dá o contexto). Em "busca_ampla", 2 a 3 palavras-chave só com a doença ou o tema, para o caso de a primeira não achar nada.`);
+    const parsed = parseJson(generated.result.response.text()) || {};
+    queries = [...new Set([clean(parsed.busca, 120), clean(parsed.busca_ampla, 80)].filter(Boolean))];
     usage = usageOf(generated.result, generated.modelName);
   } catch (error) {
     console.warn('[Tutor] Não foi possível montar a busca:', error?.message || error);
     return { articles: [], usage };
   }
-  if (!query) return { articles: [], usage };
-  try {
-    const found = await search(query, { maxResults: 5, timeoutMs: 8000 });
-    const articles = found.filter(article => clean(article.abstract).length >= 200).slice(0, MAX_ARTICLES)
-      .map((article, index) => ({ ...article, sourceId: `a${index + 1}` }));
-    return { articles, usage, query };
-  } catch (error) {
-    console.warn('[Tutor] Europe PMC indisponível:', error?.message || error);
-    return { articles: [], usage, query };
+  let lastQuery = '';
+  for (const query of queries) {
+    lastQuery = query;
+    try {
+      const found = await search(query, { maxResults: 8, timeoutMs: 8000 });
+      const articles = found.filter(article => clean(article.abstract).length >= 200).slice(0, MAX_ARTICLES)
+        .map((article, index) => ({ ...article, sourceId: `a${index + 1}` }));
+      console.info(`[Tutor] Busca de artigos "${query}": ${found.length} resultado(s), ${articles.length} com resumo.`);
+      if (articles.length) return { articles, usage, query };
+    } catch (error) {
+      console.warn(`[Tutor] Europe PMC indisponível na busca "${query}":`, error?.message || error);
+    }
   }
+  return { articles: [], usage, query: lastQuery };
 }
 
 // O aluno errou: a alternativa dele também satisfaz o enunciado? (questão mal formulada)
@@ -378,6 +393,24 @@ A aula não bastou para esta dúvida. Escreva "alem_da_aula" em português (2 a 
   }
 }
 
+// Nem a aula nem os artigos responderam: o aluno não fica sem resposta. Conhecimento de
+// livro-texto, em chamada curta, e a tela marca "sem referência".
+async function generalComplement({ question, context = {}, data = {} }, { genAI, generate = flashGenerate }) {
+  try {
+    const stem = context.answered || !context.stem ? clean(context.stem, 300) : '';
+    const generated = await generate(genAI, { generationConfig: { temperature: 0.2, responseMimeType: 'application/json', responseSchema: generalSchema } },
+      `Você é tutor de estudantes de medicina. A aula do aluno não respondeu a dúvida abaixo e a busca de artigos não trouxe nada útil.
+Dúvida do aluno: ${question}
+${stem ? `Questão que ele está estudando: ${stem}\n` : ''}O que a aula já disse: ${field(data.resposta, 600) || '(nada)'}
+
+Responda a dúvida em "alem_da_aula" (2 a 4 frases, português do Brasil) com conhecimento médico consolidado de livro-texto. Responda de verdade o que foi perguntado; se depende do caso ou não há consenso, diga do que depende. Sem números ou datas de que você não tenha certeza. Não repita o que a aula já disse.${context.stem && !context.answered ? ' O aluno ainda não respondeu a questão: não diga qual alternativa está certa.' : ''}`);
+    return { text: field((parseJson(generated.result.response.text()) || {}).alem_da_aula, 900), usage: [usageOf(generated.result, generated.modelName)] };
+  } catch (error) {
+    console.warn('[Tutor] Complemento de conhecimento geral falhou:', error?.message || error);
+    return { text: '', usage: [] };
+  }
+}
+
 function publicArticle(article) {
   return {
     id: article.sourceId,
@@ -411,6 +444,17 @@ async function answer(payload = {}, deps = {}) {
     ...articles.map(article => `[${article.sourceId}] (artigo ${evidencias.citeAuthors(article).parenthetical}: ${clean(article.title, 200)}) ${clean(article.abstract, 2500)}`)
   ];
   if (!sources.length) {
+    // Fora da aula e sem artigo: responde com conhecimento geral, marcado sem referência.
+    const general = await generalComplement({ question, context: payload.context, data: {} }, { genAI, generate });
+    usage.push(...general.usage);
+    if (general.text) {
+      return {
+        coberto: false, tipo: 'outro', resposta: 'A sua aula não fala disso e a busca de artigos não trouxe nada sobre o tema.',
+        seu_erro: '', defensavel: false, troca: null, comparar: null, mecanismo: '', consequencia: '', no_paciente: '', para_nao_confundir: '', teste_rapido: '',
+        alem_da_aula: general.text, semReferencia: true, buscouArtigos: true,
+        modelo: general.usage[0]?.model || '', fontes: [], artigos: [], usage
+      };
+    }
     return {
       coberto: false,
       semFonte: true,
@@ -454,6 +498,11 @@ Se as fontes não bastarem, marque coberto=false; fora de alem_da_aula, escreva 
       articles = complement.articles;
       data.alem_da_aula = complement.text;
       data.fontes = [...(Array.isArray(data.fontes) ? data.fontes : []), ...complement.articles.map(article => article.sourceId)];
+    }
+    if (!articles.length && !field(data.alem_da_aula, 900)) {
+      const general = await generalComplement({ question, context: payload.context, data }, { genAI, generate });
+      usage.push(...general.usage);
+      data.alem_da_aula = general.text;
     }
   }
   const knownIds = new Set([...excerpts.map(item => item.id), ...articles.map(article => article.sourceId)]);

@@ -121,6 +121,20 @@ console.log('🧪 Iniciando testes do chat tutor...');
     assert(offline.resposta === 'R' && offline.semReferencia === true, 'falha na busca mantém a resposta da aula');
   }
   console.log('  [PASS] Aula insuficiente: busca artigos e completa com referência');
+  {
+    // Busca específica vazia: tenta a ampla. Nenhum artigo e nada de conhecimento geral: chamada de reserva.
+    const tried = [];
+    let n = 0;
+    const gen3 = async (_g, _o, prompt) => { n += 1; return n === 1 ? reply({ coberto: false, resposta: 'As fontes não dizem qual é pior.', alem_da_aula: '', comparar: { colunas: [], linhas: [] }, fontes: ['t8'] }) : n === 2 ? reply({ busca: 'leprosy reactions prognosis comparison', busca_ampla: 'leprosy reactions' }) : reply({ alem_da_aula: 'A reação tipo 1 preocupa mais pelo dano neural.' }); };
+    const backup = await tutor.answer({ question: 'Qual tem pior prognóstico?', trechos: [{ id: 't8', text: 'x' }], context: { stem: 'Q', answered: true } }, { genAI: {}, generate: gen3, search: async query => { tried.push(query); return []; } });
+    assert.deepStrictEqual(tried, ['leprosy reactions prognosis comparison', 'leprosy reactions'], 'sem resultado na busca específica, tenta a ampla');
+    assert(backup.alem_da_aula.includes('dano neural') && backup.semReferencia === true && backup.buscouArtigos === true && backup.usage.length === 3, 'sem artigo, o aluno recebe conhecimento geral marcado sem referência');
+    // Fora da aula e sem artigo: também responde, em vez de só avisar.
+    n = 1;
+    const outside = await tutor.answer({ question: 'Pênfigo é tipo II?', foraDaAula: true }, { genAI: {}, generate: gen3, search: async () => [] });
+    assert(!outside.semFonte && outside.alem_da_aula.includes('dano neural') && outside.semReferencia === true, 'fora da aula sem artigo: conhecimento geral sem referência');
+  }
+  console.log('  [PASS] Busca ampla e reserva de conhecimento geral');
 
   // Marcação crua do modelo: os campos que vazaram dentro de "resposta" voltam para o lugar.
   {
@@ -178,6 +192,7 @@ console.log('🧪 Iniciando testes do chat tutor...');
   assert(server.includes("app.use('/api/tutor'"), 'rotas do tutor registradas');
   assert(/openQuestionDiscussion = function \(item, origin\) \{ openTutorPanel\(item, origin\); \}/.test(app), '"Perguntar ao tutor" abre o painel novo');
   assert(app.includes('TUTOR_OUT_OF_LECTURE') || app.includes('0.62'), 'limiar para buscar fora da aula');
+  assert(app.includes('busquei artigos e nenhum respondeu'), 'rodapé avisa quando a busca não achou nada');
   console.log('  [PASS] Painel ligado aos botões da questão');
 
 
