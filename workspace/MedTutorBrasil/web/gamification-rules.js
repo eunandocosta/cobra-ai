@@ -38,6 +38,18 @@
   // No lugar do multiplicador da sequência (vale o maior), não somado a ele.
   const DAILY_CORRECT_JACKPOT_EVERY = 10;
   const DAILY_CORRECT_JACKPOT_MULTIPLIER = 3;
+  // Resgate e Virada (Fernando, 2026-12-08, opção B + C): no 2º erro seguido
+  // entra uma questão já acertada e começa a Virada. Com 3 acertos seguidos a
+  // sequência que o erro zerou volta, com +3. Errar no meio cancela. No 4º
+  // erro seguido o app sugere o Tutor em vez de outro resgate.
+  const RESCUE_AFTER_MISSES = 2;
+  const VIRADA_STEPS = 3;
+  const TUTOR_HINT_AFTER_MISSES = 4;
+  function normalizeVirada(value) {
+    if (!value || typeof value !== 'object') return null;
+    const step = Math.max(0, Math.min(VIRADA_STEPS - 1, Math.floor(Number(value.step) || 0)));
+    return { lost: Math.max(0, Math.floor(Number(value.lost) || 0)), step, at: Math.max(0, Math.floor(Number(value.at) || 0)) };
+  }
   const MAX_STORED_DECKS = 20;
   const MAX_RECENT_EVENTS = 500;
   const MAX_STUDY_SESSIONS = 250;
@@ -216,6 +228,9 @@
       quizQuestionsAnsweredToday: 0,
       correctDay: '',
       correctToday: 0,
+      missStreak: 0,
+      lostCombo: 0,
+      virada: null,
       recentEventIds: [],
       dailyDecks: {},
       goalDays: [],
@@ -320,6 +335,9 @@
       quizQuestionsAnsweredToday: Math.max(0, Math.floor(Number(state.quizQuestionsAnsweredToday) || 0)),
       correctDay: String(state.correctDay || ''),
       correctToday: Math.max(0, Math.floor(Number(state.correctToday) || 0)),
+      missStreak: Math.max(0, Math.floor(Number(state.missStreak) || 0)),
+      lostCombo: Math.max(0, Math.floor(Number(state.lostCombo) || 0)),
+      virada: normalizeVirada(state.virada),
       recentEventIds: Array.isArray(state.recentEventIds) ? state.recentEventIds.map(String).slice(-MAX_RECENT_EVENTS) : [],
       dailyDecks: pruneDailyDecks(state.dailyDecks && typeof state.dailyDecks === 'object' ? state.dailyDecks : {}),
       goalDays: normalizeGoalDays(state.goalDays),
@@ -510,6 +528,9 @@
       quizQuestionsAnsweredToday: newer.quizQuestionsAnsweredToday,
       correctDay: newer.correctDay,
       correctToday: newer.correctToday,
+      missStreak: newer.missStreak,
+      lostCombo: newer.lostCombo,
+      virada: newer.virada,
       dailyDecks: { ...a.dailyDecks, ...b.dailyDecks },
       totalXp: Math.max(a.totalXp, b.totalXp),
       totalStudySeconds: Math.max(a.totalStudySeconds, b.totalStudySeconds),
@@ -624,10 +645,39 @@
     const isIncorrect = !isWriting && event.outcome === 'incorrect';
     const isFast = !isWriting && !isIncorrect && event.fast === true;
     const lastActivityAt = Number(state.lastActivityAt) || 0;
+    let rescue = false;
+    let tutorHint = false;
+    let viradaLost = false;
+    let viradaStep = 0;
+    let viradaRestored = null;
     // Escrever não mexe no combo; resposta rápida demais também não.
     if (!isWriting && !isFast) {
       // A sequência só zera no erro (2026-12-07): atravessa pausas, dias e aparelhos.
-      state.combo = isIncorrect ? 0 : state.combo + 1;
+      if (isIncorrect) {
+        if (state.missStreak === 0) state.lostCombo = state.combo;
+        if (state.virada) { viradaLost = true; state.virada = null; state.lostCombo = state.combo; }
+        state.missStreak += 1;
+        state.combo = 0;
+        if (state.missStreak === RESCUE_AFTER_MISSES) {
+          state.virada = { lost: state.lostCombo, step: 0, at: now };
+          rescue = true;
+        }
+        if (state.missStreak === TUTOR_HINT_AFTER_MISSES) tutorHint = true;
+      } else {
+        state.missStreak = 0;
+        state.combo += 1;
+        if (state.virada) {
+          viradaStep = state.virada.step + 1;
+          if (viradaStep >= VIRADA_STEPS) {
+            viradaRestored = state.virada.lost;
+            state.combo = Math.max(state.combo, state.virada.lost + VIRADA_STEPS);
+            state.virada = null;
+            state.lostCombo = 0;
+          } else {
+            state.virada = { ...state.virada, step: viradaStep };
+          }
+        }
+      }
       state.lastActivityAt = now;
       state.lastActivityDay = dateKey;
     }
@@ -710,6 +760,14 @@
         fast: isFast,
         mistakeWon: event.kind === 'mistake-won',
         combo: state.combo,
+        missStreak: state.missStreak,
+        rescue,
+        tutorHint,
+        virada: state.virada ? { ...state.virada } : null,
+        viradaStep: viradaRestored === null ? viradaStep : VIRADA_STEPS,
+        viradaDone: viradaRestored !== null,
+        viradaRestored: viradaRestored === null ? 0 : viradaRestored,
+        viradaLost,
         deckCompleted,
         level: currentLevel,
         levelUp: currentLevel > previousLevel
@@ -737,6 +795,9 @@
     DAILY_CORRECT_JACKPOT_MULTIPLIER,
     comboXpMultiplier,
     isDailyCorrectJackpot,
+    RESCUE_AFTER_MISSES,
+    VIRADA_STEPS,
+    TUTOR_HINT_AFTER_MISSES,
     WRITING_XP,
     MEDAL_XP,
     GOAL_DAY_XP,
