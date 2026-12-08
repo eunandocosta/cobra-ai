@@ -306,7 +306,7 @@
     let level = 1;
     const g = gamification(), st = g && g.state;
     try {
-      if (st && root.MedTutorGamificationRules) level = root.MedTutorGamificationRules.getLevel(st.totalXp || 0).level;
+      if (st && root.MedTutorGamificationRules) level = root.MedTutorGamificationRules.getLevel(st).level;
       else { const t = document.getElementById('gamificationLevelLabel'); const m = t && t.textContent.match(/(\d+)/); if (m) level = parseInt(m[1], 10); }
     } catch (e) { /* mantém nível 1 */ }
     const rules = root.MedTutorGamificationRules;

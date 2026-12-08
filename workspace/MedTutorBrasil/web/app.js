@@ -4136,8 +4136,8 @@ function quizModelBadgeHtml(item) {
       const topProgress = document.getElementById('gamificationProgressFill');
       const topbar = document.getElementById('gamificationTopbar');
       if (!topXp || !topProgress) return;
-      const previousLevel = MedTutorGamificationRules.getLevel(previousState.totalXp);
-      const nextLevel = MedTutorGamificationRules.getLevel(nextState.totalXp);
+      const previousLevel = MedTutorGamificationRules.getLevel(previousState);
+      const nextLevel = MedTutorGamificationRules.getLevel(nextState);
       const previousProgress = (previousLevel.xpIntoLevel / previousLevel.xpToNextLevel) * 100;
       const nextProgress = (nextLevel.xpIntoLevel / nextLevel.xpToNextLevel) * 100;
       const duration = 1750;
@@ -4368,7 +4368,7 @@ function quizModelBadgeHtml(item) {
       },
 
       render({ transitionFromState = null } = {}) {
-        const level = MedTutorGamificationRules.getLevel(this.state.totalXp);
+        const level = MedTutorGamificationRules.getLevel(this.state);
         const progress = Math.max(0, Math.min(100, (level.xpIntoLevel / level.xpToNextLevel) * 100));
         const topLevel = document.getElementById('gamificationLevelLabel');
         const topXp = document.getElementById('gamificationXpLabel');
@@ -4702,9 +4702,9 @@ function quizModelBadgeHtml(item) {
         strip.hidden = false;
         strip.dataset.combo = String(combo);
         strip.className = `xp-combo-strip is-tier-${tier}`;
-        const level = MedTutorGamificationRules.getLevel(state?.totalXp);
+        const level = MedTutorGamificationRules.getLevel(state);
         const pct = level.xpToNextLevel ? Math.min(100, Math.round((level.xpIntoLevel / level.xpToNextLevel) * 100)) : 0;
-        const before = gain && Number.isFinite(previousTotalXp) ? MedTutorGamificationRules.getLevel(previousTotalXp) : null;
+        const before = gain && Number.isFinite(previousTotalXp) ? MedTutorGamificationRules.getLevel(previousTotalXp + (Number(state?.levelShift) || 0)) : null;
         // Barra começa onde estava e enche até o novo valor (ou do zero, se subiu de nível).
         const fromPct = before ? (before.level === level.level ? Math.round((before.xpIntoLevel / before.xpToNextLevel) * 100) : 0) : pct;
         const gainMult = Number(gain?.mult || gain?.streakMultiplier) || 1;
@@ -4788,8 +4788,8 @@ function quizModelBadgeHtml(item) {
       const modal = document.getElementById('levelUpModal');
       if (!modal) return;
       MedTutorGamification.render();
-      const previousLevel = MedTutorGamificationRules.getLevel(previousTotalXp);
-      const currentLevel = MedTutorGamificationRules.getLevel(MedTutorGamification.state.totalXp);
+      const previousLevel = MedTutorGamificationRules.getLevel(previousTotalXp + (Number(MedTutorGamification.state?.levelShift) || 0));
+      const currentLevel = MedTutorGamificationRules.getLevel(MedTutorGamification.state);
       const levelLabel = document.getElementById('levelUpNewLevel');
       const progressValue = document.getElementById('levelUpProgressValue');
       const progressTrack = document.getElementById('levelUpProgressTrack');
@@ -5020,7 +5020,7 @@ function quizModelBadgeHtml(item) {
       if (frameEl) frameEl.textContent = frame?.title || 'Escolha uma moldura';
       const state = typeof MedTutorGamification !== 'undefined' ? MedTutorGamification.state : null;
       if (!state || typeof MedTutorGamificationRules === 'undefined') return;
-      const level = MedTutorGamificationRules.getLevel(state.totalXp);
+      const level = MedTutorGamificationRules.getLevel(state);
       const levelEl = document.getElementById('sidebarProfileLevel');
       if (levelEl) levelEl.textContent = `Nível ${level.level}`;
       const fill = document.getElementById('sidebarProfileFill');
@@ -5123,7 +5123,7 @@ function quizModelBadgeHtml(item) {
       const answered = getAnsweredBankQuestions();
       const profile = MedTutorAuthService?.userProfile || {};
       return MedTutorFrameCatalog.metricsFromProgress(progress, {
-        level: MedTutorGamificationRules.getLevel(MedTutorGamification.state.totalXp).level,
+        level: MedTutorGamificationRules.getLevel(MedTutorGamification.state).level,
         challengerVotes: Math.max(0, Number(profile.challengerThumbsUp) || 0),
         answered: new Set(answered.map(question => String(question.id))).size,
         neuroAnswered: new Set(answered.filter(isNeuroQuestion).map(question => String(question.id))).size
@@ -5381,7 +5381,7 @@ function quizModelBadgeHtml(item) {
       renderTopbarAvatarFrame(frame, initials);
       const frameLabel = document.getElementById('gamificationEquippedFrame');
       if (frameLabel) frameLabel.textContent = frame?.title || 'Escolha uma moldura na coleção';
-      const level = MedTutorGamificationRules.getLevel(MedTutorGamification.state.totalXp);
+      const level = MedTutorGamificationRules.getLevel(MedTutorGamification.state);
       const levelEl = document.getElementById('gamificationProfileLevel');
       if (levelEl) levelEl.textContent = `Nível ${level.level}`;
       const xpEl = document.getElementById('gamificationProfileXp');
@@ -25654,7 +25654,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       let correctCount = 0;
       const areaStats = {};
       const answeredItems = [];
-      const levelBeforeExam = MedTutorGamificationRules.getLevel(MedTutorGamification.state.totalXp).level;
+      const levelBeforeExam = MedTutorGamificationRules.getLevel(MedTutorGamification.state).level;
 
       list.forEach(item => {
         const userChoice = quizExamState.userChoices[item.id];
@@ -25693,7 +25693,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         Promise.all(answeredItems.map(({ item, outcome, mistakeWon }) => awardQuizGamification(item, { quiet: true, outcome, mistakeWon }))).then(results => {
           const earned = results.reduce((total, result) => total + (result?.award?.earnedXp || 0), 0);
           if (earned > 0) {
-            const level = MedTutorGamificationRules.getLevel(MedTutorGamification.state.totalXp);
+            const level = MedTutorGamificationRules.getLevel(MedTutorGamification.state);
             MedTutorGamification.showReward({
               earnedXp: earned,
               comboBonus: 0,
