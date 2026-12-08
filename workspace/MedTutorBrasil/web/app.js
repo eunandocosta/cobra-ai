@@ -21119,7 +21119,6 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     var studyRecentBatches = [];
     function toggleStudyRecentPanel() {
       studyRecentOpen = !studyRecentOpen;
-      if (studyRecentOpen) studyAmbiguityOpen = false;
       renderStudyGroupBars();
     }
 
@@ -21184,7 +21183,6 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     // Mesma regra do servidor (ambiguity-check.js): comentário de alternativa errada
     // que começa admitindo que ela também cabe.
     const AMBIGUITY_ADMISSION = /^\s*(?:ela |ele |essa? |este |esta |isso )?(?:tamb[ée]m|igualmente)\s+(?:tem|t[êe]m|[ée]|s[ãa]o|pode|podem|apresenta|apresentam|cursa|cursam|ocorre|ocorrem|causa|causam|cabe|cabem|possui|possuem|est[áa]|mostra|mostram|leva|levam|faz|fazem|age|agem|atua|atuam|inibe|inibem|acomete|acometem)(?![\wÀ-ÿ])/i;
-    var studyAmbiguityOpen = false;
     var studyAmbiguityRun = null;
     var studyAmbiguityAutoDone = new Set();
     var studyAmbiguityAutoTimer = null;
@@ -21204,7 +21202,10 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     function ambiguityPayload(item) {
       const options = ambiguityOptions(item);
       const correct = typeof resolveQuizCorrectIndex === 'function' ? resolveQuizCorrectIndex(item) : -1;
-      const stem = String(item?.question || item?.pergunta || '').trim();
+      // O caso clínico vai junto: sem ele a pergunta sozinha parece ter várias respostas.
+      const ask = String(item?.question || item?.pergunta || '').trim();
+      const vignette = String(item?.vignette || '').trim();
+      const stem = vignette && !ask.includes(vignette) ? `${vignette} ${ask}` : ask;
       if (!item?.id || stem.length < 12 || options.length < 3 || options.length > 5 || correct < 0 || correct >= options.length) return null;
       return { id: String(item.id), pergunta: stem, alternativas: options, gabarito: 'ABCDE'[correct], correct };
     }
@@ -21295,7 +21296,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         studyAmbiguityRun = { done: 0, total: 0, auto: true };
         try {
           const { hidden } = await runAmbiguityCheck(list, { limit: AMBIGUITY_AUTO_LIMIT });
-          if (hidden) showToast(`⚠️ ${hidden} ${hidden === 1 ? 'questão foi separada' : 'questões foram separadas'}: mais de uma alternativa respondia ao enunciado. Veja em "Duas respostas".`);
+          // Sem aviso e sem lista: a questão separada apenas deixa de aparecer no estudo.
+          if (hidden) console.info(`[Estudo] ${hidden} questão(ões) com duas respostas possíveis deixaram de aparecer.`);
         } catch (error) {
           console.warn('[Estudo] Conferência de duas respostas ficou para depois.', error);
         } finally {
@@ -21304,105 +21306,6 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         }
       }, 4000);
     }
-
-    function toggleStudyAmbiguityPanel() {
-      studyAmbiguityOpen = !studyAmbiguityOpen;
-      if (studyAmbiguityOpen) studyRecentOpen = false;
-      renderStudyGroupBars();
-    }
-
-    async function checkAllStudyAmbiguity() {
-      if (studyAmbiguityRun) return;
-      const list = ambiguityScope();
-      const total = ambiguityPending(list).length;
-      if (!total) return;
-      studyAmbiguityRun = { done: 0, total };
-      renderStudyGroupBars();
-      try {
-        const { hidden } = await runAmbiguityCheck(list, { onProgress: (done, all) => { studyAmbiguityRun = { done, total: all }; renderStudyGroupBars(); } });
-        showToast(hidden ? `⚠️ ${hidden} ${hidden === 1 ? 'questão separada' : 'questões separadas'} por ter mais de uma resposta possível.` : '✅ Nenhuma questão com duas respostas possíveis.');
-      } catch (error) {
-        showToast(`Não consegui conferir agora: ${error.message || 'tente de novo'}.`);
-      } finally {
-        studyAmbiguityRun = null;
-        refreshStudyViewsAfterQuestionRemoval();
-        renderStudyGroupBars();
-      }
-    }
-
-    function findAmbiguityItem(id) {
-      return sharedQuestionsBank.find(question => String(question?.id) === String(id));
-    }
-
-    function restoreAmbiguousQuestion(id) {
-      const item = findAmbiguityItem(id);
-      if (!item) return;
-      // Restaurada pelo aluno: não volta a ser conferida nem separada.
-      markAmbiguity(item, 'restored', { verdict: item.ambiguity?.verdict || '', alsoFits: item.ambiguity?.alsoFits || [] });
-      saveSharedQuestionsBank();
-      refreshStudyViewsAfterQuestionRemoval();
-      showToast('↩️ Questão de volta ao estudo.');
-    }
-
-    async function deleteAmbiguousQuestion(id) {
-      const item = findAmbiguityItem(id);
-      if (!item) return;
-      const confirmed = await appConfirm('A questão sai de vez do Quiz, dos Flashcards e das revisões.', { title: 'Apagar esta questão?', confirmLabel: 'Apagar', tone: 'danger' });
-      if (!confirmed) return;
-      sharedQuestionsBank = sharedQuestionsBank.filter(question => question !== item);
-      saveSharedQuestionsBank();
-      refreshStudyViewsAfterQuestionRemoval();
-      showToast('🗑️ Questão apagada.');
-    }
-
-    function ambiguityReasonText(item) {
-      const options = ambiguityOptions(item);
-      const correct = typeof resolveQuizCorrectIndex === 'function' ? resolveQuizCorrectIndex(item) : -1;
-      const label = letter => { const index = 'ABCDE'.indexOf(letter); return index >= 0 && options[index] ? `${letter}) ${options[index]}` : letter; };
-      const also = (item.ambiguity?.alsoFits || []).map(label).join(' · ');
-      const key = correct >= 0 ? label('ABCDE'[correct]) : '';
-      if (item.ambiguity?.verdict === 'gabarito_duvidoso') return `Gabarito: ${key}. Dois modelos apontaram outra resposta: ${also}.`;
-      if (item.ambiguity?.verdict === 'comentario_admite') return `Gabarito: ${key}. O próprio comentário admite que também cabe: ${also}.`;
-      return `Gabarito: ${key}. Também responde ao enunciado: ${also}.`;
-    }
-
-    function renderStudyAmbiguityPanel() {
-      const scope = ambiguityScope();
-      const hidden = scope.filter(isAmbiguityHidden);
-      const pending = ambiguityPending(scope).length;
-      const run = studyAmbiguityRun;
-      const status = run && !run.auto
-        ? `<span class="mt-tag-bar-label" role="status">Conferindo ${run.done} de ${run.total}…</span>`
-        : (pending
-          ? `<button type="button" class="btn-outline-action" onclick="checkAllStudyAmbiguity()"${run ? ' disabled' : ''}>Conferir as ${pending} que faltam</button>`
-          : '<span class="mt-tag-bar-label">Todas as questões daqui já foram conferidas.</span>');
-      const rows = hidden.map(item => {
-        const id = escapeHtml(String(item.id));
-        return `<div class="study-recent-row study-ambiguity-row">
-          <div class="study-recent-info"><strong>${escapeHtml(String(item.question || item.pergunta || '').slice(0, 220))}</strong>
-            <span>${escapeHtml(ambiguityReasonText(item))}</span></div>
-          <div class="study-recent-actions">
-            <button type="button" class="btn-outline-action" onclick="restoreAmbiguousQuestion('${id}')">Restaurar</button>
-            <button type="button" class="btn-outline-action study-recent-delete" onclick="deleteAmbiguousQuestion('${id}')" aria-label="Apagar esta questão">🗑 Apagar</button>
-          </div>
-        </div>`;
-      }).join('');
-      return `<div class="study-recent-panel study-ambiguity-panel" role="region" aria-label="Questões com duas respostas possíveis">
-        <div class="study-ambiguity-head"><span>${hidden.length
-          ? `${hidden.length} ${hidden.length === 1 ? 'questão separada' : 'questões separadas'}: mais de uma alternativa responde ao enunciado. Elas não aparecem no estudo até você restaurar.`
-          : 'Nenhuma questão separada aqui. A conferência procura enunciados em que mais de uma alternativa serve como resposta.'}</span>${status}</div>
-        ${rows}
-      </div>`;
-    }
-
-    function renderStudyAmbiguityToggle() {
-      const hidden = ambiguityScope().filter(isAmbiguityHidden).length;
-      return `<button type="button" class="btn-outline-action study-group-recent study-ambiguity-toggle${studyAmbiguityOpen ? ' is-on' : ''}${hidden ? ' has-items' : ''}" aria-expanded="${studyAmbiguityOpen}" onclick="toggleStudyAmbiguityPanel()"><span class="material-symbol-font" aria-hidden="true">difference</span>Duas respostas${hidden ? ` <b>${hidden}</b>` : ''}</button>`;
-    }
-    window.toggleStudyAmbiguityPanel = toggleStudyAmbiguityPanel;
-    window.checkAllStudyAmbiguity = checkAllStudyAmbiguity;
-    window.restoreAmbiguousQuestion = restoreAmbiguousQuestion;
-    window.deleteAmbiguousQuestion = deleteAmbiguousQuestion;
 
     function renderStudyRecentPanel() {
       studyRecentBatches = listRecentGenerationBatches(sharedQuestionsBank);
@@ -21548,9 +21451,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           </span>` : '';
         html = `${toggle}
           <button type="button" class="btn-outline-action study-group-recent${studyRecentOpen ? ' is-on' : ''}" aria-expanded="${studyRecentOpen}" onclick="toggleStudyRecentPanel()"><span class="material-symbol-font" aria-hidden="true">history</span>Geradas recentemente</button>
-          ${renderStudyAmbiguityToggle()}
-          ${studyRecentOpen ? renderStudyRecentPanel() : ''}
-          ${studyAmbiguityOpen ? renderStudyAmbiguityPanel() : ''}`;
+          ${studyRecentOpen ? renderStudyRecentPanel() : ''}`;
       }
       document.querySelectorAll('.unified-study-control-card').forEach(card => {
         let bar = card.querySelector('.study-group-bar');
