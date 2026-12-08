@@ -3898,7 +3898,13 @@ function friendlyAiModelName(model) {
           multiplier: '/assets/audio/gamification/multiplier.mp3',
           jackpot: '/assets/audio/gamification/jackpot.mp3',
           // Moeda (2026-12-07): um plim só por acerto, mais agudo quanto mais a questão vale.
-          coin: '/assets/audio/gamification/coin.wav'
+          coin: '/assets/audio/gamification/coin.wav',
+          // Comemoração do acerto (2026-12-08): um som para cada efeito.
+          celStamp: '/assets/audio/gamification/cel-carimbo.mp3',
+          celEdge: '/assets/audio/gamification/cel-borda.mp3',
+          celBuddy: '/assets/audio/gamification/cel-personagem.mp3',
+          celRare: '/assets/audio/gamification/cel-raro.mp3',
+          celFireworks: '/assets/audio/gamification/cel-fogos.mp3'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
@@ -4698,9 +4704,11 @@ function friendlyAiModelName(model) {
           return;
         }
         const multHtml = mult > 1 ? `<span class="xp-combo-mult" title="Cada acerto vale ${formatXpMultiplier(mult)} XP enquanto a sequência durar">${formatXpMultiplier(mult)}</span>` : '';
+        // Logo depois do acerto, a pílula mostra quanto falta para o próximo multiplicador.
+        const nextHtml = gain && nextTier ? `<span class="xp-combo-next">falta ${nextTier.combo - combo} para ${formatXpMultiplier(nextTier.multiplier)}</span>` : '';
         const jackpotHtml = `<span class="xp-combo-jackpot${toJackpot === 1 ? ' is-next' : ''}" title="A cada ${rules.DAILY_CORRECT_JACKPOT_EVERY} acertos no dia, o acerto vale ×${rules.DAILY_CORRECT_JACKPOT_MULTIPLIER}">×${rules.DAILY_CORRECT_JACKPOT_MULTIPLIER} ${toJackpot === 1 ? 'no próximo!' : `em ${toJackpot}`}</span>`;
         strip.innerHTML = `${renderComboFlameHtml(combo, { tier })}
-          <span class="xp-combo-copy"><strong>${combo} ${combo === 1 ? 'seguida' : 'seguidas'}</strong><small>${nextTier ? `${formatXpMultiplier(nextTier.multiplier)} XP em ${nextTier.combo}` : 'XP em dobro até errar'}</small></span>${multHtml}${jackpotHtml}
+          <span class="xp-combo-copy"><strong><span class="xp-combo-num">${combo}</span> ${combo === 1 ? 'seguida' : 'seguidas'}</strong><small>${nextTier ? `${formatXpMultiplier(nextTier.multiplier)} XP em ${nextTier.combo}` : 'XP em dobro até errar'}</small></span>${multHtml}${nextHtml}${jackpotHtml}
           <span class="xp-combo-steps" aria-hidden="true">${[3, 5, 10].map(step => `<span class="xp-combo-step${combo >= step ? ' is-on' : ''}">${step}</span>`).join('')}</span>
           <span class="xp-combo-level" aria-hidden="true">${gainHtml}<span class="xp-combo-bar"><i style="width:${fromPct}%"></i></span><small>Nível ${level.level}<span class="xp-combo-level-xp"> · ${level.xpIntoLevel}/${level.xpToNextLevel}</span></small></span>
           <span class="visually-hidden">${combo} acertos seguidos</span>`;
@@ -6862,7 +6870,11 @@ function friendlyAiModelName(model) {
     }
     // Monta a camada com o app parado, para o 1º acerto não pagar a criação.
     if (typeof window !== 'undefined') {
-      const prepareAnswerHit = () => (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(() => ensureAnswerHitFx());
+      const prepareAnswerHit = () => (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(() => {
+        ensureAnswerHitFx();
+        // O personagem que comemora precisa do atlas pronto antes do acerto.
+        try { if (window.MedTutorAvatar?.load) window.MedTutorAvatar.load().catch(() => null); } catch (error) {}
+      });
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepareAnswerHit, { once: true });
       else prepareAnswerHit();
     }
@@ -6872,6 +6884,114 @@ function friendlyAiModelName(model) {
       if (!anchor?.isConnected || !anchor.getClientRects().length) return null;
       const rect = anchor.getBoundingClientRect();
       return { x: rect.left + Math.min(rect.width / 2, 160), y: rect.top + rect.height / 2 };
+    }
+    // Comemoração do acerto (Fernando, 2026-12-08): carimbo, borda acesa, personagem,
+    // acerto raro ou fogos, um por acerto (regra em pickCorrectCelebration). Fica numa
+    // camada fixa por cima, nas coordenadas do clique: a questão é redesenhada logo depois
+    // e o efeito não pode depender do elemento da alternativa.
+    const correctCelebration = { root: null, timer: null, lastPhrase: '' };
+    const CELEBRATION_SOUNDS = { stamp: 'celStamp', edge: 'celEdge', buddy: 'celBuddy', rare: 'celRare', fireworks: 'celFireworks' };
+    function celebrationTargets(anchor) {
+      if (!anchor?.isConnected || !anchor.getClientRects().length) return null;
+      const card = anchor.closest('.quiz-box, #flashcardBox') || document.querySelector('#flashcardBox:not([hidden])');
+      const isQuiz = Boolean(anchor.closest('.quiz-box'));
+      const cardRect = card?.getClientRects().length ? card.getBoundingClientRect() : null;
+      // No Quiz o alvo é a alternativa certa; no flashcard, o próprio cartão.
+      const target = isQuiz || !cardRect ? anchor.getBoundingClientRect() : cardRect;
+      return { anchorRect: anchor.getBoundingClientRect(), cardRect: cardRect || target, target };
+    }
+    function celebrationBox(rect, cls, extra = '') {
+      return `<div class="${cls}" style="left:${Math.round(rect.left)}px;top:${Math.round(rect.top)}px;width:${Math.round(rect.width)}px;height:${Math.round(rect.height)}px;${extra}">`;
+    }
+    function celebrationBuddyCanvas() {
+      const avatar = window.MedTutorAvatar;
+      if (!avatar?.render) return null;
+      try {
+        const fig = Object.assign({}, avatar.getSaved?.() || avatar.DEFAULT, { x: 'feliz' });
+        return avatar.render(fig);
+      } catch (error) {
+        return null; // atlas ainda não carregou
+      }
+    }
+    function showCorrectCelebration(anchor, award) {
+      let pick;
+      try {
+        pick = MedTutorGamificationRules.pickCorrectCelebration(award);
+        if (pick?.effect === 'stamp' && pick.phrase === correctCelebration.lastPhrase) pick = MedTutorGamificationRules.pickCorrectCelebration(award);
+      } catch (error) { return false; }
+      if (!pick) return false;
+      const spot = celebrationTargets(anchor);
+      if (!spot) return false;
+      let canvas = null;
+      if (pick.effect === 'buddy') {
+        canvas = celebrationBuddyCanvas();
+        if (!canvas) pick = { effect: 'stamp', phrase: pick.phrase.replace('!', '').toUpperCase() };
+      }
+      if (!correctCelebration.root?.isConnected) {
+        const root = document.createElement('div');
+        root.className = 'xp-cel';
+        root.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(root);
+        correctCelebration.root = root;
+      }
+      const root = correctCelebration.root;
+      const { target, cardRect, anchorRect } = spot;
+      const vw = window.innerWidth;
+      let html = '';
+      let duration = 1600;
+      if (pick.effect === 'stamp') {
+        correctCelebration.lastPhrase = pick.phrase;
+        const tall = target.height > 140;
+        const stampTop = tall ? Math.min(90, target.height / 3) : target.height / 2;
+        html = `${celebrationBox(target, 'xp-cel-sweep')}</div>${celebrationBox(target, 'xp-cel-anchor')}<span class="xp-cel-stamp" style="top:${Math.round(stampTop)}px">✓ ${escapeHtml(pick.phrase)}</span></div>`;
+      } else if (pick.effect === 'edge') {
+        html = `${celebrationBox(cardRect, 'xp-cel-edge')}</div>`;
+      } else if (pick.effect === 'rare') {
+        const sparks = Array.from({ length: 9 }, (_, index) => `<i class="xp-cel-spark" style="left:${(8 + Math.random() * 84).toFixed(1)}%;top:${Math.round(-50 + Math.random() * 70)}px;animation-delay:${150 + index * 90}ms"></i>`).join('');
+        html = `${celebrationBox(anchorRect, 'xp-cel-anchor')}<div class="xp-cel-rare"><b>${escapeHtml(pick.phrase)}</b><small>✨ raro</small></div>${sparks}</div>`;
+        duration = 2300;
+      } else if (pick.effect === 'buddy') {
+        const size = vw < 700 ? 80 : 96;
+        const right = Math.max(8, Math.min(vw - 8, anchorRect.right) - 16 - size);
+        const top = anchorRect.top - size * 1.125;
+        html = `<div class="xp-cel-buddy" style="left:${Math.round(right)}px;top:${Math.round(top)}px;width:${size}px;height:${Math.round(size * 1.125)}px"></div><span class="xp-cel-bubble" style="left:${Math.round(right - 4)}px;top:${Math.round(top + 8)}px">${escapeHtml(pick.phrase)}</span>`;
+        // No 5, 15... o "×1,75" grande sai primeiro; o personagem entra quando ele some.
+        if (award?.multiplierUp || award?.jackpot) html = html.replace('class="xp-cel-buddy"', 'class="xp-cel-buddy is-late"').replace('class="xp-cel-bubble"', 'class="xp-cel-bubble is-late"');
+        duration = award?.multiplierUp || award?.jackpot ? 3600 : 2700;
+      } else if (pick.effect === 'fireworks') {
+        const w = cardRect.width;
+        const h = Math.min(cardRect.height, window.innerHeight);
+        const spots = w > 700 ? [[0.18, 0.5], [0.5, 0.28], [0.82, 0.2]] : [[0.25, 0.32], [0.75, 0.22], [0.5, 0.14]];
+        const colors = [['#FFB020', '#FF7A1A'], ['#16A34A', '#4ADE80'], ['#3BC8FF', '#2F6BFF']];
+        let parts = '';
+        spots.forEach(([sx, sy], burst) => {
+          const x = Math.round(sx * w);
+          const y = Math.round(sy * h);
+          const launch = burst * 350;
+          const pop = launch + 280;
+          parts += `<u style="left:${x}px;top:${y}px;--h:${Math.round(h - y)}px;animation-delay:${launch}ms"></u><s style="left:${x}px;top:${y}px;--c:${colors[burst][0]};animation-delay:${pop}ms"></s>`;
+          for (let index = 0; index < 26; index++) {
+            const angle = (index / 26) * Math.PI * 2;
+            const reach = 70 + Math.random() * 55;
+            parts += `<i style="left:${x}px;top:${y}px;--x:${Math.round(Math.cos(angle) * reach)}px;--y:${Math.round(Math.sin(angle) * reach)}px;--c:${colors[burst][index % 2]};animation-delay:${pop}ms"></i>`;
+          }
+        });
+        html = `${celebrationBox({ left: cardRect.left, top: cardRect.top, width: w, height: h }, 'xp-cel-fw')}${parts}</div>`;
+        duration = 2200;
+      }
+      if (!html) return false; // efeito desenhado em outro lugar (ex.: Revanche)
+      root.innerHTML = html;
+      if (canvas) root.querySelector('.xp-cel-buddy')?.appendChild(canvas);
+      root.className = `xp-cel is-on is-${pick.effect}`;
+      const sound = CELEBRATION_SOUNDS[pick.effect];
+      const late = Boolean(root.querySelector('.is-late'));
+      if (sound) setTimeout(() => MedTutorGamificationPreferences.play(sound).catch(() => false), pick.effect === 'stamp' ? 0 : late ? 950 : 60);
+      clearTimeout(correctCelebration.timer);
+      correctCelebration.timer = setTimeout(() => {
+        root.className = 'xp-cel';
+        root.innerHTML = '';
+      }, duration);
+      return true;
     }
     function showAnswerHit(anchor, award) {
       if (document.getElementById('goalFireOverlay')) return false;
@@ -6914,6 +7034,7 @@ function friendlyAiModelName(model) {
         anchor.classList.remove('xp-hit-pop');
         requestAnimationFrame(() => anchor.classList.add('xp-hit-pop'));
       }
+      showCorrectCelebration(anchor, award);
       clearTimeout(fx.timer);
       fx.timer = setTimeout(() => {
         fx.root.className = 'xp-hit';

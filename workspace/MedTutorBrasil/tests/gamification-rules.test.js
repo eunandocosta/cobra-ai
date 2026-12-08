@@ -332,3 +332,27 @@ run();
   assert(R.hasProgressBeyond(a, b), 'missão paga só aqui sobe para a nuvem');
   console.log('✅ Missões do dia (5 moedas) e baú (15) validados.');
 }
+
+{
+  // Comemoração do acerto (Fernando, 2026-12-08): um efeito por acerto, cresce com a sequência.
+  const R = require('../web/gamification-rules');
+  const pick = (award, r = 0.5) => R.pickCorrectCelebration({ earnedXp: 10, ...award }, () => r);
+  assert.strictEqual(pick({ combo: 1 }).effect, 'stamp');
+  assert.ok(R.CELEBRATION_STAMP_PHRASES.includes(pick({ combo: 4 }).phrase), 'carimbo com frase da lista');
+  assert.strictEqual(pick({ combo: 2 }, 0.01).effect, 'rare', '~1 em 8 vira acerto raro');
+  assert.strictEqual(pick({ combo: 2 }, 0.99).effect, 'stamp');
+  assert.strictEqual(pick({ combo: 3 }, 0.01).effect, 'edge', '3 seguidas: borda acesa, sem sorteio');
+  for (const combo of [5, 15, 25]) assert.deepStrictEqual(pick({ combo }), { effect: 'buddy', phrase: `${combo} seguidas!` });
+  assert.deepStrictEqual(pick({ combo: 2, mistakeWon: true }), { effect: 'buddy', phrase: 'Erro vencido!' });
+  for (const combo of [10, 20, 30]) assert.strictEqual(pick({ combo, mistakeWon: true }).effect, 'fireworks', 'fogos vencem o personagem');
+  assert.strictEqual(pick({ combo: 3, jackpot: true }).effect, 'fireworks', '×3 do dia: fogos');
+  assert.strictEqual(pick({ combo: 4, kind: 'writing' }), null, 'escrita fica só com o +XP');
+  assert.strictEqual(R.pickCorrectCelebration({ earnedXp: 0, combo: 0 }), null, 'erro continua neutro');
+  assert.strictEqual(pick({ combo: 5, levelUp: true }), null, 'subida de nível tem a própria tela');
+  console.log('✅ Regra da comemoração do acerto validada.');
+}
+{
+  const R = require('../web/gamification-rules');
+  assert.strictEqual(R.pickCorrectCelebration({ earnedXp: 10, combo: 5, revancheWon: true }, () => 0.5).effect, 'revanche', 'Revanche tem vaga própria');
+  assert.strictEqual(R.pickCorrectCelebration({ earnedXp: 10, combo: 10, revancheWon: true }, () => 0.5).effect, 'fireworks');
+}
