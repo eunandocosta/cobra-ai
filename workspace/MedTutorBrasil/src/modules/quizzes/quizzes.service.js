@@ -1,10 +1,11 @@
 const { GoogleGenerativeAI, SchemaType } = require('@google/generative-ai');
 const crypto = require('crypto');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
-const { GENERAL_FLASH_MODELS, IMAGE_FLASH_MODELS, generateContentWithFallback, modelChain } = require('../../shared/gemini-model-fallback');
+const { GENERAL_FLASH_MODELS, IMAGE_FLASH_MODELS, generateContentWithFallback, modelChain, usableModels } = require('../../shared/gemini-model-fallback');
 const { generatePremiumClinicalCase } = require('./clinical-case-premium');
 const { buildExamplesBlock } = require('./clinical-case-examples');
 const { reviewGeneratedQuestions } = require('./question-review');
+const ambiguityCheck = require('./ambiguity-check');
 const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('./visual-reference.guard');
 const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument } = require('./vague-stem.rewrite');
 const { repairPdfLigatures } = require('./pdf-ligature.repair');
@@ -35,6 +36,19 @@ function conceptFieldsFor(question, conceptPlan, payload = {}, used = new Set())
 // Chamadas curtas no Flash-Lite (explicação, conferência), na fila de concorrência da IA.
 function limitedFlashGenerate(genAI, options, prompt, models = GENERAL_FLASH_MODELS) {
   return generateContentWithFallback(genAI, options, prompt, models, (model, request) => runWithAiLimit(() => model.generateContent(request)));
+}
+
+// Checagem cega de duas respostas certas: dois modelos com chave julgam; os demais cobrem falhas.
+// strict (geração): basta um modelo recusar o gabarito para a questão não ser entregue.
+function ambiguityDeps(genAI, { strict = false } = {}) {
+  return {
+    genAI,
+    strict,
+    judges: Number(process.env.AMBIGUITY_JUDGES) === 2 ? 2 : 1,
+    secondSample: process.env.AMBIGUITY_SECOND_SAMPLE === undefined || process.env.AMBIGUITY_SECOND_SAMPLE === '' || !Number.isFinite(Number(process.env.AMBIGUITY_SECOND_SAMPLE)) ? ambiguityCheck.DEFAULT_SECOND_SAMPLE : Number(process.env.AMBIGUITY_SECOND_SAMPLE),
+    models: usableModels(modelChain('ambiguity')),
+    generateWith: (ai, options, prompt, models) => limitedFlashGenerate(ai, options, prompt, models)
+  };
 }
 
 // Mesma chamada, mas com a cadeia de modelos da função (questões, correção, escrita, explicação).
@@ -630,6 +644,8 @@ const REJECTION_REASON_TEXT = {
 function describeRejectionReason(reason) {
   const value = String(reason || '');
   if (value.startsWith('evidence:')) return 'resposta não sustentada por um trecho literal do conteúdo';
+  if (value === 'ai_ambiguity:nao_conferida') return 'recusada: a conferência de duas respostas não pôde ser feita';
+  if (value.startsWith('ai_ambiguity:')) return value === 'ai_ambiguity:gabarito_duvidoso' ? 'recusada: o gabarito não se sustenta sem a aula' : 'recusada: mais de uma alternativa responde ao enunciado';
   if (value.startsWith('ai_review:')) return `recusada na revisão: ${value.slice('ai_review:'.length).replace(/_/g, ' ')}`;
   return REJECTION_REASON_TEXT[value] || 'não passou na validação';
 }
@@ -1974,7 +1990,26 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       });
       validationDiagnostics.rejected.ai_review = review.dropped.length;
       review.dropped.forEach(entry => markCandidateRejected(entry.question.__auditIndex, `ai_review:${entry.reason}`));
-      const questoesRevisadas = review.kept;
+      // Duas respostas certas: primeiro a regra gratuita (o comentário de uma alternativa
+      // errada admite que ela também cabe), depois a checagem cega, sem gabarito.
+      const letterIndex = { A: 0, B: 1, C: 2, D: 3, E: 4 };
+      const admitted = new Set(review.kept.filter(question => {
+        if (question?.origem_pergunta === 'reaproveitada_da_fonte') return false;
+        const correctText = String((question.alternativas || [])[letterIndex[question.gabarito]] || '').trim();
+        return (Array.isArray(question.analise_distratores) ? question.analise_distratores : [])
+          .some(entry => String(entry?.alternativa || '').trim() !== correctText && ambiguityCheck.commentAdmitsItFits(entry?.explicacao));
+      }));
+      const blindCandidates = review.kept.filter(question => !admitted.has(question) && question?.origem_pergunta !== 'reaproveitada_da_fonte');
+      const blind = await ambiguityCheck.checkAmbiguity(blindCandidates, ambiguityDeps(genAI, { strict: true }));
+      const ambiguous = new Map([...admitted].map(question => [question, 'comentario_admite']));
+      // Falha fechada: questão que não recebeu os vereditos exigidos não é entregue.
+      blind.results.forEach(result => {
+        if (result.verdict !== ambiguityCheck.VERDICTS.ok) ambiguous.set(blindCandidates[result.indice], result.verdict);
+        else if (result.checkable && !result.checked) ambiguous.set(blindCandidates[result.indice], 'nao_conferida');
+      });
+      validationDiagnostics.rejected.ai_ambiguity = ambiguous.size;
+      ambiguous.forEach((reason, question) => markCandidateRejected(question.__auditIndex, `ai_ambiguity:${reason}`));
+      const questoesRevisadas = review.kept.filter(question => !ambiguous.has(question));
       const letterToIndex = { A: 0, B: 1, C: 2, D: 3, E: 4 };
       const getCorrectAnswer = question => {
         const correctIdx = letterToIndex[question?.gabarito] ?? 0;
@@ -2201,6 +2236,14 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
   }
 
   // "Fixe com suas palavras" → "Conferir": retorno curto, sem nota.
+  // Varredura das questões já salvas: até 30 por pedido, só enunciado, alternativas e gabarito.
+  async checkSavedQuestionsAmbiguity(payload = {}) {
+    const questions = (Array.isArray(payload.questions) ? payload.questions : []).slice(0, 30);
+    if (!questions.length) return { results: [], usage: [] };
+    const { results, usage } = await ambiguityCheck.checkAmbiguity(questions, ambiguityDeps(getGenAI()));
+    return { results: results.map(({ id, verdict, alsoFits, checked }) => ({ id, verdict, alsoFits, checked })), usage };
+  }
+
   async checkWrittenAnswer(payload = {}) {
     return explanation.checkWrittenAnswer(payload, { genAI: getGenAI(), generateWithFallback: chainGenerate('written') });
   }
@@ -2520,7 +2563,7 @@ Retorne ESTRITAMENTE um JSON estruturado com o seguinte esquema:
   /**
    * Gera uma nova pergunta derivada incorporando a explicação base, análise de acerto/erro e novos contextos.
    */
-  async generateDerivedQuestion({ originalQuestion, originalExplanation, contexts = [], subject = 'Clínica Médica', topic = '', studentMistake = '' }) {
+  async generateDerivedQuestion({ originalQuestion, originalExplanation, contexts = [], subject = 'Clínica Médica', topic = '', studentMistake = '' }, attempt = 0) {
     const cleanQuestion = String(originalQuestion || '').trim();
     const cleanExplanation = String(originalExplanation || '').trim();
     const cleanMistake = String(studentMistake || '').trim();
@@ -2729,6 +2772,18 @@ Retorne EXCLUSIVAMENTE um objeto JSON estruturado conforme o esquema solicitado.
       generatorModel: usedModel,
       createdAt: new Date().toISOString()
     };
+
+    // Mesma barreira da geração em lote: duas respostas certas ou questão não conferida
+    // (o caso clínico vai junto: sem ele a pergunta sozinha parece ter várias respostas)
+    // não chega ao aluno. Uma nova tentativa; se repetir, o pedido falha.
+    const [ambiguity] = (await ambiguityCheck.checkAmbiguity([{ pergunta: [generatedQuestion.vignette, generatedQuestion.pergunta].filter(Boolean).join(' '), alternativas: cleanOptions, gabarito: safeLetter }], ambiguityDeps(genAI, { strict: true }))).results;
+    if (ambiguity && ambiguity.checkable && (ambiguity.verdict !== ambiguityCheck.VERDICTS.ok || !ambiguity.checked)) {
+      console.warn(`⚠️ [Quiz Engine - Pergunta Derivada] Questão barrada pela checagem de duas respostas (${ambiguity.checked ? ambiguity.verdict : 'nao_conferida'}), tentativa ${attempt + 1}.`);
+      if (attempt < 1) return this.generateDerivedQuestion({ originalQuestion, originalExplanation, contexts, subject, topic, studentMistake }, attempt + 1);
+      const error = new Error('A questão gerada não passou na conferência de resposta única. Tente gerar de novo.');
+      error.statusCode = 422;
+      throw error;
+    }
 
     return {
       success: true,

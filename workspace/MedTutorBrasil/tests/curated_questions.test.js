@@ -10,11 +10,13 @@ const profileRecords = new Map([
 ]);
 
 function recordKey(parts) { return parts.join('/'); }
+let profileReads = 0;
 
 class FakeDocumentReference {
   constructor(parts) { this.parts = parts; this.id = parts[parts.length - 1]; }
   collection(name) { return new FakeCollectionReference([...this.parts, name]); }
   async get() {
+    if (this.parts[0] === 'users' && this.parts.length === 2) profileReads++;
     const value = this.parts[0] === 'users' && this.parts.length === 2
       ? profileRecords.get(this.id)
       : records.get(recordKey(this.parts));
@@ -159,6 +161,14 @@ async function run() {
     body: { discipline, question: { id: 'bad', question: 'Q?', answer: '' } }
   });
   assert.strictEqual(invalid.statusCode, 400, 'questões sem gabarito não são aceitas na curadoria');
+  // Foguete (2026-12-08): cliques seguidos do mesmo curador não releem o perfil.
+  const readsBefore = profileReads;
+  await request('saveCuratedQuestion', 'partner-user', { body: { discipline, question: { ...question, id: 'quiz-rapida' } } });
+  await request('deleteCuratedQuestion', 'partner-user', { query: { disciplina: discipline }, params: { questionId: 'quiz-rapida' } });
+  await request('saveCuratedQuestion', 'partner-user', { body: { discipline, question: { ...question, id: 'quiz-rapida' } } });
+  assert.strictEqual(profileReads, readsBefore, 'perfil do curador fica guardado entre cliques');
+  const stillDenied = await request('saveCuratedQuestion', 'ordinary-user', { body: { discipline, question } });
+  assert.strictEqual(stillDenied.statusCode, 403, 'perfil guardado não libera quem não é curador');
   console.log('✅ Testes de permissão e escopo da curadoria passaram.');
 }
 

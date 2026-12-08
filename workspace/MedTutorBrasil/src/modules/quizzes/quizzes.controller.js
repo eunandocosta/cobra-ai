@@ -15,13 +15,33 @@ function curatedScopeId(value, prefix = '') {
   return `${prefix}${normalized}`;
 }
 
+// Papel e faculdade do perfil ficam guardados por alguns minutos para o foguete
+// da curadoria não reler o perfil no Firestore a cada clique. Uma mudança de
+// papel ou de faculdade leva no máximo esse tempo para valer aqui.
+const CURATION_PROFILE_TTL_MS = 2 * 60 * 1000;
+const curationProfileCache = new Map();
+
+async function readCurationProfile(uid) {
+  const cached = curationProfileCache.get(uid);
+  if (cached && cached.expiresAt > Date.now()) return cached.profile;
+  const profileSnapshot = await getFirebaseFirestore().collection('users').doc(uid).get();
+  if (!profileSnapshot.exists) {
+    curationProfileCache.delete(uid);
+    return null;
+  }
+  const data = profileSnapshot.data() || {};
+  const profile = { role: data.role, faculdade: data.faculdade };
+  if (curationProfileCache.size > 2000) curationProfileCache.clear();
+  curationProfileCache.set(uid, { profile, expiresAt: Date.now() + CURATION_PROFILE_TTL_MS });
+  return profile;
+}
+
 async function getCuratedUserContext(req, requireCurator = false) {
   const token = String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i)?.[1] || '';
   if (!token) throw Object.assign(new Error('Entre na sua conta para acessar a curadoria.'), { statusCode: 401, code: 'CURATION-AUTH-REQUIRED' });
   const decoded = await getFirebaseAuth().verifyIdToken(token);
-  const profileSnapshot = await getFirebaseFirestore().collection('users').doc(decoded.uid).get();
-  if (!profileSnapshot.exists) throw Object.assign(new Error('Perfil de estudante não encontrado.'), { statusCode: 403, code: 'CURATION-PROFILE-MISSING' });
-  const profile = profileSnapshot.data() || {};
+  const profile = await readCurationProfile(decoded.uid);
+  if (!profile) throw Object.assign(new Error('Perfil de estudante não encontrado.'), { statusCode: 403, code: 'CURATION-PROFILE-MISSING' });
   const role = profile.role === 'admin' ? 'admin' : (profile.role === 'partner' ? 'partner' : 'user');
   if (requireCurator && !['partner', 'admin'].includes(role)) {
     throw Object.assign(new Error('A seleção de questões é restrita a Partner e Administradores.'), { statusCode: 403, code: 'CURATION-ROLE-REQUIRED' });
@@ -347,6 +367,15 @@ class QuizzesController {
     } catch (err) {
       console.error('❌ Erro ao explicar questão:', err);
       return res.status(err.statusCode || 500).json({ error: clientErrorMessage(err) || 'Não foi possível explicar a questão agora.' });
+    }
+  }
+
+  async checkAmbiguity(req, res) {
+    try {
+      return res.json(await quizzesService.checkSavedQuestionsAmbiguity(req.body || {}));
+    } catch (err) {
+      console.error('❌ Erro ao conferir duas respostas:', err);
+      return res.status(err.statusCode || 500).json({ error: clientErrorMessage(err) || 'Não foi possível conferir as questões agora.' });
     }
   }
 

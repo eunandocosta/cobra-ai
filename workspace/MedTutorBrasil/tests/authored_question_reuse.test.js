@@ -1,3 +1,4 @@
+require('./helpers_blind_check_ok');
 require('dotenv').config();
 // O teste simula só o Gemini: sem isso, as chaves da OpenAI/Anthropic do ambiente fazem a cadeia chamar a API real.
 for (const key of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'HAIKU_API_KEY']) delete process.env[key];

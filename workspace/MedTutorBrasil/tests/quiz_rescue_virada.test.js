@@ -69,3 +69,18 @@ console.log('revanche: ok');
 assert.ok(app.includes('const QUIZ_REVANCHE_MIN_ANSWERS = 4;') && app.includes('quizAnswerCount - mark < QUIZ_REVANCHE_MIN_ANSWERS') && app.includes('getMistakeRetryRemainingMs(question) > 0 ||'), 'a revanche só volta com 2 min e 4 questões respondidas');
 assert.ok(/quizAnsweredThisSession\.set\(String\(qId\), Date\.now\(\)\);\s*countQuizAnswerForRevanche\(\);/.test(app), 'cada resposta contada anda a contagem da revanche');
 console.log('revanche 2 min + 4 questões: ok');
+
+// Entrada (faixa A + sino) e Nocaute ao vencer a Revanche (2026-12-08).
+{
+  const won = rules.applyEvent(rules.createInitialState(), { eventId: 'mw-rv', kind: 'mistake-won', sourceKind: 'quiz', questionId: 'q9', outcome: 'correct', revanche: true, difficulty: 'iniciante' });
+  assert.strictEqual(won.award.revancheWon, true, 'vencer a Revanche marca revancheWon');
+  assert.deepStrictEqual(rules.pickCorrectCelebration(won.award), { effect: 'revanche' }, 'a comemoração da Revanche é o Nocaute');
+  const plain = rules.applyEvent(rules.createInitialState(), { eventId: 'mw-x', kind: 'mistake-won', sourceKind: 'quiz', questionId: 'q8', outcome: 'correct', difficulty: 'iniciante' });
+  assert.strictEqual(plain.award.revancheWon, false, 'Erro vencido fora da Revanche continua com o personagem');
+  assert.ok(app.includes('revanche: mistakeWon && isQuizRevancheInsert(qId)'), 'o acerto da Revanche manda o sinal no evento');
+  assert.ok(app.includes("if (pick.effect === 'revanche') return showRevancheKnockout(anchorRect);"), 'o Nocaute é desenhado na vaga da comemoração');
+  assert.ok(app.includes('maybePlayQuizRevancheIntro(current);') && app.includes('entry.introShown = true;'), 'a faixa entra uma vez ao chegar na Revanche');
+  assert.ok(app.includes("revancheBell: '/assets/audio/gamification/revanche-sino.mp3?v=2'") && app.includes("revancheKo: '/assets/audio/gamification/revanche-nocaute.mp3?v=2'"), 'sons do sino e do nocaute');
+  for (const f of ['revanche-sino.mp3', 'revanche-nocaute.mp3']) assert.ok(fs.existsSync(require('path').join(__dirname, '..', 'web', 'assets', 'audio', 'gamification', f)), f);
+  console.log('revanche faixa + nocaute: ok');
+}
