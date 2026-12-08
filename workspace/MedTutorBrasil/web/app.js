@@ -351,6 +351,23 @@ function quizModelBadgeHtml(item) {
         });
       },
 
+      // Apaga todas as chaves que começam com o prefixo (ex.: texto guardado
+      // de cada aula), sem precisar saber quais existem.
+      async removeByPrefix(storeName, prefix) {
+        const db = await this.open();
+        if (!db || !prefix || typeof IDBKeyRange === 'undefined') return false;
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(storeName, 'readwrite');
+            const req = tx.objectStore(storeName).delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+            req.onsuccess = () => resolve(true);
+            req.onerror = () => resolve(false);
+          } catch (e) {
+            resolve(false);
+          }
+        });
+      },
+
       async getAll(storeName) {
         const db = await this.open();
         if (!db) return [];
@@ -1679,6 +1696,23 @@ function quizModelBadgeHtml(item) {
       }, 8000);
     }
 
+    // Texto integral de cada aula guardado no aparelho. A chave de validade é
+    // o que a própria aula declara na nuvem (hash, tamanho e trechos): só uma
+    // aula que mudou é baixada de novo. Antes o cache inteiro caía a cada
+    // questão respondida, porque qualquer gravação mudava a revisão da conta.
+    function aulaTextCachePrefix(uid) {
+      return `aula_text_v1_${uid}_`;
+    }
+
+    function aulaTextCacheSignature(data) {
+      if (!data || data.conteudo_armazenamento !== 'chunks_v1') return '';
+      const chars = Number(data.conteudo_caracteres) || 0;
+      const chunks = Number(data.conteudo_chunks) || 0;
+      const hash = /^[a-f0-9]{64}$/i.test(String(data.content_sha256 || '')) ? String(data.content_sha256).toLowerCase() : '';
+      if (!chars || !chunks) return '';
+      return `${hash}|${chars}|${chunks}`;
+    }
+
     function compactMaterialForFirestore(material, docId, markdown) {
       const report = material.academicReport || material.relatorio_academico || null;
       const safeImages = (Array.isArray(material.clinicalImages) ? material.clinicalImages : []).map(image => ({
@@ -1955,6 +1989,7 @@ function quizModelBadgeHtml(item) {
         await Promise.all([
           MedTutorLocalDB.remove('materials', uid),
           MedTutorLocalDB.remove('materials', `review_materials_${uid}`),
+          MedTutorLocalDB.removeByPrefix('materials', aulaTextCachePrefix(uid)),
           MedTutorLocalDB.remove('curriculum', uid),
           MedTutorLocalDB.remove('questions', uid),
           MedTutorLocalDB.remove('chats', uid)
@@ -2072,6 +2107,7 @@ function quizModelBadgeHtml(item) {
 
       async deleteMaterialDocumentAndChunks(docRef, options = {}) {
         if (!options.skipTombstone) await this.recordMaterialTombstones([docRef.id]);
+        MedTutorLocalDB.remove('materials', `${aulaTextCachePrefix(this.getUserId())}${docRef.id}`).catch(() => false);
         const chunks = await docRef.collection('conteudo_chunks').get();
         const refs = chunks.docs.map(doc => doc.ref);
         refs.push(docRef);
@@ -2951,25 +2987,56 @@ function quizModelBadgeHtml(item) {
           // Cada aula tem tempo limite e uma nova tentativa: uma leitura que não
           // responde deixava a tela parada em "Lendo texto integral…" para sempre.
           const withTimeout = (promise, label) => new Promise((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error(`${label} não respondeu em ${Math.round(docTimeoutMs / 1000)} s`)), docTimeoutMs);
+            const timer = setTimeout(() => {
+              const timeoutError = new Error(`${label} não respondeu em ${Math.round(docTimeoutMs / 1000)} s`);
+              timeoutError.isTimeout = true;
+              reject(timeoutError);
+            }, docTimeoutMs);
             promise.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
           });
           const failedMaterials = [];
+          const total = subjectSnapshots.length || 1;
+          // Cada aula entra na conta uma vez só, mesmo que demore e seja
+          // esperada de novo (antes aparecia "Texto carregado 30/24").
+          const doneIds = new Set();
+          const markDone = (doc, message) => {
+            if (doneIds.has(doc.id)) return;
+            doneIds.add(doc.id);
+            loadedCount = doneIds.size;
+            reportProgress({ stage: 'content', current: loadedCount, total, message: message(loadedCount) });
+          };
+          let savedFromCache = 0;
           const loadOne = async doc => {
             const data = doc.data() || {};
+            const label = data.nome || doc.id;
             if (!isSameCurriculumSubject(data.disciplina || data.subject, subjectName)) {
-              loadedCount += 1;
-              reportProgress({ stage: 'content', current: loadedCount, total: subjectSnapshots.length || 1, message: `Documento ${loadedCount}/${subjectSnapshots.length} conferido.` });
-              return null;
+              return { material: null, message: count => `Documento ${count}/${subjectSnapshots.length} conferido.` };
             }
             let chunksText = '';
+            let fromCache = false;
             if (data.conteudo_armazenamento === 'chunks_v1') {
               const expectedChunks = Number(data.conteudo_chunks) || 0;
-              if (strict && !expectedChunks) throw new Error(`O material ${data.nome || doc.id} declara chunks_v1, mas não informa a quantidade de trechos.`);
-              chunksText = await this.readMaterialTextChunks(doc.ref, expectedChunks, { strict });
+              if (strict && !expectedChunks) throw new Error(`O material ${label} declara chunks_v1, mas não informa a quantidade de trechos.`);
               const expectedChars = Number(data.conteudo_caracteres) || 0;
-              if (strict && expectedChars && chunksText.length < expectedChars) {
-                throw new Error(`O material ${data.nome || doc.id} chegou incompleto (${chunksText.length}/${expectedChars} caracteres).`);
+              const signature = aulaTextCacheSignature(data);
+              const cacheId = `${aulaTextCachePrefix(uid)}${doc.id}`;
+              if (signature) {
+                const cachedAula = await MedTutorLocalDB.get('materials', cacheId).catch(() => null);
+                if (cachedAula?.signature === signature && typeof cachedAula.text === 'string' && cachedAula.text.length >= expectedChars) {
+                  chunksText = cachedAula.text;
+                  fromCache = true;
+                }
+              }
+              if (!fromCache) {
+                chunksText = await this.readMaterialTextChunks(doc.ref, expectedChunks, { strict });
+                if (strict && expectedChars && chunksText.length < expectedChars) {
+                  throw new Error(`O material ${label} chegou incompleto (${chunksText.length}/${expectedChars} caracteres).`);
+                }
+                if (signature && (!expectedChars || chunksText.length >= expectedChars)) {
+                  await MedTutorLocalDB.set('materials', cacheId, { signature, text: chunksText }).catch(() => false);
+                }
+              } else {
+                savedFromCache += 1;
               }
             }
             const candidates = [
@@ -2991,32 +3058,42 @@ function quizModelBadgeHtml(item) {
             const completeText = candidates[0] || '';
             const declaredChars = Number(data.conteudo_caracteres) || 0;
             if (strict && declaredChars > 0 && completeText && completeText.length < declaredChars) {
-              throw new Error(`O texto de ${data.nome || doc.id} está incompleto (${completeText.length}/${declaredChars} caracteres).`);
+              throw new Error(`O texto de ${label} está incompleto (${completeText.length}/${declaredChars} caracteres).`);
             }
-            loadedCount += 1;
-            reportProgress({ stage: 'content', current: loadedCount, total: subjectSnapshots.length || 1, message: `Texto carregado ${loadedCount}/${subjectSnapshots.length}: ${data.nome || doc.id}.` });
-            return completeText ? { name: data.nome || doc.id, text: completeText, id: doc.id } : null;
+            return {
+              material: completeText ? { name: label, text: completeText, id: doc.id } : null,
+              message: count => `${fromCache ? 'Texto guardado' : 'Texto carregado'} ${count}/${subjectSnapshots.length}: ${label}.`
+            };
           };
           const loadedMaterials = await mapLimit(subjectSnapshots, 3, async doc => {
             const label = doc.data()?.nome || doc.id;
+            // Uma aula lenta não é baixada duas vezes: depois do tempo limite a
+            // mesma leitura continua sendo esperada. Só um erro de verdade faz
+            // uma leitura nova.
+            let pending = null;
             for (let attempt = 1; attempt <= 2; attempt += 1) {
+              if (!pending) pending = loadOne(doc);
               try {
-                return await withTimeout(loadOne(doc), label);
+                const outcome = await withTimeout(pending, label);
+                markDone(doc, outcome.message);
+                return outcome.material;
               } catch (loadError) {
+                if (!loadError?.isTimeout) pending = null;
                 if (attempt < 2) {
-                  reportProgress({ stage: 'content', current: loadedCount, total: subjectSnapshots.length || 1, message: `${label}: tentando de novo (${loadError.message || loadError})…` });
+                  const waiting = loadError?.isTimeout ? 'ainda baixando, esperando mais um pouco' : `tentando de novo (${loadError.message || loadError})`;
+                  reportProgress({ stage: 'content', current: loadedCount, total, message: `${label}: ${waiting}…` });
                   continue;
                 }
                 if (!partial) throw loadError;
                 // Na busca, uma aula com problema não pode travar as outras.
                 failedMaterials.push({ id: doc.id, name: label, error: String(loadError.message || loadError).slice(0, 160) });
-                loadedCount += 1;
-                reportProgress({ stage: 'content', current: loadedCount, total: subjectSnapshots.length || 1, message: `Não foi possível ler ${label}; seguindo com as outras (${loadedCount}/${subjectSnapshots.length}).` });
+                markDone(doc, count => `Não foi possível ler ${label}; seguindo com as outras (${count}/${subjectSnapshots.length}).`);
                 return null;
               }
             }
             return null;
           });
+          if (savedFromCache) console.info(`[Firestore] ${savedFromCache} aula(s) desta disciplina vieram do texto guardado no aparelho.`);
           materialsFound.push(...loadedMaterials.filter(Boolean));
           materialsFound.failed = failedMaterials;
           // Só guarda no cache uma leitura completa.
