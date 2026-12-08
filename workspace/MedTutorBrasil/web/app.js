@@ -10997,7 +10997,12 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         panel.classList.toggle('is-error', state === 'error');
         panel.classList.toggle('is-success', state === 'success');
         panel.classList.add('visible');
-        icon.textContent = state === 'error' ? '⚠️' : state === 'success' ? '✓' : '⏳';
+        icon.innerHTML = state === 'error'
+          ? '<span class="material-symbol-font" aria-hidden="true">error</span>'
+          : state === 'success'
+            ? '<span class="material-symbol-font" aria-hidden="true">check_circle</span>'
+            : '<span class="mt-wait-ring" aria-hidden="true"></span>';
+        mtCornerAdopt(panel);
         titleEl.textContent = title;
         messageEl.textContent = message;
         supportBtn.hidden = !showSupport;
@@ -11011,9 +11016,10 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         this.last = { requestId, route, endpoint: url.pathname, method, status: 'em andamento', at: new Date().toISOString(), error: '' };
         const showWorking = () => this.render({ state: 'working', title: route, message: `Solicitação ${requestId} em andamento.` });
         window.clearTimeout(this.quietTimer);
-        if (this.hasOwnWait(url)) return requestId;
-        if (this.isQuiet(url, method)) this.quietTimer = window.setTimeout(() => { if (this.active > 0) showWorking(); }, 800);
-        else showWorking();
+        // Pilha do canto (2026-12-08): chamada à API não abre cartão de
+        // "em andamento". A espera aparece no lugar do clique ou no cartão de
+        // progresso; aqui só aparecem falhas (e operações locais com título).
+        void showWorking;
         return requestId;
       },
 
@@ -11058,16 +11064,11 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
           this.dismiss();
           return;
         }
-        if (ok && this.isQuiet(url, method)) {
-          const panel = document.getElementById('requestFeedback');
-          if (panel && !panel.classList.contains('is-success') && !panel.classList.contains('is-error')) this.dismiss();
-          return;
-        }
-        this.render(ok
-          ? { state: 'success', title: 'Solicitação concluída', message: `${this.last.route} finalizada com sucesso.` }
-          : { state: 'error', title: 'Não foi possível concluir a solicitação', message: serverReason?.details
-            ? `${this.last.route}: ${serverReason.details}`
-            : `${this.last.route} retornou HTTP ${status || 'sem resposta'}.`, showSupport: true });
+        // Deu certo: nada a avisar (o resultado aparece na própria tela).
+        if (ok) return;
+        this.render({ state: 'error', title: 'Não foi possível concluir a solicitação', message: serverReason?.details
+          ? `${this.last.route}: ${serverReason.details}`
+          : `${this.last.route} retornou HTTP ${status || 'sem resposta'}.`, showSupport: true });
       },
 
       fail(requestId, url, method, error) {
@@ -11202,6 +11203,47 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
       button.closest('.mt-answer-dock')?.classList.remove('is-waiting');
     }
 
+    // Pilha de avisos do canto (opção A, 2026-12-08): progresso, falhas,
+    // resultado da geração e "versão nova" ficam empilhados no mesmo lugar,
+    // com o mesmo molde de cartão, em vez de cada um num canto da tela.
+    function mtCornerHost() {
+      let host = document.getElementById('mtCorner');
+      if (host) return host;
+      host = document.createElement('div');
+      host.id = 'mtCorner';
+      host.className = 'mt-corner';
+      document.body.appendChild(host);
+      return host;
+    }
+
+    function mtCornerAdopt(element) {
+      if (!element) return element;
+      const host = mtCornerHost();
+      if (element.parentElement !== host) host.appendChild(element);
+      return element;
+    }
+
+    // Cartão genérico da pilha: tom (ok|bad|warn|brand), ícone Material,
+    // título, linha, corpo em HTML (já escapado) e até 2 ações.
+    function mtCornerCard({ id = '', tone = 'brand', icon = 'info', title = '', text = '', bodyHtml = '', actions = [], onClose = null } = {}) {
+      if (id) document.getElementById(id)?.remove();
+      const card = document.createElement('div');
+      if (id) card.id = id;
+      card.className = `mt-corner-card is-${tone}`;
+      card.setAttribute('role', tone === 'bad' ? 'alert' : 'status');
+      const acts = (actions || []).slice(0, 2);
+      card.innerHTML = `<div class="mt-corner-card__head"><span class="mt-corner-card__icon"><span class="material-symbol-font" aria-hidden="true">${escapeHtml(icon)}</span></span><div class="mt-corner-card__body"><div class="mt-corner-card__title">${escapeHtml(title)}</div>${text ? `<div class="mt-corner-card__text">${escapeHtml(text)}</div>` : ''}</div><button type="button" class="mt-corner-card__x" aria-label="Fechar aviso" title="Fechar"><span class="material-symbol-font" aria-hidden="true">close</span></button></div>${bodyHtml || ''}${acts.length ? `<div class="mt-corner-card__acts">${acts.map((action, index) => `<button type="button" class="mt-corner-card__act${action.primary ? ' is-primary' : ''}" data-corner-act="${index}">${escapeHtml(action.label)}</button>`).join('')}</div>` : ''}`;
+      const close = () => { card.classList.add('is-leaving'); window.setTimeout(() => card.remove(), 200); if (onClose) onClose(); };
+      card.querySelector('.mt-corner-card__x').addEventListener('click', close);
+      card.querySelectorAll('[data-corner-act]').forEach(button => {
+        const action = acts[Number(button.dataset.cornerAct)];
+        button.addEventListener('click', () => { try { action?.onClick?.(); } finally { if (action?.close !== false) close(); } });
+      });
+      mtCornerAdopt(card);
+      return card;
+    }
+    window.mtCornerCard = mtCornerCard;
+
     // C: cartão de progresso no canto. Não escurece nem trava a tela; "Esconder"
     // recolhe numa pílula no topo e um toque nela devolve o cartão.
     let mtProgressHidden = false;
@@ -11220,7 +11262,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         <div class="mt-progress-meta"><span id="studyGenerationCount"></span><span id="studyGenerationElapsed">0 s</span></div>
         <div class="mt-progress-actions" id="studyGenerationActions" hidden><button id="studyGenerationActionPrimary" type="button" class="mt-progress-btn is-primary"></button><button id="studyGenerationActionSecondary" type="button" class="mt-progress-btn"></button></div>`;
       card.querySelector('[data-progress-hide]').addEventListener('click', () => mtProgressSetHidden(true));
-      document.body.appendChild(card);
+      mtCornerAdopt(card);
       let pill = document.getElementById('mtProgressPill');
       if (!pill) {
         pill = document.createElement('button');
@@ -11230,7 +11272,7 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
         pill.hidden = true;
         pill.innerHTML = '<span class="mt-wait-ring" aria-hidden="true"></span><span id="mtProgressPillText">Gerando…</span>';
         pill.addEventListener('click', () => mtProgressSetHidden(false));
-        document.body.appendChild(pill);
+        mtCornerAdopt(pill);
       }
       return card;
     }
@@ -20982,8 +21024,39 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (currentTab !== 'quizzes' && currentTab !== 'flashcards') navigateTab('study');
       // O número escolhido é por conceito: o total depende de quantos conceitos
       // dos temas cada aula tem, então não comparamos com aulas × número.
-      appAlert(`${created.length} de até ${planned} questões previstas na prévia, em ${work.length} aula(s), ${perConcept} por conceito.${withoutNew ? ` ${withoutNew} aula(s) ficaram sem questão nova: a IA descarta questões sem apoio no texto ou repetidas.` : ''}${failures.length ? ` Não geradas: ${failures.join(' · ')}.` : ''}${appliedTag ? ` Todas ficaram com a tag "${appliedTag}": para trocar ou tirar, use 🕘 Geradas recentemente › 🏷 Tag em todas.` : ''} O estudo abriu só com as questões novas.`, { title: 'Quiz e flashcards gerados' });
+      showAiStudyResultCard({ created: created.length, planned, lessons: work.length, perConcept, withoutNew, failures, appliedTag });
     }
+    // Resultado do "Gerar quiz e flashcards" do Buscar com IA: cartão na pilha
+    // do canto com os números e os detalhes recolhidos (antes era uma janela
+    // com um parágrafo corrido por cima do estudo).
+    function aiStudyResultHtml({ created = 0, planned = 0, lessons = 0, perConcept = 1, withoutNew = 0, failures = [], appliedTag = '' } = {}) {
+      const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+      const nums = `<div class="mt-result-nums"><div><b class="is-big">${created}</b><span>${created === 1 ? 'questão nova' : 'questões novas'}</span></div><div><b>${lessons}</b><span>${lessons === 1 ? 'aula' : 'aulas'}</span></div>${planned ? `<div><b>${planned}</b><span>previstas</span></div>` : ''}</div>`;
+      const chips = `<div class="mt-result-chips">${appliedTag ? `<span class="mt-result-chip is-tag"><span class="material-symbol-font" aria-hidden="true">sell</span>${escapeHtml(appliedTag)}</span>` : ''}<span class="mt-result-chip">${escapeHtml(plural(perConcept, 'por conceito', 'por conceito'))}</span></div>`;
+      const issues = [];
+      if (withoutNew) issues.push(`${plural(withoutNew, 'aula', 'aulas')} sem questão nova`);
+      if (failures.length) issues.push(`${plural(failures.length, 'falha', 'falhas')}`);
+      const details = issues.length
+        ? `<details class="mt-result-details"><summary><span class="material-symbol-font" aria-hidden="true">warning</span><span>${escapeHtml(issues.join(' · '))}</span><span class="material-symbol-font mt-result-caret" aria-hidden="true">expand_more</span></summary>${failures.length ? `<ul>${failures.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}<p>A IA descarta questões sem apoio no texto ou repetidas.</p></details>`
+        : '';
+      return `${nums}${chips}${details}<p class="mt-result-note">O estudo já abriu só com as questões novas.</p>`;
+    }
+
+    function showAiStudyResultCard(summary = {}) {
+      return mtCornerCard({
+        id: 'mtStudyResultCard',
+        tone: 'ok',
+        icon: 'task_alt',
+        title: 'Quiz e flashcards gerados',
+        bodyHtml: aiStudyResultHtml(summary),
+        actions: [
+          ...(summary.appliedTag ? [{ label: 'Trocar a tag', onClick: () => { if (!studyRecentOpen) toggleStudyRecentPanel(); } }] : []),
+          { label: 'Entendi', primary: true }
+        ]
+      });
+    }
+    window.showAiStudyResultCard = showAiStudyResultCard;
+
     window.generateAiMaterialStudy = generateAiMaterialStudy;
     window.clearAiMaterialStudyTag = clearAiMaterialStudyTag;
     window.setAiMaterialSearchFooter = setAiMaterialSearchFooter;
@@ -21324,7 +21397,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     function renderStudyAmbiguityToggle() {
       const hidden = ambiguityScope().filter(isAmbiguityHidden).length;
-      return `<button type="button" class="btn-outline-action study-group-recent study-ambiguity-toggle${studyAmbiguityOpen ? ' is-on' : ''}${hidden ? ' has-items' : ''}" aria-expanded="${studyAmbiguityOpen}" onclick="toggleStudyAmbiguityPanel()"><span class="material-symbol-font" aria-hidden="true">rule</span>Duas respostas${hidden ? ` <b>${hidden}</b>` : ''}</button>`;
+      return `<button type="button" class="btn-outline-action study-group-recent study-ambiguity-toggle${studyAmbiguityOpen ? ' is-on' : ''}${hidden ? ' has-items' : ''}" aria-expanded="${studyAmbiguityOpen}" onclick="toggleStudyAmbiguityPanel()"><span class="material-symbol-font" aria-hidden="true">difference</span>Duas respostas${hidden ? ` <b>${hidden}</b>` : ''}</button>`;
     }
     window.toggleStudyAmbiguityPanel = toggleStudyAmbiguityPanel;
     window.checkAllStudyAmbiguity = checkAllStudyAmbiguity;
@@ -28521,7 +28594,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         const mask = getStudyImageAnswerMask(item);
         if (!mask) {
           scheduleStudyImageAnswerMask(item);
-          return `<div data-answer-mask-pending="${escapeHtml(String(item.id || ''))}" style="${figureStyle} ${captionStyle} text-align: center;">🖼️ Preparando a ${figureNoun} sem a resposta…</div>`;
+          return `<div data-answer-mask-pending="${escapeHtml(String(item.id || ''))}" class="mt-figure-wait" role="status"><span class="mt-figure-wait__label">${typeof MT_WAIT_ECG === 'string' ? MT_WAIT_ECG : ''}Preparando a ${figureNoun} sem a resposta…</span></div>`;
         }
         if (mask.figureRevealsAnswer && getStudyImageVote(item) !== 'up') {
           return `<div ${figureAttrs} style="${figureStyle} ${captionStyle}">🖼️ A ${figureNoun} entrega a resposta e aparece depois da correção.</div>`;
