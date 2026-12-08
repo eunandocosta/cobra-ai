@@ -3914,8 +3914,8 @@ function quizModelBadgeHtml(item) {
           celRare: '/assets/audio/gamification/cel-raro.mp3',
           celFireworks: '/assets/audio/gamification/cel-fogos.mp3',
           // Revanche (2026-12-08): sino de luta na entrada e soco + sinos no Nocaute.
-          revancheBell: '/assets/audio/gamification/revanche-sino.mp3',
-          revancheKo: '/assets/audio/gamification/revanche-nocaute.mp3'
+          revancheBell: '/assets/audio/gamification/revanche-sino.mp3?v=2',
+          revancheKo: '/assets/audio/gamification/revanche-nocaute.mp3?v=2'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
