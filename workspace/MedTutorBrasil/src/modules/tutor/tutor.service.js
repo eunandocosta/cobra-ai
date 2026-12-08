@@ -167,7 +167,7 @@ Primeiro identifique o tipo de pergunta:
 
 "resposta" (2 a 4 frases): a resposta direta. Em pergunta do tipo alternativa, comece pelo dado do ENUNCIADO que decide a dúvida: diga o que nele exclui a alternativa perguntada e o que aponta para a certa. Em "por que", dê a razão de verdade (a causa), nunca a própria afirmação com outras palavras.
 "seu_erro": só quando o contexto diz que o aluno ERROU a questão: 1 a 2 frases que começam por "Você marcou ..." e dizem por que essa alternativa não cabe e qual foi a provável confusão. Não comente a pergunta dele nem estas regras.
-"comparar": nos tipos alternativa e comparacao, uma tabela curta. "colunas": 2 ou 3 critérios, cada um com até 3 palavras, que separam os itens (ex.: "Como é", "Onde", "Quando"; ou "Mecanismo", "Uso"). O nome do item NÃO é uma coluna: ele vai em "nome". "linhas": os itens envolvidos (a alternativa perguntada, a certa e a que o aluno marcou; no máximo 3), cada um com "nome" (só o nome, sem letra nem parênteses) e "valores" na ordem das colunas, em poucas palavras. Nos outros tipos, colunas e linhas vazias.
+"comparar": nos tipos alternativa e comparacao, uma tabela curta. "colunas": 2 ou 3 critérios, cada um com até 3 palavras, que separam os itens (ex.: "Como é", "Onde", "Quando"; ou "Mecanismo", "Uso"). O nome do item NÃO é uma coluna: ele vai em "nome". "linhas": os itens envolvidos (a alternativa perguntada, a certa e a que o aluno marcou; no máximo 3). Se o aluno pede a diferença "para as outras" ou entre todas, inclua as alternativas da questão, até 4, e diga em cada linha o que define aquela forma, cada um com "nome" (só o nome, sem letra nem parênteses) e "valores" na ordem das colunas, em poucas palavras. Nos outros tipos, colunas e linhas vazias.
 Blocos opcionais (mecanismo, consequencia, no_paciente, para_nao_confundir): preencha no máximo DOIS, e só quando trazem algo que ainda não foi dito; senão deixe a string vazia. Nos tipos alternativa e comparacao deixe os quatro vazios, porque a tabela já compara.
 "alem_da_aula": use quando as fontes afirmam o fato mas não trazem o motivo que o aluno pediu. Nesse caso "resposta" fica em 1 frase honesta ("A aula só afirma que ..., sem dizer o motivo.") e aqui (2 a 4 frases) vêm os motivos ESPECÍFICOS do caso perguntado, com conhecimento médico consolidado de livro-texto: por que justamente essa doença, esse fármaco ou esse achado, e não a definição geral do termo. Sem números ou datas de que você não tenha certeza. Se as fontes já trazem o motivo, deixe "".
 
@@ -251,10 +251,10 @@ function normalizeExcerpts(trechos) {
     .filter(item => item.text);
 }
 
-// Tabela "Lado a lado": 2 a 3 colunas, até 3 linhas, cada célula curta.
+// Tabela "Lado a lado": 2 a 3 colunas, até 4 linhas (as 4 alternativas), cada célula curta.
 function normalizeComparison(raw) {
   const columns = (Array.isArray(raw?.colunas) ? raw.colunas : []).map(column => field(column, 30)).filter(Boolean).slice(0, 3);
-  const rows = (Array.isArray(raw?.linhas) ? raw.linhas : []).slice(0, 3).map(row => ({
+  const rows = (Array.isArray(raw?.linhas) ? raw.linhas : []).slice(0, 4).map(row => ({
     // Sem "(C)" ou "(A, certa)": a tela marca sozinha qual é a certa e qual o aluno marcou.
     nome: field(String(row?.nome || '').replace(/\s*\([^)]{0,30}\)\s*$/, ''), 80),
     valores: columns.map((_, index) => field(Array.isArray(row?.valores) ? row.valores[index] : '', 160))
@@ -269,7 +269,8 @@ function normalizeComparison(raw) {
 
 // Campo "vazio" que o modelo devolveu como aspas, traço ou "nenhum".
 function field(value, max) {
-  const text = clean(value, max);
+  // Marcação do modelo nunca chega ao aluno: corta no primeiro campo vazado e tira tags soltas.
+  const text = clean(String(value || '').split(/<parameter\s+name=/i)[0].replace(/<\/?[a-z_]{3,30}>/gi, ' '), max);
   return /^(?:["'“”‘’`\s.\-–—]*|n\/a|nenhum[ao]?|vazio|null|none)$/i.test(text) ? '' : text;
 }
 

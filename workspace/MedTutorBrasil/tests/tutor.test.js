@@ -122,6 +122,24 @@ console.log('🧪 Iniciando testes do chat tutor...');
   }
   console.log('  [PASS] Aula insuficiente: busca artigos e completa com referência');
 
+  // Marcação crua do modelo: os campos que vazaram dentro de "resposta" voltam para o lugar.
+  {
+    const { repairLeakedFields } = require('../src/shared/ai-providers');
+    const schema = { type: 'object', properties: { resposta: { type: 'string' }, seu_erro: { type: 'string' }, comparar: { type: 'object' }, fontes: { type: 'array' }, teste_rapido: { type: 'string' } } };
+    const leaked = { tipo: 'comparacao', resposta: 'Por isso a resposta é a D.</resposta>\n<parameter name="seu_erro">Você marcou Escabiose Vesiculosa.</parameter>\n<parameter name="comparar">{"colunas":["Carga","Hospedeiro"],"linhas":[{"nome":"Crostosa","valores":["milhões","imunossuprimido"]},{"nome":"Clássica","valores":["poucos","imunocompetente"]}]}</parameter>\n<parameter name="fontes">["t3"]</parameter>\n<parameter name="teste_rapido">O que define a crostosa?</parameter>\n<parameter name="inventado">x' };
+    const fixed = repairLeakedFields(leaked, schema);
+    assert.strictEqual(fixed.resposta, 'Por isso a resposta é a D.', 'a resposta fica sem a marcação');
+    assert.strictEqual(fixed.seu_erro, 'Você marcou Escabiose Vesiculosa.', 'o erro do aluno volta para o campo dele');
+    assert(fixed.comparar.linhas.length === 2 && fixed.fontes[0] === 't3' && fixed.teste_rapido === 'O que define a crostosa?' && !('inventado' in fixed), 'tabela, fontes e teste rápido recuperados; campo fora do schema é ignorado');
+    assert.deepStrictEqual(repairLeakedFields({ resposta: 'ok', seu_erro: 'x' }, schema), { resposta: 'ok', seu_erro: 'x' }, 'resposta normal não muda');
+    // Mesmo sem o conserto do fornecedor, o Tutor não mostra marcação ao aluno.
+    const shown = await tutor.answer({ question: 'por quê?', trechos: [{ id: 't1', text: 'x' }] }, { genAI: {}, generate: async () => reply({ coberto: true, resposta: 'É a D.</resposta> <parameter name="seu_erro">Você marcou a A.', comparar: { colunas: [], linhas: [] }, fontes: [] }) });
+    assert.strictEqual(shown.resposta, 'É a D.', 'marcação crua nunca chega à tela');
+    const four = tutor.normalizeComparison({ colunas: ['Carga', 'Hospedeiro'], linhas: ['Crostosa', 'Clássica', 'Nodular', 'Vesiculosa', 'Extra'].map(nome => ({ nome, valores: ['a', 'b'] })) });
+    assert.strictEqual(four.linhas.length, 4, 'lado a lado aceita as 4 alternativas');
+  }
+  console.log('  [PASS] Marcação crua do modelo é consertada e nunca aparece');
+
   // Fora da aula sem artigo: não inventa.
   const none = await tutor.answer({ question: 'Pênfigo é tipo II?', trechos: [{ id: 't1', text: 'x' }], foraDaAula: true }, { genAI: {}, generate: async () => reply({ busca: 'pemphigus type II' }), search: async () => [] });
   assert.strictEqual(none.semFonte, true, 'sem fonte, avisa em vez de inventar');
