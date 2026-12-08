@@ -55,11 +55,21 @@ console.log('🧪 Iniciando testes do chat tutor...');
   {
     // Aluno errou e a alternativa dele também cabe: chamada própria, e a resposta recebe o veredito.
     const seen = [];
+    const blindSeen = [];
     const wrongCtx = { stem: 'Qual doença tem protocolo no SUS?', options: ['Melanoma', 'Hanseníase'], answered: true, wrong: true, studentAnswer: 'B) Hanseníase', correctAnswer: 'A) Melanoma' };
     const swapGen = async (_g, _o, prompt) => { seen.push(prompt); return seen.length === 1 ? reply({ defensavel: true, motivo: 'Hanseníase também tem protocolo no SUS.', o_que_faltou: 'Dizer que é câncer.' }) : reply({ coberto: true, resposta: 'O enunciado não separa.', seu_erro: 'Seu raciocínio cabia.', comparar: { colunas: [], linhas: [] }, fontes: [] }); };
-    const fair = await tutor.answer({ question: 'por que não hanseníase?', trechos: [{ id: 't1', text: 'x' }], context: wrongCtx }, { genAI: {}, generate: swapGen });
+    const fair = await tutor.answer({ question: 'por que não hanseníase?', trechos: [{ id: 't1', text: 'x' }], context: wrongCtx }, { genAI: {}, generate: swapGen, blindCheck: async questions => { blindSeen.push(questions[0]); return { results: [{ checked: true, satisfy: ['A', 'B'] }], usage: [{ model: 'gpt-6-luna', promptTokens: 50, outputTokens: 10 }] }; } });
     assert(seen.length === 2 && seen[0].includes('Teste da troca') && seen[1].includes('TAMBÉM satisfaz o enunciado') && seen[1].includes('Hanseníase também tem protocolo'), 'teste da troca roda antes e entra no pedido da resposta');
-    assert(fair.defensavel === true && fair.troca.motivo && fair.usage.length === 2, 'resposta marcada como defensável');
+    assert(fair.defensavel === true && fair.troca.motivo && fair.troca.confirmada === true && fair.usage.length === 3, 'resposta marcada como defensável, confirmada às cegas');
+    assert.deepStrictEqual(blindSeen[0], { pergunta: wrongCtx.stem, alternativas: wrongCtx.options, gabarito: 'A' }, 'a conferência cega não recebe o que o aluno marcou');
+    // Sem confirmação cega (caso das gomas x neurossífilis): o Tutor não diz "defensável".
+    for (const blindCheck of [async () => ({ results: [{ checked: true, satisfy: ['A'] }], usage: [] }), async () => ({ results: [{ checked: false, satisfy: [] }], usage: [] }), async () => { throw new Error('HTTP 500'); }]) {
+      const prompts = [];
+      const strictAns = await tutor.answer({ question: 'por que não hanseníase?', trechos: [{ id: 't1', text: 'x' }], context: wrongCtx }, { genAI: {}, blindCheck,
+        generate: async (_g, _o, prompt) => { prompts.push(prompt); return prompts.length === 1 ? reply({ defensavel: true, motivo: 'Pode ter.', o_que_faltou: '' }) : reply({ coberto: true, resposta: 'R', seu_erro: 'Escorregou.', comparar: { colunas: [], linhas: [] }, fontes: [] }); } });
+      assert(strictAns.defensavel === false && strictAns.troca.defensavel === false && strictAns.troca.confirmada === false && !prompts[1].includes('TAMBÉM satisfaz o enunciado'), 'sem confirmação cega não há "defensável"');
+    }
+    assert(seen[0].includes('como regra e não como exceção'), 'o teste da troca não aceita "pode acontecer"');
     seen.length = 0;
     const again = await tutor.answer({ question: 'e a psoríase?', trechos: [{ id: 't1', text: 'x' }], context: { ...wrongCtx, troca: fair.troca } }, { genAI: {}, generate: async (_g, _o, prompt) => { seen.push(prompt); return reply({ coberto: true, resposta: 'R', comparar: { colunas: [], linhas: [] }, fontes: [] }); } });
     assert(seen.length === 1 && again.defensavel === true, 'veredito guardado pelo app não é pago de novo');

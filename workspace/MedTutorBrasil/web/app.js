@@ -21282,6 +21282,26 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     }
 
     // Ao abrir uma disciplina ou aula, confere em silêncio um punhado das que faltam.
+    // Questão confirmada como ambígua depois que o aluno errou (Tutor + conferência cega):
+    // o erro é anulado (Caderno de Erros, sequência e Virada) e a questão sai de cena.
+    function annulAmbiguousMistake(item) {
+      if (!item?.id || isAmbiguityHidden(item)) return false;
+      const wasInNotebook = typeof isInMistakeNotebook === 'function' && isInMistakeNotebook(item);
+      const wrongAt = String(item.errorNotebook?.wrongAt || item.errorNotebook?.since || 'erro');
+      markAmbiguity(item, 'hidden', { verdict: 'duas_respostas', alsoFits: [], by: 'tutor' });
+      if (wasInNotebook) item.errorNotebook = Object.assign({}, item.errorNotebook || {}, { active: false, resolvedAt: new Date().toISOString(), annulled: true });
+      saveSharedQuestionsBank();
+      if (wasInNotebook && typeof MedTutorGamification !== 'undefined') {
+        MedTutorGamification.award({ eventId: makeGamificationEventId('annul-miss', `${item.id}@${wrongAt}`), kind: 'annul-miss', questionId: String(item.id) }, { quiet: true })
+          .then(() => { if (typeof renderQuizComboStrip === 'function') renderQuizComboStrip(); })
+          .catch(error => console.warn('[Estudo] Não consegui desfazer o erro na sequência.', error));
+      }
+      if (typeof refreshMistakeNotebookViews === 'function') refreshMistakeNotebookViews(item);
+      if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
+      showToast(wasInNotebook ? '⚖️ Erro anulado: esta questão tinha duas respostas possíveis. Ela não aparece mais.' : '⚖️ Esta questão tinha duas respostas possíveis e não aparece mais.');
+      return true;
+    }
+
     function scheduleAmbiguityAutoCheck() {
       if (studyAmbiguityRun || typeof fetch !== 'function') return;
       const key = [currentStudySubject || '', currentQuizSlideFilter || '', studyMaterialGroup ? studyMaterialGroup.label : ''].join('|');
@@ -47597,6 +47617,8 @@ function escapeHtmlText(str) {
         }, signal);
         // Guarda o teste da troca desta questão e desta resposta: a próxima pergunta não paga de novo.
         if (data.troca) state.swap = { id: state.item?.id, wrong: tutorItemContext(state.item).studentAnswer, verdict: data.troca };
+        // Os dois testes concordaram que a questão tinha duas respostas: o erro não conta.
+        if (data.troca?.defensavel && data.troca?.confirmada) annulAmbiguousMistake(state.item);
         tutorRecordCost('Tutor: responder', data.usage);
         state.messages.push({ role: 'tutor', data, trechos });
         state.summary = `${state.summary} Aluno perguntou: "${text.slice(0, 140)}".`.slice(-600);
