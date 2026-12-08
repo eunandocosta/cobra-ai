@@ -72,7 +72,7 @@ assert.equal(parsed.length, 1, 'item com número inválido e sem rótulo é desc
 const app = fs.readFileSync(path.join(root, 'web/app.js'), 'utf8');
 assert.ok(!app.includes('result.materials.map(materialRow)'), 'map(materialRow) passava o índice como tema ("1 · undefined")');
 assert.ok(app.includes('result.materials.map(item => materialRow(item))'));
-assert.ok(app.includes('partial = false, docTimeoutMs = 30000') && app.includes('return await withTimeout(loadOne(doc), label)'), 'cada aula tem tempo limite e nova tentativa');
+assert.ok(app.includes('partial = false, docTimeoutMs = 30000') && app.includes('const outcome = await withTimeout(pending, label)'), 'cada aula tem tempo limite e nova tentativa');
 assert.ok(app.includes('cloudLoadComplete = failedMaterials.length === 0'), 'leitura parcial não vai para o cache');
 assert.ok(app.includes('partial: true,') && app.includes('matéria(s) não carregaram'), 'a busca segue com as aulas que carregaram e avisa as que faltaram');
 assert.ok(app.includes('search.searchTopicList(items, materials, { expansions })'), 'seções vão junto para a busca');
