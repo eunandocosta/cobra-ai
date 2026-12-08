@@ -47,10 +47,26 @@ console.log('🧪 Iniciando testes do chat tutor...');
     question: 'por que não cabe roséola?',
     trechos: [{ id: 't12', text: 'roséola no tronco' }, { id: 't13', text: 'sifílides em palmas' }],
     context: { stem: 'Qual lesão acomete palmas?', options: ['Sifílides papulosas', 'Condiloma plano', 'Roséola'], answered: true, wrong: true, studentAnswer: 'B) Condiloma plano', correctAnswer: 'A) Sifílides papulosas', explanation: 'Palmas e plantas são das sifílides.', optionNotes: [{ letter: 'B', text: 'Fica em dobras.' }] }
-  }, { genAI: {}, generate: async (_g, _o, prompt) => { richPrompt = prompt; return reply({ tipo: 'alternativa', coberto: true, resposta: 'R', seu_erro: 'Condiloma fica em dobras.', comparar: { colunas: ['Lesão', 'Onde', 'Quando', 'Sobra'], linhas: [{ nome: 'Roséola', valores: ['mácula', 'tronco', 'primeira'] }, { nome: 'Sifílides', valores: ['pápula', 'palmas'] }, { nome: '', valores: ['x'] }] }, mecanismo: '', consequencia: '', no_paciente: '', para_nao_confundir: '', alem_da_aula: 'Extra.', fontes: ['[t12] Roséola', '[T13]', 't99'], teste_rapido: 'T?' }); } });
+  }, { genAI: {}, generate: async (_g, _o, prompt) => { if (prompt.includes('Fontes (')) richPrompt = richPrompt || prompt; return reply({ tipo: 'alternativa', coberto: true, resposta: 'R', seu_erro: 'Condiloma fica em dobras.', comparar: { colunas: ['Lesão', 'Onde', 'Quando', 'Sobra'], linhas: [{ nome: 'Roséola', valores: ['mácula', 'tronco', 'primeira'] }, { nome: 'Sifílides', valores: ['pápula', 'palmas'] }, { nome: '', valores: ['x'] }] }, mecanismo: '', consequencia: '', no_paciente: '', para_nao_confundir: '', alem_da_aula: 'Extra.', fontes: ['[t12] Roséola', '[T13]', 't99'], teste_rapido: 'T?' }); } });
   assert(richPrompt.includes('(ERROU a questão)') && richPrompt.includes('Explicação da questão: Palmas') && richPrompt.includes('B) Fica em dobras.'), 'prompt leva o erro, a explicação e o comentário das alternativas');
   assert.strictEqual(rich.tipo, 'alternativa');
   assert.strictEqual(rich.seu_erro, 'Condiloma fica em dobras.');
+  assert.strictEqual(rich.defensavel, false, 'teste da troca negativo: a resposta não é dada como defensável');
+  {
+    // Aluno errou e a alternativa dele também cabe: chamada própria, e a resposta recebe o veredito.
+    const seen = [];
+    const wrongCtx = { stem: 'Qual doença tem protocolo no SUS?', options: ['Melanoma', 'Hanseníase'], answered: true, wrong: true, studentAnswer: 'B) Hanseníase', correctAnswer: 'A) Melanoma' };
+    const swapGen = async (_g, _o, prompt) => { seen.push(prompt); return seen.length === 1 ? reply({ defensavel: true, motivo: 'Hanseníase também tem protocolo no SUS.', o_que_faltou: 'Dizer que é câncer.' }) : reply({ coberto: true, resposta: 'O enunciado não separa.', seu_erro: 'Seu raciocínio cabia.', comparar: { colunas: [], linhas: [] }, fontes: [] }); };
+    const fair = await tutor.answer({ question: 'por que não hanseníase?', trechos: [{ id: 't1', text: 'x' }], context: wrongCtx }, { genAI: {}, generate: swapGen });
+    assert(seen.length === 2 && seen[0].includes('Teste da troca') && seen[1].includes('TAMBÉM satisfaz o enunciado') && seen[1].includes('Hanseníase também tem protocolo'), 'teste da troca roda antes e entra no pedido da resposta');
+    assert(fair.defensavel === true && fair.troca.motivo && fair.usage.length === 2, 'resposta marcada como defensável');
+    seen.length = 0;
+    const again = await tutor.answer({ question: 'e a psoríase?', trechos: [{ id: 't1', text: 'x' }], context: { ...wrongCtx, troca: fair.troca } }, { genAI: {}, generate: async (_g, _o, prompt) => { seen.push(prompt); return reply({ coberto: true, resposta: 'R', comparar: { colunas: [], linhas: [] }, fontes: [] }); } });
+    assert(seen.length === 1 && again.defensavel === true, 'veredito guardado pelo app não é pago de novo');
+    seen.length = 0;
+    await tutor.answer({ question: 'por quê?', trechos: [{ id: 't1', text: 'x' }], context: { ...wrongCtx, wrong: false } }, { genAI: {}, generate: async (_g, _o, prompt) => { seen.push(prompt); return reply({ coberto: true, resposta: 'R', comparar: { colunas: [], linhas: [] }, fontes: [] }); } });
+    assert(seen.length === 1, 'quem acertou não passa pelo teste da troca');
+  }
   assert.deepStrictEqual(rich.comparar, { colunas: ['Lesão', 'Onde', 'Quando'], linhas: [{ nome: 'Roséola', valores: ['mácula', 'tronco', 'primeira'] }, { nome: 'Sifílides', valores: ['pápula', 'palmas', ''] }] }, 'tabela limitada a 3 colunas e sem linha vazia');
   assert.strictEqual(rich.alem_da_aula, 'Extra.');
   assert.deepStrictEqual(rich.fontes, ['t12', 't13'], 'id da fonte vem limpo mesmo quando o modelo escreve "[t12] título"');
@@ -72,6 +88,39 @@ console.log('🧪 Iniciando testes do chat tutor...');
   const one = await tutor.embedQuestion({ text: 'por que não roséola?' }, { genAI: twoGenAI });
   assert(embedded.length === 1 && !one.vecContexto, 'sem contexto, um vetor só');
   console.log('  [PASS] Busca na aula com enunciado e alternativas');
+
+  // A aula cobre só em parte: busca artigos e completa com referência.
+  {
+    const art = { title: 'Oral secondary syphilis', abstract: 'Mucous patches are covered by a grayish pseudomembrane. '.repeat(6), authors: [{ lastName: 'Mari' }, { lastName: 'Nudo' }, { lastName: 'Palese' }], journal: 'IJIP', year: '2019', pmid: '31020874', url: 'https://pubmed.ncbi.nlm.nih.gov/31020874/' };
+    const prompts = [];
+    let step = 0;
+    const gen = async (_g, _o, prompt) => {
+      prompts.push(prompt);
+      step += 1;
+      if (step === 1) return reply({ tipo: 'outro', coberto: false, resposta: 'A aula não diz se é úmida.', seu_erro: '', comparar: { colunas: [], linhas: [] }, alem_da_aula: '', fontes: ['t11'], teste_rapido: 'T?' });
+      if (step === 2) return reply({ busca: 'secondary syphilis mucous patches' });
+      return reply({ responde: true, alem_da_aula: 'A placa mucosa é coberta por pseudomembrana acinzentada (Mari et al., 2019).', fontes: [] });
+    };
+    let searched = '';
+    const partial = await tutor.answer({ question: 'é placa úmida?', trechos: [{ id: 't11', text: 'Placas mucosas: esbranquiçadas e erosadas.' }], context: { stem: 'Qual lesão de mucosa?', answered: true, materialName: 'Sífilis' } },
+      { genAI: {}, generate: gen, search: async query => { searched = query; return [art]; } });
+    assert.strictEqual(searched, 'secondary syphilis mucous patches', 'aula insuficiente dispara a busca de artigos');
+    assert(prompts[1].includes('é placa úmida?') && prompts[1].includes('Qual lesão de mucosa?'), 'a busca leva a dúvida e o enunciado');
+    assert(partial.alem_da_aula.includes('(Mari et al., 2019)') && partial.artigos.length === 1 && partial.artigos[0].pmid === '31020874', 'complemento cita o artigo e mostra a referência');
+    assert.deepStrictEqual(partial.fontes, ['t11', 'a1'], 'fontes juntam a aula e o artigo');
+    assert(partial.semReferencia === false && partial.buscouArtigos === true && partial.usage.length === 3, 'três chamadas registradas no custo');
+
+    // Artigos não respondem: fica o conhecimento geral, marcado sem referência.
+    step = 0;
+    const gen2 = async () => { step += 1; return step === 1 ? reply({ coberto: true, resposta: 'R', alem_da_aula: 'Conhecimento de livro-texto.', comparar: { colunas: [], linhas: [] }, fontes: ['t11'] }) : step === 2 ? reply({ busca: 'x' }) : reply({ responde: false, alem_da_aula: '', fontes: [] }); };
+    const noRef = await tutor.answer({ question: 'por quê?', trechos: [{ id: 't11', text: 'x' }] }, { genAI: {}, generate: gen2, search: async () => [art] });
+    assert(noRef.alem_da_aula === 'Conhecimento de livro-texto.' && noRef.artigos.length === 0 && noRef.semReferencia === true, 'sem artigo útil, avisa que é sem referência');
+    // Busca fora do ar não derruba a resposta.
+    step = 0;
+    const offline = await tutor.answer({ question: 'por quê?', trechos: [{ id: 't11', text: 'x' }] }, { genAI: {}, generate: gen2, search: async () => { throw new Error('fora do ar'); } });
+    assert(offline.resposta === 'R' && offline.semReferencia === true, 'falha na busca mantém a resposta da aula');
+  }
+  console.log('  [PASS] Aula insuficiente: busca artigos e completa com referência');
 
   // Fora da aula sem artigo: não inventa.
   const none = await tutor.answer({ question: 'Pênfigo é tipo II?', trechos: [{ id: 't1', text: 'x' }], foraDaAula: true }, { genAI: {}, generate: async () => reply({ busca: 'pemphigus type II' }), search: async () => [] });
@@ -157,7 +206,7 @@ console.log('🧪 Iniciando testes do chat tutor...');
     box.tutorState.origin = 'flashcard';
     assert.strictEqual(box.f(item, 'por que não cabe roséola sifilítica?'), null, 'flashcard não usa');
   }
-  assert(app.includes('Resposta pronta da questão · sem IA, custo zero') && app.includes('Respondido por ${escapeHtml(model)}') && app.includes("block('is-warn', 'error', 'Onde você escorregou', a.seu_erro)") && app.includes('tutorCompareHtml(a.comparar)') && app.includes("'Além da aula', a.alem_da_aula"), 'painel mostra a origem da resposta e os blocos novos');
+  assert(app.includes('Resposta pronta da questão · sem IA, custo zero') && app.includes('Respondido por ${escapeHtml(model)}') && app.includes("block('is-ex', 'balance', 'Sua resposta é defensável', a.seu_erro) : block('is-warn', 'error', 'Onde você escorregou', a.seu_erro)") && app.includes('tutorCompareHtml(a.comparar)') && app.includes("'Além da aula · com referência' : 'Além da aula · sem referência', a.alem_da_aula"), 'painel mostra a origem da resposta e os blocos novos');
   assert(app.includes('contexto }, signal)') && app.includes('query.vecContexto'), 'busca na aula leva o enunciado e as alternativas');
   console.log('  [PASS] Resposta pronta sem IA e origem da resposta');
   const sandbox = {};
