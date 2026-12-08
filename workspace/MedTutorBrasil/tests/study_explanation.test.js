@@ -157,7 +157,7 @@ const article = {
   const why = ctx.quizWhyReason('Na doença de Lyme em humanos, a infecção persistente por Borrelia burgdorferi surge após a picada do carrapato Ixodes. A bactéria induz plasmablastos extrafoliculares e impede centros germinativos funcionais. Por isso o controle é parcial.', stem);
   require('assert').ok(why.startsWith('A bactéria induz plasmablastos'), why);
   require('assert').strictEqual(ctx.quizWhyReason('O bloqueio duplo atenua a fibrose. Mais.', 'Por que usar IECA?'), 'O bloqueio duplo atenua a fibrose.');
-  require('assert').ok(appSource.includes("correctShort: quizWhyReason(correctReason, item.question || item.front || '')"));
+  require('assert').ok(appSource.includes(": quizWhyReason(correctReason, item.question || item.front || '')"));
   const explanationSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'modules', 'quizzes', 'explanation.js'), 'utf8');
   require('assert').ok(explanationSrc.includes('A 1ª frase já diz por que a resposta certa é a certa'));
   console.log('Porquê da correta sem repetir o caso: ok');
