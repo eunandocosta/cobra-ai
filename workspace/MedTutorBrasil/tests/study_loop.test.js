@@ -78,6 +78,6 @@ console.log('🎉 Testes do ciclo de estudo concluídos!\n');
   require('assert').deepEqual(payload.quizOptions, ['A', 'B']);
   require('assert').equal(payload.correctAnswerIndex, 1);
   require('assert').equal(payload.__curationType, 'quizzes');
-  require('assert').ok(appCode.includes('question: buildCurationQuestionPayload(item, type)'));
+  require('assert').ok(appCode.includes('question: buildCurationQuestionPayload(entry.item, entry.type)'));
   console.log('  [PASS] Curadoria envia só os campos da questão, sem referências circulares');
 }
