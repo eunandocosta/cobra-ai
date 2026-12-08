@@ -1,0 +1,60 @@
+const assert = require('assert');
+const rules = require('../web/gamification-rules');
+
+let n = 0;
+const ev = (outcome, extra = {}) => ({ eventId: `d:quiz:${++n}`, kind: 'quiz', outcome, difficulty: 'iniciante', dayKey: '2026-12-08', ...extra });
+const apply = (state, event) => rules.applyEvent(state, event, 1000 + n);
+
+// 7 seguidas, 2 erros: o 2º erro pede o resgate e abre a Virada guardando as 7.
+let state = rules.createInitialState();
+for (let i = 0; i < 7; i++) state = apply(state, ev('correct')).state;
+assert.strictEqual(state.combo, 7);
+let r = apply(state, ev('incorrect'));
+assert.strictEqual(r.award.rescue, false, 'o 1º erro não traz resgate');
+assert.strictEqual(r.state.lostCombo, 7);
+r = apply(r.state, ev('incorrect'));
+assert.strictEqual(r.award.rescue, true, 'o 2º erro seguido traz o resgate');
+assert.deepStrictEqual([r.state.virada.lost, r.state.virada.step, r.state.missStreak], [7, 0, 2]);
+state = r.state;
+
+// Resposta rápida não conta nem para a Virada.
+r = apply(state, ev('correct', { fast: true }));
+assert.strictEqual(r.state.virada.step, 0);
+state = r.state;
+
+// 3 acertos: 1/3, 2/3 e a Virada devolve 7 + 3 = 10 seguidas, já com ×2 no 3º.
+r = apply(state, ev('correct'));
+assert.deepStrictEqual([r.award.viradaStep, r.award.viradaDone, r.state.combo], [1, false, 1]);
+r = apply(r.state, ev('correct'));
+assert.strictEqual(r.award.viradaStep, 2);
+r = apply(r.state, ev('correct'));
+assert.deepStrictEqual([r.award.viradaDone, r.award.viradaRestored, r.state.combo, r.state.virada], [true, 7, 10, null]);
+assert.strictEqual(r.award.comboMultiplier, 2, 'o acerto da virada já vale o multiplicador recuperado');
+assert.strictEqual(r.award.coins, 1, 'a Virada não cria moeda nova');
+
+// Errar durante a Virada cancela; outro resgate só depois de mais 2 erros seguidos.
+state = rules.createInitialState();
+for (let i = 0; i < 5; i++) state = apply(state, ev('correct')).state;
+state = apply(state, ev('incorrect')).state;
+state = apply(state, ev('incorrect')).state;
+state = apply(state, ev('correct')).state;
+r = apply(state, ev('incorrect'));
+assert.deepStrictEqual([r.award.viradaLost, r.state.virada, r.award.rescue], [true, null, false]);
+r = apply(r.state, ev('incorrect'));
+assert.strictEqual(r.award.rescue, true, '2 erros seguidos de novo trazem outro resgate');
+assert.strictEqual(r.state.virada.lost, 1, 'o que se recupera agora é a sequência curta do meio');
+
+// 4 erros seguidos: sugere o Tutor e não traz outro resgate.
+state = rules.createInitialState();
+const flags = [];
+for (let i = 0; i < 4; i++) { r = apply(state, ev('incorrect')); state = r.state; flags.push([r.award.rescue, r.award.tutorHint]); }
+assert.deepStrictEqual(flags, [[false, false], [true, false], [false, false], [false, true]]);
+
+// Escrever não mexe; a Virada vai para a nuvem e sobrevive ao merge e à normalização.
+const normalized = rules.normalizeState(JSON.parse(JSON.stringify(rules.applyEvent(rules.applyEvent(rules.createInitialState(), ev('incorrect')).state, ev('incorrect')).state)));
+assert.deepStrictEqual(normalized.virada && [normalized.virada.lost, normalized.virada.step], [0, 0]);
+const older = { ...rules.createInitialState(), lastActivityAt: 1 };
+const merged = rules.mergeStates(older, { ...normalized, lastActivityAt: 99 });
+assert.ok(merged.virada && merged.missStreak === 2, 'o aparelho mais recente leva a Virada');
+
+console.log('quiz_rescue_virada: ok');

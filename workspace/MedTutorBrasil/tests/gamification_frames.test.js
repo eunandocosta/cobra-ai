@@ -139,7 +139,7 @@ const appJs = require('fs').readFileSync(require('path').join(__dirname, '..', '
 const indexHtml = require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'index.html'), 'utf8');
 assert(indexHtml.includes('id="frameUnlockModal"') && indexHtml.includes('equipUnlockedFrameFromModal()'), 'existe o modal de moldura conquistada com botão de equipar');
 assert(appJs.includes("Date.parse('2026-10-26T03:00:00Z')") && appJs.includes('user.metadata?.creationTime'), 'o retroativo vale só para contas criadas até 25/10/2026');
-assert(appJs.includes('setupQuizCarousel(quizDeck, list)') && appJs.includes("event.key === 'ArrowRight'"), 'o quiz mostra uma questão por vez com setas e teclado');
+assert(appJs.includes('setupQuizCarousel(quizDeck, baseList)') && appJs.includes("event.key === 'ArrowRight'"), 'o quiz mostra uma questão por vez com setas e teclado');
 console.log('  [PASS] Modal de conquista e quiz em carrossel presentes');
 
 const fs = require('fs');
