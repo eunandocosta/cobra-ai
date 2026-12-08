@@ -3,6 +3,8 @@ function friendlyAiModelName(model) {
   const id = String(model || '').trim();
   if (/^claude-haiku-5-5/i.test(id)) return 'Claude Haiku 5.5';
   if (/^gpt-6-luna/i.test(id)) return 'GPT-6 Luna';
+  // Questão "diferença entre os tipos": montada pelo código a partir do mapa da aula.
+  if (id === 'mapa-da-aula') return 'Mapa da aula, sem IA';
   if (/^gemini-/i.test(id)) return id.replace(/^gemini-/i, 'Gemini ').replace(/-flash-lite$/i, ' Flash-Lite').replace(/-flash$/i, ' Flash').replace(/-hydrogen$/i, ' Hydrogen');
   return id || 'IA';
 }
@@ -3259,6 +3261,7 @@ function quizModelBadgeHtml(item) {
                 conceptName: typeof q.conceptName === 'string' && q.conceptName ? q.conceptName.slice(0, 120) : undefined,
                 conceptBlock: typeof q.conceptBlock === 'string' && q.conceptBlock ? q.conceptBlock.slice(0, 160) : undefined,
                 conceptDirection: typeof q.conceptDirection === 'string' && q.conceptDirection ? q.conceptDirection.slice(0, 40) : undefined,
+                conceptComparison: q.conceptComparison && typeof q.conceptComparison === 'object' ? firestoreSafeValue(q.conceptComparison, 6000) : undefined,
                 complement: firestoreSafeValue(q.complement, 3000),
                 writtenAnswers: Array.isArray(q.writtenAnswers) && q.writtenAnswers.length ? firestoreSafeValue(q.writtenAnswers.slice(-5), 9000) : undefined
               };
@@ -14152,7 +14155,7 @@ ${cleanText}
         if (!a || !b || !isOn(a) || !isOn(b)) return;
         plan.push({
           conceptId: a.id, conceptName: a.name, blockName: a.blockName, direction: 'contraste',
-          answer: a.name, criterion: pair.criterion || '', distractors: [b.name]
+          answer: a.name, criterion: pair.criterion || '', distractors: [b.name], pairWith: b.id
         });
       });
       return plan;
@@ -14174,6 +14177,279 @@ ${cleanText}
       return batches;
     }
 
+    // ===== Questão "qual a diferença entre os tipos" (sugerida no mapa) =====
+    // Montada pelo código a partir do mapa, sem IA: os valores vêm da aula e o
+    // gabarito sai certo por construção. Duas formas:
+    //  - associação (bloco com 3+ tipos): "1 – 2 – 3 – 4" numa coluna em que cada
+    //    tipo tem um valor diferente (senão a questão teria dois gabaritos);
+    //  - dois lados (par que costuma confundir): cada alternativa traz os dois
+    //    conceitos, e as erradas trocam os valores de lado (mesmo tamanho).
+    function conceptDiffNorm(value) {
+      return String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+        .replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9+ ]/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+    function conceptDiffValuesDistinct(values) {
+      const keys = values.map(conceptDiffNorm);
+      if (keys.some(key => !key)) return false;
+      return keys.every((key, i) => keys.every((other, j) => i === j || (key !== other && !key.includes(other) && !other.includes(key))));
+    }
+    // "Hanseníase Indeterminada", "Hanseníase Tuberculoide"… → "Indeterminada", "Tuberculoide".
+    function conceptDiffShortNames(names) {
+      const words = names.map(name => String(name || '').trim().split(/\s+/));
+      let common = 0;
+      // Para antes de sobrar só número ou letra ("Tipo 1" não vira "1").
+      const meaningful = (list, from) => /[a-zà-ÿ]{3,}/i.test(list.slice(from).join(' ').replace(/\([^)]*\)/g, ''));
+      while (words.every(list => list.length > common + 1 && conceptDiffNorm(list[common]) === conceptDiffNorm(words[0][common]) && meaningful(list, common + 1))) common++;
+      return words.map(list => list.slice(common).join(' ').replace(/^(?:d[aeo]s?|na|no)\s+/i, '').replace(/\s+\([^)]*\)$/, '').trim() || list.join(' '));
+    }
+    function conceptDiffPermutationLabel(order) {
+      return order.map(number => String(number)).join(' – ');
+    }
+    function conceptDiffSeed(text, round = 1) {
+      let hash = (Number(round) || 1) * 2654435761 >>> 0;
+      for (const char of String(text || '')) hash = (Math.imul(hash ^ char.charCodeAt(0), 16777619)) >>> 0;
+      return hash || 1;
+    }
+    function conceptDiffComparison(block, concepts) {
+      const names = conceptDiffShortNames(concepts.map(concept => concept.name));
+      return {
+        title: block.name,
+        columns: names,
+        rows: block.dimensions.map((dimension, column) => ({ dimension, values: concepts.map(concept => concept.values[column] || '') }))
+          .filter(row => row.values.filter(Boolean).length >= 2)
+      };
+    }
+
+    /** Sugestões por bloco: o que entra se o aluno deixar marcado. */
+    function buildConceptDifferenceSuggestions(map, selected = null, round = 1) {
+      const isOn = concept => !selected || selected.includes(concept.id);
+      const conceptById = new Map((map?.blocks || []).flatMap(block => block.concepts.map(concept => [concept.id, concept])));
+      return (map?.blocks || []).map(block => {
+        const concepts = block.concepts.filter(isOn);
+        const entries = [];
+        // Associação: coluna em que mais tipos têm valor e todos diferentes.
+        if (concepts.length >= 3) {
+          let best = null;
+          block.dimensions.forEach((dimension, column) => {
+            const filled = concepts.filter(concept => concept.values[column]);
+            if (filled.length < 3) return;
+            // Até 4 tipos. Na 1ª rodada, os 4 primeiros (os principais vêm antes na
+            // aula); nas seguintes, a janela anda e entra quem ficou de fora.
+            const size = Math.min(4, filled.length);
+            for (let step = 0; step < filled.length; step++) {
+              const start = (round - 1 + step) % filled.length;
+              const pick = Array.from({ length: size }, (_, i) => (start + i) % filled.length).sort((a, b) => a - b).map(index => filled[index]);
+              if (!conceptDiffValuesDistinct(pick.map(concept => concept.values[column]))) continue;
+              if (!best || pick.length > best.concepts.length) best = { column, dimension, concepts: pick };
+              break;
+            }
+          });
+          if (best) entries.push({ kind: 'associacao', blockId: block.id, column: best.column, dimension: best.dimension, conceptIds: best.concepts.map(concept => concept.id) });
+        }
+        // Dois lados: pares que o mapa diz que confundem, dentro do bloco.
+        (map?.confusions || []).forEach(pair => {
+          const a = conceptById.get(pair.a);
+          const b = conceptById.get(pair.b);
+          if (!a || !b || !isOn(a) || !isOn(b)) return;
+          if (!block.concepts.includes(a) || !block.concepts.includes(b)) return;
+          const columns = block.dimensions.map((_, column) => column)
+            .filter(column => a.values[column] && b.values[column] && conceptDiffValuesDistinct([a.values[column], b.values[column]]));
+          const third = block.concepts.find(other => other !== a && other !== b && columns.length === 1 && other.values[columns[0]]
+            && conceptDiffValuesDistinct([a.values[columns[0]], b.values[columns[0]], other.values[columns[0]]]));
+          if (columns.length >= 2 || (columns.length === 1 && third)) {
+            entries.push({ kind: 'dois_lados', blockId: block.id, a: a.id, b: b.id, columns: columns.slice(0, 2), thirdId: third ? third.id : '', criterion: pair.criterion || '' });
+          }
+        });
+        if (!entries.length) return null;
+        const names = conceptDiffShortNames(block.concepts.map(concept => concept.name));
+        const pairLabel = entry => {
+          const [na, nb] = conceptDiffShortNames([conceptById.get(entry.a).name, conceptById.get(entry.b).name]);
+          return `${na} × ${nb}: o que separa um do outro`;
+        };
+        return {
+          blockId: block.id,
+          title: concepts.length === 2
+            ? `${block.name}: qual a diferença entre ${conceptDiffShortNames(concepts.map(concept => concept.name)).join(' e ')}?`
+            : `${block.name}: qual a diferença entre eles?`,
+          lines: entries.map(entry => entry.kind === 'associacao'
+            ? `Associar ${entry.conceptIds.length} tipos pela coluna "${entry.dimension}"`
+            : pairLabel(entry)),
+          entries,
+          names
+        };
+      }).filter(Boolean);
+    }
+
+    /** Monta as questões de diferença dos blocos escolhidos. */
+    function buildConceptDifferenceItems(map, suggestions, { mapId = '', round = 1, subject = '', slideName = '' } = {}) {
+      const conceptById = new Map((map?.blocks || []).flatMap(block => block.concepts.map(concept => [concept.id, concept])));
+      const blockById = new Map((map?.blocks || []).map(block => [block.id, block]));
+      const items = [];
+      (suggestions || []).forEach(suggestion => {
+        const block = blockById.get(suggestion.blockId);
+        if (!block) return;
+        suggestion.entries.forEach((entry, entryIndex) => {
+          const seed = conceptDiffSeed(`${block.id}:${entryIndex}`, round);
+          let question = '';
+          let options = [];
+          let correct = 0;
+          let explanationLines = [];
+          let keyIdea = '';
+          let flashFront = '';
+          let comparisonConcepts = [];
+          let conceptId = '';
+          let conceptName = '';
+          if (entry.kind === 'associacao') {
+            const concepts = entry.conceptIds.map(id => conceptById.get(id)).filter(Boolean);
+            if (concepts.length < 3) return;
+            const names = conceptDiffShortNames(concepts.map(concept => concept.name));
+            // Ordem das características: embaralhada e nunca igual à dos tipos.
+            let valueOrder = conceptSeededOrder(concepts.length, seed);
+            if (valueOrder.every((value, index) => value === index)) valueOrder = valueOrder.slice(1).concat(valueOrder[0]);
+            const answer = valueOrder.map(index => index + 1);
+            const wrong = [];
+            const seen = new Set([answer.join(',')]);
+            const tryAdd = candidate => { const key = candidate.join(','); if (!seen.has(key) && wrong.length < 3) { seen.add(key); wrong.push(candidate); } };
+            // Erradas plausíveis: troca de dois vizinhos, depois rotações.
+            for (let i = 0; i < answer.length - 1 && wrong.length < 3; i++) {
+              const swap = conceptSeededOrder(answer.length - 1, seed + i + 7)[0];
+              const candidate = answer.slice();
+              [candidate[swap], candidate[swap + 1]] = [candidate[swap + 1], candidate[swap]];
+              tryAdd(candidate);
+            }
+            for (let shift = 1; shift < answer.length && wrong.length < 3; shift++) tryAdd(answer.map((_, i) => answer[(i + shift) % answer.length]));
+            for (let n = 0; n < 24 && wrong.length < 3; n++) tryAdd(conceptSeededOrder(answer.length, seed + 31 * (n + 1)).map(index => index + 1));
+            if (wrong.length < 3) return;
+            const all = [answer, ...wrong];
+            const shuffle = conceptSeededOrder(4, seed + 3);
+            options = shuffle.map(index => conceptDiffPermutationLabel(all[index]));
+            correct = shuffle.indexOf(0);
+            question = [
+              `${block.name}: qual a diferença entre eles? Associe cada um à sua característica (${entry.dimension}).`,
+              '',
+              ...names.map((name, index) => `${index + 1}. ${name}`),
+              '',
+              ...valueOrder.map(index => `( ) ${concepts[index].values[entry.column]}`),
+              '',
+              'A sequência correta, de cima para baixo, é:'
+            ].join('\n');
+            keyIdea = `O que separa os tipos aqui é: ${entry.dimension.toLowerCase()}.`;
+            explanationLines = names.map((name, index) => `${name}: ${concepts[index].values[entry.column]}`);
+            flashFront = `${block.name}: qual a diferença entre ${names.join(', ').replace(/, ([^,]*)$/, ' e $1')} (${entry.dimension.toLowerCase()})?`;
+            comparisonConcepts = concepts;
+            conceptId = `${block.id}-dif`;
+            conceptName = `Diferença: ${block.name}`;
+          } else {
+            const a = conceptById.get(entry.a);
+            const b = conceptById.get(entry.b);
+            if (!a || !b) return;
+            const [na, nb] = conceptDiffShortNames([a.name, b.name]);
+            const side = (name, values) => `${name}: ${values.join('; ')}`;
+            const pick = (concept, columns) => columns.map(column => concept.values[column]);
+            let all;
+            if (entry.columns.length >= 2) {
+              const [c1, c2] = entry.columns;
+              all = [
+                `${side(na, pick(a, [c1, c2]))}.\n${side(nb, pick(b, [c1, c2]))}.`,
+                `${side(na, pick(b, [c1, c2]))}.\n${side(nb, pick(a, [c1, c2]))}.`,
+                `${side(na, [a.values[c1], b.values[c2]])}.\n${side(nb, [b.values[c1], a.values[c2]])}.`,
+                `${side(na, [b.values[c1], a.values[c2]])}.\n${side(nb, [a.values[c1], b.values[c2]])}.`
+              ];
+            } else {
+              const column = entry.columns[0];
+              const c = conceptById.get(entry.thirdId);
+              if (!c) return;
+              all = [
+                `${side(na, [a.values[column]])}.\n${side(nb, [b.values[column]])}.`,
+                `${side(na, [b.values[column]])}.\n${side(nb, [a.values[column]])}.`,
+                `${side(na, [c.values[column]])}.\n${side(nb, [b.values[column]])}.`,
+                `${side(na, [a.values[column]])}.\n${side(nb, [c.values[column]])}.`
+              ];
+            }
+            if (new Set(all.map(conceptDiffNorm)).size < 4) return;
+            const shuffle = conceptSeededOrder(4, seed + 5);
+            options = shuffle.map(index => all[index]);
+            correct = shuffle.indexOf(0);
+            const dims = entry.columns.map(column => block.dimensions[column].toLowerCase());
+            question = `${block.name}: o que diferencia ${na} de ${nb} (${dims.join(' e ')})?`;
+            keyIdea = entry.criterion ? entry.criterion : `${na} e ${nb} se separam por ${dims.join(' e ')}.`;
+            explanationLines = [
+              ...(entry.criterion ? [`O que separa: ${entry.criterion}`] : []),
+              `${na}: ${pick(a, entry.columns).join('; ')}`,
+              `${nb}: ${pick(b, entry.columns).join('; ')}`
+            ];
+            flashFront = `${block.name}: qual a diferença entre ${na} e ${nb}?`;
+            comparisonConcepts = [a, b];
+            conceptId = `${a.id}-${b.id}-dif`;
+            conceptName = `Diferença: ${na} × ${nb}`;
+          }
+          const explanation = explanationLines.join('\n');
+          const comparison = conceptDiffComparison(block, comparisonConcepts);
+          const backLines = comparison.columns.map((name, index) => `${name}: ${comparison.rows.map(row => row.values[index]).filter(Boolean).join('; ')}`);
+          items.push({
+            id: `q-dif-${Date.now().toString(36)}-${items.length}-${Math.random().toString(36).slice(2, 6)}`,
+            generatorModel: 'mapa-da-aula',
+            generatorEngine: 'mapa-da-aula',
+            generationMode: 'concepts',
+            subject,
+            slideName,
+            topic: map?.theme || block.name,
+            disease: map?.theme || block.name,
+            area: 'clinica',
+            areaLabel: 'Clínica Médica',
+            examStyle: 'bloom',
+            difficultyLevel: 'iniciante',
+            cognitiveLevel: 'iniciante',
+            cognitive_level: 'iniciante',
+            cognitiveDomain: 'compreensao',
+            cognitive_domain: 'compreensao',
+            learningFocus: 'material_base',
+            question,
+            pergunta: question,
+            quizOptions: options,
+            alternativas: options,
+            options,
+            correctIndex: correct,
+            gabarito: 'ABCD'[correct],
+            correctAnswerText: options[correct],
+            resposta_correta: options[correct],
+            answer: options[correct],
+            reference_answer: backLines.join('\n'),
+            explanation,
+            justificativa: explanation,
+            keyIdea,
+            tripartite: { correctReason: explanation, distractorAnalysis: {}, pearl: '' },
+            flashcard: { front: flashFront, back: backLines.join('\n'), keyConcepts: comparison.columns },
+            conceptMapId: mapId,
+            conceptId,
+            conceptName,
+            conceptBlock: block.name,
+            conceptDirection: 'diferenca',
+            conceptComparison: comparison,
+            evidence: { subject, topic: block.name, materialExcerpt: '' },
+            srs: { reps: 0, interval: 0, easeFactor: 2.5, lapses: 0, dueDate: null, lastReviewed: null, state: 'new', history: [] },
+            quizStats: { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' },
+            isStarred: false,
+            createdAt: new Date().toISOString()
+          });
+        });
+      });
+      return items;
+    }
+
+    // Quadro "Lado a lado · da sua aula" na explicação das questões de diferença.
+    function conceptComparisonTableHtml(item) {
+      const comparison = item?.conceptComparison;
+      if (!comparison || !Array.isArray(comparison.columns) || !Array.isArray(comparison.rows) || comparison.columns.length < 2 || !comparison.rows.length) return '';
+      return `<div class="concept-compare" role="group" aria-label="Lado a lado">
+        <div class="concept-compare-title">⚖️ Lado a lado · da sua aula</div>
+        <div class="concept-compare-scroll"><table class="concept-compare-table">
+          <thead><tr><th scope="col"></th>${comparison.columns.map(name => `<th scope="col">${escapeHtml(name)}</th>`).join('')}</tr></thead>
+          <tbody>${comparison.rows.map(row => `<tr><th scope="row">${escapeHtml(row.dimension)}</th>${comparison.columns.map((_, index) => `<td>${row.values[index] ? escapeHtml(row.values[index]) : '<em>—</em>'}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table></div>
+      </div>`;
+    }
+
     // topics: Buscar com IA manda os temas pedidos, e o mapa cobre só eles.
     async function requestConceptMap(materialText, topics = []) {
       const response = await fetch('/api/quizzes/mapa-conceitos', {
@@ -14186,11 +14462,29 @@ ${cleanText}
       return data;
     }
 
-    function conceptPlanSummary(map, selected, perConcept, extraFor = []) {
-      const plan = buildConceptStudyPlan(map, { selected, perConcept, extraFor });
+    // Pares que a questão de "dois lados" já cobre: o contraste da IA sai do plano.
+    function conceptPairsCoveredByDifferences(suggestions) {
+      const pairs = new Set();
+      (suggestions || []).forEach(suggestion => suggestion.entries.forEach(entry => {
+        if (entry.kind === 'dois_lados') { pairs.add(`${entry.a}|${entry.b}`); pairs.add(`${entry.b}|${entry.a}`); }
+      }));
+      return pairs;
+    }
+    function withoutCoveredContrasts(plan, suggestions) {
+      const pairs = conceptPairsCoveredByDifferences(suggestions);
+      if (!pairs.size) return plan;
+      return plan.filter(entry => entry.direction !== 'contraste' || !pairs.has(`${entry.conceptId}|${entry.pairWith || ''}`));
+    }
+
+    function conceptPlanSummary(map, selected, perConcept, extraFor = [], differenceBlocks = null) {
+      const suggestions = Array.isArray(differenceBlocks)
+        ? buildConceptDifferenceSuggestions(map, selected).filter(suggestion => differenceBlocks.includes(suggestion.blockId))
+        : [];
+      const plan = withoutCoveredContrasts(buildConceptStudyPlan(map, { selected, perConcept, extraFor }), suggestions);
       const concepts = new Set(plan.filter(entry => entry.direction !== 'contraste').map(entry => entry.conceptId)).size;
       const contrasts = plan.filter(entry => entry.direction === 'contraste').length;
-      return { plan, concepts, contrasts, total: plan.length };
+      const differences = suggestions.reduce((sum, suggestion) => sum + suggestion.entries.length, 0);
+      return { plan, concepts, contrasts, differences, total: plan.length + differences };
     }
 
     // Mapas antigos guardaram nomes com acentos em código ("L&uacute;pus"), copiados
@@ -14258,8 +14552,11 @@ ${cleanText}
     }
 
     // Tela "Mapa da aula": devolve { selected, perConcept } ou null se o aluno voltar.
-    function openConceptMapReview(map, { selected = null, perConcept = 2, extraFor = [], round = 1, deckCounts = null, kicker = '', lead = '', notes = null, exactSelection = false } = {}) {
+    // differences: sugere em cada bloco a questão "qual a diferença entre os tipos",
+    // já marcada (o aluno desmarca). Só o mapa do Conceito por conceito usa.
+    function openConceptMapReview(map, { selected = null, perConcept = 2, extraFor = [], round = 1, deckCounts = null, kicker = '', lead = '', notes = null, exactSelection = false, differences = false } = {}) {
       return new Promise(resolve => {
+        const diffOff = new Set();
         const allIds = map.blocks.flatMap(block => block.concepts.map(concept => concept.id));
         const chosen = new Set(exactSelection && Array.isArray(selected) ? selected : selected && selected.length ? selected : allIds);
         let per = Math.max(1, Math.min(4, perConcept));
@@ -14283,6 +14580,7 @@ ${cleanText}
                   ${block.dimensions.map((dimension, column) => `<span class="concept-cell" data-label="${escapeHtml(dimension)}">${concept.values[column] ? escapeHtml(concept.values[column]) : '<em>não está na aula</em>'}</span>`).join('')}
                 </label>`).join('')}
               </div>
+              ${differences ? `<div class="concept-diff-slot" data-diff-slot="${escapeHtml(block.id)}"></div>` : ''}
             </section>`).join('')}
           </div>
           <div class="concept-map-foot">
@@ -14299,9 +14597,27 @@ ${cleanText}
         </div>`;
         const summaryEl = overlay.querySelector('[data-summary]');
         const confirm = overlay.querySelector('[data-confirm]');
+        const currentDifferences = () => differences
+          ? buildConceptDifferenceSuggestions(map, [...chosen], round).map(suggestion => suggestion.blockId).filter(id => !diffOff.has(id))
+          : null;
+        const renderDifferenceSlots = () => {
+          if (!differences) return;
+          const suggestions = new Map(buildConceptDifferenceSuggestions(map, [...chosen], round).map(suggestion => [suggestion.blockId, suggestion]));
+          overlay.querySelectorAll('[data-diff-slot]').forEach(slot => {
+            const suggestion = suggestions.get(slot.dataset.diffSlot);
+            slot.innerHTML = suggestion ? `<label class="concept-diff-suggest${diffOff.has(suggestion.blockId) ? ' is-off' : ''}">
+              <input type="checkbox" data-diff-block="${escapeHtml(suggestion.blockId)}" ${diffOff.has(suggestion.blockId) ? '' : 'checked'}>
+              <span class="concept-diff-body">
+                <span class="concept-diff-title">⚖️ ${escapeHtml(suggestion.title)} <span class="concept-tag is-diff">sugerida</span></span>
+                <span class="concept-diff-lines">${suggestion.lines.map(line => `<span>• ${escapeHtml(line)}</span>`).join('')}</span>
+                <span class="concept-diff-note">+${suggestion.entries.length} ${suggestion.entries.length === 1 ? 'questão' : 'questões'} · a explicação mostra os tipos lado a lado</span>
+              </span>
+            </label>` : '';
+          });
+        };
         const refresh = () => {
-          const summary = conceptPlanSummary(map, [...chosen], per, extraFor);
-          summaryEl.innerHTML = `${summary.concepts} conceitos${summary.contrasts ? ` + ${summary.contrasts} de contraste` : ''} = <b>${summary.total} questões</b>`;
+          const summary = conceptPlanSummary(map, [...chosen], per, extraFor, currentDifferences());
+          summaryEl.innerHTML = `${summary.concepts} conceitos${summary.contrasts ? ` + ${summary.contrasts} de contraste` : ''}${summary.differences ? ` + <b class="concept-diff-count">${summary.differences} de diferença</b>` : ''} = <b>${summary.total} questões</b>`;
           confirm.textContent = `Gerar ${summary.total} questões`;
           confirm.disabled = summary.total === 0;
           overlay.querySelector('[data-per]').textContent = per;
@@ -14319,9 +14635,17 @@ ${cleanText}
           if (overlay.querySelector('.concept-note-pop:not([hidden])')) hideNotePop(); else finish(null);
         };
         overlay.addEventListener('change', event => {
+          const diffBlock = event.target?.dataset?.diffBlock;
+          if (diffBlock) {
+            if (event.target.checked) diffOff.delete(diffBlock); else diffOff.add(diffBlock);
+            event.target.closest('.concept-diff-suggest')?.classList.toggle('is-off', !event.target.checked);
+            refresh();
+            return;
+          }
           const id = event.target?.dataset?.conceptId;
           if (!id) return;
           if (event.target.checked) chosen.add(id); else chosen.delete(id);
+          renderDifferenceSlots();
           refresh();
         });
         overlay.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => {
@@ -14329,9 +14653,10 @@ ${cleanText}
           refresh();
         }));
         overlay.querySelector('[data-cancel]').addEventListener('click', () => finish(null));
-        confirm.addEventListener('click', () => finish({ selected: [...chosen], perConcept: per }));
+        confirm.addEventListener('click', () => finish({ selected: [...chosen], perConcept: per, ...(differences ? { differences: currentDifferences() } : {}) }));
         document.addEventListener('keydown', onKey, true);
         document.body.appendChild(overlay);
+        renderDifferenceSlots();
         refresh();
         confirm.focus();
       });
@@ -14511,6 +14836,8 @@ ${cleanText}
         <div class="concept-map-blocks">
           ${report.missing.length ? `<section class="concept-block"><h4>Ficaram sem questão <span class="concept-tag is-bad">${report.missing.length}</span></h4>
             <ul class="concept-report-list">${report.missing.map(entry => `<li><b>${escapeHtml(entry.name)}</b> <span class="concept-report-block">${escapeHtml(entry.block)}</span><span class="concept-report-why">${escapeHtml(entry.reason)}</span></li>`).join('')}</ul></section>` : ''}
+          ${report.differences || report.differencesDropped ? `<section class="concept-block"><h4>⚖️ Diferença entre os tipos <span class="concept-tag is-diff">${report.differences || 0}</span></h4>
+            <p class="concept-report-why">${report.differences ? `${report.differences} ${report.differences === 1 ? 'questão montada' : 'questões montadas'} a partir do mapa da aula.` : ''}${report.differencesDropped ? ` ${report.differencesDropped} ficaram de fora (repetiam o deck ou não passaram na conferência de resposta única).` : ''}</p></section>` : ''}
           ${report.covered.length ? `<section class="concept-block"><h4>Cobertos <span class="concept-tag is-ok">${report.covered.length}</span></h4>
             <ul class="concept-report-list is-ok">${report.covered.map(entry => `<li>✓ <b>${escapeHtml(entry.name)}</b> <span class="concept-report-block">${entry.count} ${entry.count === 1 ? 'questão' : 'questões'}</span></li>`).join('')}</ul></section>` : ''}
         </div>
@@ -14591,6 +14918,21 @@ ${cleanText}
     }
 
     // Geração do modo: mapa → revisão → lotes do plano. Devolve os itens aceitos.
+    // As questões de diferença passam pela mesma checagem cega de duas respostas
+    // das geradas pela IA. Falha fechada: sem veredito, não entram.
+    async function acceptConceptDifferenceItems(items, existingItems = []) {
+      const unique = filterUniqueStudyItems(items, existingItems);
+      if (!unique.length) return { items: [], dropped: items.length };
+      try {
+        await runAmbiguityCheck(unique);
+      } catch (error) {
+        console.warn('[Conceitos] Checagem das questões de diferença indisponível; ficaram de fora.', error);
+        return { items: [], dropped: items.length };
+      }
+      const kept = unique.filter(item => item.ambiguity?.status === 'ok');
+      return { items: kept, dropped: items.length - kept.length };
+    }
+
     async function generateConceptStudyItems(materialText, metadata, config, existingItems, disciplineQuestionBank) {
       const maps = loadConceptMaps();
       // Sem mapa indicado, reaproveita o último mapa desta aula: não paga o mapa
@@ -14649,7 +14991,7 @@ ${cleanText}
         ? { selected: config.conceptSelected.map(String), perConcept: perConceptChoice }
         : config.conceptAutoSelect
         ? { selected: record.map.blocks.flatMap(block => block.concepts.map(concept => concept.id)), perConcept: perConceptChoice }
-        : await openConceptMapReview(record.map, { selected: record.selected, perConcept: perConceptChoice, extraFor, round, deckCounts: countDeckItemsPerConcept(record.map, record.id, existingItems) });
+        : await openConceptMapReview(record.map, { selected: record.selected, perConcept: perConceptChoice, extraFor, round, deckCounts: countDeckItemsPerConcept(record.map, record.id, existingItems), differences: true });
       if (!choice) {
         config.__conceptReviewClosed = true;
         return [];
@@ -14660,9 +15002,17 @@ ${cleanText}
         : { ...record, selected: choice.selected, perConcept: choice.perConcept, round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() };
       saveConceptMapRecord(record);
 
-      const plan = buildConceptStudyPlan(record.map, { selected: choice.selected, perConcept: choice.perConcept, round, extraFor });
+      // Questões de diferença escolhidas no mapa: montadas pelo código, sem IA.
+      const differenceSuggestions = Array.isArray(choice.differences)
+        ? buildConceptDifferenceSuggestions(record.map, choice.selected, round).filter(suggestion => choice.differences.includes(suggestion.blockId))
+        : [];
+      const plan = withoutCoveredContrasts(buildConceptStudyPlan(record.map, { selected: choice.selected, perConcept: choice.perConcept, round, extraFor }), differenceSuggestions);
       const { batches, levels } = splitConceptBatchesByStyle(plan, style);
       const accepted = [];
+      const differenceItems = differenceSuggestions.length
+        ? await acceptConceptDifferenceItems(buildConceptDifferenceItems(record.map, differenceSuggestions, { mapId: record.id, round, subject: metadata.subjectName || '', slideName: metadata.materialName || '' }), [...existingItems])
+        : { items: [], dropped: 0 };
+      accepted.push(...differenceItems.items);
       const candidates = [];
       // Uma segunda tentativa automática para os conceitos que ficaram sem
       // questão (muitas quedas são de redação, não de conteúdo).
@@ -14712,7 +15062,7 @@ ${cleanText}
       } finally {
         setStudyGenerationProgress({ done: true });
       }
-      config.__conceptReport = { mapId: record.id, external: config.conceptExternalEvidence === true, ...buildConceptGenerationReport(record.map, choice.selected, accepted, candidates) };
+      config.__conceptReport = { mapId: record.id, external: config.conceptExternalEvidence === true, ...buildConceptGenerationReport(record.map, choice.selected, accepted, candidates), differences: differenceItems.items.length, differencesDropped: differenceItems.dropped };
       return accepted;
     }
 
@@ -26819,7 +27169,7 @@ Retorne EXCLUSIVAMENTE um JSON:
               <span style="font-size: 10px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;">
                 ${diffLabel}
               </span>
-              ${item.conceptName ? `<span class="concept-tag is-question${!isRevealed && (item.conceptDirection !== 'causa_para_efeito' || conceptNameMatchesOption(item)) ? ' is-spoiler' : ''}" title="${escapeHtml(decodeConceptText(item.conceptBlock || ''))}">🧩 ${escapeHtml(decodeConceptText(item.conceptName))}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
+              ${item.conceptDirection === 'diferenca' ? `<span class="concept-tag is-question is-diff" title="${escapeHtml(item.conceptBlock || '')}">⚖️ Diferença entre os tipos</span>` : item.conceptName ? `<span class="concept-tag is-question${!isRevealed && (item.conceptDirection !== 'causa_para_efeito' || conceptNameMatchesOption(item)) ? ' is-spoiler' : ''}" title="${escapeHtml(decodeConceptText(item.conceptBlock || ''))}">🧩 ${escapeHtml(decodeConceptText(item.conceptName))}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
               ${item.externalEvidence ? `<span class="concept-tag is-external" title="${escapeHtml(item.complement?.reference || 'Questão criada a partir de artigo científico')}">🔬 Além da aula · ${escapeHtml(item.complement?.cite || 'artigo')}</span>` : ''}
               ${isRevealed && ['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px;">
@@ -26870,14 +27220,14 @@ Retorne EXCLUSIVAMENTE um JSON:
             </div>
           ` : ''}
 
-          <div class="quiz-question-prompt">
+          <div class="quiz-question-prompt${item.conceptDirection === 'diferenca' ? ' is-diff-stem' : ''}">
             ${formatStudyRichText(item.question)}
           </div>
           ${questionNoteSlotHtml(item)}
 
           ${renderStudySupportImageOrSlot(item, { asStimulus: true })}
 
-          <div class="quiz-options-list" id="quizOptions_${item.id}" style="${isRevealed ? 'pointer-events: none;' : ''}">
+          <div class="quiz-options-list${item.conceptDirection === 'diferenca' ? ' is-diff-options' : ''}" id="quizOptions_${item.id}" style="${isRevealed ? 'pointer-events: none;' : ''}">
             ${(item.quizOptions || []).map((opt, optIdx) => {
               let optClass = 'quiz-opt';
               if (isRevealed) {
@@ -27845,7 +28195,8 @@ Retorne EXCLUSIVAMENTE um JSON:
         chosenIndex: chosenWrong ? optIdx : null,
         isCorrect,
         idea: ideaText,
-        correctShort: quizWhyReason(correctReason, item.question || item.front || ''),
+        // Diferença entre os tipos: o porquê está no quadro lado a lado, logo abaixo.
+        correctShort: item.conceptDirection === 'diferenca' ? 'Veja os tipos lado a lado logo abaixo.' : quizWhyReason(correctReason, item.question || item.front || ''),
         chosenShort: quizShortReason(chosenReason)
       });
 
@@ -27875,6 +28226,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           </div>`);
 
       feedbackBanner.innerHTML = `
+        ${conceptComparisonTableHtml(item)}
         <div class="tripartite-commentary quiz-feedback-lean">
           ${renderWrittenPracticeHtml(item, `studyWritten_quiz_${item.id}`, { dock: { retry: quizStudyMode !== 'exam' } })}
         </div>
@@ -28835,6 +29187,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       let attached = 0;
       (items || []).forEach(item => {
         if (!item || getStudySupportImage(item)) return;
+        // Questão de diferença compara vários tipos: uma figura de um deles entregaria a resposta.
+        if (item.conceptDirection === 'diferenca') return;
         const itemMaterial = normalizeVisualMatchText(item.slideName || '');
         const itemSubject = normalizeVisualMatchText(item.subject || '');
         const materials = pool.filter(material => {
