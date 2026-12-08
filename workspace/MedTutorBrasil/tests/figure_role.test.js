@@ -273,7 +273,7 @@ const scabies = {
     const front = ctx.renderStudySupportImage(item, { asStimulus: true });
     assert.match(front, /class="study-image-crop"/, 'a frente mostra só o recorte da foto');
     assert.match(front, /width: 196.078%/, 'a imagem é ampliada para o recorte caber no quadro');
-    assert.match(front, /top: -39.47%/);
+    assert.match(front, /transform: translate\(0%, -28.3%\)/);
     assert.equal((front.match(/>\?<\/span>/g) || []).length, 1, 'tarja fora do recorte (o título) não aparece; a de dentro é reposicionada');
     assert.doesNotMatch(front, /página completa/);
     const back = ctx.renderStudySupportImage(item);

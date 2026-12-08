@@ -28150,8 +28150,29 @@ Retorne EXCLUSIVAMENTE um JSON:
         if (bottom <= top || right <= left) return '';
         return `<span aria-hidden="true" style="position: absolute; top: ${pct(top * 100)}; left: ${pct(left * 100)}; width: ${pct((right - left) * 100)}; height: ${pct((bottom - top) * 100)}; background: #404554; border-radius: 3px; color: #fff; font: 700 12px/1 sans-serif; display: flex; align-items: center; padding-left: 6px; box-sizing: border-box; overflow: hidden;">?</span>`;
       }).join('');
-      const img = imgTag(`position: absolute; max-width: none; max-height: none; width: ${pct(100 / cw)}; height: auto; left: ${pct((-crop.left / 1000 / cw) * 100)}; top: ${pct((-crop.top / 1000 / ch) * 100)};`);
-      return `<span class="study-image-crop" data-study-image-zoom-source data-crop-ratio="${ratio}" style="position: relative; display: block; overflow: hidden; width: min(100%, ${Math.round(maxHeight * ratio)}px); aspect-ratio: ${ratio}; margin: 0 auto; border-radius: 6px; line-height: 0; background: var(--bg-surface);">${img}${boxes}</span>`;
+      // Posição pelo tamanho da própria imagem (translate em %), e a proporção
+      // do quadro é refeita quando a imagem carrega (fixStudyImageCropFrame):
+      // assim não sobra faixa vazia se a proporção guardada estiver errada.
+      const img = imgTag(`position: absolute; max-width: none; max-height: none; width: ${pct(100 / cw)}; height: auto; left: 0; top: 0; transform: translate(${pct(-crop.left / 10)}, ${pct(-crop.top / 10)});`);
+      return `<span class="study-image-crop" data-study-image-zoom-source data-crop-ratio="${ratio}" data-crop-box="${crop.top},${crop.left},${crop.bottom},${crop.right}" data-crop-max-height="${maxHeight}" style="position: relative; display: block; overflow: hidden; width: min(100%, ${Math.round(maxHeight * ratio)}px); aspect-ratio: ${ratio}; margin: 0 auto; border-radius: 6px; line-height: 0; background: var(--bg-surface);">${img}${boxes}</span>`;
+    }
+
+    function fixStudyImageCropFrame(img) {
+      const frame = img?.closest?.('.study-image-crop');
+      if (!frame || !img.naturalWidth || !img.naturalHeight) return;
+      const [top, left, bottom, right] = String(frame.getAttribute('data-crop-box') || '').split(',').map(Number);
+      if (!(bottom > top) || !(right > left)) return;
+      const ratio = Math.round((((right - left) / 1000) * img.naturalWidth) / (((bottom - top) / 1000) * img.naturalHeight) * 1000) / 1000;
+      if (!(ratio > 0) || Math.abs(ratio - Number(frame.getAttribute('data-crop-ratio'))) < 0.01) return;
+      const maxHeight = Number(frame.getAttribute('data-crop-max-height')) || 260;
+      frame.setAttribute('data-crop-ratio', String(ratio));
+      frame.style.aspectRatio = String(ratio);
+      frame.style.width = `min(100%, ${Math.round(maxHeight * ratio)}px)`;
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('load', event => {
+        if (event.target?.tagName === 'IMG') fixStudyImageCropFrame(event.target);
+      }, true);
     }
 
     var studyImageAnswerMaskRequests = new Map();
@@ -28862,6 +28883,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (source.classList.contains('study-image-crop')) {
         const ratio = Number(source.getAttribute('data-crop-ratio')) || 1;
         copy.querySelectorAll('img').forEach(img => { img.removeAttribute('onerror'); img.removeAttribute('loading'); });
+        copy.removeAttribute('data-crop-box');
         copy.style.width = `min(92vw, ${Math.round(86 * ratio)}vh)`;
         copy.style.maxWidth = 'none';
         stage.appendChild(copy);
