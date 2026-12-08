@@ -740,6 +740,10 @@ html:root[data-theme] .challenges-subnav-btn .material-symbol-font.icon { font-s
 .concept-row.is-off{opacity:.45}
 .concept-row > span{min-width:0;overflow-wrap:anywhere}
 .concept-name{font-weight:600;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+/* Etiqueta dentro da coluna do conceito: nunca passa por cima da coluna ao
+   lado. A de aula repetida quebra linha e traz o nome inteiro no title. */
+.concept-name > .concept-tag{max-width:100%;min-width:0}
+.concept-name > .concept-note{display:block;width:fit-content;white-space:normal;overflow-wrap:anywhere;line-height:1.35;border-radius:8px;padding:3px 8px}
 .concept-cell em{color:var(--mt-ink-3);font-style:normal}
 .concept-map-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--mt-line);padding-top:14px}
 .concept-map-count{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--mt-ink-2)}

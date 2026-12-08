@@ -14094,6 +14094,14 @@ ${cleanText}
       return { plan, concepts, contrasts, total: plan.length };
     }
 
+    // Etiqueta de aviso ao lado do nome do conceito (ex.: conceito que já está em outra aula da busca).
+    function conceptNoteHtml(note) {
+      if (!note) return '';
+      const text = typeof note === 'string' ? note : note.text;
+      const title = typeof note === 'string' ? note : (note.title || note.text);
+      return text ? ` <span class="concept-tag is-cited concept-note" title="${escapeHtml(title)}">${escapeHtml(text)}</span>` : '';
+    }
+
     // Tela "Mapa da aula": devolve { selected, perConcept } ou null se o aluno voltar.
     function openConceptMapReview(map, { selected = null, perConcept = 2, extraFor = [], round = 1, deckCounts = null, kicker = '', lead = '', notes = null, exactSelection = false } = {}) {
       return new Promise(resolve => {
@@ -14116,7 +14124,7 @@ ${cleanText}
                 <div class="concept-row is-head" role="row"><span></span><span>Conceito</span>${block.dimensions.map(dimension => `<span>${escapeHtml(dimension)}</span>`).join('')}</div>
                 ${block.concepts.map(concept => `<label class="concept-row" role="row" data-concept-row="${escapeHtml(concept.id)}">
                   <input type="checkbox" data-concept-id="${escapeHtml(concept.id)}" ${chosen.has(concept.id) ? 'checked' : ''}>
-                  <span class="concept-name">${escapeHtml(concept.name)}${concept.depth === 'citado' ? ' <span class="concept-tag is-cited">só citado</span>' : ''}${extraFor.includes(concept.id) ? ' <span class="concept-tag is-bad">errou</span>' : ''}${notes?.get(concept.id) ? ` <span class="concept-tag is-cited">${escapeHtml(notes.get(concept.id))}</span>` : ''}${deckCounts ? `<small class="concept-deck-count${deckCounts.get(concept.id) ? '' : ' is-zero'}">${deckCounts.get(concept.id) ? `${deckCounts.get(concept.id)} ${deckCounts.get(concept.id) === 1 ? 'questão' : 'questões'} no deck` : 'nenhuma questão no deck'}</small>` : ''}</span>
+                  <span class="concept-name">${escapeHtml(concept.name)}${concept.depth === 'citado' ? ' <span class="concept-tag is-cited">só citado</span>' : ''}${extraFor.includes(concept.id) ? ' <span class="concept-tag is-bad">errou</span>' : ''}${conceptNoteHtml(notes?.get(concept.id))}${deckCounts ? `<small class="concept-deck-count${deckCounts.get(concept.id) ? '' : ' is-zero'}">${deckCounts.get(concept.id) ? `${deckCounts.get(concept.id)} ${deckCounts.get(concept.id) === 1 ? 'questão' : 'questões'} no deck` : 'nenhuma questão no deck'}</small>` : ''}</span>
                   ${block.dimensions.map((dimension, column) => `<span class="concept-cell" data-label="${escapeHtml(dimension)}">${concept.values[column] ? escapeHtml(concept.values[column]) : '<em>não está na aula</em>'}</span>`).join('')}
                 </label>`).join('')}
               </div>
@@ -20802,7 +20810,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       let covered = 0;
       let conceptCount = 0;
       prepared.forEach((entry, index) => {
-        const lesson = short(entry.item.name);
+        const lessonName = String(entry.item.name || 'Aula');
+        const lesson = short(lessonName);
         (entry.map.blocks || []).forEach(block => {
           map.blocks.push({
             ...block,
@@ -20813,9 +20822,9 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
               const inDeck = deckByName.get(key) || 0;
               conceptCount += 1;
               if (inDeck) deckCounts.set(id, inDeck);
-              if (seen.has(key)) { notes.set(id, `repete ${seen.get(key)}`); duplicates += 1; }
-              else if (inDeck >= perConcept) { seen.set(key, lesson); covered += 1; }
-              else { seen.set(key, lesson); selected.push(id); }
+              if (seen.has(key)) { notes.set(id, { text: `já está em ${short(seen.get(key))}`, title: `Também está na aula "${seen.get(key)}". Fica desmarcado aqui para não gerar questão repetida.` }); duplicates += 1; }
+              else if (inDeck >= perConcept) { seen.set(key, lessonName); covered += 1; }
+              else { seen.set(key, lessonName); selected.push(id); }
               return { ...concept, id };
             })
           });
