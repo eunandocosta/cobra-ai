@@ -11,3 +11,9 @@ assert(app.includes('function conceptNoteHtml(note)') && app.includes('${concept
 assert(app.includes('text: `já está em ${short(seen.get(key))}`') && app.includes('Também está na aula'), 'texto claro e nome inteiro no title');
 assert(!app.includes('`repete ${seen.get(key)}`'), 'o texto antigo "repete" saiu');
 console.log('concept_note_tag ok');
+// 2026-12-08: selo curto com balão no hover e no toque; colunas com número fixo.
+assert(app.includes('function bindConceptNotePop(root)') && app.includes('data-note-pop='), 'o selo abre a descrição num balão (toque no celular)');
+assert(app.includes("badge: 'já está em outra aula'"), 'o selo fica curto');
+assert(/repeat\(var\(--concept-dims,3\)/.test(css) && !/\.concept-row\{[^}]*auto-fit/.test(css), 'colunas do quadro sem auto-fit (nada cai na faixa do checkbox)');
+assert(app.includes("block.dimensions.length >= 4 ? ' is-wide' : ''") && /\.concept-block\.is-wide\{grid-column:1\/-1\}/.test(css), 'bloco com 4+ colunas ocupa a largura toda');
+console.log('concept_note_pop ok');
