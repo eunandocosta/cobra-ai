@@ -13994,6 +13994,8 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 :root[data-theme="dark"] .qz-session-banner.is-rescue,:root[data-theme="dark"] .qz-session-banner.is-step{background:rgba(129,140,248,.14);border-color:rgba(129,140,248,.5);color:#C7CCFF}
 :root[data-theme="dark"] .qz-session-banner.is-win{background:rgba(250,204,21,.15);border-color:rgba(250,204,21,.55);color:#FDE68A}
 @media (prefers-reduced-motion:reduce){.xp-combo-strip.is-virada-win,.qz-session-banner.is-win,.xp-virada-dot.is-on{animation:none!important}}
-/* Revanche (2026-12-08): a questão errada volta depois de 2 min, XP ×2 */
-.qz-session-banner.is-revanche{background:#FFF0F0;border-color:#F5B5B5;color:#8F1D1D}
-:root[data-theme="dark"] .qz-session-banner.is-revanche{background:rgba(248,113,113,.13);border-color:rgba(248,113,113,.5);color:#FECACA}
+/* Revanche (2026-12-08): a questão errada volta depois de 2 min, XP ×2. Roxo real com dourado (nobre, não vermelho de fracasso) */
+.qz-session-banner.is-revanche{background:linear-gradient(120deg,#F5EEFF 0%,#FBF4E3 100%);border-color:#C9A961;color:#3F2275;box-shadow:inset 3px 0 0 #B8892E}
+.qz-session-banner.is-revanche small b{color:#8A5A0B}
+:root[data-theme="dark"] .qz-session-banner.is-revanche{background:linear-gradient(120deg,rgba(124,77,214,.22) 0%,rgba(212,175,55,.12) 100%);border-color:rgba(212,175,55,.55);color:#E6DAFF;box-shadow:inset 3px 0 0 #D4AF37}
+:root[data-theme="dark"] .qz-session-banner.is-revanche small b{color:#F3D27A}
