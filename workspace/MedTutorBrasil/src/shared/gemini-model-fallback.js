@@ -36,7 +36,12 @@ const DEFAULT_CHAINS = Object.freeze({
   // figure: papel da figura na questão (etapa barata da tarja). Teste de 08/12/2026,
   // 20 casos reais: Luna e Flash-Lite 20/20 na decisão mostrar/esconder; o Haiku
   // estourou o limite de saída em 3 casos e ficou de fora.
-  figure: ['gpt-6-luna', 'gemini-3.5-flash-lite']
+  figure: ['gpt-6-luna', 'gemini-3.5-flash-lite'],
+  // ambiguity: checagem cega de duas respostas certas (sem gabarito). Teste de 08/12/2026:
+  // os três pegaram 23/23 ambíguas conhecidas sem acusar boas; em 120 questões reais o
+  // Luna teve menos alarmes falsos e custa ~US$ 0,07 por mil questões. O 2º modelo da
+  // cadeia confirma quando o 1º recusa o gabarito.
+  ambiguity: ['gpt-6-luna', 'claude-haiku-5-5', 'gemini-3.5-flash-lite']
 });
 
 function modelChain(task) {
