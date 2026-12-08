@@ -249,9 +249,10 @@ const querySchema = {
   type: T.OBJECT,
   properties: {
     busca: { type: T.STRING, description: '3 a 6 palavras-chave em inglês para o PubMed, sobre a dúvida' },
-    busca_ampla: { type: T.STRING, description: '2 a 3 palavras-chave em inglês: só a doença ou o tema, para o caso de a primeira não achar nada' }
+    busca_ampla: { type: T.STRING, description: '2 a 3 palavras-chave em inglês: só a doença ou o tema, para o caso de a primeira não achar nada' },
+    busca_pt: { type: T.STRING, description: '2 a 4 palavras-chave em português, com os termos que um artigo brasileiro usaria no título' }
   },
-  required: ['busca', 'busca_ampla']
+  required: ['busca', 'busca_ampla', 'busca_pt']
 };
 
 function normalizeExcerpts(trechos) {
@@ -305,33 +306,71 @@ function contextBlock(context = {}) {
 
 // Aula não cobre: busca artigos no tema. A busca específica costuma voltar vazia (a base
 // exige todas as palavras), então há uma segunda, mais ampla, só com a doença ou o tema.
-async function findArticles(question, theme, { genAI, generate = flashGenerate, search = evidencias.searchEvidence }) {
+// A busca internacional vai ao PubMed direto com a Europe PMC de reserva; em paralelo, a
+// SciELO traz um artigo em português ou de autores brasileiros quando houver.
+async function findArticles(question, theme, { genAI, generate = flashGenerate, search, searchPt }) {
+  // Busca injetada (testes): a SciELO só entra se também for injetada.
+  const searchScielo = searchPt !== undefined ? searchPt : (search ? null : evidencias.searchScielo);
+  const searchMain = search || ((query, options) => evidencias.searchEvidenceWithFallback(query, { ...options, focused: true }));
   let queries = [];
+  let queryPt = '';
   let usage = null;
   try {
     const generated = await generate(genAI, { generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: querySchema } },
-      `Tema da aula: ${clean(theme, 160) || 'medicina'}.\nDúvida do aluno: ${clean(question, 600)}\nEscreva em "busca" uma busca em inglês (3 a 6 palavras-chave do PubMed) que encontre artigos de revisão sobre a DÚVIDA (a questão entre parênteses, se houver, só dá o contexto). Em "busca_ampla", 2 a 3 palavras-chave só com a doença ou o tema, para o caso de a primeira não achar nada.`);
+      `Tema da aula: ${clean(theme, 160) || 'medicina'}.\nDúvida do aluno: ${clean(question, 600)}\nEscreva em "busca" uma busca em inglês (3 a 6 palavras-chave do PubMed) que encontre artigos de revisão sobre a DÚVIDA (a questão entre parênteses, se houver, só dá o contexto). Em "busca_ampla", 2 a 3 palavras-chave só com a doença ou o tema, para o caso de a primeira não achar nada. Em "busca_pt", 2 a 4 palavras-chave em português para achar artigos brasileiros: primeiro o nome da doença, depois o ponto da dúvida.`);
     const parsed = parseJson(generated.result.response.text()) || {};
     queries = [...new Set([clean(parsed.busca, 120), clean(parsed.busca_ampla, 80)].filter(Boolean))];
+    queryPt = clean(parsed.busca_pt, 100);
     usage = usageOf(generated.result, generated.modelName);
   } catch (error) {
     console.warn('[Tutor] Não foi possível montar a busca:', error?.message || error);
     return { articles: [], usage };
   }
-  let lastQuery = '';
-  for (const query of queries) {
-    lastQuery = query;
-    try {
-      const found = await search(query, { maxResults: 8, timeoutMs: 8000 });
-      const articles = found.filter(article => clean(article.abstract).length >= 200).slice(0, MAX_ARTICLES)
-        .map((article, index) => ({ ...article, sourceId: `a${index + 1}` }));
-      console.info(`[Tutor] Busca de artigos "${query}": ${found.length} resultado(s), ${articles.length} com resumo.`);
-      if (articles.length) return { articles, usage, query };
-    } catch (error) {
-      console.warn(`[Tutor] Europe PMC indisponível na busca "${query}":`, error?.message || error);
+  // Só artigo com resumo serve de fonte; revisões vêm primeiro.
+  const withAbstract = found => (Array.isArray(found) ? found : []).filter(article => clean(article.abstract).length >= 200)
+    .sort((a, b) => Number(Boolean(b.review)) - Number(Boolean(a.review)));
+  const international = (async () => {
+    let lastQuery = '';
+    for (const query of queries) {
+      lastQuery = query;
+      try {
+        const found = await searchMain(query, { maxResults: 8, timeoutMs: 8000 });
+        const articles = withAbstract(found);
+        console.info(`[Tutor] Busca de artigos "${query}": ${(found || []).length} resultado(s), ${articles.length} com resumo.`);
+        if (articles.length) return { articles, query };
+      } catch (error) {
+        console.warn(`[Tutor] Bases internacionais indisponíveis na busca "${query}":`, error?.message || error);
+      }
     }
-  }
-  return { articles: [], usage, query: lastQuery };
+    return { articles: [], query: lastQuery };
+  })();
+  const brazilian = (async () => {
+    if (!searchScielo || !queryPt) return [];
+    try {
+      const found = await searchScielo(queryPt, { maxResults: 6, timeoutMs: 8000 });
+      const articles = withAbstract(found);
+      console.info(`[Tutor] Busca na SciELO "${queryPt}": ${(found || []).length} resultado(s), ${articles.length} com resumo.`);
+      return articles;
+    } catch (error) {
+      console.warn(`[Tutor] SciELO indisponível na busca "${queryPt}":`, error?.message || error);
+      return [];
+    }
+  })();
+  const [main, local] = await Promise.all([international, brazilian]);
+  // Até 3 resumos: uma vaga fica para a SciELO quando ela achou algo; sem repetir o mesmo DOI.
+  const seen = new Set();
+  const unique = list => list.filter(article => {
+    const key = String(article.doi || article.pmid || article.title || '').toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const mainUnique = unique(main.articles);
+  const localUnique = unique(local);
+  const mainTake = mainUnique.slice(0, localUnique.length ? MAX_ARTICLES - 1 : MAX_ARTICLES);
+  const articles = [...mainTake, ...localUnique.slice(0, MAX_ARTICLES - mainTake.length)]
+    .map((article, index) => ({ ...article, sourceId: `a${index + 1}` }));
+  return { articles, usage, query: main.query, queryPt };
 }
 
 // O aluno errou: a alternativa dele também satisfaz o enunciado? (questão mal formulada)
@@ -357,13 +396,13 @@ Teste da troca: leia o enunciado com a alternativa do aluno como resposta. Pelo 
 
 // A aula não bastou: monta a busca com a dúvida e o enunciado, lê até 3 resumos e
 // escreve o complemento citando autor e ano. Sem artigo que responda, devolve vazio.
-async function complementWithArticles({ question, context = {}, data = {} }, { genAI, generate = flashGenerate, search }) {
+async function complementWithArticles({ question, context = {}, data = {} }, { genAI, generate = flashGenerate, search, searchPt }) {
   const usage = [];
   const empty = { articles: [], text: '', usage };
   const stem = context.answered || !context.stem ? clean(context.stem, 300) : '';
   let found;
   try {
-    found = await findArticles(`${question}${stem ? ` (questão: ${stem})` : ''}`, context.materialName || context.subject, { genAI, generate, search: search || evidencias.searchEvidence });
+    found = await findArticles(`${question}${stem ? ` (questão: ${stem})` : ''}`, context.materialName || context.subject, { genAI, generate, search, searchPt });
   } catch (error) {
     console.warn('[Tutor] Busca de artigos falhou:', error?.message || error);
     return empty;
@@ -374,7 +413,7 @@ async function complementWithArticles({ question, context = {}, data = {} }, { g
     const prompt = `Dúvida do aluno: ${question}
 ${stem ? `Questão que ele está estudando: ${stem}\n` : ''}O que a aula dele já respondeu: ${field(data.resposta, 600) || '(nada)'}
 
-Artigos (resumos em inglês):
+Artigos (resumos em inglês ou português):
 ${found.articles.map(article => `[${article.sourceId}] ${evidencias.citeAuthors(article).parenthetical}: ${clean(article.title, 200)}. ${clean(article.abstract, 2500)}`).join('\n')}
 
 A aula não bastou para esta dúvida. Escreva "alem_da_aula" em português (2 a 4 frases): o que estes artigos dizem que responde ou esclarece a dúvida, citando no texto a referência entre parênteses, exatamente como dada acima. Use só o que está nos resumos; não repita o que a aula já respondeu. Se os artigos falam do tema mas não afirmam exatamente o que foi perguntado, conte o que eles descrevem e diga com clareza que não afirmam isso: ainda é responde=true. Marque responde=false e deixe alem_da_aula vazio só se os artigos forem de outro assunto. Em "fontes", os ids dos artigos que você usou.${context.stem && !context.answered ? ' O aluno ainda não respondeu a questão: não diga qual alternativa está certa.' : ''}`;
@@ -419,6 +458,8 @@ function publicArticle(article) {
     journal: article.journal,
     year: article.year,
     pmid: article.pmid || '',
+    doi: article.doi || '',
+    base: article.base || (article.pmid ? 'PubMed' : ''),
     url: article.url || '',
     reference: evidencias.formatReference(article)
   };
@@ -434,7 +475,7 @@ async function answer(payload = {}, deps = {}) {
 
   let articles = [];
   if (payload.foraDaAula || !excerpts.length) {
-    const found = await findArticles(question, payload.context?.materialName || payload.context?.subject, { genAI, generate, search: deps.search });
+    const found = await findArticles(question, payload.context?.materialName || payload.context?.subject, { genAI, generate, search: deps.search, searchPt: deps.searchPt });
     if (found.usage) usage.push(found.usage);
     articles = found.articles;
   }
@@ -473,7 +514,7 @@ async function answer(payload = {}, deps = {}) {
     : '';
   const prompt = `${contextBlock(payload.context)}${swapNote}
 
-Fontes (a questão acima e estas fontes são a base de todos os campos, menos de alem_da_aula; os artigos estão em inglês, responda em português):
+Fontes (a questão acima e estas fontes são a base de todos os campos, menos de alem_da_aula; os artigos podem estar em inglês, responda em português):
 ${sources.join('\n')}
 
 Dúvida do aluno: ${question}
@@ -492,7 +533,7 @@ Se as fontes não bastarem, marque coberto=false; fora de alem_da_aula, escreva 
   const silent = /\b(?:aula|fontes?|material|trechos?)\b[^.]{0,60}\bn[aã]o\s+(?:diz|dizem|afirma|afirmam|menciona|mencionam|traz|trazem|descreve|descrevem|explica|explicam|detalha|detalham|fala|falam|informa|informam)\b/i.test(String(data.resposta || ''));
   if (silent) data.coberto = false;
   if (!articles.length && (data.coberto === false || field(data.alem_da_aula, 700))) {
-    complement = await complementWithArticles({ question, context: payload.context, data }, { genAI, generate, search: deps.search });
+    complement = await complementWithArticles({ question, context: payload.context, data }, { genAI, generate, search: deps.search, searchPt: deps.searchPt });
     usage.push(...complement.usage);
     if (complement.articles.length) {
       articles = complement.articles;
