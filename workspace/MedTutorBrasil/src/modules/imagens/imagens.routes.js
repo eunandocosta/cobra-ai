@@ -11,5 +11,8 @@ router.post('/analisar-associacao-visual', withAccess((req, res) => imagensContr
 router.post('/analisar-associacao-visual-lote', withAccess((req, res) => imagensController.analyzeVisualAssociationBatch(req, res)));
 router.post('/tarja-resposta', withAccess((req, res) => imagensController.locateAnswerRevealingRegions(req, res)));
 router.post('/analisar-mapeamento-material', withAccess((req, res) => imagensController.analyzeMaterialMapping(req, res)));
+router.post('/voto-figura', withAccess((req, res) => imagensController.voteFigure(req, res)));
+router.post('/consenso-figura', withAccess((req, res) => imagensController.figureConsensus(req, res)));
+router.get('/votos-figura/painel', withAccess((req, res) => imagensController.figureVotesPanel(req, res)));
 
 module.exports = router;

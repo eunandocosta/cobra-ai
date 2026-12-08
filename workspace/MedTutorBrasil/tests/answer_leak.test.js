@@ -39,7 +39,7 @@ assert.ok(review.buildReviewPrompt([{ indice: 0, pergunta: 'x', alternativas: ['
 const images = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'imagens', 'imagens.service.js'), 'utf8');
 assert.ok(images.includes("figureUnrelated: ['mostra_outra_alternativa', 'sem_relacao', 'nao_ajuda'].includes(role)"));
 const app = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
-assert.ok(app.includes("return vote !== 'up' && !!getStudyImageAnswerMask(item)?.figureUnrelated;"));
+assert.ok(app.includes("return getStudyImageAnswerMask(item)?.figureUnrelated ? 'checagem' : '';"));
 assert.ok(app.includes('return `m3-${(hash >>> 0).toString(36)}`;'), 'figuras antigas passam pela nova checagem');
 
 console.log('answer_leak: ok');

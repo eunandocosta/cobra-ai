@@ -1861,3 +1861,20 @@ html:root[data-theme] .mt-notice__btn:hover { background: var(--mt-brand-hover);
 .study-image-hidden>summary .material-symbol-font{font-size:17px}
 .study-image-hidden-body{padding:0 10px 10px;text-align:center}
 .study-image-hidden-body img{display:block;max-width:100%;max-height:260px;margin:0 auto;border-radius:6px;background:var(--mt-surface)}
+/* Painel do admin: votos da turma nas figuras × checagem automática. */
+.figure-votes-dialog{max-height:min(88vh,900px);overflow:auto}
+.figure-votes-stats{grid-column:1/-1;align-self:start;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.figure-votes-stat{background:var(--mt-surface-2);border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.figure-votes-stat b{font-size:22px;color:var(--mt-ink)}
+.figure-votes-stat span{font-size:12.5px;color:var(--mt-ink-2)}
+.figure-votes-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.figure-votes-list li{display:grid;grid-template-columns:1fr auto;gap:0 12px;padding:8px 0;border-bottom:1px solid var(--mt-line);font-size:13.5px;color:var(--mt-ink)}
+.figure-votes-list li b{text-align:right}
+.figure-votes-list li small{grid-column:1/-1;color:var(--mt-ink-2);font-size:12px}
+.figure-votes-diffs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.figure-votes-diffs li{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:start;padding:10px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);background:var(--mt-surface)}
+.figure-votes-diffs img{width:96px;height:72px;object-fit:cover;border-radius:6px;background:var(--mt-surface-2)}
+.figure-votes-diffs p{margin:0 0 4px;font-size:13.5px;color:var(--mt-ink);line-height:1.4}
+.figure-votes-diffs small{display:block;font-size:12px;color:var(--mt-ink-2);line-height:1.45}
+@media (max-width:560px){.figure-votes-diffs li{grid-template-columns:1fr}.figure-votes-diffs img{width:100%;height:140px}}
+.figure-votes-dialog .concept-map-blocks>.concept-block:last-child{grid-column:1/-1}

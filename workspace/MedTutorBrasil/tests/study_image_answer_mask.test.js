@@ -96,8 +96,11 @@ function extract(name) {
   vm.runInContext(`
     function resolveQuizCorrectIndex(item) { return Number.isInteger(item.correctIndex) ? item.correctIndex : -1; }
     function jsAttrArg(value) { return JSON.stringify(String(value)); }
+    var studyFigureCrowd = new Map();
+    function fetchStudyFigureCrowd() { return { then() {} }; }
+    function refreshStudyFigureNodes() {}
     ${appSource.match(/const STUDY_IMAGE_HIDDEN_REASONS = \{[\s\S]*?\};/)[0]}
-    ${['firestoreSafeValue', 'questionImageForCloud', 'getStudySupportImage', 'studyImageAnswerMaskKey', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'getStudyImageVote', 'isStudyImageHidden', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
+    ${['firestoreSafeValue', 'questionImageForCloud', 'getStudySupportImage', 'studyImageAnswerMaskKey', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'getStudyImageVote', 'studyFigureVoteKey', 'getStudyImageCrowd', 'studyImageHiddenBy', 'isStudyImageHidden', 'isStudyImageApproved', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
   `, context);
   context.scheduleStudyImageAnswerMask = item => scheduled.push(item.id);
   const item = {

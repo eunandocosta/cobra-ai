@@ -27649,7 +27649,7 @@ Retorne EXCLUSIVAMENTE um JSON:
     // A frente do card mostra a figura só depois que a tarja estiver pronta;
     // enquanto isso, um aviso ocupa o lugar e é trocado quando ela chega.
     function scheduleStudyImageAnswerMask(item) {
-      ensureStudyImageAnswerMask(item).then(mask => {
+      Promise.all([ensureStudyImageAnswerMask(item), withStudyFigureTimeout(fetchStudyFigureCrowd(item))]).then(([mask]) => {
         if (typeof document === 'undefined') return;
         document.querySelectorAll('[data-answer-mask-pending]').forEach(slot => {
           if (slot.getAttribute('data-answer-mask-pending') !== String(item.id || '')) return;
@@ -27878,10 +27878,81 @@ Retorne EXCLUSIVAMENTE um JSON:
       return vote === 'up' || vote === 'down' ? vote : '';
     }
 
-    function isStudyImageHidden(item) {
+    // Votos da turma: a mesma figura da mesma questão (curadoria, turma) junta
+    // os votos de todos num só lugar. A chave não depende da versão da tarja.
+    function studyFigureVoteKey(item) {
+      const options = Array.isArray(item?.quizOptions) ? item.quizOptions : (Array.isArray(item?.alternativas) ? item.alternativas : []);
+      const correctIndex = typeof resolveQuizCorrectIndex === 'function' ? resolveQuizCorrectIndex(item) : -1;
+      const answer = correctIndex >= 0 ? options[correctIndex] : (item?.flashcard?.back || item?.reference_answer || item?.answer || '');
+      const source = `${item?.question || item?.pergunta || ''}|${answer || ''}|${getStudySupportImage(item)?.imageUrl || ''}`;
+      let hash = 0;
+      for (let index = 0; index < source.length; index++) hash = (hash * 31 + source.charCodeAt(index)) | 0;
+      return `fv1-${(hash >>> 0).toString(36)}`;
+    }
+
+    var studyFigureCrowd = new Map();
+    var studyFigureCrowdRequests = new Map();
+    function getStudyImageCrowd(item) {
+      if (!getStudySupportImage(item)?.imageUrl) return null;
+      return studyFigureCrowd.get(studyFigureVoteKey(item)) || null;
+    }
+
+    // Lê o consenso da turma uma vez por questão aberta (leitura simples no
+    // Firestore, sem IA). Sem resposta em 2,5 s, segue sem ele.
+    function fetchStudyFigureCrowd(item) {
+      if (!getStudySupportImage(item)?.imageUrl || typeof fetch !== 'function') return Promise.resolve(null);
+      const key = studyFigureVoteKey(item);
+      if (studyFigureCrowd.has(key)) return Promise.resolve(studyFigureCrowd.get(key));
+      if (studyFigureCrowdRequests.has(key)) return studyFigureCrowdRequests.get(key);
+      const request = fetch('/api/imagens/consenso-figura', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keys: [key] })
+      }).then(response => response.ok ? response.json() : null).then(result => {
+        const entry = result?.consensus?.[key] || { up: 0, down: 0, consensus: null };
+        studyFigureCrowd.set(key, entry);
+        return entry;
+      }).catch(() => null).finally(() => {
+        setTimeout(() => studyFigureCrowdRequests.delete(key), 30_000);
+      });
+      studyFigureCrowdRequests.set(key, request);
+      return request;
+    }
+
+    function withStudyFigureTimeout(promise, ms = 2500) {
+      return Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(null), ms))]);
+    }
+
+    // Redesenha só os blocos da figura (frente ou correção) desta questão.
+    function refreshStudyFigureNodes(item) {
+      if (typeof document === 'undefined') return;
+      document.querySelectorAll(`[data-study-figure="${CSS.escape(String(item.id || ''))}"]`).forEach(node => {
+        const stimulus = node.getAttribute('data-stimulus') === '1';
+        const html = renderStudySupportImage(item, { asStimulus: stimulus });
+        if (html) node.outerHTML = html; else node.remove();
+      });
+      document.querySelectorAll(`[data-visual-badge-for="${CSS.escape(String(item.id || ''))}"]`).forEach(badge => {
+        badge.style.display = getStudySupportImage(item)?.imageUrl && !isStudyImageHidden(item) ? 'inline-block' : 'none';
+      });
+    }
+
+    // Ordem: voto do próprio aluno > consenso da turma > checagem automática.
+    function studyImageHiddenBy(item) {
       const vote = getStudyImageVote(item);
-      if (vote === 'down') return true;
-      return vote !== 'up' && !!getStudyImageAnswerMask(item)?.figureUnrelated;
+      if (vote === 'down') return 'voto';
+      if (vote === 'up') return '';
+      const crowd = getStudyImageCrowd(item)?.consensus;
+      if (crowd === 'down') return 'turma';
+      if (crowd === 'up') return '';
+      return getStudyImageAnswerMask(item)?.figureUnrelated ? 'checagem' : '';
+    }
+
+    function isStudyImageHidden(item) {
+      return !!studyImageHiddenBy(item);
+    }
+
+    function isStudyImageApproved(item) {
+      return getStudyImageVote(item) === 'up' || (getStudyImageVote(item) !== 'down' && getStudyImageCrowd(item)?.consensus === 'up');
     }
 
     const STUDY_IMAGE_HIDDEN_REASONS = {
@@ -27894,8 +27965,11 @@ Retorne EXCLUSIVAMENTE um JSON:
       const id = escapeHtml(String(item.id || ''));
       const vote = getStudyImageVote(item);
       const question = hidden ? 'Ela ajudaria nesta questão sem entregar a resposta?' : 'Esta figura ajudou nesta questão?';
-      const status = vote === 'up' ? (hidden ? '' : 'Você aprovou: ela aparece antes da resposta.')
-        : vote === 'down' ? 'Você reprovou: ela só aparece aqui, depois da resposta.' : '';
+      const crowd = getStudyImageCrowd(item);
+      const crowdText = crowd && (crowd.up || crowd.down) ? `Turma: ${crowd.up} 👍 · ${crowd.down} 👎` : '';
+      const status = [vote === 'up' ? (hidden ? '' : 'Você aprovou: ela aparece antes da resposta.')
+        : vote === 'down' ? 'Você reprovou: ela só aparece aqui, depois da resposta.'
+        : crowd?.consensus === 'up' && !hidden ? 'A turma aprovou esta figura.' : '', crowdText].filter(Boolean).join(' ');
       const button = (dir, icon, label) => `<button type="button" class="study-image-vote-btn${vote === dir ? ' is-active' : ''}" aria-pressed="${vote === dir}" aria-label="${label}" title="${label}" onclick="voteStudyImage(${jsAttrArg(String(item.id || ''))}, '${dir}', event)"><span class="material-symbol-font" aria-hidden="true">${icon}</span></button>`;
       return `<div class="study-image-vote" data-study-image-vote="${id}">
         <span class="study-image-vote-question">${question}</span>
@@ -27914,17 +27988,119 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (next) { image.userVote = next; image.userVoteAt = new Date().toISOString(); }
       else { delete image.userVote; delete image.userVoteAt; }
       if (typeof saveSharedQuestionsBank === 'function') saveSharedQuestionsBank();
-      // Redesenha só o bloco da figura (frente ou correção) desta questão.
-      document.querySelectorAll(`[data-study-figure="${CSS.escape(String(id))}"]`).forEach(node => {
-        const stimulus = node.getAttribute('data-stimulus') === '1';
-        const html = renderStudySupportImage(item, { asStimulus: stimulus });
-        if (html) node.outerHTML = html; else node.remove();
-      });
+      // Voto dado na frente (antes de responder) pesa metade no consenso.
+      const answered = event?.target?.closest?.('[data-study-figure]')?.getAttribute('data-stimulus') !== '1';
+      sendStudyFigureVote(item, next, answered);
+      refreshStudyFigureNodes(item);
       const hiddenByCheck = !!getStudyImageAnswerMask(item)?.figureUnrelated;
       showToast(next === 'up' ? (hiddenByCheck ? '👍 Obrigado! A figura volta a aparecer antes da resposta.' : '👍 Obrigado pelo voto.')
         : next === 'down' ? '👎 Obrigado! A figura sai da frente desta questão.' : 'Voto removido.');
     }
     window.voteStudyImage = voteStudyImage;
+
+    // Painel do admin: votos da turma × checagem automática das figuras.
+    const FIGURE_ROLE_LABELS = {
+      mostra_outra_alternativa: 'Mostra outra alternativa',
+      sem_relacao: 'Outro assunto',
+      nao_ajuda: 'Não ajuda',
+      ajuda_sem_entregar: 'Ajuda sem entregar',
+      entrega_resposta: 'Entrega a resposta',
+      sem_papel: 'Sem papel'
+    };
+    function figureVotesPanelHtml(data) {
+      const t = data?.totals || {};
+      const pct = (a, b) => b ? `${Math.round((a / b) * 100)}%` : '—';
+      const rule = data?.rule || { minVotes: 3, minShare: 0.7 };
+      const stat = (value, label) => `<div class="figure-votes-stat"><b>${value}</b><span>${label}</span></div>`;
+      const disc = (data?.byDiscipline || []).slice(0, 12);
+      const roles = data?.byRole || [];
+      const diffs = data?.disagreements || [];
+      return `<div class="concept-map-head">
+          <div class="concept-map-kicker">Administração · figuras das questões</div>
+          <h3 class="app-dialog-title" id="figureVotesTitle">Votos nas figuras</h3>
+          <p class="concept-map-lead">A turma decide quando há ${rule.minVotes} ou mais votos e pelo menos ${Math.round(rule.minShare * 100)}% num lado (voto antes de responder vale meio). A concordância compara essa decisão com a checagem automática.</p>
+        </div>
+        <div class="concept-map-blocks">
+          <div class="figure-votes-stats">
+            ${stat(t.figures || 0, 'figuras votadas')}
+            ${stat(`${t.up || 0} · ${t.down || 0}`, '👍 · 👎')}
+            ${stat(t.withConsensus || 0, 'com decisão da turma')}
+            ${stat(pct(t.agree || 0, t.compared || 0), `checagem concorda (${t.agree || 0} de ${t.compared || 0})`)}
+          </div>
+          ${roles.length ? `<section class="concept-block"><h4>Por decisão da checagem</h4>
+            <ul class="figure-votes-list">${roles.map(row => `<li><span>${escapeHtml(FIGURE_ROLE_LABELS[row.role] || row.role)}</span><b>${pct(row.agree, row.compared)}</b><small>${row.agree} de ${row.compared}</small></li>`).join('')}</ul></section>` : ''}
+          ${disc.length ? `<section class="concept-block"><h4>Por disciplina</h4>
+            <ul class="figure-votes-list">${disc.map(row => `<li><span>${escapeHtml(row.name)}</span><b>${pct(row.agree, row.compared)}</b><small>${row.votes} votos · ${row.figures} figuras</small></li>`).join('')}</ul></section>` : ''}
+          <section class="concept-block"><h4>Onde a turma discordou da checagem <span class="concept-tag ${diffs.length ? 'is-bad' : 'is-ok'}">${diffs.length}</span></h4>
+            ${diffs.length ? `<ul class="figure-votes-diffs">${diffs.map(row => `<li>
+              ${row.imageUrl ? `<img src="${escapeHtml(row.imageUrl)}" alt="" loading="lazy">` : ''}
+              <div><p>${escapeHtml(row.question)}</p>
+              <small>${escapeHtml(row.discipline)}${row.page ? ` · pág. ${row.page}` : ''} · gabarito: ${escapeHtml(row.answer || '—')}</small>
+              <small>Checagem: <b>${row.checkSaysShow ? 'mostrou' : 'escondeu'}</b> (${escapeHtml(FIGURE_ROLE_LABELS[row.checkRole] || row.checkRole)}) · Turma: <b>${row.consensus === 'up' ? 'aprovou' : 'reprovou'}</b> (${row.up} 👍 · ${row.down} 👎)</small></div>
+            </li>`).join('')}</ul>` : '<p class="concept-map-lead">Nenhuma discordância ainda. Elas aparecem aqui quando a turma decide diferente da checagem.</p>'}
+          </section>
+        </div>
+        <div class="concept-map-foot"><div class="app-dialog-actions"><button type="button" class="app-dialog-button app-dialog-cancel" data-close>Fechar</button></div></div>`;
+    }
+
+    async function openFigureVotesPanel(preloaded = null) {
+      if (typeof document === 'undefined') return;
+      const overlay = document.createElement('div');
+      overlay.className = 'app-dialog-overlay concept-map-overlay';
+      overlay.innerHTML = `<div class="app-dialog concept-map-dialog figure-votes-dialog" role="dialog" aria-modal="true" aria-labelledby="figureVotesTitle"><p class="concept-map-lead" style="padding: 24px;">Carregando os votos…</p></div>`;
+      const close = () => { document.removeEventListener('keydown', onKey, true); overlay.remove(); };
+      const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+      overlay.addEventListener('click', event => { if (event.target === overlay || event.target.closest('[data-close]')) close(); });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(overlay);
+      const dialog = overlay.querySelector('.figure-votes-dialog');
+      try {
+        const data = preloaded || await fetch('/api/imagens/votos-figura/painel', { cache: 'no-store' }).then(async response => {
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+          return result;
+        });
+        dialog.innerHTML = figureVotesPanelHtml(data);
+      } catch (error) {
+        dialog.innerHTML = `<div class="concept-map-head"><h3 class="app-dialog-title" id="figureVotesTitle">Votos nas figuras</h3><p class="concept-map-lead">Não consegui carregar: ${escapeHtml(error?.message || 'erro')}.</p></div><div class="concept-map-foot"><div class="app-dialog-actions"><button type="button" class="app-dialog-button app-dialog-cancel" data-close>Fechar</button></div></div>`;
+      }
+    }
+    window.openFigureVotesPanel = openFigureVotesPanel;
+
+    // Manda o voto para a coleção comum (anônima) e atualiza o placar da turma.
+    function sendStudyFigureVote(item, vote, answered) {
+      const image = getStudySupportImage(item);
+      if (!image?.imageUrl || typeof fetch !== 'function') return Promise.resolve(null);
+      const key = studyFigureVoteKey(item);
+      const options = Array.isArray(item.quizOptions) ? item.quizOptions : (Array.isArray(item.alternativas) ? item.alternativas : []);
+      const correctIndex = typeof resolveQuizCorrectIndex === 'function' ? resolveQuizCorrectIndex(item) : -1;
+      const plain = value => String(value || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+      const mask = getStudyImageAnswerMask(item);
+      return fetch('/api/imagens/voto-figura', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          key,
+          vote: vote || null,
+          answered: answered === true,
+          meta: {
+            questionId: String(item.id || ''),
+            question: plain(item.question || item.pergunta).slice(0, 240),
+            answer: plain(correctIndex >= 0 ? options[correctIndex] : (item.flashcard?.back || item.answer || '')).slice(0, 160),
+            discipline: String(item.subject || item.disciplina || ''),
+            lesson: String(item.slideName || item.materialName || item.topic || ''),
+            page: Number(image.page || item.pagina_origem_pdf) || null,
+            imageUrl: image.imageUrl,
+            checkRole: mask?.figureRole || ''
+          }
+        })
+      }).then(response => response.ok ? response.json() : null).then(result => {
+        if (!result) return null;
+        studyFigureCrowd.set(key, { up: Number(result.up) || 0, down: Number(result.down) || 0, consensus: result.consensus || null });
+        refreshStudyFigureNodes(item);
+        return result;
+      }).catch(() => null);
+    }
 
     function renderStudySupportImage(item, { asStimulus = false } = {}) {
       const image = getStudySupportImage(item);
@@ -27934,9 +28110,20 @@ Retorne EXCLUSIVAMENTE um JSON:
       // Na correção, fica recolhida com o motivo e o voto, para o aluno poder
       // trazer de volta uma figura que ajudaria.
       if (isStudyImageHidden(item)) {
-        if (asStimulus) return '';
+        if (asStimulus) {
+          // Escondida só pela checagem e sem o placar da turma ainda: marca o
+          // lugar e pergunta à turma; se ela aprovou, a figura volta aqui.
+          if (studyImageHiddenBy(item) === 'checagem' && !getStudyImageCrowd(item)) {
+            fetchStudyFigureCrowd(item).then(crowd => { if (crowd?.consensus === 'up') refreshStudyFigureNodes(item); });
+            return `<span ${figureAttrs} hidden></span>`;
+          }
+          return '';
+        }
         const role = getStudyImageAnswerMask(item)?.figureRole;
-        const reason = getStudyImageVote(item) === 'down' ? 'você a reprovou' : `a checagem achou que ela ${STUDY_IMAGE_HIDDEN_REASONS[role] || 'não ajudava nesta pergunta'}`;
+        const hiddenBy = studyImageHiddenBy(item);
+        const reason = hiddenBy === 'voto' ? 'você a reprovou'
+          : hiddenBy === 'turma' ? 'a turma votou que ela não ajuda'
+          : `a checagem achou que ela ${STUDY_IMAGE_HIDDEN_REASONS[role] || 'não ajudava nesta pergunta'}`;
         return `<details class="study-image-hidden" ${figureAttrs}>
           <summary><span class="material-symbol-font" aria-hidden="true">image</span><span>Figura escondida: ${escapeHtml(reason)}. <u>Ver figura</u></span></summary>
           <div class="study-image-hidden-body">
@@ -27972,7 +28159,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           scheduleStudyImageAnswerMask(item);
           return `<div data-answer-mask-pending="${escapeHtml(String(item.id || ''))}" style="${figureStyle} ${captionStyle} text-align: center;">🖼️ Preparando a ${figureNoun} sem a resposta…</div>`;
         }
-        if (mask.figureRevealsAnswer && getStudyImageVote(item) !== 'up') {
+        if (mask.figureRevealsAnswer && !isStudyImageApproved(item)) {
           return `<div ${figureAttrs} style="${figureStyle} ${captionStyle}">🖼️ A ${figureNoun} entrega a resposta e aparece depois da correção.</div>`;
         }
         const boxes = normalizeAnswerMaskBoxes(mask.boxes).map(box => `<span aria-hidden="true" style="position: absolute; top: ${box.top / 10}%; left: ${box.left / 10}%; width: ${(box.right - box.left) / 10}%; height: ${(box.bottom - box.top) / 10}%; background: #404554; border-radius: 3px; color: #fff; font: 700 12px/1 sans-serif; display: flex; align-items: center; padding-left: 6px; box-sizing: border-box; overflow: hidden;">?</span>`).join('');

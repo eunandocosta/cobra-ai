@@ -145,13 +145,18 @@ const scabies = {
     vm.runInContext(`
       function resolveQuizCorrectIndex(item) { return Number.isInteger(item.correctIndex) ? item.correctIndex : -1; }
       function scheduleStudyImageAnswerMask() {}
+      var studyFigureCrowd = new Map();
+      var crowdAsked = [];
+      function fetchStudyFigureCrowd(item) { crowdAsked.push(item.id); return { then() {} }; }
+      function refreshStudyFigureNodes() {}
       ${reasons}
-      ${['getStudySupportImage', 'studyImageAnswerMaskKey', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'getStudyImageVote', 'isStudyImageHidden', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
+      ${['getStudySupportImage', 'studyImageAnswerMaskKey', 'studyFigureVoteKey', 'getStudyImageCrowd', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'getStudyImageVote', 'studyImageHiddenBy', 'isStudyImageHidden', 'isStudyImageApproved', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
     `, ctx);
     const item = { id: 'q-zoster', question: 'Na infecção pelo herpes zoster, qual é a morfologia típica da lesão?', quizOptions: ['Erupção vesicular dolorosa', 'Vesículas agrupadas', 'Placa', 'Pústulas'], correctIndex: 0,
       medicalImage: { imageUrl: 'https://img/zoster.jpg', page: 2 } };
     item.medicalImage.answerMask = { key: ctx.studyImageAnswerMaskKey(item), boxes: [], figureRevealsAnswer: false, figureUnrelated: true, figureRole: 'nao_ajuda' };
-    assert.equal(ctx.renderStudySupportImage(item, { asStimulus: true }), '', 'escondida pela checagem: nada na frente');
+    assert.equal(ctx.renderStudySupportImage(item, { asStimulus: true }), '<span data-study-figure="q-zoster" data-stimulus="1" hidden></span>', 'escondida pela checagem: só um marcador invisível na frente');
+    assert.deepEqual([...ctx.crowdAsked], ['q-zoster'], 'pergunta o consenso da turma');
     const back = ctx.renderStudySupportImage(item);
     assert.match(back, /<details class="study-image-hidden"/, 'na correção a figura fica recolhida');
     assert.match(back, /não parecia ajudar nesta pergunta/);
@@ -175,6 +180,58 @@ const scabies = {
     assert.ok(appSource.includes("userVote: image.userVote === 'up' || image.userVote === 'down' ? image.userVote : null"), 'o voto vai para a nuvem');
     assert.ok(appSource.includes("!isStudyImageHidden(item) ? 'inline-block' : 'none'"), 'selo Análise Visual some com a figura escondida');
     console.log('  [PASS] Joinha na figura: traz de volta, tira da frente e vai para a nuvem');
+  }
+
+  // 5. Consenso da turma: libera ou esconde para todos; o voto do aluno vence.
+  {
+    const escapeHtml = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const ctx = vm.createContext({ escapeHtml, String, Number, Math, Array, JSON, console, jsAttrArg: value => JSON.stringify(String(value)) });
+    const reasons = appSource.match(/const STUDY_IMAGE_HIDDEN_REASONS = \{[\s\S]*?\};/)[0];
+    vm.runInContext(`
+      function resolveQuizCorrectIndex(item) { return Number.isInteger(item.correctIndex) ? item.correctIndex : -1; }
+      function scheduleStudyImageAnswerMask() {}
+      var studyFigureCrowd = new Map();
+      function fetchStudyFigureCrowd() { return { then() {} }; }
+      function refreshStudyFigureNodes() {}
+      ${reasons}
+      ${['getStudySupportImage', 'studyImageAnswerMaskKey', 'studyFigureVoteKey', 'getStudyImageCrowd', 'getStudyImageAnswerMask', 'normalizeAnswerMaskBoxes', 'getStudyImageVote', 'studyImageHiddenBy', 'isStudyImageHidden', 'isStudyImageApproved', 'renderStudyImageVoteRow', 'renderStudySupportImage'].map(extract).join('\n')}
+    `, ctx);
+    const item = { id: 'q-z', question: 'Herpes zoster: morfologia típica?', quizOptions: ['Vesículas em dermátomo', 'Placa', 'Pústula', 'Nódulo'], correctIndex: 0, medicalImage: { imageUrl: 'https://img/z.jpg' } };
+    item.medicalImage.answerMask = { key: ctx.studyImageAnswerMaskKey(item), boxes: [], figureUnrelated: true, figureRole: 'nao_ajuda' };
+    const key = ctx.studyFigureVoteKey(item);
+    assert.match(key, /^fv1-[a-z0-9]+$/);
+    assert.equal(ctx.studyFigureVoteKey({ ...item, id: 'outra-copia' }), key, 'a mesma questão em outra conta cai na mesma chave');
+    ctx.studyFigureCrowd.set(key, { up: 4, down: 1, consensus: 'up' });
+    assert.match(ctx.renderStudySupportImage(item, { asStimulus: true }), /<figure/, 'turma aprovou: figura volta para todos');
+    assert.match(ctx.renderStudySupportImage(item, { asStimulus: true }), /Turma: 4 👍 · 1 👎/);
+    item.medicalImage.userVote = 'down';
+    assert.match(ctx.renderStudySupportImage(item), /você a reprovou/, 'o voto do aluno vence a turma');
+    delete item.medicalImage.userVote;
+    delete item.medicalImage.answerMask.figureUnrelated;
+    ctx.studyFigureCrowd.set(key, { up: 0, down: 3, consensus: 'down' });
+    assert.equal(ctx.renderStudySupportImage(item, { asStimulus: true }), '', 'turma reprovou: sai da frente');
+    assert.match(ctx.renderStudySupportImage(item), /a turma votou que ela não ajuda/);
+
+    const votos = require('../src/modules/imagens/figura-votos.service');
+    const v = (dir, answered = true) => ({ v: dir, answered });
+    assert.equal(votos.computeConsensus({ a: v('up'), b: v('up') }).consensus, null, 'menos de 3 votos não decide');
+    assert.equal(votos.computeConsensus({ a: v('up'), b: v('up'), c: v('down', false) }).consensus, 'up', '2 × 0,5 = 80%');
+    assert.equal(votos.computeConsensus({ a: v('up'), b: v('up'), c: v('down') }).consensus, null, '67% não decide');
+    assert.equal(votos.computeConsensus({ a: v('down'), b: v('down'), c: v('down'), d: v('up', false) }).consensus, 'down');
+    assert.equal(votos.cleanKey('fv1-abc123'), 'fv1-abc123');
+    assert.equal(votos.cleanKey('../users/x'), '', 'chave inválida é recusada');
+    assert.notEqual(votos.voterId('uid-1'), 'uid-1', 'o aluno entra anônimo');
+    const summary = votos.summarizePanel([
+      { id: 'fv1-a', data: { up: 4, down: 0, consensus: 'up', meta: { discipline: 'Dermato', checkRole: 'nao_ajuda', checkHidden: true, checkChecked: true, question: 'Zoster?' } } },
+      { id: 'fv1-b', data: { up: 3, down: 0, consensus: 'up', meta: { discipline: 'Dermato', checkRole: 'ajuda_sem_entregar', checkHidden: false, checkChecked: true } } },
+      { id: 'fv1-c', data: { up: 1, down: 0, consensus: null, meta: { discipline: 'Cardio' } } }
+    ]);
+    assert.deepEqual(summary.totals, { figures: 3, votes: 8, up: 8, down: 0, withConsensus: 2, compared: 2, agree: 1 });
+    assert.equal(summary.disagreements.length, 1);
+    assert.equal(summary.disagreements[0].question, 'Zoster?');
+    assert.equal(summary.disagreements[0].checkSaysShow, false);
+    assert.ok(fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8').includes('match /figura_votos/{figureKey}'), 'só o servidor mexe nos votos');
+    console.log('  [PASS] Consenso da turma e painel de concordância');
   }
 })().catch(error => {
   console.error(error);
