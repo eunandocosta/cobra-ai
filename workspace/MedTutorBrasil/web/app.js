@@ -25619,7 +25619,14 @@ Retorne EXCLUSIVAMENTE um JSON:
     }
     function renderQuizSessionBannerHtml(item) {
       const entry = quizSessionInserts.find(candidate => candidate.id === String(item?.id));
-      if (!entry || entry.kind !== 'rescue') return '';
+      if (!entry) return '';
+      if (entry.kind === 'revanche') {
+        return `<div class="qz-session-banner is-revanche" data-session-banner="${escapeHtml(entry.id)}">
+        <span class="qz-session-ic" aria-hidden="true">⚔️</span>
+        <div><b>Revanche: a questão que você errou voltou</b><small>Passaram 2 min e 4 questões. Acertar agora vale <b>XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}</b> e tira do Caderno de Erros.</small></div>
+      </div>`;
+      }
+      if (entry.kind !== 'rescue') return '';
       const virada = MedTutorGamification.state?.virada;
       const lost = Number(virada?.lost ?? entry.lost) || 0;
       return `<div class="qz-session-banner is-rescue" data-session-banner="${escapeHtml(entry.id)}">
@@ -25650,6 +25657,55 @@ Retorne EXCLUSIVAMENTE um JSON:
       box.querySelector('.qz-session-banner')?.remove();
       const anchor = box.querySelector('.quiz-vignette-box') || box.querySelector('.quiz-question-prompt');
       if (anchor) anchor.insertAdjacentHTML('beforebegin', html);
+    }
+    // ---- Revanche (2026-12-08, opção C) ----
+    // A questão errada volta sozinha quando as duas condições se cumprem
+    // (Fernando, 2026-12-08): pelo menos 2 minutos desde o erro e pelo menos 4
+    // outras questões respondidas. Entra logo depois da que o aluno estiver
+    // vendo e vale XP dobrado (Erro vencido).
+    const QUIZ_REVANCHE_MIN_ANSWERS = 4;
+    var quizRevancheTimers = new Map();
+    var quizRevancheDone = new Set();
+    var quizRevanchePending = new Map(); // id -> { subject, mark }
+    var quizAnswerCount = 0; // respostas contadas nesta aba
+    function scheduleQuizRevanche(item) {
+      const id = String(item?.id || '');
+      // Uma revanche por questão em cada estudo: errar de novo não vira um laço.
+      if (!id || quizStudyMode === 'exam' || quizRevancheDone.has(id)) return;
+      quizRevancheDone.add(id);
+      clearTimeout(quizRevancheTimers.get(id));
+      const subject = typeof currentStudySubject !== 'undefined' ? String(currentStudySubject || '') : '';
+      // A própria resposta errada entra na contagem logo depois; as 4 começam depois dela.
+      quizRevanchePending.set(id, { subject, mark: quizAnswerCount + 1 });
+      const wait = Math.max(0, getMistakeRetryRemainingMs(item)) + 1000;
+      quizRevancheTimers.set(id, setTimeout(() => {
+        quizRevancheTimers.delete(id);
+        tryQuizRevanches();
+      }, wait));
+    }
+    function countQuizAnswerForRevanche() {
+      quizAnswerCount += 1;
+      tryQuizRevanches();
+    }
+    function tryQuizRevanches() {
+      quizRevanchePending.forEach((entry, id) => {
+        const result = bringBackQuizRevanche(id, entry);
+        if (result !== 'wait') quizRevanchePending.delete(id);
+      });
+    }
+    // 'done' = voltou; 'drop' = não volta mais; 'wait' = falta tempo, questões ou a tela do Quiz.
+    function bringBackQuizRevanche(id, { subject, mark }) {
+      const question = sharedQuestionsBank.find(candidate => String(candidate.id) === id);
+      const currentSubject = typeof currentStudySubject !== 'undefined' ? String(currentStudySubject || '') : '';
+      if (!question || currentSubject !== subject || !isQuizMistake(question)) return 'drop';
+      if (getMistakeRetryRemainingMs(question) > 0 || quizAnswerCount - mark < QUIZ_REVANCHE_MIN_ANSWERS) return 'wait';
+      const deck = document.getElementById('quizDeck');
+      const active = deck?.offsetParent ? deck.querySelector(':scope > .quiz-box.is-carousel-active') : null;
+      const activeId = active?.id?.startsWith('quizBox_') ? active.id.slice('quizBox_'.length) : '';
+      if (!activeId || activeId === id) return 'wait';
+      if (!insertQuizSessionQuestion(question, activeId, 'revanche')) return 'wait';
+      showToast(`⚔️ Revanche: a questão que você errou voltou e está logo depois desta. Acertar vale XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}.`);
+      return 'done';
     }
     function handleQuizRescueAward(item, result) {
       const award = result?.award;
@@ -26002,6 +26058,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       if (!isCorrect) {
         const scheduled = scheduleQuizMistakeReview(item);
         addToMistakeNotebook(item, 'quiz');
+        scheduleQuizRevanche(item);
         showToast(scheduled ? '🔁 Guardada no Caderno de Erros, sem perder XP. Acerte depois de 2 min e ela vale XP dobrado.' : '🔁 Guardada no Caderno de Erros, sem perder XP. Volte em 2 min: o acerto vale XP dobrado.');
       } else if (registerMistakeNotebookCorrect(item) === 'removed') {
         mistakeWon = true;
@@ -26010,6 +26067,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       // Prêmio primeiro: o efeito e o som saem no próprio clique. Salvar e
       // redesenhar ficam para depois que a tela pintar o acerto.
       quizAnsweredThisSession.set(String(qId), Date.now());
+      countQuizAnswerForRevanche();
       Promise.resolve(awardQuizGamification(item, {
         outcome: isCorrect ? 'correct' : 'incorrect',
         fast: answeredTooFast,

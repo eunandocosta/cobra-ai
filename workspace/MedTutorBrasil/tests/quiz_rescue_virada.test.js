@@ -58,3 +58,14 @@ const merged = rules.mergeStates(older, { ...normalized, lastActivityAt: 99 });
 assert.ok(merged.virada && merged.missStreak === 2, 'o aparelho mais recente leva a Virada');
 
 console.log('quiz_rescue_virada: ok');
+
+// Revanche (PR 2): a errada volta sozinha depois dos 2 min, uma vez por questão.
+const fs = require('fs');
+const app = fs.readFileSync(require('path').join(__dirname, '..', 'web', 'app.js'), 'utf8');
+assert.ok(/addToMistakeNotebook\(item, 'quiz'\);\s*scheduleQuizRevanche\(item\);/.test(app), 'o erro do Quiz agenda a revanche');
+assert.ok(app.includes('getMistakeRetryRemainingMs(item)) + 1000') && app.includes("insertQuizSessionQuestion(question, activeId, 'revanche')"), 'volta quando os 2 min passam, depois da questão atual');
+assert.ok(app.includes('quizRevancheDone.has(id)') && app.includes('!isQuizMistake(question)'), 'uma revanche por questão e só se ainda estiver no Caderno');
+console.log('revanche: ok');
+assert.ok(app.includes('const QUIZ_REVANCHE_MIN_ANSWERS = 4;') && app.includes('quizAnswerCount - mark < QUIZ_REVANCHE_MIN_ANSWERS') && app.includes('getMistakeRetryRemainingMs(question) > 0 ||'), 'a revanche só volta com 2 min e 4 questões respondidas');
+assert.ok(/quizAnsweredThisSession\.set\(String\(qId\), Date\.now\(\)\);\s*countQuizAnswerForRevanche\(\);/.test(app), 'cada resposta contada anda a contagem da revanche');
+console.log('revanche 2 min + 4 questões: ok');
