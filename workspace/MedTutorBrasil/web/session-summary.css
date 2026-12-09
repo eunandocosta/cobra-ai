@@ -1,0 +1,73 @@
+/* Tela de fim de sessão do Estudar (session-summary.js). Só tokens do visual novo. */
+.session-end-overlay {
+  position: fixed; inset: 0; z-index: 9700;
+  display: grid; place-items: center; padding: 16px;
+  background: rgba(var(--mt-shade-rgb, 11, 19, 32), .55);
+  animation: session-end-fade .18s ease both;
+}
+.session-end-card {
+  position: relative; width: min(520px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto;
+  padding: 26px 26px 22px; border: 1px solid var(--mt-line); border-radius: 18px;
+  background: var(--mt-surface); color: var(--mt-ink, var(--text-primary));
+  box-shadow: 0 24px 60px -18px rgba(var(--mt-shade-rgb, 11, 19, 32), .5);
+  font-family: var(--mt-font-text, inherit);
+  animation: session-end-rise .22s ease both;
+}
+.session-end-close {
+  position: absolute; top: 12px; right: 12px; width: 44px; height: 44px;
+  display: grid; place-items: center; border: 0; border-radius: var(--mt-radius-md, 8px);
+  background: transparent; color: var(--mt-ink-2, var(--text-secondary)); cursor: pointer;
+}
+.session-end-close:hover { background: var(--mt-brand-soft, rgba(var(--accent-rgb, 7, 40, 155), .08)); }
+.session-end-eyebrow { margin: 0 0 4px; font: 700 12px/1.2 var(--mt-font-text, inherit); letter-spacing: .08em; text-transform: uppercase; color: var(--mt-brand); }
+.session-end-card h2 { margin: 0 48px 18px 0; font: 700 24px/1.2 var(--mt-font-display, var(--mt-font-text, inherit)); color: var(--mt-ink, var(--text-primary)); }
+
+.session-end-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 18px; }
+.session-end-stat { padding: 12px 8px; border: 1px solid var(--mt-line); border-radius: var(--mt-radius-lg, 12px); text-align: center; background: var(--mt-bg); }
+.session-end-stat strong { display: block; font: 700 24px/1.1 var(--mt-font-display, var(--mt-font-text, inherit)); color: var(--mt-ink, var(--text-primary)); }
+.session-end-stat span { display: block; margin-top: 4px; font-size: 12px; line-height: 1.25; color: var(--mt-ink-2, var(--text-secondary)); }
+.session-end-stat.is-ok strong { color: var(--mt-ok); }
+.session-end-stat.is-bad strong { color: var(--mt-bad); }
+.session-end-stat.is-xp strong { color: var(--mt-brand); }
+
+.session-end-block h3 { margin: 0 0 8px; font: 700 14px/1.3 var(--mt-font-text, inherit); color: var(--mt-ink, var(--text-primary)); }
+.session-end-topics { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.session-end-topic { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: baseline; }
+.session-end-topic-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.session-end-topic-count { font-size: 13px; color: var(--mt-bad); font-weight: 600; white-space: nowrap; }
+.session-end-topic-bar { grid-column: 1 / -1; height: 5px; border-radius: 99px; background: var(--mt-ok-soft); overflow: hidden; }
+.session-end-topic-bar > span { display: block; height: 100%; border-radius: 99px; background: var(--mt-bad); }
+.session-end-more { margin: 8px 0 0; font-size: 12px; color: var(--mt-ink-2, var(--text-secondary)); }
+.session-end-clean { display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px 14px; border-radius: var(--mt-radius-lg, 12px); background: var(--mt-ok-soft); color: var(--mt-ok); font-weight: 600; font-size: 14px; }
+
+.session-end-actions { margin-top: 20px; }
+.session-end-primary {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; padding: 0 18px;
+  border: 0; border-radius: var(--mt-radius-md, 8px); background: var(--mt-brand); color: var(--mt-on-brand);
+  font: 700 16px var(--mt-font-text, inherit); cursor: pointer; box-shadow: 0 8px 20px -8px var(--mt-brand);
+}
+.session-end-primary:hover { background: var(--mt-brand-hover, var(--mt-brand)); }
+.session-end-hint { margin: 8px 2px 0; font-size: 13px; line-height: 1.4; color: var(--mt-ink-2, var(--text-secondary)); text-align: center; }
+.session-end-secondary { display: flex; gap: 8px; margin-top: 14px; }
+.session-end-secondary button {
+  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 12px;
+  border: 1px solid var(--mt-line); border-radius: var(--mt-radius-md, 8px); background: transparent;
+  color: var(--mt-ink, var(--text-primary)); font: 600 14px var(--mt-font-text, inherit); cursor: pointer;
+}
+.session-end-secondary button:hover { border-color: var(--mt-brand); color: var(--mt-brand); }
+.session-end-overlay button:focus-visible { outline: 2px solid var(--mt-focus, var(--mt-brand)); outline-offset: 2px; }
+.session-end-overlay .material-symbol-font { font-size: 20px; }
+
+/* Última questão do Quiz: "Próxima" vira "Concluir". */
+.quiz-carousel-next.is-finish { box-shadow: 0 0 0 2px var(--mt-brand) inset; }
+
+@media (max-width: 560px) {
+  .session-end-overlay { place-items: end center; padding: 0; }
+  .session-end-card { width: 100%; max-height: 92dvh; border-radius: 22px 22px 0 0; border-bottom: 0; padding: 22px 18px calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .session-end-stats { grid-template-columns: repeat(2, 1fr); }
+  .session-end-card h2 { font-size: 21px; }
+  .session-end-secondary { flex-direction: column; }
+}
+@keyframes session-end-fade { from { opacity: 0; } }
+@keyframes session-end-rise { from { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { .session-end-overlay, .session-end-card { animation: none; } }
