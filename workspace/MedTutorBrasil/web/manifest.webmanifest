@@ -12,19 +12,19 @@
   "orientation": "any",
   "icons": [
     {
-      "src": "/icons/medtutor-icon-v2.svg?v=20261201-logo-c-v1",
+      "src": "/icons/medtutor-icon-v2.svg?v=20261209-favicon-v1",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "/icons/medtutor-icon-192.png?v=20261201-logo-c-v1",
+      "src": "/icons/medtutor-icon-192.png?v=20261209-favicon-v1",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/icons/medtutor-icon-512.png?v=20261201-logo-c-v1",
+      "src": "/icons/medtutor-icon-512.png?v=20261209-favicon-v1",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
