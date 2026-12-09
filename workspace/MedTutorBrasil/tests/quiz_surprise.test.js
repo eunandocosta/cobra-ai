@@ -14,13 +14,13 @@ for (let i = 0; i < 15; i++) { const r = apply(state, ev(i % 4 === 0 ? 'incorrec
 assert.deepStrictEqual(due.map((d, i) => d ? i + 1 : 0).filter(Boolean), [15], 'surpresa na 15ª resposta');
 assert.deepStrictEqual([state.surprise.answers, state.surprise.count], [0, 1]);
 
-// Resposta rápida, prova, escrita e flashcard não contam.
+// Resposta rápida, prova e escrita não contam; o flashcard conta (2026-12-09).
 state = rules.createInitialState();
 state = apply(state, ev('correct', { fast: true })).state;
 state = apply(state, ev('correct', { noSurprise: true })).state;
 state = apply(state, { eventId: `w:${++n}`, kind: 'writing', dayKey: '2026-12-08' }).state;
 state = apply(state, { eventId: `f:${++n}`, kind: 'flashcard', outcome: 'correct', difficulty: 'iniciante', dayKey: '2026-12-08' }).state;
-assert.strictEqual(state.surprise.answers, 0);
+assert.strictEqual(state.surprise.answers, 1);
 
 // 30 min de estudo desde a última surpresa: a próxima questão do Quiz já é a vez.
 state = rules.createInitialState();

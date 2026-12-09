@@ -14097,6 +14097,10 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 .sq-win.is-diagnostico .sq-win-stamp{background:linear-gradient(90deg,#0F766E,#22C55E)}
 .sq-win.is-conceito .sq-win-stamp{background:linear-gradient(90deg,#0EA5E9,#6366F1)}
 .sq-win.is-pausa .sq-win-stamp{background:linear-gradient(90deg,#10B981,#14B8A6)}
+/* Momentos no flashcard (2026-12-09) */
+.fc-moment-banner{margin:6px 0 10px}
+.fc-moment-banner .qz-session-banner{margin:0}
+.flashcard-wrapper.is-dourada .flashcard-side{box-shadow:0 0 0 2px #FCD34D,0 0 26px rgba(245,158,11,.35)}
 .pp-card{position:fixed;right:18px;bottom:18px;z-index:9700;display:flex;align-items:center;gap:12px;max-width:min(440px,calc(100vw - 36px));padding:12px 14px;border-radius:16px;background:linear-gradient(100deg,#10B981,#14B8A6);color:#FFFFFF;box-shadow:0 14px 36px rgba(15,27,61,.28);animation:ppIn .4s cubic-bezier(.2,1.4,.4,1) both}
 .pp-ic{font-size:30px}
 .pp-txt b{display:block;font-size:15px}
