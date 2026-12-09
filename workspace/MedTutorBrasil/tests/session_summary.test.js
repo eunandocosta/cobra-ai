@@ -57,3 +57,35 @@ assert.ok(sw.includes(`/session-summary.js?v=${version}`) && sw.includes(`/sessi
 assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css), 'o css usa só tokens, sem cor fixa');
 assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(read('session-summary.js')), 'sem emoji na tela');
 console.log('  [PASS] Arquivos em cache, sem cor fixa e sem emoji');
+
+// 6. Meta da sessão: sugerida pelo app (padrão), questões ou tempo ativo.
+const S = require('../web/session-summary.js');
+assert.deepStrictEqual(S.normalizeGoal(null), { type: 'auto', questions: 20, minutes: 60 }, 'sem escolha, vale a sugerida pelo app');
+assert.deepStrictEqual(S.normalizeGoal({ type: 'x', questions: 7, minutes: 5 }), { type: 'auto', questions: 20, minutes: 60 });
+assert.strictEqual(S.suggestGoal({ dailyGoal: 20, dailyDone: 0 }).target, 20);
+assert.strictEqual(S.suggestGoal({ dailyGoal: 20, dailyDone: 6 }).target, 14, 'sugere o que falta para a meta do dia');
+assert.strictEqual(S.suggestGoal({ dailyGoal: 100, dailyDone: 0 }).target, 20, 'no máximo 20 por sessão');
+assert.strictEqual(S.suggestGoal({ dailyGoal: 20, dailyDone: 35 }).target, 10, 'no mínimo 10, mesmo com a meta do dia batida');
+assert.strictEqual(S.suggestGoal().target, 20);
+assert.deepStrictEqual(S.resolveGoal({ type: 'questions', questions: 30 }, {}), { type: 'questions', target: 30, auto: false });
+assert.deepStrictEqual(S.resolveGoal({ type: 'time', minutes: 90 }, {}), { type: 'time', target: 90, auto: false });
+assert.deepStrictEqual([S.formatMinutes(30), S.formatMinutes(60), S.formatMinutes(90), S.formatMinutes(120)], ['30 min', '1 h', '1 h 30', '2 h']);
+let goalSession = createSession(0);
+for (let i = 0; i < 10; i++) recordAnswer(goalSession, { id: `q${i}`, mode: i % 2 ? 'quiz' : 'flashcard', correct: true }, 1000 + i * 60000);
+recordAnswer(goalSession, { id: 'q0', mode: 'flashcard', correct: true }, 1000 + 9 * 60000 + 1000); // repetida não conta duas vezes
+let state = S.goalProgress(goalSession, { type: 'questions', target: 10 });
+assert.deepStrictEqual([state.value, state.reached, state.text], [10, true, '10 de 10 questões'], 'Quiz e flashcard contam juntos');
+assert.strictEqual(S.goalProgress(goalSession, { type: 'questions', target: 20 }).reached, false);
+assert.strictEqual(state.activeMinutes, 9, 'tempo ativo soma os intervalos entre respostas');
+recordAnswer(goalSession, { id: 'q20', mode: 'quiz', correct: true }, 1000 + 9 * 60000 + 1000 + 6 * 60000); // 6 min parado
+assert.strictEqual(S.goalProgress(goalSession, { type: 'time', target: 30 }).activeMinutes, 9, 'mais de 5 min sem responder não conta');
+goalSession.activeMs = 30 * 60000;
+state = S.goalProgress(goalSession, { type: 'time', target: 30 });
+assert.deepStrictEqual([state.reached, state.text], [true, '30 min de 30 min de estudo ativo']);
+assert.strictEqual(headline({ answered: 10, wrong: 2 }, true), 'Meta da sessão cumprida');
+assert.strictEqual(headline({ answered: 10, wrong: 0 }, true), 'Meta da sessão cumprida sem erros');
+const summaryJs = read('session-summary.js');
+assert.ok(summaryJs.includes("typeChip('auto', 'Sugerida pelo app')") && summaryJs.includes("typeChip('questions', 'Questões')") && summaryJs.includes("typeChip('time', 'Tempo ativo')"), 'as três opções básicas ficam no Hoje');
+const goalCardFn = app.slice(app.indexOf('function renderDailyGoalCard'), app.indexOf('// A meta do dia mora dentro do botão Continuar.'));
+assert.ok(goalCardFn.includes('StudySessionSummary.renderHomeCard()'), 'o Hoje desenha o cartão da meta da sessão');
+console.log('  [PASS] Meta da sessão: sugerida, questões e tempo ativo');

@@ -6955,6 +6955,8 @@ function quizModelBadgeHtml(item) {
       renderHomeGoalButton({ done, goal, reached });
       if (typeof renderTurmaHomeLine === 'function') renderTurmaHomeLine();
       try { renderWishHomeLine(MedTutorGamification.state, MedTutorGamification.coinBalance()); } catch (error) {}
+      // Meta da sessão (session-summary.js): cartão logo depois da meta do dia.
+      try { if (typeof StudySessionSummary !== 'undefined') StudySessionSummary.renderHomeCard(); } catch (error) {}
     }
 
     // A meta do dia mora dentro do botão Continuar.
@@ -27564,7 +27566,8 @@ Retorne EXCLUSIVAMENTE um JSON:
         });
       }
       const missions = document.getElementById('homeMissionsCard');
-      const after = missions && missions.parentElement === goalCard.parentElement ? missions : goalCard;
+      const sessionGoal = document.getElementById('sessionGoalCard');
+      const after = sessionGoal && sessionGoal.parentElement === goalCard.parentElement ? sessionGoal : missions && missions.parentElement === goalCard.parentElement ? missions : goalCard;
       if (card.previousElementSibling !== after) after.insertAdjacentElement('afterend', card);
       const R = MedTutorGamificationRules;
       const s = p.settings;
