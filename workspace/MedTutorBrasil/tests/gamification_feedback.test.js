@@ -212,13 +212,17 @@ console.log('✅ Níveis especiais validados.');
 
 {
   // Comemoração do acerto (2026-12-08): camada fixa, som por efeito, pílula com "falta N".
-  assert.ok(app.includes('function showCorrectCelebration(') && app.includes('showCorrectCelebration(anchor, award);'), 'efeito sai junto com o acerto no clique');
+  assert.ok(app.includes('function showCorrectCelebration(') && app.includes('showCorrectCelebration(anchor, award, pick, stage);'), 'efeito sai junto com o acerto no clique');
   assert.ok(app.includes('MedTutorGamificationRules.pickCorrectCelebration(award)'), 'regra única decide o efeito');
   for (const file of ['cel-carimbo', 'cel-borda', 'cel-personagem', 'cel-raro', 'cel-fogos']) {
     assert.ok(app.includes(`/assets/audio/gamification/${file}.mp3`) && fs.existsSync(path.join(web, 'assets/audio/gamification', `${file}.mp3`)), `som ${file}`);
   }
   assert.ok(app.includes('class="xp-combo-next">falta ${nextTier.combo - combo} para'), 'pílula mostra quanto falta para o próximo multiplicador');
+  // Palco do acerto (2026-12-09): tudo sai no espaço vazio, não por cima do texto.
+  assert.ok(app.includes('function celebrationStage(') && app.includes("quizBox.querySelector('.quiz-question-prompt')") && app.includes("document.getElementById('fcAnswerDock')"), 'palco entre a pergunta e a barra de resposta');
+  assert.ok(app.includes('answerHitFx.stagePoint') && app.includes("anchor.closest?.('#fcAnswerDock, #flashcardBox, .quiz-box')") && app.includes('requestAnimationFrame(drawHit)'), '+XP e moedas no palco, medido depois do próximo cartão');
   const css = fs.readFileSync(path.join(web, 'styles.css'), 'utf8');
+  assert.ok(!css.includes('.xp-cel-stage{') && css.includes('.xp-cel-stamp.is-stage{'), 'sem fundo atrás dos efeitos e carimbo centrado no palco');
   assert.ok(/\.xp-cel\{position:fixed[^}]*pointer-events:none/.test(css), 'camada não bloqueia cliques');
   console.log('✅ Comemoração do acerto ligada.');
 }
