@@ -222,7 +222,7 @@ console.log('✅ Níveis especiais validados.');
   assert.ok(app.includes('function celebrationStage(') && app.includes("quizBox.querySelector('.quiz-question-prompt')") && app.includes("document.getElementById('fcAnswerDock')"), 'palco entre a pergunta e a barra de resposta');
   assert.ok(app.includes('answerHitFx.stagePoint') && app.includes("anchor.closest?.('#fcAnswerDock, #flashcardBox')") && app.includes('requestAnimationFrame(drawHit)'), '+XP e moedas no palco, medido depois do próximo cartão');
   const css = fs.readFileSync(path.join(web, 'styles.css'), 'utf8');
-  assert.ok(css.includes('.xp-cel-stage{') && css.includes('.xp-cel-stamp.is-stage{'), 'faixa com fundo e carimbo centrado no palco');
+  assert.ok(!css.includes('.xp-cel-stage{') && css.includes('.xp-cel-stamp.is-stage{'), 'sem fundo atrás dos efeitos e carimbo centrado no palco');
   assert.ok(/\.xp-cel\{position:fixed[^}]*pointer-events:none/.test(css), 'camada não bloqueia cliques');
   console.log('✅ Comemoração do acerto ligada.');
 }

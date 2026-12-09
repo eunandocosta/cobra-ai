@@ -14282,9 +14282,6 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 @keyframes xpCelRise{0%{transform:translateY(var(--h));opacity:1}100%{transform:translateY(0);opacity:0}}
 .xp-cel-fw s{position:absolute;width:160px;height:160px;margin:-80px;border-radius:50%;background:radial-gradient(circle,var(--c) 0,transparent 65%);opacity:0;animation:xpCelFlash .5s both}
 @keyframes xpCelFlash{0%{opacity:0;transform:scale(.3)}20%{opacity:.75}100%{opacity:0;transform:scale(1.6)}}
-.xp-cel-stage{border-radius:20px;background:rgba(240,245,250,.9);box-shadow:0 10px 30px rgba(15,27,61,.14),0 0 0 1px rgba(15,27,61,.06);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:xpCelStageIn .25s ease-out both,xpCelFade 1.6s both}
-:root[data-theme="dark"] .xp-cel-stage{background:rgba(11,22,38,.9);box-shadow:0 10px 30px rgba(0,0,0,.4),0 0 0 1px rgba(255,255,255,.08)}
-@keyframes xpCelStageIn{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:none}}
 .xp-cel-stamp-row{position:absolute;left:0;right:0;height:0;display:flex;justify-content:center;align-items:center}
 .xp-cel-stamp.is-stage{position:relative;right:auto;font-size:26px}
 @media (max-width:700px){.xp-cel-stamp{font-size:18px;right:10px}.xp-cel-stamp.is-stage{font-size:20px;right:auto}.xp-cel-rare b{font-size:24px}.xp-cel-bubble{font-size:13px}}

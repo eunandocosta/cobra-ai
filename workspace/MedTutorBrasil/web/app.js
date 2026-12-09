@@ -7126,7 +7126,7 @@ function quizModelBadgeHtml(item) {
     // personagem, fogos, selos dos momentos) sai no espaço vazio da tela, nunca por cima
     // da pergunta, da resposta ou dos botões. Flashcard: entre a pergunta e a barra de
     // resposta. Quiz no computador: embaixo da pergunta, na coluna da esquerda. Sem
-    // espaço livre (Quiz no celular, pergunta longa): faixa com fundo logo acima da barra.
+    // espaço livre (Quiz no celular, pergunta longa): faixa logo acima da barra, sem fundo (Fernando, 2026-12-09).
     const CELEBRATION_STAGE_MIN = 120;
     const CELEBRATION_STAGE_MAX = 250;
     function shownRect(el) {
@@ -7265,17 +7265,18 @@ function quizModelBadgeHtml(item) {
       const { target, cardRect } = spot;
       // Sem palco (tela que não é Quiz nem flashcard), vale o lugar antigo.
       const moment = CELEBRATION_MOMENT_EFFECTS.includes(pick.effect);
-      const anchorRect = stage
+      // Quiz: carimbo e selos dos momentos ficam na ponta direita da alternativa certa
+      // (Fernando, 2026-12-09); o resto vai para o palco.
+      const onOption = Boolean(anchor?.closest?.('.quiz-box'));
+      const anchorRect = stage && !onOption
         ? { left: stage.left + stage.width / 2 - stage.width * 0.55, top: stage.top + stage.height * (moment ? 0.3 : 0.38), width: stage.width, height: 0, right: stage.left + stage.width }
         : spot.anchorRect;
       const vw = window.innerWidth;
-      // Faixa sem espaço livre: um fundo suave separa a comemoração do texto de baixo.
-      const backdrop = stage?.tight ? `${celebrationBox(stage, 'xp-cel-stage')}</div>` : '';
       let html = '';
       let duration = 1600;
       if (pick.effect === 'stamp') {
         correctCelebration.lastPhrase = pick.phrase;
-        if (stage) {
+        if (stage && !onOption) {
           const sweep = spot.target !== cardRect ? `${celebrationBox(target, 'xp-cel-sweep')}</div>` : '';
           html += `${sweep}${celebrationBox(stage, 'xp-cel-anchor')}<div class="xp-cel-stamp-row" style="top:${Math.round(stage.height * 0.28)}px"><span class="xp-cel-stamp is-stage">✓ ${escapeHtml(pick.phrase)}</span></div></div>`;
         } else {
@@ -7333,13 +7334,6 @@ function quizModelBadgeHtml(item) {
         html += `${celebrationBox(area, 'xp-cel-fw')}${parts}</div>`;
         duration = 2200;
       }
-      if (moment && backdrop) {
-        // Selo do momento na faixa com fundo: o fundo sai junto e some com ele.
-        root.innerHTML = backdrop;
-        root.className = 'xp-cel is-on is-moment';
-        clearTimeout(correctCelebration.timer);
-        correctCelebration.timer = setTimeout(() => { root.className = 'xp-cel'; root.innerHTML = ''; }, 1900);
-      }
       if (pick.effect === 'revanche') return showRevancheKnockout(anchorRect);
       if (pick.effect === 'surprise') return showSurpriseWin(anchorRect, award);
       if (pick.effect === 'lembra') return showSurpriseWin(anchorRect, award, { title: 'LEMBROU!', detail: 'Ficou na memória', cls: 'is-lembra' });
@@ -7347,9 +7341,8 @@ function quizModelBadgeHtml(item) {
       if (pick.effect === 'dourada') return showSurpriseWin(anchorRect, award, { title: 'QUESTÃO DOURADA!', detail: `XP ×${MedTutorGamificationRules.GOLDEN_XP_MULTIPLIER}`, cls: 'is-dourada' });
       if (pick.effect === 'diagnostico') return showSurpriseWin(anchorRect, award, { title: 'DIAGNÓSTICO CERTEIRO!', detail: `${MedTutorGamificationRules.DIAGNOSTICO_STREAK} casos clínicos seguidos`, cls: 'is-diagnostico' });
       if (pick.effect === 'conceito') return showSurpriseWin(anchorRect, award, { title: 'CONCEITO DOMINADO!', detail: 'Todas as questões dele certas', cls: 'is-conceito' });
-      if (pick.effect === 'none') html = '<i hidden></i>';
       if (!html) return false;
-      root.innerHTML = backdrop + html;
+      root.innerHTML = html;
       if (canvas) root.querySelector('.xp-cel-buddy')?.appendChild(canvas);
       root.className = `xp-cel is-on is-${pick.effect}`;
       const sound = CELEBRATION_SOUNDS[pick.effect];
@@ -7368,13 +7361,13 @@ function quizModelBadgeHtml(item) {
       const bigMultiplier = Boolean(award?.jackpot || award?.multiplierUp);
       let pick = chooseCorrectCelebration(award);
       // Selos dos momentos também são altos: sem 200 px livres, vão para a faixa com fundo.
-      const tallEffect = bigMultiplier || CELEBRATION_MOMENT_EFFECTS.includes(pick?.effect);
+      const tallEffect = bigMultiplier || (CELEBRATION_MOMENT_EFFECTS.includes(pick?.effect) && !anchor?.closest?.('.quiz-box'));
       const stage = celebrationStage(anchor, { minHeight: tallEffect ? 200 : CELEBRATION_STAGE_MIN });
       // O "×1,75" grande já é a festa desse acerto: o carimbo sairia por cima dele.
       if (bigMultiplier && pick?.effect === 'stamp') pick = null;
-      // Na faixa com fundo, o fundo sai mesmo sem outro efeito, para o +XP não ficar sobre o texto.
-      if (!pick && stage?.tight) pick = { effect: 'none' };
-      answerHitFx.stagePoint = stage ? { ...celebrationStagePoint(stage, pick, bigMultiplier), at: Date.now() } : null;
+      // No Quiz o selo do momento fica na alternativa: o +XP não precisa descer.
+      const pointPick = anchor?.closest?.('.quiz-box') && CELEBRATION_MOMENT_EFFECTS.includes(pick?.effect) ? null : pick;
+      answerHitFx.stagePoint = stage ? { ...celebrationStagePoint(stage, pointPick, bigMultiplier), at: Date.now() } : null;
       const point = answerHitPoint(anchor);
       const fx = point && ensureAnswerHitFx();
       if (!fx) return false;
