@@ -980,6 +980,10 @@
     }
     const isQuizLike = event.kind === 'quiz' || (event.kind === 'mistake-won' && event.sourceKind !== 'flashcard');
     if (isQuizLike) state.quizQuestionsAnsweredToday += 1;
+    // Momentos especiais valem no Quiz e no flashcard (Fernando, 2026-12-09).
+    const isFlashLike = event.kind === 'flashcard' || (event.kind === 'mistake-won' && event.sourceKind === 'flashcard');
+    const isMomentLike = isQuizLike || isFlashLike;
+    const isMomentKind = event.kind === 'quiz' || event.kind === 'flashcard';
     if (state.comboBonusDay !== dateKey) {
       state.comboBonusDay = dateKey;
       state.comboBonusAwardedToday = 0;
@@ -1026,10 +1030,10 @@
       state.lastActivityDay = dateKey;
     }
 
-    // Questão surpresa: conta as respostas de Quiz que valem (nem treino, nem rápida
+    // Questão surpresa: conta as respostas de Quiz e flashcard que valem (nem treino, nem rápida
     // demais, nem prova) e o tempo de estudo desde a última surpresa.
     let surpriseDue = false;
-    if (isQuizLike && !isFast && event.noSurprise !== true) {
+    if (isMomentLike && !isFast && event.noSurprise !== true) {
       const surprise = normalizeSurprise(state.surprise);
       if (surprise.studyMark === null) surprise.studyMark = state.totalStudySeconds;
       surprise.answers += 1;
@@ -1042,20 +1046,20 @@
       }
       state.surprise = surprise;
     }
-    const surpriseWon = event.surprise === true && event.kind === 'quiz' && !isIncorrect && !isFast;
+    const surpriseWon = event.surprise === true && isMomentKind && !isIncorrect && !isFast;
     let lembraDue = false;
-    if (isQuizLike && !isFast && event.noSurprise !== true && event.lembra !== true) {
+    if (isMomentLike && !isFast && event.noSurprise !== true && event.lembra !== true) {
       state.lembraAnswers = Math.max(0, Math.floor(Number(state.lembraAnswers) || 0)) + 1;
       if (state.lembraAnswers >= LEMBRA_EVERY_ANSWERS) { lembraDue = true; state.lembraAnswers = 0; }
     }
-    const lembraWon = event.lembra === true && event.kind === 'quiz' && !isIncorrect && !isFast;
-    const quizCorrect = event.kind === 'quiz' && !isIncorrect && !isFast && !isWriting;
+    const lembraWon = event.lembra === true && isMomentKind && !isIncorrect && !isFast;
+    const quizCorrect = isMomentKind && !isIncorrect && !isFast && !isWriting;
     const chefaoKey = String(event.chefaoKey || '').slice(0, 160);
     const chefaoWon = quizCorrect && event.chefao === true && !!chefaoKey && !state.chefaoDone.includes(chefaoKey);
     const goldenWon = quizCorrect && event.golden === true;
     // Diagnóstico certeiro: só casos clínicos mexem na contagem.
     let diagnosticoWon = false;
-    if (isQuizLike && !isFast && event.clinical === true) {
+    if (isMomentLike && !isFast && event.clinical === true) {
       state.clinicalStreak = isIncorrect ? 0 : Math.max(0, Math.floor(Number(state.clinicalStreak) || 0)) + 1;
       if (state.clinicalStreak >= DIAGNOSTICO_STREAK) { diagnosticoWon = true; state.clinicalStreak = 0; }
     }
