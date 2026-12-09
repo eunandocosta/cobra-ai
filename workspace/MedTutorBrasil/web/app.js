@@ -28800,7 +28800,7 @@ Retorne EXCLUSIVAMENTE um JSON:
     const pdfConverterYield = () => new Promise(resolve => setTimeout(resolve, 0));
 
     // Meus PDFs: leitor e biblioteca carregados só quando o aluno abre.
-    const MEDTUTOR_PDF_LIBRARY_VERSION = '20261206-meus-pdfs-v1';
+    const MEDTUTOR_PDF_LIBRARY_VERSION = '20261209-pdf-leitura-v1';
     function isMyPdfsAllowed() {
       return (MedTutorAuthService?.userProfile?.role || 'user') === 'admin';
     }
@@ -28839,8 +28839,9 @@ Retorne EXCLUSIVAMENTE um JSON:
     let reportPdfSaving = false;
 
     function reportNeedsPdfSave() {
+      const reader = document.getElementById('readerModal');
       return isMyPdfsAllowed() && !!activeAcademicReportData?.html &&
-        document.getElementById('readerModal')?.classList.contains('active') &&
+        reader?.classList.contains('active') && !reader.classList.contains('rd-pdf-source') &&
         !savedReportPdfs.has(activeAcademicReportData) && !reportsClosedWithoutSaving.has(activeAcademicReportData);
     }
 

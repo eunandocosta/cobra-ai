@@ -358,7 +358,33 @@
 
   // ---------- Marcações: guardar e sincronizar ----------
 
+  // Documento que traz a própria chave (ex.: o PDF em Modo leitura, chave
+  // "pdf-<id>"): as marcações ficam presas a ele, não ao título.
+  function ownDocInfo() {
+    const holder = state.els.content.querySelector('[data-rd-doc-key]');
+    const key = holder && holder.getAttribute('data-rd-doc-key');
+    if (!key || !/^[a-z0-9_-]{4,80}$/.test(key)) return null;
+    return {
+      key,
+      title: (holder.getAttribute('data-rd-title') || key).slice(0, 200),
+      source: (holder.getAttribute('data-rd-source') || '').slice(0, 20),
+      sourceId: (holder.getAttribute('data-rd-source-id') || '').slice(0, 128)
+    };
+  }
+
+  function pageFor(position) {
+    let found = 0;
+    for (const el of state.els.content.querySelectorAll('[data-rd-page]')) {
+      const at = offsetOf(el, 0);
+      if (at < 0 || at > position) break;
+      found = Number(el.getAttribute('data-rd-page')) || 0;
+    }
+    return found;
+  }
+
   function currentDocKey() {
+    const own = ownDocInfo();
+    if (own) { state.title = own.title; return own.key; }
     const title = document.getElementById('readerModalTitle')?.textContent || '';
     const subtitle = document.getElementById('readerModalSubtitle')?.textContent || '';
     const firstHeading = state.els.content.querySelector('h1, .report-cover-title, .reading-doc-header h3');
@@ -453,6 +479,13 @@
       updatedAt: Date.now(),
       ...patch
     };
+    const own = ownDocInfo();
+    if (own && own.source) {
+      mark.source = own.source;
+      if (own.sourceId) mark.sourceId = own.sourceId;
+      const page = pageFor(sel.start);
+      if (page) mark.page = page;
+    }
     if (!mark.color && !mark.underline) mark.color = 'y';
     state.marks = mergeMarks(state.marks, [mark]);
     try { window.getSelection().removeAllRanges(); } catch (error) { /* nada */ }
@@ -480,7 +513,7 @@
       return `<article class="rd-note rd-note--${mark.color || 'u'}${missing ? ' is-missing' : ''}" data-mark-id="${escapeHtml(mark.id)}">
         <button type="button" class="rd-note__quote" data-rd-jump="${escapeHtml(mark.id)}">${escapeHtml(mark.quote.exact)}</button>
         ${mark.note ? `<p class="rd-note__text">${escapeHtml(mark.note)}</p>` : ''}
-        <div class="rd-note__meta">${escapeHtml(missing ? 'Trecho não encontrado nesta versão' : (mark.section || (mark.underline && !mark.color ? 'Sublinhado' : 'Marcação')))}</div>
+        <div class="rd-note__meta">${escapeHtml(missing ? 'Trecho não encontrado nesta versão' : markMeta(mark))}</div>
         <div class="rd-note__actions">
           ${mark.flashcardId
             ? `<button type="button" class="rd-chip is-done" data-rd-train="${escapeHtml(mark.flashcardId)}"><span class="material-symbol-font" aria-hidden="true">style</span>Virou flashcard</button>`
@@ -490,6 +523,12 @@
         </div>
       </article>`;
     }).join('');
+  }
+
+  function markMeta(mark) {
+    const label = mark.section || (mark.underline && !mark.color ? 'Sublinhado' : 'Marcação');
+    if (!mark.page || /^p[áa]gina\s+\d+$/i.test(label)) return label;
+    return `Página ${mark.page} · ${label}`;
   }
 
   function jumpToMark(id) {
@@ -641,12 +680,14 @@
       originalQuestion: '',
       originalExplanation: [mark.quote.prefix, mark.quote.exact, mark.quote.suffix].join('').trim(),
       contexts: [
-        `Trecho que o aluno marcou no Tratado: "${mark.quote.exact}"`,
-        mark.section ? `Seção do Tratado: ${mark.section}` : '',
+        mark.source === 'pdf'
+          ? `Trecho que o aluno marcou no PDF "${state.title}"${mark.page ? ` (página ${mark.page})` : ''}: "${mark.quote.exact}"`
+          : `Trecho que o aluno marcou no Tratado: "${mark.quote.exact}"`,
+        mark.section && mark.source !== 'pdf' ? `Seção do Tratado: ${mark.section}` : '',
         mark.note ? `Nota do aluno sobre o trecho: ${mark.note}` : ''
       ].filter(Boolean),
       subject,
-      topic: mark.section || state.title
+      topic: (mark.source === 'pdf' ? state.title : mark.section) || state.title
     };
     try {
       const res = await fetch('/api/quizzes/gerar-derivada', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) });
@@ -876,6 +917,7 @@
     docKeyFor,
     buildQuote,
     locateQuote,
+    markMeta,
     mergeMarks,
     liveMarks,
     clampFont,

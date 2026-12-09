@@ -210,5 +210,56 @@ const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
   assert.match(lib, /Este PDF não fica guardado/, 'aviso para quem não é Premium');
   assert.match(announcements, /\/premium`/, 'admin liga o Premium no painel');
   assert.match(routes, /app\.use\('\/api\/pdfs'/);
+
+  // ---------- Modo leitura do PDF (texto das páginas + marcações) ----------
+  const vm = require('vm');
+  const sandbox = { window: {}, document: undefined, console };
+  vm.runInNewContext(lib, sandbox);
+  const pdfLib = sandbox.window.MedTutorPdfLibrary;
+  const item = (str, y, h = 10, hasEOL = true) => ({ str, transform: [h, 0, 0, h, 50, y], height: h, hasEOL });
+  const blocks = pdfLib._blocksFromTextItems([
+    item('Insuficiência Cardíaca', 760, 18),
+    item('A insuficiência cardíaca é uma síndrome clí-', 730),
+    item('nica complexa em que o coração não bombeia', 718),
+    item('sangue suficiente.', 706),
+    item('Classificação NYHA:', 680),
+    item('classe I sem sintomas.', 668)
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(blocks)), [
+    { type: 'h', text: 'Insuficiência Cardíaca' },
+    { type: 'p', text: 'A insuficiência cardíaca é uma síndrome clínica complexa em que o coração não bombeia sangue suficiente.' },
+    { type: 'p', text: 'Classificação NYHA: classe I sem sintomas.' }
+  ], 'linhas viram parágrafos, hífen de quebra some, título maior vira subtítulo');
+  // Sem hasEOL: a troca de altura (y) também quebra a linha.
+  const noEol = pdfLib._blocksFromTextItems([item('Primeira ', 700, 10, false), item('linha', 700, 10, false), item('segunda linha', 688, 10, false)]);
+  assert.equal(noEol.length, 1);
+  assert.equal(noEol[0].text, 'Primeira linha segunda linha');
+  assert.deepEqual(JSON.parse(JSON.stringify(pdfLib._blocksFromTextItems([]))), []);
+  assert.equal(pdfLib._readingDocKey({ storedId: 'a'.repeat(24) }), `pdf-${'a'.repeat(24)}`);
+  const localKey = pdfLib._readingDocKey({ name: 'Harrison.PDF', size: 1234 });
+  assert.match(localKey, /^pdf-local-[a-z0-9]+$/);
+  assert.equal(localKey, pdfLib._readingDocKey({ name: 'harrison.pdf', size: 1234 }), 'mesmo arquivo, mesma chave');
+  assert.notEqual(localKey, pdfLib._readingDocKey({ name: 'harrison.pdf', size: 99 }));
+  const { validDocId } = require('../src/modules/leitura/leitura.marks');
+  if (typeof validDocId === 'function') {
+    assert(validDocId(localKey) && validDocId(`pdf-${'a'.repeat(24)}`), 'chave aceita pelo servidor de marcações');
+  }
+  const html = pdfLib._readingHtml({ name: 'Aula <1>', docKey: localKey, storedId: '', pages: [[{ type: 'p', text: 'x < y' }], []], totalPages: 3 });
+  assert.match(html, /data-rd-doc-key="pdf-local-/);
+  assert.match(html, /data-rd-source="pdf"/);
+  assert.match(html, /<h1>Aula &lt;1&gt;<\/h1>/, 'nome escapado');
+  assert.match(html, /<section class="rd-pdf-page" data-rd-page="2">/);
+  assert.match(html, /não tem texto para ler/, 'página só de imagem avisa');
+  assert.match(html, /Mostrando as 2 primeiras de 3 páginas/);
+  assert.match(html, /data-pdf-page="1">Ver página 1 original/);
+  const reader = fs.readFileSync(path.join(web, 'reader-mode.js'), 'utf8');
+  assert.match(reader, /data-rd-doc-key/, 'leitor usa a chave própria do documento');
+  assert.match(reader, /mark\.page = page/, 'marcação guarda a página');
+  const { markMeta } = require('../web/reader-mode.js');
+  assert.equal(markMeta({ page: 12, section: 'Classificação' }), 'Página 12 · Classificação');
+  assert.equal(markMeta({ page: 12, section: 'Página 12' }), 'Página 12');
+  assert.equal(markMeta({ section: 'Etiologia' }), 'Etiologia');
+  assert(/!reader\.classList\.contains\('rd-pdf-source'\)/.test(app), 'PDF em leitura não dispara o aviso do relatório');
+  assert.match(fs.readFileSync(path.join(web, 'reader-mode.css'), 'utf8'), /rd-pdf-source \.js-save-report-pdf/);
   console.log('pdf_library: ok');
 })().catch(error => { console.error(error); process.exit(1); });

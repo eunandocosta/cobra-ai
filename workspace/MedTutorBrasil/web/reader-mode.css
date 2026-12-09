@@ -299,3 +299,14 @@
   #readerModal #readerModalContent .rd-wide table { min-width: 0; }
   #readerModal #readerModalContent mark.rd-hl { cursor: auto; }
 }
+
+/* PDF no Modo leitura (Meus PDFs): página por página, com volta à página
+   original. Relatório e Exportar não se aplicam aqui. */
+#readerModal.rd-pdf-source .js-save-report-pdf,
+#readerModal.rd-pdf-source [data-rd-action="export"] { display: none !important; }
+#readerModalContent .rd-pdf-page { margin: 0 0 2.2em; }
+#readerModal #readerModalContent .rd-pdf-page > h2 { font-size: .8em; letter-spacing: .08em; text-transform: uppercase; color: var(--rd-ink-2); border-top: 1px solid var(--rd-line); padding-top: 1em; margin: 0 0 .8em; }
+#readerModalContent .rd-pdf-note { font-size: .88em; color: var(--rd-ink-2); font-style: italic; }
+#readerModalContent .rd-pdf-orig { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; margin-top: .4em; border: 1px solid var(--rd-line); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: .78em; cursor: pointer; user-select: none; -webkit-user-select: none; }
+#readerModalContent .rd-pdf-orig:hover { background: rgba(127,127,127,.12); }
+#readerModalContent .rd-pdf-orig:focus-visible { outline: 2px solid var(--mt-focus, #3b82f6); outline-offset: 2px; }
