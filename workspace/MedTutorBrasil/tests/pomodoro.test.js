@@ -78,9 +78,24 @@ assert.strictEqual(rules.mergeStates(done.state, rules.createInitialState()).mom
 const again = rules.applyEvent(done.state, { eventId: doneId, kind: 'pomodoro', action: 'pause-done' }, T0 + 31 * MIN);
 assert.ok(again.duplicate);
 
+// Convite a cada 30 min de estudo ativo: pausa de mais de 5 min sem responder não conta.
+let a2 = rules.advanceActiveStudy(null, T0);
+assert.deepStrictEqual([a2.activeMs, a2.due], [0, false]);
+let t2 = T0;
+for (let i = 0; i < 14; i += 1) { t2 += 2 * MIN; a2 = rules.advanceActiveStudy(a2, t2); }
+assert.deepStrictEqual([a2.activeMs, a2.due], [28 * MIN, false]);
+t2 += 20 * MIN; a2 = rules.advanceActiveStudy(a2, t2);
+assert.deepStrictEqual([a2.activeMs, a2.due], [28 * MIN, false], '20 min parado não conta');
+t2 += 2 * MIN; a2 = rules.advanceActiveStudy(a2, t2);
+assert.deepStrictEqual([a2.activeMs, a2.due], [0, true], '30 min ativos: convite e recomeça');
+t2 += 5 * MIN; a2 = rules.advanceActiveStudy(a2, t2);
+assert.strictEqual(a2.activeMs, 5 * MIN, 'exatamente 5 min ainda conta');
+
 // Front: pílula no topo, cartão no Hoje, convite que liga o Pomodoro, sons.
 const app = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8');
-for (const name of ['var MedTutorPomodoro', 'function renderPomodoroHomeCard', "kind: 'pomodoro'", 'pomodoroBell', 'pomodoroReady', 'Continuar estudando sem a pausa', 'Que tal Pomodoro?']) assert.ok(app.includes(name), name);
+for (const name of ['var MedTutorPomodoro', 'function renderPomodoroHomeCard', "kind: 'pomodoro'", 'pomodoroBell', 'pomodoroReady', 'Continuar estudando sem a pausa', 'de estudo ativo completo', 'function trackActiveStudyForPomodoro', 'ACTIVE_STUDY_BONSAI_PARTS', 'activeStudyBonsai', 'estudo-ativo-gongo.mp3']) assert.ok(app.includes(name), name);
+assert.ok(!app.includes('Que tal Pomodoro?'), 'o card de 30 min não convida');
+assert.ok(require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'styles.css'), 'utf8').includes('.ab-card.is-tree .ab-trunk'), 'o bonsai cresce no card');
 assert.ok(!app.includes('function maybeOfferPremiumPause'), 'convite antigo de 45 min saiu');
 const css = fs.readFileSync(path.join(__dirname, '../web/styles.css'), 'utf8');
 assert.ok(css.includes('.pm-pill') && css.includes('.pm-home'));
