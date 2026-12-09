@@ -4400,6 +4400,19 @@ function quizModelBadgeHtml(item) {
         return task;
       },
 
+      // Prévia do prêmio com as mesmas regras, sem tocar no estado (ex.: saber já no
+      // clique se este erro é o 2º seguido e abre o Resgate).
+      preview(event) {
+        if (!event?.eventId || this.state.recentEventIds.includes(event.eventId)) return null;
+        try {
+          const draft = { ...this.state, dailyDecks: JSON.parse(JSON.stringify(this.state.dailyDecks || {})) };
+          const result = MedTutorGamificationRules.applyEvent(draft, { ...event, dayKey: event.dayKey || getLocalDateKey() }, Date.now());
+          return result?.duplicate ? null : (result?.award || null);
+        } catch (error) {
+          return null;
+        }
+      },
+
       showInstantReward(event, anchor) {
         if (!anchor || !event?.eventId || this.state.recentEventIds.includes(event.eventId)) return null;
         try {
@@ -24260,9 +24273,166 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const stickyItem = list.find(item => String(item.id) === sticky.id);
         if (stickyItem) sorted.splice(Math.min(Math.max(currentCardIndex, 0), sorted.length), 0, stickyItem);
       }
-      return sorted;
+      return applyFlashcardSessionInserts(sorted, list);
     }
     var flashcardStickyCard = null;
+
+    // ---- Resgate e Revanche no flashcard (Fernando, 2026-12-08, "revisão agendada fica") ----
+    // Cards que entram na fila aberta só nesta sessão, logo depois de um card: o Resgate
+    // (um card já acertado, depois do 2º erro seguido) e a Revanche (o card errado volta
+    // depois de 2 min e 4 cards). Ficam na fila em que entraram até o aluno avaliar.
+    var flashcardSessionInserts = []; // { id, afterId, kind: 'rescue'|'revanche', queue, subject, lost, introShown }
+    var flashcardAnsweredThisSession = new Map();
+    function flashcardSessionSubject() {
+      return typeof currentStudySubject !== 'undefined' ? String(currentStudySubject || '') : '';
+    }
+    function applyFlashcardSessionInserts(sorted, list) {
+      const subject = flashcardSessionSubject();
+      if (flashcardSessionInserts.some(entry => entry.subject !== subject)) flashcardSessionInserts = flashcardSessionInserts.filter(entry => entry.subject === subject);
+      if (!flashcardSessionInserts.length || srsQueueFilter === 'curated') return sorted;
+      let out = sorted;
+      flashcardSessionInserts.forEach(entry => {
+        if (entry.queue !== srsQueueFilter) return;
+        const card = (list || []).find(candidate => String(candidate.id) === entry.id);
+        if (!card) return;
+        out = out.filter(candidate => String(candidate.id) !== entry.id);
+        let at = entry.afterId ? out.findIndex(candidate => String(candidate.id) === entry.afterId) + 1 : 0;
+        // O card de antes saiu da fila (foi avaliado): este fica no lugar dele.
+        if (entry.afterId && at === 0) {
+          at = Math.min(Math.max(currentCardIndex, 0), out.length);
+          entry.afterId = at > 0 ? String(out[at - 1].id) : '';
+        }
+        out.splice(at, 0, card);
+      });
+      return out;
+    }
+    function flashcardInsertOf(id, kind) {
+      return flashcardSessionInserts.find(entry => entry.id === String(id) && (!kind || entry.kind === kind)) || null;
+    }
+    function insertFlashcardSessionCard(card, afterId, kind, extra = {}) {
+      const id = String(card.id);
+      flashcardSessionInserts = flashcardSessionInserts.filter(entry => entry.id !== id).concat([{ id, afterId: String(afterId || ''), kind, queue: srsQueueFilter, subject: flashcardSessionSubject(), at: Date.now(), ...extra }]);
+    }
+    function lastFlashcardRating(card) {
+      const history = Array.isArray(card?.srs?.history) ? card.srs.history : [];
+      return Number(history[history.length - 1]?.rating) || 0;
+    }
+    // Resgate: card que o aluno já avaliou como Bom ou Fácil (ou acertou na escrita),
+    // fora do Caderno de Erros e não visto nos últimos 10 min. Pesa o mesmo conceito,
+    // depois a mesma aula, depois o que foi acertado há mais tempo.
+    function pickFlashcardRescueCandidate(bank, missed, { now = Date.now(), exclude = [] } = {}) {
+      if (!missed) return null;
+      const concept = normalizeConceptKey(missed.conceptName);
+      const materials = new Set(questionMaterialKeys(missed));
+      const skip = new Set([String(missed.id), ...exclude.map(String), ...flashcardSessionInserts.map(entry => entry.id)]);
+      let best = null;
+      (Array.isArray(bank) ? bank : []).forEach(card => {
+        if (!card?.id || skip.has(String(card.id)) || isInMistakeNotebook(card)) return;
+        if (!card.srs?.lastReviewed) return;
+        const rating = lastFlashcardRating(card);
+        if (rating === 1 || (rating < 3 && !(Number(card.lastEvaluation?.score) >= 1))) return;
+        const recent = flashcardAnsweredThisSession.get(String(card.id));
+        if (recent && now - recent < QUIZ_RESCUE_RECENT_MS) return;
+        const last = Date.parse(card.srs.lastReviewed);
+        const days = Number.isFinite(last) ? Math.max(0, Math.floor((now - last) / 86400000)) : 0;
+        const score = (concept && normalizeConceptKey(card.conceptName) === concept ? 100 : 0)
+          + (questionMaterialKeys(card).some(key => materials.has(key)) ? 50 : 0)
+          + Math.min(days, 30)
+          + (rating === 4 ? 3 : 0);
+        if (!best || score > best.score) best = { card, score };
+      });
+      return best ? best.card : null;
+    }
+    // Depois do erro: se é o 2º seguido (prêmio previsto com as regras da nuvem), o Resgate
+    // entra logo depois de afterId; e o card errado fica marcado para a Revanche.
+    function handleFlashcardMiss(item, missEvent, afterId) {
+      if (!item?.id || !missEvent) return;
+      const award = MedTutorGamification.preview({ ...missEvent, outcome: 'incorrect' });
+      if (!award) return;
+      if (award.rescue && !flashcardSessionInserts.some(entry => entry.kind === 'rescue' && entry.afterId === String(afterId))) {
+        const candidate = pickFlashcardRescueCandidate(getFilteredQuestions(), item, { exclude: [afterId] });
+        if (candidate) insertFlashcardSessionCard(candidate, afterId, 'rescue', { lost: Number(award.virada?.lost) || 0 });
+      }
+      if (!flashcardInsertOf(item.id, 'rescue')) scheduleFlashcardRevanche(item);
+      if (award.tutorHint) showToast(`${MedTutorGamificationRules.TUTOR_HINT_AFTER_MISSES} erros seguidos. Vale abrir o Tutor (botão Perguntar) neste card antes de seguir.`);
+    }
+    // Revanche: as mesmas regras do Quiz. Volta com 2 min E 4 cards normais avaliados,
+    // uma por vez, com 4 cards normais entre duas, e uma por card em cada estudo.
+    var flashcardRevancheTimers = new Map();
+    var flashcardRevancheDone = new Set();
+    var flashcardRevanchePending = new Map(); // id -> { subject, mark }
+    var flashcardAnswerCount = 0;
+    var flashcardRevancheLastShownAt = -Infinity;
+    function scheduleFlashcardRevanche(item) {
+      const id = String(item?.id || '');
+      if (!id || flashcardRevancheDone.has(id)) return;
+      flashcardRevancheDone.add(id);
+      clearTimeout(flashcardRevancheTimers.get(id));
+      // O próprio card errado ainda vai ser avaliado (entra na contagem): as 4 começam depois.
+      flashcardRevanchePending.set(id, { subject: flashcardSessionSubject(), mark: flashcardAnswerCount + 1 });
+      const wait = Math.max(0, getMistakeRetryRemainingMs(item)) + 1000;
+      flashcardRevancheTimers.set(id, setTimeout(() => {
+        flashcardRevancheTimers.delete(id);
+        tryFlashcardRevanches();
+      }, wait));
+    }
+    function countFlashcardAnswerForRevanche(id) {
+      if (id != null && flashcardInsertOf(id)) return;
+      flashcardAnswerCount += 1;
+      tryFlashcardRevanches();
+    }
+    function tryFlashcardRevanches() {
+      let shown = false;
+      flashcardRevanchePending.forEach((entry, id) => {
+        if (shown) return;
+        const result = bringBackFlashcardRevanche(id, entry);
+        if (result !== 'wait') flashcardRevanchePending.delete(id);
+        if (result === 'done') shown = true;
+      });
+    }
+    // 'done' = voltou; 'drop' = não volta mais; 'wait' = falta tempo ou cards.
+    function bringBackFlashcardRevanche(id, { subject, mark }) {
+      const card = (sharedQuestionsBank || []).find(candidate => String(candidate.id) === id);
+      if (!card || flashcardSessionSubject() !== subject || !isInMistakeNotebook(card)) return 'drop';
+      if (getMistakeRetryRemainingMs(card) > 0 || flashcardAnswerCount - mark < QUIZ_REVANCHE_MIN_ANSWERS) return 'wait';
+      if (flashcardAnswerCount - flashcardRevancheLastShownAt < QUIZ_REVANCHE_MIN_ANSWERS) return 'wait';
+      const list = getSrsFilteredList(getFilteredQuestions());
+      const current = list[currentCardIndex];
+      if (!current || String(current.id) === id || !getFilteredQuestions().some(candidate => String(candidate.id) === id)) return 'wait';
+      insertFlashcardSessionCard(card, current.id, 'revanche');
+      flashcardRevancheLastShownAt = flashcardAnswerCount;
+      showToast(`🥊 Revanche: o card que você errou voltou e é o próximo. Acertar vale XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}.`);
+      if (typeof renderSrsQueueNavigation === 'function') renderSrsQueueNavigation(getFilteredQuestions());
+      return 'done';
+    }
+    function flashcardSessionBannerHtml(item) {
+      const entry = flashcardInsertOf(item?.id);
+      if (!entry) return '';
+      if (entry.kind === 'revanche') {
+        return `<div class="qz-session-banner fc-session-banner is-revanche" data-fc-session-banner>
+        <span class="qz-session-ic" aria-hidden="true">🥊</span>
+        <div><b>Revanche: o card que você errou voltou</b><small>Passaram 2 min e 4 cards. Acertar agora vale <b>XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}</b> e tira do Caderno de Erros.</small></div>
+      </div>`;
+      }
+      const virada = MedTutorGamification.state?.virada;
+      const lost = Number(virada?.lost ?? entry.lost) || 0;
+      const last = Date.parse(item?.srs?.lastReviewed || '');
+      const days = Number.isFinite(last) ? Math.max(0, Math.floor((Date.now() - last) / 86400000)) : -1;
+      const ago = days < 0 ? 'antes' : days === 0 ? 'hoje' : days === 1 ? 'ontem' : `há ${days} dias`;
+      return `<div class="qz-session-banner fc-session-banner is-rescue" data-fc-session-banner>
+        <span class="qz-session-ic" aria-hidden="true">🛟</span>
+        <div><b>Resgate: você já acertou este card ${escapeHtml(ago)}</b><small>${lost >= MedTutorGamificationRules.VIRADA_MIN_LOST ? viradaGoalText(lost, MedTutorGamificationRules.VIRADA_STEPS) : 'Um que você já sabe, para recomeçar a sequência.'} A revisão agendada dele não muda.</small></div>
+      </div>`;
+    }
+    // Faixa e sino da Revanche quando o card aparece de fato na tela (uma vez por Revanche).
+    function maybePlayFlashcardRevancheIntro(item) {
+      const entry = flashcardInsertOf(item?.id, 'revanche');
+      if (!entry || entry.introShown) return false;
+      const box = document.getElementById('flashcardBox');
+      if (!box || !box.getClientRects().length) return false;
+      entry.introShown = true;
+      return playQuizRevancheIntro({ text: 'O card que você errou voltou.' });
+    }
 
     // Ordem dos flashcards. Antes a fila ordenava pela data agendada, mas todo card
     // "Não feito" recebe a mesma data (hoje): o empate deixava a ordem do banco, que
@@ -24550,6 +24720,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           emptyFeedback.style.display = 'none';
           emptyFeedback.innerHTML = '';
         }
+        document.querySelectorAll('[data-fc-session-banner]').forEach(el => el.remove());
         if (frontEl) frontEl.textContent = srsQueueFilter === 'new'
           ? '🎉 Não há cartões inéditos neste filtro.'
           : (srsQueueFilter === 'mistakes' ? '🎉 Nenhum erro pendente nesta matéria.' : '🎉 Todos os flashcards desta fila foram revisados!');
@@ -24611,6 +24782,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (previousButton) previousButton.disabled = list.length <= 1;
       if (nextButton) nextButton.disabled = list.length <= 1;
       if (frontEl) frontEl.innerHTML = formatStudyRichText(visibleQuestion);
+      // Resgate e Revanche: aviso em cima da pergunta (só no card que entrou na sessão).
+      document.querySelectorAll('[data-fc-session-banner]').forEach(el => el.remove());
+      const sessionBanner = flashcardSessionBannerHtml(item);
+      if (frontEl && sessionBanner) frontEl.insertAdjacentHTML('beforebegin', sessionBanner);
+      maybePlayFlashcardRevancheIntro(item);
       const frontImageEl = document.getElementById('fcFrontImage');
       if (frontImageEl) frontImageEl.innerHTML = renderStudySupportImageOrSlot(item, { asStimulus: true });
       if (backEl) backEl.innerHTML = formatStudyRichText(item.flashcard?.back || item.reference_answer || item.answer || '');
@@ -24919,8 +25095,14 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       const item = list[currentCardIndex];
       if (!item) return;
 
-      applyFlashcardSrsRating(item, rating);
+      const id = String(item.id);
+      const sessionInsert = flashcardInsertOf(id);
+      applyFlashcardSrsRating(item, rating, { sessionInsert, onMiss: event => handleFlashcardMiss(item, event, id) });
       flashcardStickyCard = null;
+      flashcardAnsweredThisSession.set(id, Date.now());
+      // Resgate e Revanche saem da fila quando avaliados; só cards normais contam nas 4.
+      if (sessionInsert) flashcardSessionInserts = flashcardSessionInserts.filter(entry => entry !== sessionInsert);
+      else countFlashcardAnswerForRevanche(id);
 
       // Se o card saiu da fila ao ser avaliado, o próximo já ocupa a mesma posição.
       const after = getSrsFilteredList(baseList);
@@ -25708,14 +25890,18 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       if (current === item) updateFlashcardRetryLock(item);
     }
 
-    function recordFlashcardMistake(item, now = new Date()) {
+    function recordFlashcardMistake(item, now = new Date(), { session = false } = {}) {
       flashcardMistakeUndo.set(String(item.id), {
         srs: item.srs ? JSON.parse(JSON.stringify(item.srs)) : null,
         errorNotebook: item.errorNotebook ? JSON.parse(JSON.stringify(item.errorNotebook)) : null
       });
+      flashcardWonByWriting.delete(String(item.id));
       const comboBreak = buildFlashcardGamificationEvent(item, now);
-      scheduleQuizMistakeReview(item, now, 'flashcard-error');
+      // Card de Resgate errado: vai para o Caderno, mas a revisão agendada não muda.
+      if (!(session && flashcardInsertOf(item.id, 'rescue'))) scheduleQuizMistakeReview(item, now, 'flashcard-error');
       addToMistakeNotebook(item, 'flashcard', now);
+      // Na fila principal, o 2º erro seguido traz o Resgate logo depois deste card.
+      if (session && comboBreak) handleFlashcardMiss(item, comboBreak, String(item.id));
       // Errar não tira XP, só zera o combo.
       if (comboBreak) MedTutorGamification.award({ ...comboBreak, outcome: 'incorrect' });
     }
@@ -26027,9 +26213,12 @@ Retorne EXCLUSIVAMENTE um JSON:
 
         // Caderno de Erros: nota cheia tira o card do caderno; nota menor grava o erro.
         if (evaluationResult.score >= 1) {
-          if (registerMistakeNotebookCorrect(item) === 'removed') notebookOutcome = 'removed';
+          if (registerMistakeNotebookCorrect(item) === 'removed') {
+            notebookOutcome = 'removed';
+            flashcardWonByWriting.add(String(item.id));
+          }
         } else {
-          recordFlashcardMistake(item);
+          recordFlashcardMistake(item, new Date(), { session: !options.item && !options.inSceDeck });
           notebookOutcome = 'recorded';
         }
       }
@@ -26894,14 +27083,14 @@ Retorne EXCLUSIVAMENTE um JSON:
       entry.introShown = true;
       return playQuizRevancheIntro();
     }
-    function playQuizRevancheIntro() {
+    function playQuizRevancheIntro({ text = 'A questão que você errou voltou.' } = {}) {
       if (typeof document === 'undefined' || document.querySelector('.rv-full')) return false;
       MedTutorGamificationPreferences.play('revancheBell').catch(() => false);
       if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return true;
       const el = document.createElement('div');
       el.className = 'rv-full';
       el.setAttribute('role', 'status');
-      el.innerHTML = `<div class="rv-full-band"><span class="rv-full-glove" aria-hidden="true">🥊</span><div class="rv-full-mid"><div class="rv-full-round">ROUND 2</div><div class="rv-full-word">REVANCHE</div><div class="rv-full-sub">A questão que você errou voltou. Acertar vale <b>XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}</b>.</div></div><span class="rv-full-glove is-right" aria-hidden="true">🥊</span></div><div class="rv-full-skip">toque para lutar</div>`;
+      el.innerHTML = `<div class="rv-full-band"><span class="rv-full-glove" aria-hidden="true">🥊</span><div class="rv-full-mid"><div class="rv-full-round">ROUND 2</div><div class="rv-full-word">REVANCHE</div><div class="rv-full-sub">${escapeHtml(text)} Acertar vale <b>XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}</b>.</div></div><span class="rv-full-glove is-right" aria-hidden="true">🥊</span></div><div class="rv-full-skip">toque para lutar</div>`;
       let closed = false;
       const close = () => {
         if (closed) return;
@@ -39908,8 +40097,12 @@ ${rawText}`;
       });
     }
 
-    function applyFlashcardSrsRating(item, rating) {
+    // Acerto na escrita que tirou o card do Caderno: o "Erro vencido" sai na nota seguinte.
+    var flashcardWonByWriting = new Set();
+    function applyFlashcardSrsRating(item, rating, { sessionInsert = null, onMiss = null } = {}) {
       if (!item || ![1, 2, 3, 4].includes(Number(rating))) return null;
+      // Card de Resgate: vale XP, moedas e a Virada, mas a revisão agendada não muda.
+      const isRescue = sessionInsert?.kind === 'rescue';
       // Errou há menos de 2 minutos: "Difícil", "Bom" e "Fácil" seriam um acerto
       // com o gabarito fresco na memória, então não mexem na repetição espaçada.
       if (Number(rating) >= 2 && getMistakeRetryRemainingMs(item) > 0) {
@@ -39918,14 +40111,22 @@ ${rawText}`;
       }
       const answeredTooFast = takeStudyAnswerWasFast(item.id);
       let gamificationEvent = buildFlashcardGamificationEvent(item);
-      item.srs = calculateSrsNext(item.srs, Number(rating));
+      if (isRescue && gamificationEvent) {
+        // Id próprio: o card pode já ter sido avaliado hoje.
+        gamificationEvent.eventId = makeGamificationEventId('flashcard-rescue', `${item.id}@${Date.now()}`);
+        delete gamificationEvent.deck;
+      }
+      if (!isRescue) item.srs = calculateSrsNext(item.srs, Number(rating));
       // "Repetir" é o próprio aluno confirmando o erro. "Bom" e "Fácil" só tiram
       // o card do Caderno de Erros se já passaram 2 minutos desde o erro.
       if (Number(rating) === 1) {
+        flashcardWonByWriting.delete(String(item.id));
         addToMistakeNotebook(item, 'flashcard');
         if (gamificationEvent) gamificationEvent.outcome = 'incorrect';
-      } else if (Number(rating) >= 3 && registerMistakeNotebookCorrect(item) === 'removed') {
+        if (gamificationEvent && typeof onMiss === 'function') onMiss(gamificationEvent);
+      } else if (flashcardWonByWriting.delete(String(item.id)) || (Number(rating) >= 3 && registerMistakeNotebookCorrect(item) === 'removed')) {
         gamificationEvent = makeMistakeWonEvent(item, 'flashcard');
+        if (sessionInsert?.kind === 'revanche') gamificationEvent.revanche = true;
       }
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
       if (Number(rating) >= 2) recordQuestionMedal(item, true);
@@ -39938,14 +40139,15 @@ ${rawText}`;
         if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
       });
       const ratingNames = { 1: 'Repetir', 2: 'Difícil', 3: 'Bom', 4: 'Fácil' };
-      showToast(`🧠 ${ratingNames[rating]}: Próxima revisão em ${item.srs.interval} dia${item.srs.interval > 1 ? 's' : ''}.`);
+      if (isRescue) showToast(`🛟 Resgate (${ratingNames[rating]}): a revisão agendada deste card continua igual.`);
+      else showToast(`🧠 ${ratingNames[rating]}: Próxima revisão em ${item.srs.interval} dia${item.srs.interval > 1 ? 's' : ''}.`);
       if (typeof AppExpenseTracker !== 'undefined') {
         AppExpenseTracker.recordAction({
           actionName: `Revisão Flashcard SRS (${ratingNames[rating] || 'Card'}): ${item.disease || 'Caso'}`,
           model: 'local-heuristic', inputTokens: 85, outputTokens: 45, isLocal: true
         });
       }
-      return item.srs;
+      return item.srs || { rescue: true };
     }
 
     function rateSceReviewDeckCard(rating) {

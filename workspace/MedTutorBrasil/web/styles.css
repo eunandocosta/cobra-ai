@@ -13807,6 +13807,10 @@ html.fc-focus #flashcardDeck > .xp-combo-strip{flex:0 0 auto;width:calc(100% - 4
 html.fc-focus[data-theme="light"] #flashcardDeck > .xp-combo-strip{background:linear-gradient(90deg,#FFF1DE,#FFF9F1 60%,#FFFFFF);border-bottom-color:#F6CC95;color:var(--mt-ink)}
 html.fc-focus #flashcardDeck > .xp-combo-strip.is-tier-3{background:linear-gradient(90deg,rgba(109,75,255,.14),rgba(127,231,255,.04) 60%,transparent),var(--mt-surface);border-bottom-color:rgba(130,100,255,.5)}
 html.fc-focus[data-theme="light"] #flashcardDeck > .xp-combo-strip.is-tier-3{background:linear-gradient(90deg,#EEE9FF,#F6FDFF 60%,#FFFFFF);border-bottom-color:#B7A6FF}
+/* Virada no modo foco: azul como no Quiz, nunca o laranja da sequência. */
+html.fc-focus #flashcardDeck > .xp-combo-strip.is-virada{background:linear-gradient(90deg,rgba(129,140,248,.18),rgba(129,140,248,.05) 60%,transparent),var(--mt-surface);border-bottom-color:rgba(129,140,248,.55);color:#C7CCFF}
+html.fc-focus[data-theme="light"] #flashcardDeck > .xp-combo-strip.is-virada{background:linear-gradient(90deg,#EEF0FF,#F6F7FF 60%,#FFFFFF);border-bottom-color:#8E9BFF;color:#2A2F8F}
+html.fc-focus #flashcardDeck > .xp-combo-strip.is-virada .xp-combo-copy small{color:inherit;opacity:.85}
 html.fc-focus #flashcardDeck > .xp-combo-strip:not([hidden]) + #fcAnswerDock{margin-top:0;border-top:0;border-top-left-radius:0;border-top-right-radius:0}
 html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame{width:26px;height:32px}
 html.fc-focus #flashcardDeck > .xp-combo-strip .xp-flame.is-tier-1{width:28px;height:35px}
@@ -14012,6 +14016,9 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 .qz-session-banner.is-revanche{background:linear-gradient(110deg,#10B981 0%,#0EA5E9 100%);border-color:#0EA5A4;color:#FFFFFF;box-shadow:inset 4px 0 0 #FDE047}
 .qz-session-banner.is-revanche small{opacity:.95}
 .qz-session-banner.is-revanche small b{color:#FEF08A}
+.fc-session-banner{margin:6px 0 10px;padding:9px 12px;text-align:left}
+.fc-session-banner > div > b{font-size:14px}
+.fc-session-banner small{font-size:12.5px}
 :root[data-theme="dark"] .qz-session-banner.is-revanche{background:linear-gradient(110deg,#059669 0%,#0891B2 100%);border-color:#34D399;color:#FFFFFF;box-shadow:inset 4px 0 0 #FDE047}
 :root[data-theme="dark"] .qz-session-banner.is-revanche small b{color:#FEF08A}
 /* Entrada da Revanche (2026-12-08, faixa A): faixa diagonal na tela inteira + sino */
