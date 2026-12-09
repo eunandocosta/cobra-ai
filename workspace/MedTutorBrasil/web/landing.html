@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,500,0..1,0&icon_names=arrow_forward,auto_awesome,bolt,bookmark,celebration,check,check_circle,close,dark_mode,edit_note,emoji_events,event_repeat,expand_more,flag,format_quote,help,history,history_edu,hub,ink_highlighter,light_mode,lightbulb,local_fire_department,menu_book,monetization_on,park,playing_cards,psychology,radio_button_unchecked,replay,school,search,shield,smart_toy,sports_mma,sports_score,star,stethoscope,style,timer,trending_up,upload_file,verified&display=block" rel="stylesheet">
-  <link rel="stylesheet" href="/landing.css?v=20261209-landing-completa-v1">
+  <link rel="stylesheet" href="/landing.css?v=20261209-landing-completa-v2">
 </head>
 <body>
   <a class="skip" href="#inicio">Pular para o conteúdo</a>
@@ -258,7 +258,7 @@
       <div class="lp-feature-copy">
         <span class="lp-kicker">Revisão espaçada</span>
         <h2>Cada flashcard volta na hora em que você ia esquecer.</h2>
-        <p>Depois de cada resposta o app calcula quando aquele card deve voltar. O que você erra volta logo; o que domina, em dias ou semanas. Você abre o Hoje e a revisão do dia já está pronta.</p>
+        <p>Depois de cada resposta o app calcula quando aquele card deve voltar. O que você erra volta mais cedo; o que domina, em intervalos cada vez maiores. Você abre o Hoje e a revisão do dia já está pronta.</p>
         <ul class="lp-list">
           <li><span class="ms">check_circle</span> Flashcards na ordem da aula, ou embaralhados quando você quiser</li>
           <li><span class="ms">check_circle</span> Flashcard escrito: você digita e a IA corrige</li>
@@ -275,10 +275,10 @@
         <p class="mock-flash-q">Qual tipo de hipersensibilidade é mediado por IgE?</p>
         <div class="mock-flash-a">Tipo I (imediata): IgE ligada a mastócitos libera histamina.</div>
         <div class="mock-flash-btns">
-          <span class="b-bad">Errei<small>volta hoje</small></span>
-          <span>Difícil<small>amanhã</small></span>
-          <span class="b-ok">Bom<small>em 3 dias</small></span>
-          <span class="b-ok">Fácil<small>em 1 semana</small></span>
+          <span class="b-bad">Repetir<small>1 dia</small></span>
+          <span>Difícil<small>2 dias</small></span>
+          <span class="b-ok">Bom<small>4 dias</small></span>
+          <span class="b-ok">Fácil<small>7 dias</small></span>
         </div>
       </div>
     </section>
@@ -287,10 +287,11 @@
       <div class="lp-feature-copy">
         <span class="lp-kicker">Resgate, Virada e Revanche</span>
         <h2>Dois erros seguidos? O app te ajuda a virar o jogo.</h2>
-        <p>Depois de dois erros seguidos entra uma questão da mesma aula que você já acertou antes: o <b>Resgate</b>. Se você tinha uma sequência longa, três acertos seguidos devolvem a sequência perdida: a <b>Virada</b>. E a questão que você errou volta sozinha depois de 2 minutos e 4 outras questões, valendo XP em dobro: a <b>Revanche</b>.</p>
+        <p>Depois de dois erros seguidos entra uma questão da mesma aula que você já acertou antes: o <b>Resgate</b>. Se você perdeu uma sequência de 5 ou mais acertos, três acertos seguidos a devolvem: a <b>Virada</b>. E a questão que você errou volta sozinha como <b>Revanche</b> quando passam 2 minutos e você responde mais 4 questões normais. Acertar vale XP em dobro e tira a questão do Caderno de erros.</p>
         <ul class="lp-list">
           <li><span class="ms">check_circle</span> Erro nunca aparece em vermelho de fracasso: a Revanche tem cor de superação</li>
           <li><span class="ms">check_circle</span> Acertar a Revanche é um "Nocaute", com som de ringue</li>
+          <li><span class="ms">check_circle</span> Cada questão volta como Revanche uma vez por estudo, e uma Revanche não conta entre as 4 questões da próxima</li>
           <li><span class="ms">check_circle</span> Funciona no Quiz e nos flashcards</li>
         </ul>
         <aside class="lp-why">
@@ -303,7 +304,7 @@
         <div class="mock-rv-band"><span class="mock-rv-glove">🥊</span><span><b>ROUND 2 · REVANCHE</b><small>Aquela que você errou voltou</small></span><em>XP ×2</em></div>
         <div class="mock-card mock-rv-card">
           <p class="mock-stem">Qual a principal diferença clínica entre celulite e erisipela?</p>
-          <div class="mock-rv-ko"><span class="ms fill">emoji_events</span> NOCAUTE! Erro vencido · XP ×2</div>
+          <div class="mock-rv-ko"><span class="ms fill">emoji_events</span> NOCAUTE! Erro vencido · XP ×2 · saiu do Caderno</div>
         </div>
         <div class="mock-card mock-rv-virada"><span class="ms">trending_up</span><span><b>Virada 2 de 3</b><small>Mais um acerto e a sequência de 12 volta</small></span></div>
       </div>
@@ -313,7 +314,7 @@
       <div class="lp-feature-copy">
         <span class="lp-kicker">Questão surpresa e momentos especiais</span>
         <h2>No meio da sessão, aparece algo que você não esperava.</h2>
-        <p>A cada 15 questões ou 30 minutos vira uma carta: uma <b>Questão surpresa</b> de outra aula da mesma disciplina, valendo XP em dobro. "Lembra dessa?" traz uma questão que você acertou há mais de uma semana. E ainda tem o Chefão da aula, a questão Dourada, a Reta final da meta e outros momentos, cada um com a sua coleção de molduras.</p>
+        <p>A cada 15 questões ou 30 minutos vira uma carta: uma <b>Questão surpresa</b> sorteada entre as aulas da disciplina, valendo XP em dobro. "Lembra dessa?" traz uma questão que você acertou há mais de uma semana. E ainda tem o Chefão da aula, a questão Dourada, a Reta final da meta e outros momentos, cada um com a sua coleção de molduras.</p>
         <ul class="lp-list">
           <li><span class="ms">check_circle</span> A surpresa prefere as aulas estudadas há mais tempo</li>
           <li><span class="ms">check_circle</span> Chefão: feche a aula acertando a questão que você mais errou</li>
