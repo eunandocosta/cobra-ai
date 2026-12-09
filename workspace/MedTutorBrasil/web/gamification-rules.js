@@ -896,6 +896,26 @@
       state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
       return { state: normalizeState(state), duplicate: false, award: { ...base, ok: true, balance: coinBalance(state) } };
     }
+    // Erro anulado (o Tutor e a conferência cega concordaram que a questão tinha duas
+    // respostas): desfaz um erro da sequência atual. Se era o único, a sequência perdida
+    // volta; se a Virada nasceu dele, some. Depois de um acerto não há o que desfazer.
+    if (event.kind === 'annul-miss') {
+      const before = { combo: state.combo, missStreak: state.missStreak };
+      if (state.missStreak > 0) {
+        state.missStreak -= 1;
+        if (state.missStreak < RESCUE_AFTER_MISSES && state.virada && state.virada.step === 0) state.virada = null;
+        if (state.missStreak === 0) {
+          state.combo = Math.max(state.combo, state.lostCombo);
+          state.lostCombo = 0;
+          state.virada = null;
+        }
+        // mergeStates fica com o retrato mais novo: este precisa ser o mais novo.
+        state.lastActivityAt = Math.max(now, (Number(state.lastActivityAt) || 0) + 1);
+      }
+      state.recentEventIds.push(eventId);
+      state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
+      return { state: normalizeState(state), duplicate: false, award: { base: 0, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: 0, coins: 0, kind: event.kind, outcome: 'annulled', fast: false, mistakeWon: false, combo: state.combo, level: getLevel(state.totalXp).level, levelUp: false, annulled: before.missStreak > 0, comboRestored: state.combo > before.combo ? state.combo : 0 } };
+    }
     // Pomodoro: ligar, pausar, pular e voltar da pausa. Só a volta da pausa no
     // tempo dá XP e conta para a moldura Pausa premiada; nada mexe no combo.
     if (event.kind === 'pomodoro') {
