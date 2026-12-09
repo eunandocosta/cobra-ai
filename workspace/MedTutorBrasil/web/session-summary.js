@@ -1,0 +1,443 @@
+// Tela de fim de sessão do Estudar (Quiz e Flashcards).
+// Antes, a fila terminava só com "Parabéns!" e botões desativados. Agora o fim
+// mostra o que aconteceu na sessão (respondidas, acertos, XP, aulas com erro) e
+// um botão principal para refazer as erradas na hora.
+// A contagem é só da sessão aberta neste aparelho e não dá prêmio nenhum: XP,
+// sequência e medalhas continuam vindo da nuvem.
+// Meta da sessão (2026-12-09): a regra para "cumprir a sessão" é escolhida no
+// Hoje. Básicas: sugerida pelo app (padrão), quantidade de questões ou tempo
+// ativo. Ao cumprir, o app avisa e oferece o resumo; dá para continuar.
+(function (root) {
+  'use strict';
+
+  const SESSION_IDLE_MS = 60 * 60 * 1000;
+  const MAX_TOPICS = 4;
+  const ACTIVE_GAP_MS = 5 * 60 * 1000; // mais de 5 min sem responder não conta como tempo ativo
+  const GOAL_QUESTION_OPTIONS = [10, 20, 30, 50];
+  const GOAL_MINUTE_OPTIONS = [30, 60, 90, 120];
+  const GOAL_DEFAULT = { type: 'auto', questions: 20, minutes: 60 };
+  const modeOf = source => (source === 'flashcard' || source === 'fc' ? 'fc' : 'quiz');
+
+  // ===== Lógica pura (testada em node) =====
+  function createSession(now = Date.now()) {
+    return { startedAt: now, lastAt: now, startXp: null, entries: new Map(), autoShownAt: { quiz: 0, fc: 0 }, lastAnswerAt: 0, activeMs: 0, goal: null, goalReachedAt: 0 };
+  }
+
+  // Guarda o primeiro resultado (vale para o placar) e o último (vale para o
+  // que ainda falta refazer).
+  function recordAnswer(session, { id, mode, correct, topic = '', subject = '' } = {}, now = Date.now()) {
+    if (!session || id == null || id === '') return null;
+    const key = `${modeOf(mode)}:${id}`;
+    const previous = session.entries.get(key);
+    const entry = previous
+      ? { ...previous, last: Boolean(correct), tries: previous.tries + 1 }
+      : { id: String(id), mode: modeOf(mode), first: Boolean(correct), last: Boolean(correct), tries: 1, topic: String(topic || '').trim(), subject: String(subject || '').trim() };
+    session.entries.set(key, entry);
+    // Tempo ativo: soma o intervalo entre duas respostas, se foi de até 5 min.
+    const gap = now - (session.lastAnswerAt || 0);
+    if (session.lastAnswerAt && gap > 0 && gap <= ACTIVE_GAP_MS) session.activeMs = (session.activeMs || 0) + gap;
+    session.lastAnswerAt = now;
+    session.lastAt = now;
+    return entry;
+  }
+
+  function summarize(session, mode, { isAnnulled } = {}) {
+    const annulled = typeof isAnnulled === 'function' ? isAnnulled : () => false;
+    const wanted = modeOf(mode);
+    const entries = session ? [...session.entries.values()].filter(entry => entry.mode === wanted && !(entry.first === false && annulled(entry.id))) : [];
+    const correct = entries.filter(entry => entry.first).length;
+    const pending = entries.filter(entry => !entry.last);
+    const byTopic = new Map();
+    entries.forEach(entry => {
+      const name = entry.topic || 'Sem aula';
+      const row = byTopic.get(name) || { name, total: 0, wrong: 0 };
+      row.total += 1;
+      if (!entry.first) row.wrong += 1;
+      byTopic.set(name, row);
+    });
+    const topics = [...byTopic.values()].filter(row => row.wrong > 0)
+      .sort((a, b) => b.wrong - a.wrong || (b.wrong / b.total) - (a.wrong / a.total) || a.name.localeCompare(b.name, 'pt-BR'));
+    return {
+      mode: wanted,
+      answered: entries.length,
+      correct,
+      wrong: entries.length - correct,
+      accuracy: entries.length ? Math.round((correct / entries.length) * 100) : 0,
+      pendingIds: pending.map(entry => entry.id),
+      topics
+    };
+  }
+
+  // ----- Meta da sessão -----
+  function normalizeGoal(raw) {
+    const type = ['auto', 'questions', 'time'].includes(raw?.type) ? raw.type : GOAL_DEFAULT.type;
+    const questions = GOAL_QUESTION_OPTIONS.includes(Number(raw?.questions)) ? Number(raw.questions) : GOAL_DEFAULT.questions;
+    const minutes = GOAL_MINUTE_OPTIONS.includes(Number(raw?.minutes)) ? Number(raw.minutes) : GOAL_DEFAULT.minutes;
+    return { type, questions, minutes };
+  }
+  // Sugestão do app: o que falta para a meta do dia, em sessões de 10 a 20
+  // questões (curtas o bastante para terminar, longas o bastante para valer).
+  function suggestGoal({ dailyGoal, dailyDone } = {}) {
+    const missing = Number(dailyGoal) - Number(dailyDone);
+    const target = Number.isFinite(missing) ? Math.min(20, Math.max(10, Math.round(missing))) : 20;
+    return { type: 'questions', target, auto: true };
+  }
+  function resolveGoal(preference, daily) {
+    const goal = normalizeGoal(preference);
+    if (goal.type === 'questions') return { type: 'questions', target: goal.questions, auto: false };
+    if (goal.type === 'time') return { type: 'time', target: goal.minutes, auto: false };
+    return suggestGoal(daily);
+  }
+  function formatMinutes(minutes) {
+    const total = Math.max(0, Math.round(Number(minutes) || 0));
+    if (total < 60) return `${total} min`;
+    return total % 60 ? `${Math.floor(total / 60)} h ${total % 60}` : `${total / 60} h`;
+  }
+  function goalLabel(goal) {
+    if (!goal) return '';
+    return goal.type === 'time' ? `${formatMinutes(goal.target)} de estudo ativo` : `${goal.target} questões`;
+  }
+  function goalProgress(session, goal) {
+    const answered = session ? session.entries.size : 0;
+    const activeMinutes = Math.floor((session?.activeMs || 0) / 60000);
+    if (!goal) return { type: '', target: 0, value: 0, reached: false, answered, activeMinutes, text: '' };
+    const value = goal.type === 'time' ? activeMinutes : answered;
+    const text = goal.type === 'time'
+      ? `${formatMinutes(Math.min(value, goal.target))} de ${formatMinutes(goal.target)} de estudo ativo`
+      : `${Math.min(value, goal.target)} de ${goal.target} questões`;
+    return { type: goal.type, target: goal.target, value, reached: value >= goal.target, answered, activeMinutes, text };
+  }
+
+  function headline(summary, goalReached = false) {
+    if (goalReached && summary.answered) return summary.wrong === 0 ? 'Meta da sessão cumprida sem erros' : 'Meta da sessão cumprida';
+    if (!summary.answered) return 'Sessão concluída';
+    return summary.wrong === 0 ? 'Sessão concluída sem erros' : 'Sessão concluída';
+  }
+
+  const api = { createSession, recordAnswer, summarize, headline, normalizeGoal, suggestGoal, resolveGoal, goalProgress, goalLabel, formatMinutes,
+    SESSION_IDLE_MS, MAX_TOPICS, ACTIVE_GAP_MS, GOAL_QUESTION_OPTIONS, GOAL_MINUTE_OPTIONS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (!root || typeof root.document === 'undefined') return;
+
+  // ===== Tela =====
+  const doc = root.document;
+  const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const icon = name => `<span class="material-symbol-font" aria-hidden="true">${name}</span>`;
+  let session = createSession();
+  let openMode = '';
+  let lastFocus = null;
+
+  // O app.js é script clássico: as funções e variáveis de topo ficam visíveis
+  // por nome. Lê com typeof para não quebrar se o app ainda não carregou.
+  /* global sharedQuestionsBank, findStudyMaterialForQuestion, MedTutorGamification, setSrsQueueFilter,
+     redoQuizSessionMistakes, navigateTab, syncQuizCarouselFinish, getDailyGoalStatus, MedTutorGamificationPreferences */
+  // A escolha da meta é uma preferência deste aparelho (não dá prêmio).
+  const GOAL_KEY = 'medtutor_session_goal_v1';
+  function readGoalPreference() {
+    try { return normalizeGoal(JSON.parse(root.localStorage.getItem(GOAL_KEY) || 'null')); } catch (error) { return normalizeGoal(null); }
+  }
+  function writeGoalPreference(goal) {
+    try { root.localStorage.setItem(GOAL_KEY, JSON.stringify(normalizeGoal(goal))); } catch (error) { /* sem armazenamento */ }
+  }
+  function dailyInfo() {
+    try {
+      if (typeof getDailyGoalStatus !== 'function') return {};
+      const status = getDailyGoalStatus();
+      return { dailyGoal: status.goal, dailyDone: status.done };
+    } catch (error) { return {}; }
+  }
+  function progress() { return goalProgress(session, session.goal || resolveGoal(readGoalPreference(), dailyInfo())); }
+  function bank() { return typeof sharedQuestionsBank !== 'undefined' && Array.isArray(sharedQuestionsBank) ? sharedQuestionsBank : []; }
+  function totalXp() {
+    try { return typeof MedTutorGamification !== 'undefined' ? Math.max(0, Number(MedTutorGamification.state?.totalXp) || 0) : 0; } catch (error) { return 0; }
+  }
+  function topicOf(question) {
+    let material = null;
+    try { material = typeof findStudyMaterialForQuestion === 'function' ? findStudyMaterialForQuestion(question) : null; } catch (error) { material = null; }
+    return material?.name || question?.slideName || question?.materialName || question?.topic || question?.disease || '';
+  }
+  // Erro anulado ("Não concordo" aceito, questão ambígua) não entra na conta.
+  function isAnnulled(id) {
+    const question = bank().find(item => String(item?.id) === String(id));
+    const notebook = question?.errorNotebook;
+    return Boolean(notebook && notebook.active === false && (notebook.annulled || notebook.disputed));
+  }
+
+  function record(question, correct, source) {
+    if (!question?.id) return;
+    const now = Date.now();
+    if (now - session.lastAt > SESSION_IDLE_MS) { session = createSession(now); hideGoalChip(); }
+    if (session.startXp == null) session.startXp = totalXp();
+    // A meta vale como estava quando a sessão começou (a sugerida não muda no meio).
+    if (!session.goal) { session.goal = resolveGoal(readGoalPreference(), dailyInfo()); preloadApplause(); }
+    recordAnswer(session, { id: question.id, mode: source, correct, topic: topicOf(question), subject: question.subject || question.disciplina || '' }, now);
+    if (typeof syncQuizCarouselFinish === 'function') { try { syncQuizCarouselFinish(); } catch (error) {} }
+    if (!session.goalReachedAt && goalProgress(session, session.goal).reached) {
+      session.goalReachedAt = now;
+      // Espera a comemoração do acerto e a explicação aparecerem.
+      setTimeout(() => showGoalChip(modeOf(source)), 1400);
+    }
+  }
+  function reset() { session = createSession(); hideGoalChip(); }
+
+  // Meta cumprida: uma faixa atravessa a tela com confetes e aplausos por uns
+  // 3 segundos (não bloqueia o toque) e depois fica só o aviso do topo com
+  // "Ver resumo". O som segue a chave de sons do app.
+  const RIBBON_MS = 3200;
+  function throwRibbon() {
+    doc.getElementById('sessionGoalRibbon')?.remove();
+    const ribbon = doc.createElement('div');
+    ribbon.id = 'sessionGoalRibbon';
+    ribbon.className = 'session-goal-ribbon';
+    ribbon.setAttribute('aria-hidden', 'true');
+    ribbon.innerHTML = `<div class="session-goal-ribbon-wrap"><i class="session-goal-ribbon-tail is-left"></i><i class="session-goal-ribbon-tail is-right"></i>
+      <div class="session-goal-ribbon-band"><strong>Meta da sessão cumprida</strong><small>${esc(goalLabel(session.goal))}</small></div></div>`;
+    doc.body.appendChild(ribbon);
+    setTimeout(() => ribbon.classList.add('is-leaving'), RIBBON_MS - 400);
+    setTimeout(() => ribbon.remove(), RIBBON_MS);
+  }
+  const CONFETTI_COUNT = 70;
+  const CONFETTI_MS = 3600;
+  function sounds() { return typeof MedTutorGamificationPreferences !== 'undefined' ? MedTutorGamificationPreferences : null; }
+  // O app só toca som já carregado, então o aplauso é carregado quando a sessão começa.
+  function preloadApplause() { try { sounds()?.getAudio('sessionGoalApplause')?.load(); } catch (error) { /* som é opcional */ } }
+  function playApplause() { try { sounds()?.play('sessionGoalApplause')?.catch?.(() => false); } catch (error) { /* som é opcional */ } }
+  function throwConfetti() {
+    doc.getElementById('sessionGoalConfetti')?.remove();
+    if (root.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const layer = doc.createElement('div');
+    layer.id = 'sessionGoalConfetti';
+    layer.className = 'session-goal-confetti';
+    layer.setAttribute('aria-hidden', 'true');
+    let pieces = '';
+    for (let index = 0; index < CONFETTI_COUNT; index++) {
+      const left = Math.round(Math.random() * 1000) / 10;
+      const delay = Math.round(Math.random() * 900);
+      const fall = 1700 + Math.round(Math.random() * 1500);
+      const drift = Math.round((Math.random() - 0.5) * 160);
+      const spin = Math.round(360 + Math.random() * 720) * (index % 2 ? 1 : -1);
+      pieces += `<i class="c${index % 5}${index % 3 === 0 ? ' is-round' : ''}" style="left:${left}%;animation-delay:${delay}ms;animation-duration:${fall}ms;--dx:${drift}px;--r:${spin}deg"></i>`;
+    }
+    layer.innerHTML = pieces;
+    doc.body.appendChild(layer);
+    setTimeout(() => layer.remove(), CONFETTI_MS + 900);
+  }
+  function hideGoalChip() { doc.getElementById('sessionGoalChip')?.remove(); doc.getElementById('sessionGoalConfetti')?.remove(); doc.getElementById('sessionGoalRibbon')?.remove(); }
+  function showGoalChip(mode) {
+    if (!session.goalReachedAt || doc.getElementById('sessionEndOverlay')) return;
+    hideGoalChip();
+    const chip = doc.createElement('div');
+    chip.id = 'sessionGoalChip';
+    chip.className = 'session-goal-chip session-goal-banner';
+    chip.setAttribute('role', 'status');
+    chip.innerHTML = `${icon('celebration')}<span><strong>Meta da sessão cumprida</strong><small>${esc(goalLabel(session.goal))}. Pode continuar se quiser.</small></span>
+      <button type="button" class="session-goal-chip-open" data-goal-chip="open">Ver resumo</button>
+      <button type="button" class="session-goal-chip-close" data-goal-chip="close" aria-label="Continuar estudando">${icon('close')}</button>`;
+    chip.addEventListener('click', event => {
+      const action = event.target.closest('[data-goal-chip]')?.dataset.goalChip;
+      if (action === 'open') open(hasAnswers(mode) ? mode : (mode === 'fc' ? 'quiz' : 'fc'));
+      if (action) hideGoalChip();
+    });
+    throwRibbon();
+    throwConfetti();
+    playApplause();
+    // O aviso com "Ver resumo" entra quando a faixa sai.
+    const reachedAt = session.goalReachedAt;
+    setTimeout(() => {
+      if (session.goalReachedAt !== reachedAt || doc.getElementById('sessionEndOverlay') || doc.getElementById('sessionGoalChip')) return;
+      doc.body.appendChild(chip);
+    }, RIBBON_MS - 300);
+  }
+
+  // Cartão "Meta da sessão" no Hoje, logo depois da meta do dia.
+  function renderHomeCard() {
+    const goalCard = doc.getElementById('homeGoalCard');
+    if (!goalCard) return;
+    hideGoalChip();
+    let card = doc.getElementById('sessionGoalCard');
+    if (!card) {
+      card = doc.createElement('section');
+      card.id = 'sessionGoalCard';
+      card.className = 'pm-home session-goal';
+      card.setAttribute('aria-label', 'Meta da sessão');
+      card.addEventListener('click', event => {
+        const button = event.target.closest('button[data-goal-type], button[data-goal-questions], button[data-goal-minutes]');
+        if (!button) return;
+        const preference = readGoalPreference();
+        if (button.dataset.goalType) preference.type = button.dataset.goalType;
+        if (button.dataset.goalQuestions) preference.questions = Number(button.dataset.goalQuestions);
+        if (button.dataset.goalMinutes) preference.minutes = Number(button.dataset.goalMinutes);
+        writeGoalPreference(preference);
+        // Vale já para a sessão aberta; o aviso só sai na próxima resposta.
+        if (session.entries.size) {
+          session.goal = resolveGoal(preference, dailyInfo());
+          session.goalReachedAt = goalProgress(session, session.goal).reached ? Date.now() : 0;
+        }
+        renderHomeCard();
+      });
+    }
+    const missions = doc.getElementById('homeMissionsCard');
+    const after = missions && missions.parentElement === goalCard.parentElement ? missions : goalCard;
+    if (card.previousElementSibling !== after) after.insertAdjacentElement('afterend', card);
+    const preference = readGoalPreference();
+    const suggested = suggestGoal(dailyInfo());
+    const active = session.entries.size ? (session.goal || resolveGoal(preference, dailyInfo())) : resolveGoal(preference, dailyInfo());
+    const typeChip = (type, text) => `<button type="button" class="pm-chip${preference.type === type ? ' sel' : ''}" data-goal-type="${type}" aria-pressed="${preference.type === type}">${text}</button>`;
+    const values = preference.type === 'questions'
+      ? GOAL_QUESTION_OPTIONS.map(value => `<button type="button" class="pm-chip${preference.questions === value ? ' sel' : ''}" data-goal-questions="${value}" aria-pressed="${preference.questions === value}">${value} questões</button>`).join('')
+      : preference.type === 'time'
+        ? GOAL_MINUTE_OPTIONS.map(value => `<button type="button" class="pm-chip${preference.minutes === value ? ' sel' : ''}" data-goal-minutes="${value}" aria-pressed="${preference.minutes === value}">${formatMinutes(value)}</button>`).join('')
+        : '';
+    const status = session.entries.size
+      ? `Nesta sessão: ${goalProgress(session, active).text}${session.goalReachedAt ? '. Meta cumprida.' : ''}`
+      : `Sessão cumprida com ${goalLabel(active)}`;
+    const note = preference.type === 'auto'
+      ? `O app sugere o que falta para a meta do dia, em sessões de 10 a 20 questões. Agora: ${suggested.target} questões.`
+      : preference.type === 'time'
+        ? 'Conta só o tempo em que você está respondendo. Mais de 5 min sem responder não entra.'
+        : 'Quiz e flashcard contam juntos.';
+    card.innerHTML = `<header class="pm-home-head"><span class="pm-home-ic" aria-hidden="true">${icon('flag')}</span><span><strong>Meta da sessão</strong><small>${esc(status)}</small></span></header>
+      <div class="pm-chips" role="group" aria-label="Como cumprir a sessão">${typeChip('auto', 'Sugerida pelo app')}${typeChip('questions', 'Questões')}${typeChip('time', 'Tempo ativo')}</div>
+      ${values ? `<div class="pm-chips" role="group" aria-label="${preference.type === 'time' ? 'Tempo ativo' : 'Quantidade de questões'}">${values}</div>` : ''}
+      <p class="pm-home-note">${esc(note)} Ao cumprir, o app avisa e mostra o resumo da sessão. Dá para continuar estudando depois.</p>`;
+  }
+  function current(mode) { return summarize(session, mode, { isAnnulled }); }
+  function hasAnswers(mode) { return current(mode).answered > 0; }
+
+  function render(mode) {
+    const summary = current(mode);
+    const xp = session.startXp == null ? 0 : Math.max(0, totalXp() - session.startXp);
+    const isFc = summary.mode === 'fc';
+    const noun = isFc ? (summary.answered === 1 ? 'flashcard' : 'flashcards') : (summary.answered === 1 ? 'questão' : 'questões');
+    const pending = summary.pendingIds.length;
+    const goalState = progress();
+    const goalReached = Boolean(session.goalReachedAt) || goalState.reached;
+    const goalLine = goalState.text
+      ? `<p class="session-end-goal${goalReached ? ' is-done' : ''}">${icon('flag')}<span>Meta da sessão: ${esc(goalState.text)}${goalState.type !== 'time' && goalState.activeMinutes ? ` · ${esc(formatMinutes(goalState.activeMinutes))} de estudo ativo` : ''}</span></p>`
+      : '';
+    const topicRows = summary.topics.slice(0, MAX_TOPICS).map(topic => `
+      <li class="session-end-topic">
+        <span class="session-end-topic-name">${esc(topic.name)}</span>
+        <span class="session-end-topic-count">${topic.wrong} de ${topic.total}</span>
+        <span class="session-end-topic-bar" aria-hidden="true"><span style="width:${Math.round((topic.wrong / topic.total) * 100)}%"></span></span>
+      </li>`).join('');
+    const moreTopics = summary.topics.length > MAX_TOPICS ? `<p class="session-end-more">e mais ${summary.topics.length - MAX_TOPICS} ${summary.topics.length - MAX_TOPICS === 1 ? 'aula' : 'aulas'} com erro</p>` : '';
+    const errorsBlock = summary.wrong
+      ? `<section class="session-end-block" aria-label="Onde você errou">
+          <h3>Onde você errou</h3>
+          <ul class="session-end-topics">${topicRows}</ul>${moreTopics}
+        </section>`
+      : `<p class="session-end-clean">${icon('verified')}Nenhum erro nesta sessão.</p>`;
+    const primary = pending
+      ? `<button type="button" class="session-end-primary" data-session-action="redo">${icon('replay')}Refazer ${pending === 1 ? 'a errada' : `as ${pending} erradas`} agora</button>`
+      : `<button type="button" class="session-end-primary" data-session-action="generate">${icon('auto_awesome')}Gerar questões novas</button>`;
+    const redoHint = pending
+      ? `<p class="session-end-hint">${isFc ? 'Abre o Caderno de Erros desta matéria para você reescrever cada resposta.' : 'Abre só as questões que você errou agora, com a reescrita no fim de cada uma.'}</p>`
+      : (summary.wrong ? '<p class="session-end-hint">Você já corrigiu todas as erradas desta sessão.</p>' : '');
+    return `
+      <div class="session-end-card" role="dialog" aria-modal="true" aria-labelledby="sessionEndTitle">
+        <button type="button" class="session-end-close" data-session-action="close" aria-label="Fechar e continuar estudando">${icon('close')}</button>
+        <p class="session-end-eyebrow">${isFc ? 'Flashcards' : 'Quiz'}</p>
+        <h2 id="sessionEndTitle">${esc(headline(summary, goalReached))}</h2>
+        ${goalLine}
+        <div class="session-end-stats">
+          <div class="session-end-stat"><strong>${summary.answered}</strong><span>${noun}</span></div>
+          <div class="session-end-stat is-ok"><strong>${summary.correct}</strong><span>${summary.correct === 1 ? 'acerto' : 'acertos'} · ${summary.accuracy}%</span></div>
+          <div class="session-end-stat is-bad"><strong>${summary.wrong}</strong><span>${summary.wrong === 1 ? 'erro' : 'erros'}</span></div>
+          <div class="session-end-stat is-xp"><strong>+${xp}</strong><span>XP</span></div>
+        </div>
+        ${errorsBlock}
+        <div class="session-end-actions">
+          ${primary}
+          ${redoHint}
+          <div class="session-end-secondary">
+            ${pending ? `<button type="button" data-session-action="generate">${icon('auto_awesome')}Gerar questões novas</button>` : ''}
+            ${goalReached ? `<button type="button" data-session-action="close">${icon('play_arrow')}Continuar estudando</button>` : ''}
+            <button type="button" data-session-action="home">${icon('today')}Voltar para Hoje</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function close({ restoreFocus = true } = {}) {
+    const overlay = doc.getElementById('sessionEndOverlay');
+    if (!overlay) return;
+    overlay.remove();
+    doc.removeEventListener('keydown', onKey, true);
+    openMode = '';
+    if (restoreFocus && lastFocus && doc.contains(lastFocus)) { try { lastFocus.focus({ preventScroll: true }); } catch (error) {} }
+    lastFocus = null;
+  }
+  function onKey(event) {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+  }
+
+  function runAction(action) {
+    const mode = openMode || 'quiz';
+    if (action === 'close') { close(); return; }
+    if (action === 'generate') {
+      // Fecha esta tela antes: os atalhos de gerar abrem janelas que ficariam
+      // atrás dela. A sessão continua guardada (no Quiz, "Concluir" reabre).
+      close({ restoreFocus: false });
+      if (typeof root.openQuickGenerateMenu === 'function') root.openQuickGenerateMenu(mode === 'fc' ? 'fc' : 'qz');
+      return;
+    }
+    const pendingIds = current(mode).pendingIds;
+    close({ restoreFocus: false });
+    reset();
+    if (action === 'redo') {
+      if (mode === 'fc') {
+        if (typeof setSrsQueueFilter === 'function') setSrsQueueFilter('mistakes');
+      } else if (typeof redoQuizSessionMistakes === 'function') {
+        redoQuizSessionMistakes(pendingIds);
+      }
+    } else if (action === 'home') {
+      if (typeof navigateTab === 'function') navigateTab('home');
+    }
+  }
+
+  function open(mode) {
+    const wanted = modeOf(mode);
+    if (!hasAnswers(wanted)) return false;
+    close({ restoreFocus: false });
+    hideGoalChip();
+    lastFocus = doc.activeElement;
+    openMode = wanted;
+    session.autoShownAt[wanted] = current(wanted).answered;
+    const overlay = doc.createElement('div');
+    overlay.id = 'sessionEndOverlay';
+    overlay.className = 'session-end-overlay';
+    overlay.innerHTML = render(wanted);
+    overlay.addEventListener('click', event => {
+      const button = event.target.closest('[data-session-action]');
+      if (button) { runAction(button.dataset.sessionAction); return; }
+      if (event.target === overlay) close();
+    });
+    doc.body.appendChild(overlay);
+    doc.addEventListener('keydown', onKey, true);
+    overlay.querySelector('.session-end-primary')?.focus({ preventScroll: true });
+    // O XP da última resposta é confirmado pela nuvem um instante depois.
+    setTimeout(() => {
+      const live = doc.getElementById('sessionEndOverlay');
+      if (live && openMode === wanted) {
+        const focused = doc.activeElement?.dataset?.sessionAction;
+        live.innerHTML = render(wanted);
+        (focused ? live.querySelector(`[data-session-action="${focused}"]`) : null)?.focus({ preventScroll: true });
+      }
+    }, 1500);
+    return true;
+  }
+
+  // Fim da fila do flashcard: abre sozinha, uma vez para cada leva de respostas.
+  function autoOpen(mode) {
+    const wanted = modeOf(mode);
+    const answered = current(wanted).answered;
+    if (!answered || answered <= (session.autoShownAt[wanted] || 0) || doc.getElementById('sessionEndOverlay')) return false;
+    session.autoShownAt[wanted] = answered;
+    setTimeout(() => { if (!doc.getElementById('sessionEndOverlay')) open(wanted); }, 350);
+    return true;
+  }
+
+  root.StudySessionSummary = { ...api, record, reset, open, autoOpen, close, hasAnswers, current, renderHomeCard, goalStatus: progress };
+  try { renderHomeCard(); } catch (error) { /* o Hoje ainda não foi desenhado */ }
+})(typeof window !== 'undefined' ? window : null);

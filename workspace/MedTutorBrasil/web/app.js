@@ -4015,7 +4015,9 @@ function quizModelBadgeHtml(item) {
           // Pomodoro (2026-12-08): sino suave no fim do foco e três notas quando a pausa acaba.
           pomodoroBell: '/assets/audio/gamification/pomodoro-sino.mp3',
           pomodoroReady: '/assets/audio/gamification/pomodoro-pronto.mp3',
-          activeStudyBonsai: '/assets/audio/gamification/estudo-ativo-gongo.mp3'
+          activeStudyBonsai: '/assets/audio/gamification/estudo-ativo-gongo.mp3',
+          // Meta da sessão cumprida (2026-12-09): aplausos junto da faixa com confetes.
+          sessionGoalApplause: '/assets/audio/gamification/meta-sessao-aplausos.mp3'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
@@ -6977,6 +6979,8 @@ function quizModelBadgeHtml(item) {
       renderHomeGoalButton({ done, goal, reached });
       if (typeof renderTurmaHomeLine === 'function') renderTurmaHomeLine();
       try { renderWishHomeLine(MedTutorGamification.state, MedTutorGamification.coinBalance()); } catch (error) {}
+      // Meta da sessão (session-summary.js): cartão logo depois da meta do dia.
+      try { if (typeof StudySessionSummary !== 'undefined') StudySessionSummary.renderHomeCard(); } catch (error) {}
     }
 
     // A meta do dia mora dentro do botão Continuar.
@@ -24814,6 +24818,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }
 
       if (list.length === 0) {
+        // Fim da fila com respostas na sessão: abre a tela de fim de sessão.
+        if (typeof StudySessionSummary !== 'undefined') StudySessionSummary.autoOpen('fc');
         renderFlashcardMomentBanner(null);
         const frontEl = document.getElementById('fcFrontQuestion');
         const backEl = document.getElementById('fcBackAnswer');
@@ -26318,7 +26324,7 @@ Retorne EXCLUSIVAMENTE um JSON:
 
         // Caderno de Erros: nota cheia tira o card do caderno; nota menor grava o erro.
         if (evaluationResult.score >= 1) {
-          if (registerMistakeNotebookCorrect(item) === 'removed') {
+          if (registerMistakeNotebookCorrect(item, undefined, 'flashcard') === 'removed') {
             notebookOutcome = 'removed';
             flashcardWonByWriting.add(String(item.id));
           }
@@ -26621,7 +26627,7 @@ Retorne EXCLUSIVAMENTE um JSON:
           scheduleQuizMistakeReview(item);
           addToMistakeNotebook(item, 'quiz');
         } else if (isCorrect) {
-          if (registerMistakeNotebookCorrect(item) === 'removed' && answeredEntry) answeredEntry.mistakeWon = true;
+          if (registerMistakeNotebookCorrect(item, undefined, 'quiz') === 'removed' && answeredEntry) answeredEntry.mistakeWon = true;
         }
 
         // Estatística por área
@@ -27849,7 +27855,8 @@ Retorne EXCLUSIVAMENTE um JSON:
         });
       }
       const missions = document.getElementById('homeMissionsCard');
-      const after = missions && missions.parentElement === goalCard.parentElement ? missions : goalCard;
+      const sessionGoal = document.getElementById('sessionGoalCard');
+      const after = sessionGoal && sessionGoal.parentElement === goalCard.parentElement ? sessionGoal : missions && missions.parentElement === goalCard.parentElement ? missions : goalCard;
       if (card.previousElementSibling !== after) after.insertAdjacentElement('afterend', card);
       const R = MedTutorGamificationRules;
       const s = p.settings;
@@ -28417,14 +28424,51 @@ Retorne EXCLUSIVAMENTE um JSON:
       });
       deck.querySelectorAll('.quiz-carousel-fill').forEach(el => { el.style.width = `${((quizCarouselIndex + 1) / boxes.length) * 100}%`; });
       deck.querySelectorAll('.quiz-carousel-prev').forEach(button => { button.disabled = quizCarouselIndex === 0; });
-      deck.querySelectorAll('.quiz-carousel-next').forEach(button => { button.disabled = quizCarouselIndex === boxes.length - 1; });
+      syncQuizCarouselFinish();
       if (scroll) {
         const top = deck.getBoundingClientRect().top;
         if (top < 0 || top > window.innerHeight * 0.4) deck.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     }
+    // Na última questão, com respostas na sessão, "Próxima" vira "Concluir" e
+    // abre a tela de fim de sessão (antes o botão só ficava desativado).
+    function quizCarouselCanFinish() {
+      const deck = document.getElementById('quizDeck');
+      const count = deck ? deck.querySelectorAll(':scope > .quiz-box').length : 0;
+      return count > 0 && quizCarouselIndex === count - 1 && typeof StudySessionSummary !== 'undefined' && StudySessionSummary.hasAnswers('quiz');
+    }
+    function syncQuizCarouselFinish() {
+      const deck = document.getElementById('quizDeck');
+      if (!deck?.classList.contains('quiz-carousel')) return;
+      const count = deck.querySelectorAll(':scope > .quiz-box').length;
+      const last = quizCarouselIndex === count - 1;
+      const finish = quizCarouselCanFinish();
+      deck.querySelectorAll('.quiz-carousel-next').forEach(button => {
+        button.disabled = last && !finish;
+        button.classList.toggle('is-finish', finish);
+        if (button.firstChild?.nodeType === 3) button.firstChild.nodeValue = finish ? 'Concluir' : 'Próxima';
+        button.setAttribute('aria-label', finish ? 'Concluir a sessão e ver o resumo' : 'Próxima questão');
+        const arrow = button.querySelector('.material-symbol-font');
+        if (arrow) arrow.textContent = finish ? 'flag' : 'arrow_forward';
+      });
+    }
     function navigateQuizCarousel(direction) {
+      if (direction > 0 && quizCarouselCanFinish()) {
+        StudySessionSummary.open('quiz');
+        return;
+      }
       showQuizCarouselItem(quizCarouselIndex + direction);
+    }
+    // "Refazer as erradas agora" da tela de fim de sessão: só as erradas da sessão.
+    function redoQuizSessionMistakes(ids) {
+      const wanted = new Set((ids || []).map(String));
+      setQuizProgressFilter('not_mastered');
+      const chosen = quizProgressFilterIds ? [...quizProgressFilterIds].filter(id => wanted.has(id)) : [];
+      if (chosen.length) {
+        quizProgressFilterIds = new Set(chosen);
+        quizCarouselIndex = 0;
+        renderQuizzesList();
+      }
     }
     // Leva o carrossel até uma questão específica (ex.: vinda de outro atalho).
     function focusQuizCarouselQuestion(questionId) {
@@ -28524,7 +28568,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         addToMistakeNotebook(item, 'quiz');
         scheduleQuizRevanche(item);
         showToast(scheduled ? '🔁 Guardada no Caderno de Erros, sem perder XP. Acerte depois de 2 min e ela vale XP dobrado.' : '🔁 Guardada no Caderno de Erros, sem perder XP. Volte em 2 min: o acerto vale XP dobrado.');
-      } else if (registerMistakeNotebookCorrect(item) === 'removed') {
+      } else if (registerMistakeNotebookCorrect(item, undefined, 'quiz') === 'removed') {
         mistakeWon = true;
         if (!MedTutorGamificationPreferences.enabled('alerts')) showToast('✅ Erro vencido! A questão saiu do Caderno de Erros e valeu XP dobrado.');
       }
@@ -32039,6 +32083,8 @@ Retorne EXCLUSIVAMENTE um JSON:
     }
     function addToMistakeNotebook(question, source, now = new Date()) {
       if (!question) return null;
+      // Tela de fim de sessão: todo erro passa por aqui.
+      if (typeof StudySessionSummary !== 'undefined') StudySessionSummary.record(question, false, source);
       const previous = question.errorNotebook && question.errorNotebook.active ? question.errorNotebook : null;
       question.errorNotebook = {
         active: true,
@@ -32062,7 +32108,11 @@ Retorne EXCLUSIVAMENTE um JSON:
     }
     // Devolve 'removed' quando o acerto tira a questão do caderno, 'too-soon'
     // quando o acerto veio antes dos 2 minutos e não conta, e null nos demais casos.
-    function registerMistakeNotebookCorrect(question, now = new Date()) {
+    function registerMistakeNotebookCorrect(question, now = new Date(), source = '') {
+      // Tela de fim de sessão: todo acerto (Quiz e Flashcard) passa por aqui.
+      if (question && typeof StudySessionSummary !== 'undefined') {
+        StudySessionSummary.record(question, true, source || (typeof currentTab !== 'undefined' && currentTab === 'flashcards' ? 'flashcard' : 'quiz'));
+      }
       if (!isInMistakeNotebook(question)) return null;
       if (getMistakeRetryRemainingMs(question, now) > 0) return 'too-soon';
       question.errorNotebook = Object.assign({}, question.errorNotebook || {}, { active: false, resolvedAt: now.toISOString() });
@@ -40486,10 +40536,12 @@ ${rawText}`;
         addToMistakeNotebook(item, 'flashcard');
         if (gamificationEvent) gamificationEvent.outcome = 'incorrect';
         if (gamificationEvent && typeof onMiss === 'function') onMiss(gamificationEvent);
-      } else if (flashcardWonByWriting.delete(String(item.id)) || (Number(rating) >= 3 && registerMistakeNotebookCorrect(item) === 'removed')) {
+      } else if (flashcardWonByWriting.delete(String(item.id)) || (Number(rating) >= 3 && registerMistakeNotebookCorrect(item, undefined, 'flashcard') === 'removed')) {
         gamificationEvent = makeMistakeWonEvent(item, 'flashcard');
         if (sessionInsert?.kind === 'revanche') gamificationEvent.revanche = true;
       }
+      // "Difícil" (2) também é resposta lembrada: entra no resumo da sessão.
+      if (Number(rating) === 2 && typeof StudySessionSummary !== 'undefined') StudySessionSummary.record(item, true, 'flashcard');
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
       decorateFlashcardMomentEvent(gamificationEvent, item, rating);
       if (Number(rating) >= 2) recordQuestionMedal(item, true);
