@@ -44,14 +44,15 @@ const ctx = {
   QUIZ_REVANCHE_MIN_ANSWERS: 4,
   sharedQuestionsBank: bank,
   toasts: [],
+  document: { getElementById: () => null },
   isInMistakeNotebook: card => Boolean(card?.notebook),
   getMistakeRetryRemainingMs: card => retry[card.id] || 0,
-  showToast: text => ctx.toasts.push(text),
   setTimeout: () => 0,
   clearTimeout: () => {},
   MedTutorGamificationRules: rules,
   MedTutorGamification: { state: {}, previewAward: null, preview() { return this.previewAward; } }
 };
+ctx.showToast = text => ctx.toasts.push(text);
 ctx.getFilteredQuestions = () => bank;
 vm.runInNewContext(`
   var flashcardSessionInserts = [];
@@ -61,31 +62,37 @@ vm.runInNewContext(`
   var flashcardRevanchePending = new Map();
   var flashcardAnswerCount = 0;
   var flashcardRevancheLastShownAt = -Infinity;
-  ${['flashcardSessionSubject', 'applyFlashcardSessionInserts', 'flashcardInsertOf', 'insertFlashcardSessionCard', 'lastFlashcardRating',
-     'pickFlashcardRescueCandidate', 'handleFlashcardMiss', 'scheduleFlashcardRevanche', 'countFlashcardAnswerForRevanche',
+  var queue = ['a', 'g', 'x', 'y', 'w', 'v'];
+  ${['flashcardSessionSubject', 'applyFlashcardSessionInserts', 'flashcardInsertOf', 'insertFlashcardSessionCard', 'currentFlashcardShown',
+     'lastFlashcardRating', 'pickFlashcardRescueCandidate', 'handleFlashcardMiss', 'scheduleFlashcardRevanche', 'countFlashcardAnswerForRevanche',
      'tryFlashcardRevanches', 'bringBackFlashcardRevanche', 'questionMaterialKeys', 'normalizeConceptKey'].map(extract).join('\n')}
-  // Fila "due" de teste: só a, g e o card na posição pedida.
-  function getSrsFilteredList(list) { return applyFlashcardSessionInserts(list.filter(card => ['a', 'g', 'x', 'y', 'z', 'w', 'v'].includes(card.id)), list); }
+  function isFlashcardDeckActive() { return true; }
+  // Fila "due" de teste: só os ids de queue, mais os cards da sessão.
+  function getSrsFilteredList(list) {
+    const sorted = list.filter(card => queue.includes(card.id));
+    return flashcardSessionInserts.length ? applyFlashcardSessionInserts(sorted, list) : sorted;
+  }
   this.api = {
     pick: (missed, opts) => pickFlashcardRescueCandidate(getFilteredQuestions(), missed, opts),
     miss: (item, afterId) => handleFlashcardMiss(item, { eventId: 'e' + Math.random(), kind: 'flashcard' }, afterId),
     list: () => getSrsFilteredList(getFilteredQuestions()).map(card => card.id),
     count: id => countFlashcardAnswerForRevanche(id),
     insertOf: id => flashcardInsertOf(id),
-    remove: id => { flashcardSessionInserts = flashcardSessionInserts.filter(entry => entry.id !== id); },
-    pending: () => flashcardRevanchePending.size
+    done: id => { flashcardInsertOf(id).done = true; flashcardSessionInserts = flashcardSessionInserts.filter(entry => !entry.done); },
+    pending: () => flashcardRevanchePending.size,
+    setQueue: ids => { queue = ids; }
   };
 `, ctx);
 const api = ctx.api;
+bank.push({ id: 'x', srs: reviewed(1, 1) }, { id: 'y', srs: reviewed(1, 1) }, { id: 'w', srs: reviewed(1, 1) }, { id: 'v', srs: reviewed(1, 1) });
 
 // Escolha do Resgate: mesmo conceito e mesma aula, avaliado como Bom ou Fácil, fora do Caderno.
 assert.strictEqual(api.pick(bank[0], { now }).id, 'b', 'mesmo conceito e aula vem primeiro');
 assert.strictEqual(api.pick(bank[0], { now, exclude: ['b'] }).id, 'c', 'depois a mesma aula');
 assert.strictEqual(api.pick({ id: 'z', conceptName: 'Nada' }, { now, exclude: ['b', 'c', 'g'] }), null, 'Difícil, Caderno e card nunca feito não servem');
 
-// 2º erro seguido: o Resgate entra logo depois do card errado, na fila aberta.
+// 2º erro seguido no card "a" (na tela): o Resgate entra logo depois dele.
 ctx.MedTutorGamification.previewAward = { rescue: true, virada: null };
-bank.push({ id: 'x', srs: reviewed(1, 1) }, { id: 'y', srs: reviewed(1, 3) }, { id: 'w', srs: reviewed(1, 3) }, { id: 'v', srs: reviewed(1, 3) });
 api.miss(bank[0], 'a');
 assert.deepStrictEqual(api.list().slice(0, 2), ['a', 'b'], 'o resgate vem logo depois do card errado');
 assert.strictEqual(api.insertOf('b').kind, 'rescue');
@@ -93,26 +100,23 @@ assert.strictEqual(api.pending(), 1, 'o card errado fica marcado para a Revanche
 
 // O card errado saiu da fila ao ser avaliado: o resgate fica no lugar dele.
 bank[0].notebook = true;
-const filtered = bank.filter(card => card.id !== 'a');
-ctx.getFilteredQuestions = () => filtered;
-ctx.currentCardIndex = 0;
-assert.strictEqual(ctx.api.list()[0], 'b');
-ctx.getFilteredQuestions = () => bank;
-api.remove('b');
+api.setQueue(['g', 'x', 'y', 'w', 'v']);
+assert.strictEqual(api.list()[0], 'b');
+api.done('b');
 
 // Revanche: precisa de 2 min E 4 cards normais (o próprio card errado conta antes).
 ctx.MedTutorGamification.previewAward = { rescue: false };
 retry.a = 60000;
-api.count('a'); // avaliou o card errado
+api.count('a');
 ['x', 'y', 'w', 'v'].forEach(id => api.count(id));
 assert.strictEqual(api.insertOf('a'), null, 'antes dos 2 min não volta');
 retry.a = 0;
-ctx.currentCardIndex = 1; // vendo o "g"
+ctx.currentCardIndex = 0; // vendo o "g"
 api.count('g');
 assert.strictEqual(api.insertOf('a')?.kind, 'revanche', 'com 2 min e 4 cards volta');
+assert.deepStrictEqual(api.list().slice(0, 2), ['g', 'a'], 'a Revanche entra logo depois do card da tela');
 assert(ctx.toasts.some(text => /Revanche/.test(text)));
 // Cards de Resgate e Revanche não entram na contagem das 4.
-api.insertOf('a').afterId = 'g';
 const before = api.pending();
 api.count('a');
 assert.strictEqual(api.pending(), before);
@@ -126,7 +130,9 @@ assert(/flashcardWonByWriting\.delete/.test(rating), 'acerto na escrita depois d
 const answer = extract('answerFlashcardSrs');
 assert(/countFlashcardAnswerForRevanche\(id\)/.test(answer));
 assert(/handleFlashcardMiss\(item, event, id\)/.test(answer));
-assert(/maybePlayFlashcardRevancheIntro\(item\)/.test(extract('updateCardDisplay')));
+assert(/kind === 'revanche'\) playQuizRevancheIntro/.test(extract('renderFlashcardMomentBanner')), 'faixa e sino quando a Revanche aparece');
+assert(/is-rescue/.test(extract('flashcardMomentBannerHtml')) && /is-revanche/.test(extract('flashcardMomentBannerHtml')));
+assert(/award\.rescue \|\| !isFlashcardDeckActive/.test(extract('handleFlashcardMomentAward')), 'momento não entra junto com o Resgate');
 assert(/session && comboBreak\) handleFlashcardMiss/.test(extract('recordFlashcardMistake')));
 
 // Celebração: o acerto da Revanche no flashcard também é o Nocaute.

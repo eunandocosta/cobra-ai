@@ -68,7 +68,7 @@ assert(/isTrainingAnswer\) \{[\s\S]*?renderQuizFeedbackHtml[\s\S]*?return;[\s\S]
 assert(quizAnswer.includes("addToMistakeNotebook(item, 'quiz')"));
 const evaluate = extract('evaluateWrittenAnswer');
 assert(!/getMistakeRetryRemainingMs\(item\)[^\n]*\n[^\n]*return;/.test(evaluate), 'flashcard: correção nunca fica travada');
-assert(/if \(isTrainingAnswer\) \{\s*notebookOutcome = 'training';\s*\} else \{[\s\S]*?item\.lastEvaluation = evaluationResult;[\s\S]*?recordFlashcardMistake\(item\)/.test(evaluate), 'treino não salva nota; erro é gravado na hora');
+assert(/if \(isTrainingAnswer\) \{\s*notebookOutcome = 'training';\s*\} else \{[\s\S]*?item\.lastEvaluation = evaluationResult;[\s\S]*?recordFlashcardMistake\(item[,)]/.test(evaluate), 'treino não salva nota; erro é gravado na hora');
 assert(/sameCard\(getSrsFilteredList\(getFilteredQuestions\(\)\)\[currentCardIndex\]\)/.test(evaluate) && evaluate.includes('String(other.id) === String(item.id)'), 'correção atrasada não aparece sobre outro card');
 const rating = extract('applyFlashcardSrsRating');
 assert(/rating\) >= 2 && getMistakeRetryRemainingMs\(item\) > 0\)[\s\S]*?return null;[\s\S]*?calculateSrsNext/.test(rating), 'Bom/Fácil antes de 2 min não salvam acerto no SRS');

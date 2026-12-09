@@ -60,6 +60,20 @@ assert.ok(apply(r.state, { eventId: 'pause:3', kind: 'pause-done', awayMs: 7 * 6
 const merged = rules.mergeStates({ ...rules.createInitialState(), chefaoDone: ['a'], conceptsDone: ['x'], moments: { chefao: 1 } }, { ...rules.createInitialState(), chefaoDone: ['b'], conceptsDone: ['x', 'y'], moments: { chefao: 2, pausa: 1 } });
 assert.deepStrictEqual([merged.chefaoDone.sort(), merged.conceptsDone.sort(), merged.moments.chefao, merged.moments.pausa], [['a', 'b'], ['x', 'y'], 2, 1]);
 
+// Flashcard (2026-12-09): os mesmos momentos valem e contam na mesma nuvem.
+const fc = (outcome, extra = {}) => ({ eventId: `d:fc:${++n}`, kind: 'flashcard', outcome, difficulty: 'iniciante', dayKey: '2026-12-08', ...extra });
+let fstate = rules.createInitialState();
+const fdue = [];
+for (let i = 0; i < 15; i++) { const res = apply(fstate, i % 2 ? fc('correct') : ev('correct')); fstate = res.state; if (res.award.surpriseDue) fdue.push(i + 1); }
+assert.deepStrictEqual(fdue, [15], 'Quiz e flashcard somam para a Surpresa');
+r = apply(rules.createInitialState(), fc('correct', { surprise: true }));
+assert.deepStrictEqual([r.award.surpriseWon, r.state.moments.surprise], [true, 1]);
+r = apply(r.state, fc('correct', { lembra: true, golden: true, chefao: true, chefaoKey: 'm009|aula 2', conceptDone: 'm009|x' }));
+assert.deepStrictEqual([r.state.moments.lembra, r.state.moments.dourada, r.state.moments.chefao, r.state.moments.conceito], [1, 1, 1, 1]);
+fstate = { ...rules.createInitialState(), clinicalStreak: 4 };
+r = apply(fstate, fc('correct', { clinical: true }));
+assert.strictEqual(r.award.diagnosticoWon, true);
+assert.strictEqual(apply(rules.createInitialState(), fc('incorrect', { surprise: true })).state.moments.surprise, 0);
 // Molduras liberadas: 10 chefões abrem o Bronze; 50 pausas, o primeiro da pausa.
 const metrics = catalog.metricsFromProgress({}, { moments: { chefao: 10, pausa: 50, escrita: 49 } });
 const unlocked = catalog.collectNewUnlocks({}, metrics, new Date('2026-12-08T12:00:00Z')).newlyUnlocked.filter(id => id.startsWith('momento-'));
@@ -68,7 +82,8 @@ assert.deepStrictEqual(unlocked.sort(), ['momento-chefao-1', 'momento-pausa-1'])
 // App: ligações dos momentos.
 const web = path.join(__dirname, '..', 'web');
 const app = fs.readFileSync(path.join(web, 'app.js'), 'utf8');
-for (const name of ['function tryQuizChefao', 'maybePlayQuizChefaoIntro(current)', 'function isQuizGoldenQuestion', 'golden: goldenHit', 'event.clinical = true', 'event.conceptDone = conceptKey', 'function maybeSuggestPomodoro', "kind: 'pomodoro', action", 'Reta final', "pick.effect === 'dourada'", 'chefao: `Por vencer']) assert.ok(app.includes(name), name);
+for (const name of ['function handleFlashcardMomentAward', 'decorateFlashcardMomentEvent(gamificationEvent, item, rating)', 'renderFlashcardMomentBanner(item)', 'applyFlashcardSessionInserts(sorted, list)', 'function tryQuizChefao', 'maybePlayQuizChefaoIntro(current)', 'function isQuizGoldenQuestion', 'golden: goldenHit', 'event.clinical = true', 'event.conceptDone = conceptKey', 'function showActiveStudyBonsai', "kind: 'pomodoro', action", 'Reta final', "pick.effect === 'dourada'", 'chefao: `Por vencer']) assert.ok(app.includes(name), name);
+assert.ok(fs.readFileSync(path.join(web, 'index.html'), 'utf8').includes('id="fcMomentBanner"'), 'faixa do momento no flashcard');
 const css = fs.readFileSync(path.join(web, 'styles.css'), 'utf8');
 for (const cls of ['.qz-session-banner.is-chefao{', '.qz-session-banner.is-dourada{', '.sq-win.is-diagnostico', '.sq-win.is-conceito', '.pp-full{']) assert.ok(css.includes(cls), cls);
 assert.ok(!/(is-chefao|is-dourada|is-diagnostico|is-conceito|is-pausa|\.pp-)[^{]*\{[^}]*#(EF4444|DC2626|B91C1C|F87171)/i.test(css), 'sem vermelho');

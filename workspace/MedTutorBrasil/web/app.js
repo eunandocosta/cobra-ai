@@ -4014,7 +4014,8 @@ function quizModelBadgeHtml(item) {
           lembraClock: '/assets/audio/gamification/lembra-relogio.mp3',
           // Pomodoro (2026-12-08): sino suave no fim do foco e três notas quando a pausa acaba.
           pomodoroBell: '/assets/audio/gamification/pomodoro-sino.mp3',
-          pomodoroReady: '/assets/audio/gamification/pomodoro-pronto.mp3'
+          pomodoroReady: '/assets/audio/gamification/pomodoro-pronto.mp3',
+          activeStudyBonsai: '/assets/audio/gamification/pomodoro-pronto.mp3'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
@@ -4157,7 +4158,6 @@ function quizModelBadgeHtml(item) {
         const result = MedTutorGamificationRules.applyStudyTimeProgress(MedTutorGamification.state, session.id, session.cumulativeSeconds, now);
         MedTutorGamification.state = result.state;
         MedTutorGamification.render();
-        if (session.cumulativeSeconds % 30 === 0) { try { maybeSuggestPomodoro(session.cumulativeSeconds); } catch (error) { /* sem convite agora */ } }
         if (now - this.lastLocalSaveAt >= this.localSaveMs) {
           this.lastLocalSaveAt = now;
           this.persistSession();
@@ -24273,45 +24273,17 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const stickyItem = list.find(item => String(item.id) === sticky.id);
         if (stickyItem) sorted.splice(Math.min(Math.max(currentCardIndex, 0), sorted.length), 0, stickyItem);
       }
-      return applyFlashcardSessionInserts(sorted, list);
+      return typeof flashcardSessionInserts !== 'undefined' && flashcardSessionInserts.length ? applyFlashcardSessionInserts(sorted, list) : sorted;
     }
     var flashcardStickyCard = null;
 
     // ---- Resgate e Revanche no flashcard (Fernando, 2026-12-08, "revisão agendada fica") ----
-    // Cards que entram na fila aberta só nesta sessão, logo depois de um card: o Resgate
-    // (um card já acertado, depois do 2º erro seguido) e a Revanche (o card errado volta
-    // depois de 2 min e 4 cards). Ficam na fila em que entraram até o aluno avaliar.
-    var flashcardSessionInserts = []; // { id, afterId, kind: 'rescue'|'revanche', queue, subject, lost, introShown }
+    // Usam a mesma fila de cards da sessão dos momentos especiais (flashcardSessionInserts):
+    // o Resgate (card já acertado, depois do 2º erro seguido) e a Revanche (o card errado
+    // volta depois de 2 min e 4 cards) entram logo depois do card da tela.
     var flashcardAnsweredThisSession = new Map();
     function flashcardSessionSubject() {
       return typeof currentStudySubject !== 'undefined' ? String(currentStudySubject || '') : '';
-    }
-    function applyFlashcardSessionInserts(sorted, list) {
-      const subject = flashcardSessionSubject();
-      if (flashcardSessionInserts.some(entry => entry.subject !== subject)) flashcardSessionInserts = flashcardSessionInserts.filter(entry => entry.subject === subject);
-      if (!flashcardSessionInserts.length || srsQueueFilter === 'curated') return sorted;
-      let out = sorted;
-      flashcardSessionInserts.forEach(entry => {
-        if (entry.queue !== srsQueueFilter) return;
-        const card = (list || []).find(candidate => String(candidate.id) === entry.id);
-        if (!card) return;
-        out = out.filter(candidate => String(candidate.id) !== entry.id);
-        let at = entry.afterId ? out.findIndex(candidate => String(candidate.id) === entry.afterId) + 1 : 0;
-        // O card de antes saiu da fila (foi avaliado): este fica no lugar dele.
-        if (entry.afterId && at === 0) {
-          at = Math.min(Math.max(currentCardIndex, 0), out.length);
-          entry.afterId = at > 0 ? String(out[at - 1].id) : '';
-        }
-        out.splice(at, 0, card);
-      });
-      return out;
-    }
-    function flashcardInsertOf(id, kind) {
-      return flashcardSessionInserts.find(entry => entry.id === String(id) && (!kind || entry.kind === kind)) || null;
-    }
-    function insertFlashcardSessionCard(card, afterId, kind, extra = {}) {
-      const id = String(card.id);
-      flashcardSessionInserts = flashcardSessionInserts.filter(entry => entry.id !== id).concat([{ id, afterId: String(afterId || ''), kind, queue: srsQueueFilter, subject: flashcardSessionSubject(), at: Date.now(), ...extra }]);
     }
     function lastFlashcardRating(card) {
       const history = Array.isArray(card?.srs?.history) ? card.srs.history : [];
@@ -24349,9 +24321,10 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!item?.id || !missEvent) return;
       const award = MedTutorGamification.preview({ ...missEvent, outcome: 'incorrect' });
       if (!award) return;
-      if (award.rescue && !flashcardSessionInserts.some(entry => entry.kind === 'rescue' && entry.afterId === String(afterId))) {
+      if (award.rescue && isFlashcardDeckActive() && !flashcardSessionInserts.some(entry => entry.kind === 'rescue' && !entry.done && entry.afterId === String(afterId))) {
+        // Pode ser um card que já está mais à frente na fila (ex.: "Todos"): ele só sobe.
         const candidate = pickFlashcardRescueCandidate(getFilteredQuestions(), item, { exclude: [afterId] });
-        if (candidate) insertFlashcardSessionCard(candidate, afterId, 'rescue', { lost: Number(award.virada?.lost) || 0 });
+        if (candidate) insertFlashcardSessionCard(candidate, 'rescue', { lost: Number(award.virada?.lost) || 0, move: true });
       }
       if (!flashcardInsertOf(item.id, 'rescue')) scheduleFlashcardRevanche(item);
       if (award.tutorHint) showToast(`${MedTutorGamificationRules.TUTOR_HINT_AFTER_MISSES} erros seguidos. Vale abrir o Tutor (botão Perguntar) neste card antes de seguir.`);
@@ -24396,42 +24369,14 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (!card || flashcardSessionSubject() !== subject || !isInMistakeNotebook(card)) return 'drop';
       if (getMistakeRetryRemainingMs(card) > 0 || flashcardAnswerCount - mark < QUIZ_REVANCHE_MIN_ANSWERS) return 'wait';
       if (flashcardAnswerCount - flashcardRevancheLastShownAt < QUIZ_REVANCHE_MIN_ANSWERS) return 'wait';
-      const list = getSrsFilteredList(getFilteredQuestions());
-      const current = list[currentCardIndex];
-      if (!current || String(current.id) === id || !getFilteredQuestions().some(candidate => String(candidate.id) === id)) return 'wait';
-      insertFlashcardSessionCard(card, current.id, 'revanche');
+      if (!isFlashcardDeckActive()) return 'wait';
+      const { item: current } = currentFlashcardShown();
+      if (!current || String(current.id) === id || flashcardSessionInserts.some(entry => entry.afterId === String(current.id) && !entry.done)) return 'wait';
+      if (!insertFlashcardSessionCard(card, 'revanche', { move: true })) return 'wait';
       flashcardRevancheLastShownAt = flashcardAnswerCount;
       showToast(`🥊 Revanche: o card que você errou voltou e é o próximo. Acertar vale XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}.`);
       if (typeof renderSrsQueueNavigation === 'function') renderSrsQueueNavigation(getFilteredQuestions());
       return 'done';
-    }
-    function flashcardSessionBannerHtml(item) {
-      const entry = flashcardInsertOf(item?.id);
-      if (!entry) return '';
-      if (entry.kind === 'revanche') {
-        return `<div class="qz-session-banner fc-session-banner is-revanche" data-fc-session-banner>
-        <span class="qz-session-ic" aria-hidden="true">🥊</span>
-        <div><b>Revanche: o card que você errou voltou</b><small>Passaram 2 min e 4 cards. Acertar agora vale <b>XP ×${MedTutorGamificationRules.MISTAKE_WON_MULTIPLIER}</b> e tira do Caderno de Erros.</small></div>
-      </div>`;
-      }
-      const virada = MedTutorGamification.state?.virada;
-      const lost = Number(virada?.lost ?? entry.lost) || 0;
-      const last = Date.parse(item?.srs?.lastReviewed || '');
-      const days = Number.isFinite(last) ? Math.max(0, Math.floor((Date.now() - last) / 86400000)) : -1;
-      const ago = days < 0 ? 'antes' : days === 0 ? 'hoje' : days === 1 ? 'ontem' : `há ${days} dias`;
-      return `<div class="qz-session-banner fc-session-banner is-rescue" data-fc-session-banner>
-        <span class="qz-session-ic" aria-hidden="true">🛟</span>
-        <div><b>Resgate: você já acertou este card ${escapeHtml(ago)}</b><small>${lost >= MedTutorGamificationRules.VIRADA_MIN_LOST ? viradaGoalText(lost, MedTutorGamificationRules.VIRADA_STEPS) : 'Um que você já sabe, para recomeçar a sequência.'} A revisão agendada dele não muda.</small></div>
-      </div>`;
-    }
-    // Faixa e sino da Revanche quando o card aparece de fato na tela (uma vez por Revanche).
-    function maybePlayFlashcardRevancheIntro(item) {
-      const entry = flashcardInsertOf(item?.id, 'revanche');
-      if (!entry || entry.introShown) return false;
-      const box = document.getElementById('flashcardBox');
-      if (!box || !box.getClientRects().length) return false;
-      entry.introShown = true;
-      return playQuizRevancheIntro({ text: 'O card que você errou voltou.' });
     }
 
     // Ordem dos flashcards. Antes a fila ordenava pela data agendada, mas todo card
@@ -24675,7 +24620,12 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     function updateCardDisplay(filteredList) {
       const baseList = filteredList || getFilteredQuestions();
-      const list = getSrsFilteredList(baseList);
+      let list = getSrsFilteredList(baseList);
+      const shownBeforePrune = list[currentCardIndex];
+      if (pruneFlashcardInserts(shownBeforePrune)) {
+        list = getSrsFilteredList(baseList);
+        currentCardIndex = Math.max(0, list.indexOf(shownBeforePrune));
+      }
       relinkMissingStudyImages(list);
 
       // Atualiza badges de contagem da fila SRS no deck
@@ -24706,6 +24656,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       }
 
       if (list.length === 0) {
+        renderFlashcardMomentBanner(null);
         const frontEl = document.getElementById('fcFrontQuestion');
         const backEl = document.getElementById('fcBackAnswer');
         const countEl = document.getElementById('fcCounter');
@@ -24720,7 +24671,6 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           emptyFeedback.style.display = 'none';
           emptyFeedback.innerHTML = '';
         }
-        document.querySelectorAll('[data-fc-session-banner]').forEach(el => el.remove());
         if (frontEl) frontEl.textContent = srsQueueFilter === 'new'
           ? '🎉 Não há cartões inéditos neste filtro.'
           : (srsQueueFilter === 'mistakes' ? '🎉 Nenhum erro pendente nesta matéria.' : '🎉 Todos os flashcards desta fila foram revisados!');
@@ -24740,6 +24690,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (currentCardIndex >= list.length) currentCardIndex = 0;
       const item = list[currentCardIndex];
       if (item?.id) markStudyItemShown(item.id);
+      renderFlashcardMomentBanner(item);
       const rawQuestion = item?.flashcard?.front || item?.question || item?.pergunta || '';
       const sanitizedQuestion = sanitizeSharedQuestionStem(rawQuestion);
       // Cards legados podem conter enunciados que não passam pela higienização
@@ -24782,11 +24733,6 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       if (previousButton) previousButton.disabled = list.length <= 1;
       if (nextButton) nextButton.disabled = list.length <= 1;
       if (frontEl) frontEl.innerHTML = formatStudyRichText(visibleQuestion);
-      // Resgate e Revanche: aviso em cima da pergunta (só no card que entrou na sessão).
-      document.querySelectorAll('[data-fc-session-banner]').forEach(el => el.remove());
-      const sessionBanner = flashcardSessionBannerHtml(item);
-      if (frontEl && sessionBanner) frontEl.insertAdjacentHTML('beforebegin', sessionBanner);
-      maybePlayFlashcardRevancheIntro(item);
       const frontImageEl = document.getElementById('fcFrontImage');
       if (frontImageEl) frontImageEl.innerHTML = renderStudySupportImageOrSlot(item, { asStimulus: true });
       if (backEl) backEl.innerHTML = formatStudyRichText(item.flashcard?.back || item.reference_answer || item.answer || '');
@@ -25097,17 +25043,18 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
       const id = String(item.id);
       const sessionInsert = flashcardInsertOf(id);
+      // O card avaliado segue "na tela" enquanto a nota é aplicada: o Resgate entra logo depois dele.
+      if (srsQueueFilter !== 'curated') flashcardStickyCard = { id, queue: srsQueueFilter };
       applyFlashcardSrsRating(item, rating, { sessionInsert, onMiss: event => handleFlashcardMiss(item, event, id) });
       flashcardStickyCard = null;
       flashcardAnsweredThisSession.set(id, Date.now());
-      // Resgate e Revanche saem da fila quando avaliados; só cards normais contam nas 4.
-      if (sessionInsert) flashcardSessionInserts = flashcardSessionInserts.filter(entry => entry !== sessionInsert);
-      else countFlashcardAnswerForRevanche(id);
 
       // Se o card saiu da fila ao ser avaliado, o próximo já ocupa a mesma posição.
       const after = getSrsFilteredList(baseList);
       const stillListed = after.indexOf(item);
       currentCardIndex = after.length ? (stillListed >= 0 ? (stillListed + 1) % after.length : currentCardIndex % after.length) : 0;
+      // Só cards normais contam nas 4 da Revanche; ela entra depois do card que vai aparecer agora.
+      if (!sessionInsert) countFlashcardAnswerForRevanche(id);
       updateCardDisplay(baseList);
       renderSceBars();
     }
@@ -27370,27 +27317,29 @@ Retorne EXCLUSIVAMENTE um JSON:
       const subject = normalizeStudyComparisonText(question?.subject || question?.disciplina || '');
       return lesson ? `${subject}|${lesson}`.slice(0, 160) : '';
     }
-    function quizLessonQuestions(key, bank = sharedQuestionsBank) {
-      return (Array.isArray(bank) ? bank : []).filter(question => question?.id && !question.flashcardOnly
-        && Array.isArray(question.quizOptions) && question.quizOptions.length >= 2 && quizLessonKey(question) === key);
+    function quizLessonQuestions(key, bank = sharedQuestionsBank, mode = 'quiz') {
+      return (Array.isArray(bank) ? bank : []).filter(question => question?.id && quizLessonKey(question) === key
+        && (mode === 'flashcard' || (!question.flashcardOnly && Array.isArray(question.quizOptions) && question.quizOptions.length >= 2)));
     }
     // A aula está fechada quando todas as questões do Quiz dela estão certas.
-    function quizLessonClosedKey(item, bank = sharedQuestionsBank) {
+    function quizLessonClosedKey(item, bank = sharedQuestionsBank, mode = 'quiz') {
       const key = quizLessonKey(item);
       if (!key || (MedTutorGamification.state?.chefaoDone || []).includes(key)) return '';
-      const questions = quizLessonQuestions(key, bank);
+      const questions = quizLessonQuestions(key, bank, mode);
       if (questions.length < 4) return '';
-      return questions.every(question => question.quizStats?.lastStatus === 'correct' && !isQuizMistake(question)) ? key : '';
+      return questions.every(question => studyItemLastCorrect(question) && !isQuizMistake(question)) ? key : '';
     }
     // A "mais difícil": a que você mais errou; empate pela dificuldade marcada.
-    function pickQuizChefaoCandidate(key, current, bank = sharedQuestionsBank) {
+    function pickQuizChefaoCandidate(key, current, bank = sharedQuestionsBank, mode = 'quiz') {
       const level = question => ({ dificil: 3, 'difícil': 3, alta: 3, medio: 2, 'médio': 2, media: 2, 'média': 2 })[normalizeStudyComparisonText(getFlashcardDifficultyLabel(question)).split(' ')[0]] || 1;
       const score = question => {
         const attempts = Number(question.quizStats?.attempts) || 0;
         const correct = Number(question.quizStats?.correct) || 0;
-        return (attempts ? (attempts - correct) / attempts : 0) * 10 + level(question);
+        const lapses = Number(question.srs?.lapses) || 0;
+        const reviews = Array.isArray(question.srs?.history) ? question.srs.history.length : 0;
+        return (attempts ? (attempts - correct) / attempts : 0) * 10 + (reviews ? Math.min(1, lapses / reviews) * 10 : 0) + level(question);
       };
-      const pool = quizLessonQuestions(key, bank).filter(question => String(question.id) !== String(current?.id || ''));
+      const pool = quizLessonQuestions(key, bank, mode).filter(question => String(question.id) !== String(current?.id || ''));
       return pool.sort((a, b) => score(b) - score(a))[0] || null;
     }
     function isQuizChefaoInsert(id) {
@@ -27423,7 +27372,7 @@ Retorne EXCLUSIVAMENTE um JSON:
     // Conceito dominado: todas as questões do conceito (3 ou mais) certas e nenhuma no Caderno.
     function quizConceptDoneKey(item, bank = sharedQuestionsBank) {
       const name = normalizeStudyComparisonText(item?.conceptName || '');
-      if (!name || item?.quizStats?.lastStatus !== 'correct') return '';
+      if (!name || !studyItemLastCorrect(item)) return '';
       const subject = normalizeStudyComparisonText(item.subject || item.disciplina || '');
       const key = `${subject}|${name}`.slice(0, 160);
       if ((MedTutorGamification.state?.conceptsDone || []).includes(key)) return '';
@@ -27431,7 +27380,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         && normalizeStudyComparisonText(question.conceptName || '') === name
         && normalizeStudyComparisonText(question.subject || question.disciplina || '') === subject);
       if (questions.length < 3) return '';
-      return questions.every(question => question.quizStats?.lastStatus === 'correct' && !isQuizMistake(question)) ? key : '';
+      return questions.every(question => studyItemLastCorrect(question) && !isQuizMistake(question)) ? key : '';
     }
     // ---- Estudar com Pomodoro (Fernando, 2026-12-08) ----
     // A Pausa premiada é a pausa do fim de cada foco. O relógio fica na pílula do
@@ -27520,6 +27469,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       },
       // Respondeu a questão com o foco já no fim: a pausa abre logo depois do efeito do acerto.
       onAnswer() {
+        try { trackActiveStudyForPomodoro(); } catch (error) { /* sem convite agora */ }
         if (!this.waitingSince) return;
         setTimeout(() => { if (this.waitingSince && !this.inExam()) this.endFocus(); }, 1600);
       },
@@ -27764,23 +27714,276 @@ Retorne EXCLUSIVAMENTE um JSON:
         <p class="pm-home-note">Cada pausa cumprida vale <b>+${R.POMODORO_PAUSE_XP} XP</b> (a longa, <b>+${R.POMODORO_LONG_XP}</b>) e conta para a moldura Pausa premiada. Vale quando o foco teve estudo de verdade. Hoje: ${p.focusToday} ${p.focusToday === 1 ? 'foco' : 'focos'} e ${p.pausesToday} ${p.pausesToday === 1 ? 'pausa premiada' : 'pausas premiadas'} · moldura ${MedTutorPomodoro.momentLine()}.${p.phase !== 'off' ? ' Mudanças valem a partir do próximo foco.' : ''}</p>`;
     }
 
-    // Sem Pomodoro ligado, depois de 45 min de estudo, uma vez por dia: "Que tal Pomodoro?".
-    function maybeSuggestPomodoro(sessionSeconds) {
-      if (typeof document === 'undefined' || sessionSeconds < MedTutorGamificationRules.PAUSE_EVERY_STUDY_SECONDS) return false;
-      if (MedTutorPomodoro.get().phase !== 'off' || MedTutorPomodoro.inExam() || document.querySelector('.pp-card, .pp-full')) return false;
-      const today = getLocalDateKey();
-      try { if (localStorage.getItem('medtutor_pomodoro_hint_day') === today) return false; localStorage.setItem('medtutor_pomodoro_hint_day', today); } catch (error) { return false; }
+    // Sem Pomodoro ligado, a cada 30 min de estudo ativo, o card "XX min de estudo ativo
+    // completo" com o círculo que conta até os minutos e vira um bonsai (Fernando, 2026-12-08).
+    // Sem convite nem botões. Ativo = respostas com no máximo 5 min entre uma e outra;
+    // depois de 5 min sem responder, o tempo para de contar até a próxima resposta.
+    // XX = minutos ativos somados no dia (30, 60, 90...). Não dá prêmio: fica no aparelho.
+    const POMODORO_INVITE_KEY = 'medtutor_pomodoro_active_study_v1';
+    function trackActiveStudyForPomodoro(now = Date.now()) {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(POMODORO_INVITE_KEY) || 'null'); } catch (error) { saved = null; }
+      const next = MedTutorGamificationRules.advanceActiveStudy(saved, now);
+      // Com o Pomodoro ligado o card não aparece, e a contagem recomeça do zero.
+      const on = MedTutorPomodoro.get().phase !== 'off';
+      const day = new Date(now).toDateString();
+      let blocks = saved && saved.day === day ? Math.max(0, Number(saved.blocks) || 0) : 0;
+      if (next.due && !on) blocks += 1;
+      try { localStorage.setItem(POMODORO_INVITE_KEY, JSON.stringify({ activeMs: on ? 0 : next.activeMs, lastAnswerAt: next.lastAnswerAt, day, blocks })); } catch (error) { /* sem armazenamento */ }
+      const minutes = blocks * Math.round(MedTutorGamificationRules.POMODORO_INVITE_ACTIVE_MS / 60000);
+      if (next.due && !on) setTimeout(() => { try { showActiveStudyBonsai(minutes); } catch (error) { /* próxima vez */ } }, 2200);
+      return next;
+    }
+    const ACTIVE_STUDY_BONSAI_PARTS = (() => {
+      const svg = (body) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`);
+      return {
+  pot: svg(`<path d="M24 80h52l-5 12H29z" fill="#1E3A5F"/><rect x="20" y="76" width="60" height="6" rx="2" fill="#27507F"/><rect x="31" y="92" width="6" height="3" rx="1" fill="#1E3A5F"/><rect x="63" y="92" width="6" height="3" rx="1" fill="#1E3A5F"/><path d="M26 77h48" stroke="#5B86B8" stroke-width="1.2" stroke-linecap="round"/><ellipse cx="50" cy="77" rx="26" ry="2.2" fill="#6B4F2A"/>`),
+  trunk: svg(`<path d="M50 77c-2-7 4-11 2-18s-12-8-10-16 10-6 12-12" fill="none" stroke="#7A4A22" stroke-width="7" stroke-linecap="round"/><path d="M46 48c-6-2-12-2-16-6" fill="none" stroke="#7A4A22" stroke-width="3.5" stroke-linecap="round"/><path d="M53 40c6-3 11-6 15-11" fill="none" stroke="#7A4A22" stroke-width="3" stroke-linecap="round"/><path d="M50 74c-1-4 2-7 2-11" fill="none" stroke="#A0703E" stroke-width="1.6" stroke-linecap="round"/><path d="M42 77c2-2 6-2 8 0M50 77c3-2 7-2 9 0" stroke="#7A4A22" stroke-width="2" fill="none" stroke-linecap="round"/>`),
+  pad1: svg(`<g><ellipse cx="30" cy="42" rx="15" ry="7" fill="#15803D"/><ellipse cx="27" cy="39.5" rx="10" ry="4.5" fill="#22C55E"/><ellipse cx="25" cy="38" rx="5" ry="2" fill="#86EFAC"/></g>`),
+  pad2: svg(`<g><ellipse cx="68" cy="30" rx="14" ry="6.5" fill="#15803D"/><ellipse cx="66" cy="27.5" rx="9.5" ry="4.2" fill="#22C55E"/><ellipse cx="64" cy="26" rx="4.5" ry="1.8" fill="#86EFAC"/></g>`),
+  pad3: svg(`<g><ellipse cx="51" cy="20" rx="17" ry="8" fill="#166534"/><ellipse cx="49" cy="17" rx="12" ry="5" fill="#22C55E"/><ellipse cx="46" cy="15" rx="6" ry="2.2" fill="#BBF7D0"/></g>`)
+};
+    })();
+    function showActiveStudyBonsai(minutes) {
+      if (typeof document === 'undefined' || MedTutorPomodoro.get().phase !== 'off' || MedTutorPomodoro.inExam() || document.querySelector('.pp-card, .pp-full, .ab-card')) return false;
+      const total = Math.max(1, Math.round(Number(minutes) || Math.round(MedTutorGamificationRules.POMODORO_INVITE_ACTIVE_MS / 60000)));
+      const P = ACTIVE_STUDY_BONSAI_PARTS;
       const card = document.createElement('div');
-      card.className = 'pp-card';
-      card.setAttribute('role', 'dialog');
-      card.setAttribute('aria-label', 'Estudar com Pomodoro');
-      card.innerHTML = `<span class="pp-ic" aria-hidden="true">⏱</span><div class="pp-txt"><b>45 min de estudo. Que tal Pomodoro?</b><small>Com ele, cada pausa no fim do foco vale <b>+${MedTutorGamificationRules.POMODORO_PAUSE_XP} XP</b> e conta para a moldura.</small></div><div class="pp-btns"><button type="button" class="pp-go">Ligar</button><button type="button" class="pp-no">Agora não</button></div>`;
-      card.querySelector('.pp-no').addEventListener('click', () => card.remove());
-      card.querySelector('.pp-go').addEventListener('click', () => { card.remove(); MedTutorPomodoro.act('start'); });
+      card.className = 'ab-card';
+      card.setAttribute('role', 'status');
+      card.innerHTML = `<span class="ab-disc" aria-hidden="true"><span class="ab-ring"></span><span class="ab-num"><b>0</b><small>min</small></span><span class="ab-tree"><img class="ab-pot" src="${P.pot}" alt=""><img class="ab-trunk" src="${P.trunk}" alt=""><img class="ab-pad1" src="${P.pad1}" alt=""><img class="ab-pad2" src="${P.pad2}" alt=""><img class="ab-pad3" src="${P.pad3}" alt=""><i class="ab-leaf" style="left:24px;top:22px"></i><i class="ab-leaf" style="left:44px;top:14px"></i></span></span><span class="ab-txt"><b>${total} min</b> de estudo ativo completo</span>`;
       document.body.appendChild(card);
-      MedTutorGamificationPreferences.play('lembraClock').catch(() => false);
-      setTimeout(() => card.remove(), 60000);
+      const ring = card.querySelector('.ab-ring');
+      const num = card.querySelector('.ab-num b');
+      const t0 = performance.now();
+      const step = (now) => {
+        const k = Math.max(0, Math.min(1, (now - t0 - 300) / 1200));
+        const e = 1 - Math.pow(1 - k, 3);
+        ring.style.setProperty('--p', `${Math.round(e * 100)}%`);
+        num.textContent = String(Math.round(e * total));
+        if (k < 1) { requestAnimationFrame(step); return; }
+        card.classList.add('is-flash');
+        setTimeout(() => {
+          card.classList.add('is-tree');
+          if (MedTutorPomodoro.get().settings.sound) MedTutorGamificationPreferences.play('activeStudyBonsai').catch(() => false);
+        }, 250);
+      };
+      requestAnimationFrame(step);
+      setTimeout(() => { card.classList.add('is-out'); setTimeout(() => card.remove(), 420); }, 7000);
       return true;
+    }
+    // ---- Momentos especiais no flashcard (Fernando, 2026-12-09) ----
+    // As mesmas contagens da nuvem valem nos dois modos. No flashcard o momento
+    // entra na fila logo depois do card que está na tela (a nota já levou ao
+    // próximo quando o prêmio volta). Card já avaliado sai da fila quando o
+    // aluno passa dele, sem mudar o card da tela.
+    var flashcardSessionInserts = [];
+    var flashcardSurprisePending = false;
+    var flashcardLembraPending = false;
+    var flashcardGoldenSeen = new Set();
+    var flashcardGoldenUsed = new Set();
+    function flashcardInsertOf(id, kind) {
+      return flashcardSessionInserts.find(entry => entry.id === String(id) && (!kind || entry.kind === kind)) || null;
+    }
+    // Último dia em que o item foi respondido no Quiz ou avaliado no flashcard.
+    function studyItemLastSrsEntry(item) {
+      const history = Array.isArray(item?.srs?.history) ? item.srs.history : [];
+      return history.length ? history[history.length - 1] : null;
+    }
+    function studyItemLastDay(item) {
+      const last = studyItemLastSrsEntry(item);
+      const srsDate = last?.date ? new Date(last.date) : null;
+      const srsDay = srsDate && !Number.isNaN(srsDate.getTime()) ? getLocalDateKey(srsDate) : '';
+      const quizDay = lastAnsweredDayOf(item);
+      return srsDay > quizDay ? srsDay : quizDay;
+    }
+    // Certo agora: vale a resposta mais recente entre Quiz e flashcard ("Difícil" já é acerto).
+    function studyItemLastCorrect(item) {
+      const last = studyItemLastSrsEntry(item);
+      const srsDate = last?.date ? new Date(last.date) : null;
+      const srsDay = srsDate && !Number.isNaN(srsDate.getTime()) ? getLocalDateKey(srsDate) : '';
+      const quizDay = lastAnsweredDayOf(item);
+      const quizOk = item?.quizStats?.lastStatus === 'correct';
+      const srsOk = Number(last?.rating) >= 2;
+      if (!srsDay) return quizOk;
+      if (!quizDay) return srsOk && !(item?.quizStats?.lastStatus === 'incorrect');
+      if (srsDay > quizDay) return srsOk;
+      if (quizDay > srsDay) return quizOk;
+      return quizOk && srsOk;
+    }
+    function applyFlashcardSessionInserts(sorted, list) {
+      flashcardSessionInserts.forEach(entry => {
+        const item = (list || []).find(question => String(question.id) === entry.id)
+          || (sharedQuestionsBank || []).find(question => String(question.id) === entry.id);
+        if (!item) return;
+        const at = sorted.findIndex(question => String(question.id) === entry.id);
+        if (at >= 0) sorted.splice(at, 1);
+        // O card de antes já saiu da fila (foi avaliado): o momento fica no lugar dele.
+        const after = sorted.findIndex(question => String(question.id) === entry.afterId);
+        if (after < 0 && entry.pos == null) entry.pos = Math.max(Number(currentCardIndex) || 0, 0);
+        sorted.splice(after >= 0 ? after + 1 : Math.min(entry.pos ?? sorted.length, sorted.length), 0, item);
+      });
+      return sorted;
+    }
+    // Tira os momentos já avaliados que não estão mais na tela.
+    function pruneFlashcardInserts(shown) {
+      const before = flashcardSessionInserts.length;
+      flashcardSessionInserts = flashcardSessionInserts.filter(entry => !entry.done || entry.id === String(shown?.id || ''));
+      return flashcardSessionInserts.length !== before;
+    }
+    function pickFlashcardMomentCandidate(kind, current, { exclude = [], random = Math.random, todayKey = getLocalDateKey() } = {}) {
+      const subject = (typeof currentStudySubject !== 'undefined' && currentStudySubject) || current?.subject || current?.disciplina || '';
+      if (!subject) return null;
+      const skip = new Set([...exclude.map(String), ...flashcardSessionInserts.map(entry => entry.id)]);
+      if (current?.id) skip.add(String(current.id));
+      const pool = [];
+      const reserve = [];
+      (sharedQuestionsBank || []).forEach(question => {
+        if (!question?.id || skip.has(String(question.id))) return;
+        if (!isSameCurriculumSubject(question.subject || question.disciplina || '', subject)) return;
+        if (isInMistakeNotebook(question)) return;
+        const day = studyItemLastDay(question);
+        if (kind === 'lembra') {
+          if (!day || !studyItemLastCorrect(question)) return;
+          const days = daysBetweenKeys(day, todayKey);
+          if (days >= MedTutorGamificationRules.LEMBRA_MIN_DAYS) pool.push({ question, weight: Math.min(days, 60) });
+          return;
+        }
+        if (day === todayKey) { reserve.push({ question, weight: 1 }); return; }
+        pool.push({ question, weight: 1 + (day ? Math.min(daysBetweenKeys(day, todayKey), 30) : 7) });
+      });
+      if (!pool.length && kind !== 'lembra') pool.push(...reserve);
+      if (!pool.length) return null;
+      let roll = random() * pool.reduce((sum, entry) => sum + entry.weight, 0);
+      for (const entry of pool) { roll -= entry.weight; if (roll < 0) return entry.question; }
+      return pool[pool.length - 1].question;
+    }
+    function currentFlashcardShown() {
+      const list = getSrsFilteredList(getFilteredQuestions());
+      return { list, item: list[currentCardIndex] || null };
+    }
+    function insertFlashcardSessionCard(question, kind, extra = {}) {
+      const { list, item: shown } = currentFlashcardShown();
+      if (!question?.id || !shown?.id) return false;
+      const id = String(question.id);
+      // O momento nunca é um card que já está na fila: aí não seria surpresa.
+      // Resgate e Revanche podem: o card só é trazido para logo depois do atual.
+      if (!extra.move && list.some(candidate => String(candidate.id) === id)) return false;
+      flashcardSessionInserts = flashcardSessionInserts.filter(entry => entry.id !== id)
+        .concat([{ id, afterId: String(shown.id), kind, at: Date.now(), ...extra }]);
+      const after = getSrsFilteredList(getFilteredQuestions());
+      currentCardIndex = Math.max(0, after.indexOf(shown));
+      const counter = document.getElementById('fcCounter');
+      if (counter && after.length) counter.textContent = counter.textContent.replace(/de \d+/, `de ${after.length}`);
+      return true;
+    }
+    function isFlashcardDeckActive() {
+      if (typeof sceReviewState !== 'undefined' && sceReviewState) return false;
+      return Boolean(document.getElementById('flashcardBox')?.offsetParent);
+    }
+    function isFlashcardGolden(item, todayKey = getLocalDateKey()) {
+      if (!item?.id) return false;
+      const id = String(item.id);
+      if (flashcardGoldenSeen.has(id)) return true;
+      if (flashcardInsertOf(id) || studyItemLastDay(item) === todayKey) return false;
+      return quizMomentHash(`${todayKey}|${id}`) % MedTutorGamificationRules.GOLDEN_ONE_IN === 0;
+    }
+    function takeFlashcardGolden(item) {
+      const id = String(item?.id || '');
+      if (!id || flashcardGoldenUsed.has(id) || !flashcardGoldenSeen.has(id)) return false;
+      flashcardGoldenUsed.add(id);
+      return true;
+    }
+    // Marca o evento do flashcard com o momento do card (antes de premiar).
+    function decorateFlashcardMomentEvent(event, item, rating) {
+      if (!event || !item) return event;
+      const entry = flashcardInsertOf(item.id);
+      const golden = takeFlashcardGolden(item);
+      if (entry) entry.done = true;
+      if (studyVignetteText(item)) event.clinical = true;
+      if (Number(rating) === 1 || event.kind !== 'flashcard') return event;
+      if (entry?.kind === 'surprise') event.surprise = true;
+      if (entry?.kind === 'lembra') event.lembra = true;
+      if (entry?.kind === 'chefao') { event.chefao = true; event.chefaoKey = entry.chefaoKey || quizLessonKey(item); }
+      if (golden) event.golden = true;
+      const conceptKey = quizConceptDoneKey(item);
+      if (conceptKey) event.conceptDone = conceptKey;
+      return event;
+    }
+    function handleFlashcardMomentAward(item, result) {
+      const award = result?.award;
+      if (!award || result.duplicate) return;
+      if (award.momentUp) setTimeout(() => { try { syncFrameCatalogUnlocks(); } catch (error) { /* próxima checagem */ } }, 1500);
+      if (award.surpriseDue) flashcardSurprisePending = true;
+      if (award.lembraDue) flashcardLembraPending = true;
+      // Não entra junto com o Resgate: espera a próxima nota.
+      if (award.rescue || !isFlashcardDeckActive()) return;
+      const { list, item: shown } = currentFlashcardShown();
+      if (!shown || flashcardSessionInserts.some(entry => entry.afterId === String(shown.id) && !entry.done)) return;
+      const exclude = list.map(question => String(question.id));
+      const entry = flashcardInsertOf(item.id);
+      if (award.outcome !== 'incorrect' && !entry && studyItemLastCorrect(item)) {
+        const lessonKey = quizLessonClosedKey(item, sharedQuestionsBank, 'flashcard');
+        if (lessonKey && !flashcardSessionInserts.some(candidate => candidate.chefaoKey === lessonKey)) {
+          const boss = pickQuizChefaoCandidate(lessonKey, item, sharedQuestionsBank, 'flashcard');
+          if (boss && !exclude.includes(String(boss.id)) && insertFlashcardSessionCard(boss, 'chefao', { chefaoKey: lessonKey })) return;
+        }
+      }
+      if (flashcardSurprisePending) {
+        const candidate = pickFlashcardMomentCandidate('surprise', item, { exclude });
+        flashcardSurprisePending = false;
+        if (candidate && insertFlashcardSessionCard(candidate, 'surprise')) return;
+      }
+      if (flashcardLembraPending) {
+        const candidate = pickFlashcardMomentCandidate('lembra', item, { exclude });
+        flashcardLembraPending = false;
+        if (candidate) insertFlashcardSessionCard(candidate, 'lembra');
+      }
+    }
+    function flashcardMomentBannerHtml(item) {
+      const entry = flashcardInsertOf(item?.id);
+      const rules = MedTutorGamificationRules;
+      const box = (cls, icon, title, text) => `<div class="qz-session-banner ${cls}"><span class="qz-session-ic" aria-hidden="true">${icon}</span><div><b>${title}</b><small>${text}</small></div></div>`;
+      if (entry?.kind === 'surprise') {
+        const lesson = quizSurpriseLessonName(item);
+        return box('is-surprise', '🃏', `Card surpresa${lesson ? ` da ${/^aula\b/i.test(lesson) ? '' : 'aula '}${escapeHtml(lesson)}` : ''}`, `Lembrou (Difícil, Bom ou Fácil) vale <b>XP ×${rules.SURPRISE_XP_MULTIPLIER}</b>.`);
+      }
+      if (entry?.kind === 'revanche') return box('is-revanche', '🥊', 'Revanche: o card que você errou voltou', `Passaram 2 min e 4 cards. Lembrar agora (Bom ou Fácil) vale <b>XP ×${rules.MISTAKE_WON_MULTIPLIER}</b> e tira do Caderno de Erros.`);
+      if (entry?.kind === 'rescue') {
+        const lost = Number(MedTutorGamification.state?.virada?.lost ?? entry.lost) || 0;
+        const last = Date.parse(item?.srs?.lastReviewed || '');
+        const days = Number.isFinite(last) ? Math.max(0, Math.floor((Date.now() - last) / 86400000)) : -1;
+        const ago = days < 0 ? 'antes' : days === 0 ? 'hoje' : days === 1 ? 'ontem' : `há ${days} dias`;
+        return box('is-rescue', '🛟', `Resgate: você já acertou este card ${escapeHtml(ago)}`, `${lost >= rules.VIRADA_MIN_LOST ? viradaGoalText(lost, rules.VIRADA_STEPS) : 'Um que você já sabe, para recomeçar a sequência.'} A revisão agendada dele não muda.`);
+      }
+      if (entry?.kind === 'lembra') return box('is-lembra', '🕰️', `Lembra dessa? Você acertou ${escapeHtml(quizSessionAgoText(item) === 'antes' ? 'há um tempo' : quizSessionAgoText(item))}`, 'Lembrar de novo mostra que ficou na memória e conta para as molduras do momento.');
+      if (entry?.kind === 'chefao') {
+        const lesson = quizSurpriseLessonName(item);
+        return box('is-chefao', '👑', `Chefão da aula${lesson ? `: ${escapeHtml(lesson)}` : ''}`, `Você lembrou de todos os cards desta aula. Este é o que mais te deu trabalho. Vencer vale <b>XP ×${rules.CHEFAO_XP_MULTIPLIER}</b>.`);
+      }
+      if (!entry && isFlashcardGolden(item)) {
+        flashcardGoldenSeen.add(String(item.id));
+        return box('is-dourada', '✨', 'Card dourado', `Sai em cerca de 1 a cada ${rules.GOLDEN_ONE_IN} cards. Lembrar de primeira hoje vale <b>XP ×${rules.GOLDEN_XP_MULTIPLIER}</b>.`);
+      }
+      return '';
+    }
+    function renderFlashcardMomentBanner(item) {
+      const slot = document.getElementById('fcMomentBanner');
+      if (!slot) return;
+      const html = item ? flashcardMomentBannerHtml(item) : '';
+      slot.innerHTML = html;
+      slot.style.display = html ? '' : 'none';
+      document.getElementById('flashcardBox')?.classList.toggle('is-dourada', html.includes('is-dourada'));
+      const entry = item && flashcardInsertOf(item.id);
+      if (!entry || entry.introShown || entry.done) return;
+      entry.introShown = true;
+      if (entry.kind === 'revanche') playQuizRevancheIntro({ text: 'O card que você errou voltou.' });
+      if (entry.kind === 'surprise') playQuizMomentIntro({ back: '?', small: `A CADA ${MedTutorGamificationRules.SURPRISE_EVERY_ANSWERS} CARDS`, word: 'CARD<br>SURPRESA', sub: `Da sua disciplina · vale <b>XP ×${MedTutorGamificationRules.SURPRISE_XP_MULTIPLIER}</b>`, sound: 'surpriseCard' });
+      if (entry.kind === 'lembra') playQuizMomentIntro({ cls: 'is-lembra', back: '🕰️', small: 'VOLTA NO TEMPO', word: 'LEMBRA<br>DESSA?', sub: `Você acertou este ${escapeHtml(quizSessionAgoText(item))}`, sound: 'lembraClock' });
+      if (entry.kind === 'chefao') {
+        const lesson = quizSurpriseLessonName(item);
+        playQuizMomentIntro({ cls: 'is-chefao', back: '👑', small: 'VOCÊ FECHOU A AULA', word: 'CHEFÃO<br>DA AULA', sub: `${lesson ? `${escapeHtml(lesson)} · ` : ''}vale <b>XP ×${MedTutorGamificationRules.CHEFAO_XP_MULTIPLIER}</b>`, sound: 'surpriseCard' });
+      }
     }
     function handleQuizRescueAward(item, result) {
       const award = result?.award;
@@ -40129,11 +40332,15 @@ ${rawText}`;
         if (sessionInsert?.kind === 'revanche') gamificationEvent.revanche = true;
       }
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
+      decorateFlashcardMomentEvent(gamificationEvent, item, rating);
       if (Number(rating) >= 2) recordQuestionMedal(item, true);
       if (recordLaurelCuratedAnswer(item)) syncFrameCatalogUnlocks();
       const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');
       // Prêmio primeiro (efeito e som no clique); salvar fica para depois da pintura.
-      if (gamificationEvent) MedTutorGamification.award(gamificationEvent, { anchor: ratingAnchor });
+      if (gamificationEvent) {
+        Promise.resolve(MedTutorGamification.award(gamificationEvent, { anchor: ratingAnchor }))
+          .then(result => handleFlashcardMomentAward(item, result)).catch(() => null);
+      }
       runAfterNextPaint(() => {
         saveSharedQuestionsBank();
         if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
