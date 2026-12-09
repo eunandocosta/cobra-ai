@@ -438,7 +438,9 @@
       purchases: {},
       wish: null,
       missions: emptyMissions(''),
-      pomodoro: normalizePomodoro(null)
+      pomodoro: normalizePomodoro(null),
+      levelCurve: LEVEL_CURVE_VERSION,
+      levelShift: 0
     };
   }
 
@@ -552,8 +554,18 @@
       purchases: normalizePurchases(state.purchases),
       wish: normalizeWish(state.wish),
       missions: normalizeMissions(state.missions),
-      pomodoro: normalizePomodoro(state.pomodoro)
+      pomodoro: normalizePomodoro(state.pomodoro),
+      ...normalizeLevelCurve(state)
     };
+  }
+
+  // Migração única para a curva nova. Estado sem levelCurve é da curva antiga.
+  function normalizeLevelCurve(state) {
+    const curve = Math.floor(Number(state.levelCurve) || 0);
+    if (curve >= LEVEL_CURVE_VERSION) {
+      return { levelCurve: curve, levelShift: Math.max(0, Math.floor(Number(state.levelShift) || 0)) };
+    }
+    return { levelCurve: LEVEL_CURVE_VERSION, levelShift: levelShiftForLegacyXp(state.totalXp) };
   }
 
   function normalizeStudySessionProgress(value) {
@@ -757,7 +769,9 @@
       wish: (b.wish?.at || 0) > (a.wish?.at || 0) ? b.wish : a.wish,
       missions: mergeMissions(a.missions, b.missions),
       // O relógio segue a última mudança, de qualquer aparelho.
-      pomodoro: b.pomodoro.updatedAt > a.pomodoro.updatedAt ? b.pomodoro : a.pomodoro
+      pomodoro: b.pomodoro.updatedAt > a.pomodoro.updatedAt ? b.pomodoro : a.pomodoro,
+      levelCurve: Math.max(a.levelCurve, b.levelCurve),
+      levelShift: Math.max(a.levelShift, b.levelShift)
     });
   }
 
@@ -773,6 +787,7 @@
     const r = normalizeState(remote);
     const remoteDays = new Set(r.goalDays);
     return l.totalXp > r.totalXp
+      || l.levelShift > r.levelShift
       || l.totalStudySeconds > r.totalStudySeconds
       || l.goalDays.some(day => !remoteDays.has(day))
       || l.coinsEarned > r.coinsEarned
@@ -783,24 +798,75 @@
       || (l.missions.day === r.missions.day && (l.missions.paid.some(id => !r.missions.paid.includes(id)) || Object.keys(l.missions.counts).some(key => l.missions.counts[key] > r.missions.counts[key])));
   }
 
-  function xpRequiredForNextLevel(level) {
+  // Curva de níveis (Fernando, 2026-12-08): até o 40 (Asclépio de ouro) cada
+  // nível custa 5 XP a mais que o anterior. Do 40 em diante o custo cresce em
+  // porcentagem: +15% para sair do 40, caindo devagar até +5,75% no 99, e
+  // +5,75% daí em diante. Nenhum nível custa mais de 15% acima do anterior.
+  // Com 5 h de estudo por dia (~4.000 XP), o 100 sai em cerca de 1 ano.
+  const LEVEL_CURVE_VERSION = 2;
+  const STEEP_FROM_LEVEL = 40;
+  const STEEP_START_RATE = 0.15;
+  const STEEP_END_LEVEL = 99;
+  const STEEP_END_RATE = 0.0575;
+  const LEVEL_COST_CACHE = [0];
+  function legacyXpRequiredForNextLevel(level) {
     const currentLevel = Math.max(1, Math.floor(Number(level) || 1));
     return 80 + (currentLevel - 1) * 5;
   }
+  function steepRate(level) {
+    if (level >= STEEP_END_LEVEL) return STEEP_END_RATE;
+    return STEEP_START_RATE + (STEEP_END_RATE - STEEP_START_RATE) * (level - STEEP_FROM_LEVEL) / (STEEP_END_LEVEL - STEEP_FROM_LEVEL);
+  }
+  function xpRequiredForNextLevel(level) {
+    const currentLevel = Math.max(1, Math.floor(Number(level) || 1));
+    if (currentLevel < STEEP_FROM_LEVEL) return legacyXpRequiredForNextLevel(currentLevel);
+    for (let n = LEVEL_COST_CACHE.length; n <= currentLevel; n += 1) {
+      LEVEL_COST_CACHE[n] = n < STEEP_FROM_LEVEL ? legacyXpRequiredForNextLevel(n) : Math.round(LEVEL_COST_CACHE[n - 1] * (1 + steepRate(n)));
+    }
+    return LEVEL_COST_CACHE[currentLevel];
+  }
 
-  function getLevel(totalXp) {
+  function levelFromXp(totalXp, costOf) {
     const xp = Math.max(0, Math.floor(Number(totalXp) || 0));
     let level = 1;
     let xpAtLevelStart = 0;
-    let xpToNextLevel = xpRequiredForNextLevel(level);
+    let xpToNextLevel = costOf(level);
     let remaining = xp;
     while (remaining >= xpToNextLevel) {
       remaining -= xpToNextLevel;
       xpAtLevelStart += xpToNextLevel;
       level += 1;
-      xpToNextLevel = xpRequiredForNextLevel(level);
+      xpToNextLevel = costOf(level);
     }
     return { level, xpIntoLevel: remaining, xpToNextLevel, xpAtLevelStart, totalXp: xp };
+  }
+
+  // XP que conta para o nível: o XP total mais o ajuste único de quem já
+  // tinha passado do 40 na curva antiga (ninguém desce de nível).
+  function levelXp(stateOrXp) {
+    if (stateOrXp && typeof stateOrXp === 'object') {
+      return Math.max(0, Math.floor(Number(stateOrXp.totalXp) || 0)) + Math.max(0, Math.floor(Number(stateOrXp.levelShift) || 0));
+    }
+    return Math.max(0, Math.floor(Number(stateOrXp) || 0));
+  }
+
+  // Aceita o estado (usa o ajuste) ou um número de XP já ajustado.
+  function getLevel(stateOrXp) {
+    const info = levelFromXp(levelXp(stateOrXp), xpRequiredForNextLevel);
+    if (stateOrXp && typeof stateOrXp === 'object') info.totalXp = Math.max(0, Math.floor(Number(stateOrXp.totalXp) || 0));
+    return info;
+  }
+
+  // Quem estava acima do 40 na curva antiga fica no mesmo nível e com a barra
+  // na mesma fração; o ajuste é a diferença de XP entre as duas curvas.
+  function levelShiftForLegacyXp(totalXp) {
+    const old = levelFromXp(totalXp, legacyXpRequiredForNextLevel);
+    if (old.level < STEEP_FROM_LEVEL) return 0;
+    let xpAtStart = 0;
+    for (let n = 1; n < old.level; n += 1) xpAtStart += xpRequiredForNextLevel(n);
+    const fraction = old.xpIntoLevel / old.xpToNextLevel;
+    const target = xpAtStart + Math.floor(fraction * xpRequiredForNextLevel(old.level));
+    return Math.max(0, target - old.totalXp);
   }
 
   function applyEvent(previousState, event, now = Date.now()) {
@@ -815,7 +881,7 @@
     if (event.kind === 'purchase' || event.kind === 'wish') {
       const item = String(event.item || '');
       const price = Math.max(0, Math.floor(Number(event.price) || 0));
-      const base = { base: 0, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: 0, coins: 0, kind: event.kind, outcome: event.kind, fast: false, mistakeWon: false, combo: state.combo, level: getLevel(state.totalXp).level, levelUp: false, item, price };
+      const base = { base: 0, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: 0, coins: 0, kind: event.kind, outcome: event.kind, fast: false, mistakeWon: false, combo: state.combo, level: getLevel(state).level, levelUp: false, item, price };
       if (!ITEM_KEY_RE.test(item) && !(event.kind === 'wish' && !item)) return { state, duplicate: false, award: { ...base, ok: false, reason: 'item' } };
       if (event.kind === 'wish') {
         // Sem item = desmarcar. Fica guardado com a hora para o outro aparelho saber qual é o mais novo.
@@ -859,17 +925,17 @@
       }
       if (event.kind === 'pause-done') {
         const away = Number(event.awayMs) || 0;
-        if (away < PAUSE_MIN_MS || away > PAUSE_MAX_MS) return { state, duplicate: false, award: { base: 0, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: 0, kind: event.kind, outcome: 'bonus', fast: false, mistakeWon: false, combo: state.combo, level: getLevel(state.totalXp).level, levelUp: false, ok: false } };
+        if (away < PAUSE_MIN_MS || away > PAUSE_MAX_MS) return { state, duplicate: false, award: { base: 0, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: 0, kind: event.kind, outcome: 'bonus', fast: false, mistakeWon: false, combo: state.combo, level: getLevel(state).level, levelUp: false, ok: false } };
         earnedXp = PAUSE_XP;
         bonusMoment = 'pausa';
       }
       state.moments = normalizeMoments(state.moments);
       if (bonusMoment) state.moments[bonusMoment] += 1;
-      const previousLevel = getLevel(state.totalXp).level;
+      const previousLevel = getLevel(state).level;
       state.totalXp += earnedXp;
       state.recentEventIds.push(eventId);
       state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
-      const level = getLevel(state.totalXp).level;
+      const level = getLevel(state).level;
       const outcome = event.kind === 'goal-day' ? 'goal' : 'bonus';
       return { state, duplicate: false, award: { momentUp: bonusMoment, momentsUp: bonusMoment ? [bonusMoment] : [], moments: { ...state.moments }, base: earnedXp, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp, kind: event.kind, outcome, fast: false, mistakeWon: false, combo: state.combo, level, levelUp: level > previousLevel, ...(event.kind === 'goal-day' ? { goalDay: dateKey } : {}) } };
     }
@@ -1022,9 +1088,9 @@
     const coins = countsAsCorrect && COIN_EVENT_KINDS.includes(String(event.kind)) ? coinsForDifficulty(event.difficulty) : 0;
     state.coinsEarned += coins;
     const missions = isWriting ? { completed: [], chest: false, coins: 0 } : applyMissionProgress(state, dateKey, { kind: String(event.kind || ''), countsAsCorrect, isQuizLike, answered: !isFast, incorrect: isIncorrect, difficulty: event.difficulty });
-    const previousLevel = getLevel(state.totalXp).level;
+    const previousLevel = getLevel(state).level;
     state.totalXp += earnedXp;
-    const currentLevel = getLevel(state.totalXp).level;
+    const currentLevel = getLevel(state).level;
     state.recentEventIds.push(eventId);
     state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
 
@@ -1168,6 +1234,10 @@
     hasProgressBeyond,
     applyStudyTimeProgress,
     getLevel,
+    levelXp,
+    levelShiftForLegacyXp,
+    legacyXpRequiredForNextLevel,
+    LEVEL_CURVE_VERSION,
     applyEvent
   };
 });
