@@ -25565,6 +25565,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       const strengths = String(evalData.strengths || '').trim();
       const gaps = String(evalData.gaps || '').trim();
       const comment = String(evalData.feedback || evalData.commentary || '').trim();
+      const openFront = String(evalData.openQuestion?.rewrittenFront || '').trim();
       const explainHtml = studyItem ? `<div class="study-explain-slot" data-explain-item="${escapeHtml(studyItem.id)}">${renderStudyExplanationHtml(studyItem, flashcardExplanationOptions(studyItem))}</div>` : '';
       const practiceHtml = studyItem ? renderWrittenPracticeHtml(studyItem, 'studyWritten_aiEvaluationFeedback') : '';
       const tabButton = (key, icon, label, shortLabel, active = false, dot = false) => `<button type="button" role="tab" class="fc-eval-tab${active ? ' is-active' : ''}" data-fc-eval-tab="${key}" aria-selected="${active}" onclick="selectFlashcardEvalTab(this)"><span class="material-symbol-font" aria-hidden="true">${icon}</span><span class="fc-eval-tab-long">${label}</span><span class="fc-eval-tab-short">${shortLabel}</span>${dot ? '<i class="fc-eval-tab-dot" title="Reescreva para fixar"></i>' : ''}</button>`;
@@ -25585,6 +25586,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
             ${practiceHtml ? tabButton('rewrite', 'edit_note', 'Reescrever', 'Reescrever', false, !full) : ''}
           </div>
           <div class="fc-eval-panel" role="tabpanel" data-fc-eval-panel="gaps">
+            ${openFront ? `<div class="fc-eval-line is-open"><span class="material-symbol-font" aria-hidden="true">edit_note</span><div><b>Pergunta ajustada:</b> ela não trazia o detalhe que separa a sua resposta do gabarito. Agora o card pergunta: “${escapeHtml(openFront)}”</div></div>` : ''}
             ${strengths ? `<div class="fc-eval-line is-ok"><span class="material-symbol-font" aria-hidden="true">check_circle</span><div><b>Acertou:</b> ${strengths}</div></div>` : ''}
             ${gaps ? `<div class="fc-eval-line is-gap"><span class="material-symbol-font" aria-hidden="true">add_circle</span><div><b>Faltou:</b> ${gaps}</div></div>` : ''}
             ${comment ? `<div class="fc-eval-comment"><div class="fc-eval-comment-title"><span class="material-symbol-font" aria-hidden="true">chat</span>Comentário</div>${comment}</div>` : ''}
@@ -25624,7 +25626,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       if (outcome === 'recorded') {
         return box('is-error', `<div><strong>📕 Erro registrado no Caderno de Erros</strong></div>
           <div>O card volta na revisão de amanhã. Pode responder de novo quantas vezes quiser para treinar${clock ? `; a partir das <b>${clock}</b> a resposta passa a valer` : ''}.</div>
-          <div class="mistake-notebook-actions"><button type="button" class="btn-outline-action" onclick="disputeFlashcardMistake(${idArg}, ${fbArg})">Não concordo (desfazer)</button></div>`);
+          <div class="mistake-notebook-actions"><button type="button" class="btn-outline-action" onclick="disputeFlashcardMistake(${idArg}, ${fbArg})">Não concordo (reconferir)</button></div>`);
       }
       if (outcome === 'training') {
         return box('is-warn', `<div><strong>🔁 Treino: não conta como acerto</strong></div>
@@ -25633,6 +25635,12 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       }
       if (outcome === 'disputed') {
         return box('is-neutral', '<div>Certo, o erro foi desfeito e o card saiu do Caderno de Erros.</div>');
+      }
+      if (outcome === 'contest-busy') return box('is-neutral', '<div>Conferindo sua resposta com cada exigência da pergunta…</div>');
+      if (outcome === 'contest-won') return box('is-ok', '<div><strong>✅ Você tinha razão</strong></div><div>Sua resposta satisfaz tudo o que a pergunta descreve. O erro foi anulado e o card saiu do Caderno de Erros.</div>');
+      if (outcome === 'contest-lost') {
+        const excerpt = String(item.lastContest?.excludedBy || '').trim();
+        return box('is-error', `<div><strong>📕 O erro foi mantido</strong></div><div>${excerpt ? `A pergunta diz “${escapeHtml(excerpt)}”, e isso não vale para a sua resposta.` : 'A reconferência, sem o gabarito, também não aceitou a sua resposta.'}</div>`);
       }
       if (outcome === 'removed') {
         return box('is-ok', '<div><strong>✅ Acertou depois de 2 min</strong></div><div>O card saiu do Caderno de Erros (no Quiz e nos Flashcards).</div>');
@@ -25655,6 +25663,13 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
           'Você errou este card há menos de 2 minutos. A nota não é salva, o card continua no Caderno de Erros e a revisão de amanhã fica mantida.');
       }
       if (outcome === 'disputed') return chip('is-neutral', 'undo', 'Erro desfeito: saiu do Caderno de Erros', 'O erro foi desfeito e o card saiu do Caderno de Erros.');
+      if (outcome === 'contest-busy') return chip('is-neutral', 'hourglass_top', 'Conferindo sua resposta com a pergunta…', 'Cada exigência da pergunta é conferida com a sua resposta, sem o gabarito.');
+      if (outcome === 'contest-won') return chip('is-ok', 'check_circle', 'Você tinha razão: erro anulado, ponto e sequência devolvidos', 'Sua resposta satisfaz tudo o que a pergunta descreve. O card saiu do Caderno de Erros.');
+      if (outcome === 'contest-lost') {
+        const excerpt = String(item.lastContest?.excludedBy || '').trim();
+        return chip('is-bad', 'menu_book', excerpt ? `Mantido: a pergunta diz “${escapeHtml(excerpt)}”, e isso não vale para sua resposta` : 'Mantido: a reconferência também não aceitou sua resposta',
+          'A resposta foi reconferida exigência por exigência da pergunta, sem o gabarito, e continua no Caderno de Erros.');
+      }
       if (outcome === 'removed') return chip('is-ok', 'check_circle', 'Acertou depois de 2 min: saiu do Caderno de Erros', 'O card saiu do Caderno de Erros (no Quiz e nos Flashcards).');
       return '';
     }
@@ -25705,9 +25720,8 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       if (comboBreak) MedTutorGamification.award({ ...comboBreak, outcome: 'incorrect' });
     }
 
-    function disputeFlashcardMistake(itemId, feedbackId) {
-      const item = findStudyItemById(itemId);
-      if (!item) return;
+    // Desfaz o erro gravado agora há pouco (revisão de amanhã e Caderno de Erros).
+    function undoFlashcardMistake(item) {
       const previous = flashcardMistakeUndo.get(String(item.id));
       if (previous) {
         if (previous.srs) item.srs = previous.srs; else delete item.srs;
@@ -25717,10 +25731,106 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
       } else if (isInMistakeNotebook(item)) {
         item.errorNotebook = Object.assign({}, item.errorNotebook || {}, { active: false, resolvedAt: new Date().toISOString(), disputed: true });
       }
+    }
+
+    // A pergunta do flashcard estava aberta e outra resposta foi aceita: a frente
+    // passa a trazer o detalhe que separa as duas. A antiga fica guardada.
+    function applyFlashcardOpenQuestionFix(item, info) {
+      const front = String(info?.rewrittenFront || '').trim();
+      if (!item || !front) return false;
+      const previous = String(item.flashcard?.front || item.question || item.pergunta || '').trim();
+      if (front === previous) return false;
+      item.flashcard = Object.assign({}, item.flashcard || {}, {
+        front,
+        originalFront: item.flashcard?.originalFront || previous,
+        frontFixedAt: new Date().toISOString(),
+        frontAlsoAccepted: String(info.acceptedAnswer || '').slice(0, 200)
+      });
+      const current = getSrsFilteredList(getFilteredQuestions())[currentCardIndex];
+      const frontEl = document.getElementById('fcFrontQuestion');
+      if (frontEl && current && String(current.id) === String(item.id)) frontEl.innerHTML = formatStudyRichText(front);
+      return true;
+    }
+
+    // "Não concordo": a resposta é reconferida exigência por exigência da pergunta, sem
+    // gabarito. Se ela satisfaz tudo, o erro é anulado (Caderno, revisão e sequência),
+    // o ponto e o XP voltam e o card ganha o detalhe que faltava. Se não, mostra o
+    // trecho da pergunta que exclui a resposta.
+    async function disputeFlashcardMistake(itemId, feedbackId) {
+      const item = findStudyItemById(itemId);
+      if (!item) return;
+      const answer = String(item.lastStudentAnswer || '').trim();
+      if (!answer || typeof fetch !== 'function') {
+        undoFlashcardMistake(item);
+        saveSharedQuestionsBank();
+        refreshFlashcardNotebookSlot(item, 'disputed', feedbackId);
+        refreshMistakeNotebookViews(item);
+        if (typeof renderSceBars === 'function') renderSceBars();
+        return;
+      }
+      refreshFlashcardNotebookSlot(item, 'contest-busy', feedbackId);
+      let result = null;
+      try {
+        const res = await fetch('/api/quizzes/flashcards/corrigir', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: item.flashcard?.front || item.question || '',
+            referenceAnswer: item.flashcard?.back || item.reference_answer || item.answer || '',
+            keyConcepts: item.flashcard?.keyConcepts || [],
+            studentAnswer: answer,
+            contest: true
+          })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.success) result = data.evaluation || data;
+        }
+      } catch (error) {
+        console.warn('[Flashcard] Não consegui reconferir a resposta.', error);
+      }
+      if (!result) {
+        refreshFlashcardNotebookSlot(item, 'recorded', feedbackId);
+        showToast('⚠️ Não consegui reconferir agora. Tente "Não concordo" de novo em instantes.');
+        return;
+      }
+      if (!(Number(result.score) >= 1)) {
+        item.lastContest = { at: new Date().toISOString(), excludedBy: String(result.excludedBy || '').slice(0, 300) };
+        refreshFlashcardNotebookSlot(item, 'contest-lost', feedbackId);
+        return;
+      }
+      const hadMiss = flashcardMistakeUndo.has(String(item.id)) || isInMistakeNotebook(item);
+      const wrongAt = String(item.errorNotebook?.wrongAt || item.errorNotebook?.since || 'erro');
+      undoFlashcardMistake(item);
+      if (item.errorNotebook) item.errorNotebook = Object.assign({}, item.errorNotebook, { annulled: true });
+      const previousScore = Number(item.lastEvaluation?.score) || 0;
+      if (window.flashcardSessionStats) window.flashcardSessionStats.totalScore += (1 - previousScore);
+      item.lastEvaluation = result;
+      item.lastContest = { at: new Date().toISOString(), won: true };
+      applyFlashcardOpenQuestionFix(item, result.openQuestion);
       saveSharedQuestionsBank();
-      refreshFlashcardNotebookSlot(item, 'disputed', feedbackId);
+      if (typeof MedTutorGamification !== 'undefined') {
+        // Primeiro desfaz o erro na sequência; depois o acerto vale, com id próprio
+        // (o evento do dia já foi usado pelo erro).
+        const annul = hadMiss
+          ? MedTutorGamification.award({ eventId: makeGamificationEventId('annul-miss', `${item.id}@${wrongAt}`), kind: 'annul-miss', questionId: String(item.id) }, { quiet: true })
+          : Promise.resolve();
+        const correct = buildFlashcardGamificationEvent(item);
+        Promise.resolve(annul)
+          .then(() => correct ? MedTutorGamification.award({ ...correct, eventId: makeGamificationEventId('flashcard-contest', `${item.id}@${wrongAt}`), outcome: 'correct' }) : null)
+          .then(() => { if (typeof renderQuizComboStrip === 'function') renderQuizComboStrip(); })
+          .catch(error => console.warn('[Flashcard] Não consegui devolver o acerto na sequência.', error));
+      }
+      renderEvaluationFeedback(result, feedbackId, { inSceDeck: feedbackId !== 'aiEvaluationFeedback', notebookItem: item, notebookOutcome: 'contest-won', studyItem: item });
+      if (feedbackId !== 'aiEvaluationFeedback') bindSceReviewEvaluationAnswerButton(document.getElementById('sceReviewCards'));
       refreshMistakeNotebookViews(item);
       if (typeof renderSceBars === 'function') renderSceBars();
+      const badgeScore = document.getElementById('srsBadgeScore');
+      if (badgeScore && window.flashcardSessionStats?.maxScore) {
+        const { totalScore: score, maxScore: max } = window.flashcardSessionStats;
+        badgeScore.textContent = `${score.toFixed(1).replace('.', ',')} de ${max.toFixed(1).replace('.', ',')} pontos (${Math.round((score / max) * 100)}%)`;
+      }
+      MedTutorGamificationPreferences.play('correct');
     }
 
     if (typeof window !== 'undefined') {
@@ -25883,6 +25993,9 @@ Retorne EXCLUSIVAMENTE um JSON:
           model: 'Motor Heurístico Local'
         };
       }
+
+      // Pergunta aberta: outra resposta foi aceita e a frente ganhou o detalhe que faltava.
+      if (evaluationResult.openQuestion?.rewrittenFront) applyFlashcardOpenQuestionFix(item, evaluationResult.openQuestion);
 
       // Registra gastos no Expense Tracker
       if (typeof AppExpenseTracker !== 'undefined') {

@@ -1038,6 +1038,7 @@ html.fc-focus #flashcardDeck .fc-focus-menu:not([hidden]){display:block;position
 .fc-eval-line .material-symbol-font{font-size:20px;margin-top:1px}
 .fc-eval-line.is-ok .material-symbol-font{color:var(--mt-ok);font-variation-settings:'FILL' 1}
 .fc-eval-line.is-gap .material-symbol-font{color:var(--mt-warn)}
+.fc-eval-line.is-open .material-symbol-font{color:var(--mt-brand)}
 .fc-eval-comment{color:var(--mt-ink-2);font-size:var(--mt-text-sm)}
 .fc-eval-ref{border-left:3px solid var(--mt-ok);background:var(--mt-ok-soft);border-radius:var(--mt-radius-md);padding:10px 14px}
 .fc-eval-label{font:700 var(--mt-text-xs) var(--mt-font-text);letter-spacing:.08em;text-transform:uppercase;color:var(--mt-ok);margin-bottom:2px}
