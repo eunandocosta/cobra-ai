@@ -4015,7 +4015,7 @@ function quizModelBadgeHtml(item) {
           // Pomodoro (2026-12-08): sino suave no fim do foco e três notas quando a pausa acaba.
           pomodoroBell: '/assets/audio/gamification/pomodoro-sino.mp3',
           pomodoroReady: '/assets/audio/gamification/pomodoro-pronto.mp3',
-          activeStudyBonsai: '/assets/audio/gamification/pomodoro-pronto.mp3'
+          activeStudyBonsai: '/assets/audio/gamification/estudo-ativo-gongo.mp3'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
@@ -4415,9 +4415,10 @@ function quizModelBadgeHtml(item) {
             if (gainedCoins > 0) showCoinFly(anchor, gainedCoins, award.coinBalance);
             return shown;
           };
-          // No flashcard o próximo cartão é desenhado neste mesmo clique: o palco é
-          // medido no quadro seguinte (antes da pintura, sem atraso visível).
-          const deferHit = alerts && typeof requestAnimationFrame === 'function' && Boolean(anchor.closest?.('#fcAnswerDock, #flashcardBox'));
+          // O clique ainda redesenha a tela (próximo cartão no flashcard, "Acertou" que
+          // empurra as alternativas no Quiz): o palco é medido no quadro seguinte,
+          // antes da pintura, sem atraso visível.
+          const deferHit = alerts && typeof requestAnimationFrame === 'function' && Boolean(anchor.closest?.('#fcAnswerDock, #flashcardBox, .quiz-box'));
           const fx = alerts ? (deferHit ? (requestAnimationFrame(drawHit), true) : drawHit()) : false;
           MedTutorGamificationPreferences.play('correct', { rate: comboSoundRate(award.combo) }).catch(() => false);
           playStreakMultiplierSound(award);
@@ -7236,6 +7237,21 @@ function quizModelBadgeHtml(item) {
         return null; // atlas ainda não carregou
       }
     }
+    // No Quiz o "Acertou" entra logo depois do clique e empurra as alternativas:
+    // o carimbo e o selo acompanham a alternativa certa por um instante.
+    function followCelebrationAnchor(anchor, elements) {
+      if (!anchor?.isConnected || typeof requestAnimationFrame !== 'function') return;
+      const startTop = anchor.getBoundingClientRect().top;
+      const until = Date.now() + 700;
+      elements.forEach(el => { if (el) el.style.translate = ''; });
+      const step = () => {
+        if (!anchor.isConnected) return;
+        const delta = Math.round(anchor.getBoundingClientRect().top - startTop);
+        elements.forEach(el => { if (el?.isConnected) el.style.translate = delta ? `0 ${delta}px` : ''; });
+        if (Date.now() < until) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
     function chooseCorrectCelebration(award) {
       try {
         let pick = MedTutorGamificationRules.pickCorrectCelebration(award);
@@ -7334,16 +7350,27 @@ function quizModelBadgeHtml(item) {
         html += `${celebrationBox(area, 'xp-cel-fw')}${parts}</div>`;
         duration = 2200;
       }
-      if (pick.effect === 'revanche') return showRevancheKnockout(anchorRect);
-      if (pick.effect === 'surprise') return showSurpriseWin(anchorRect, award);
-      if (pick.effect === 'lembra') return showSurpriseWin(anchorRect, award, { title: 'LEMBROU!', detail: 'Ficou na memória', cls: 'is-lembra' });
-      if (pick.effect === 'chefao') return showSurpriseWin(anchorRect, award, { title: 'CHEFÃO VENCIDO!', detail: `Aula fechada · XP ×${MedTutorGamificationRules.CHEFAO_XP_MULTIPLIER}`, cls: 'is-chefao' });
-      if (pick.effect === 'dourada') return showSurpriseWin(anchorRect, award, { title: 'QUESTÃO DOURADA!', detail: `XP ×${MedTutorGamificationRules.GOLDEN_XP_MULTIPLIER}`, cls: 'is-dourada' });
-      if (pick.effect === 'diagnostico') return showSurpriseWin(anchorRect, award, { title: 'DIAGNÓSTICO CERTEIRO!', detail: `${MedTutorGamificationRules.DIAGNOSTICO_STREAK} casos clínicos seguidos`, cls: 'is-diagnostico' });
-      if (pick.effect === 'conceito') return showSurpriseWin(anchorRect, award, { title: 'CONCEITO DOMINADO!', detail: 'Todas as questões dele certas', cls: 'is-conceito' });
+      if (moment) {
+        const lastBefore = document.body.lastElementChild;
+        const showMoment = () => {
+          if (pick.effect === 'revanche') return showRevancheKnockout(anchorRect);
+          if (pick.effect === 'surprise') return showSurpriseWin(anchorRect, award);
+          if (pick.effect === 'lembra') return showSurpriseWin(anchorRect, award, { title: 'LEMBROU!', detail: 'Ficou na memória', cls: 'is-lembra' });
+          if (pick.effect === 'chefao') return showSurpriseWin(anchorRect, award, { title: 'CHEFÃO VENCIDO!', detail: `Aula fechada · XP ×${MedTutorGamificationRules.CHEFAO_XP_MULTIPLIER}`, cls: 'is-chefao' });
+          if (pick.effect === 'dourada') return showSurpriseWin(anchorRect, award, { title: 'QUESTÃO DOURADA!', detail: `XP ×${MedTutorGamificationRules.GOLDEN_XP_MULTIPLIER}`, cls: 'is-dourada' });
+          if (pick.effect === 'diagnostico') return showSurpriseWin(anchorRect, award, { title: 'DIAGNÓSTICO CERTEIRO!', detail: `${MedTutorGamificationRules.DIAGNOSTICO_STREAK} casos clínicos seguidos`, cls: 'is-diagnostico' });
+          if (pick.effect === 'conceito') return showSurpriseWin(anchorRect, award, { title: 'CONCEITO DOMINADO!', detail: 'Todas as questões dele certas', cls: 'is-conceito' });
+          return false;
+        };
+        const shown = showMoment();
+        const drawn = document.body.lastElementChild;
+        if (shown && onOption && drawn && drawn !== lastBefore) followCelebrationAnchor(anchor, [drawn]);
+        return shown;
+      }
       if (!html) return false;
       root.innerHTML = html;
       if (canvas) root.querySelector('.xp-cel-buddy')?.appendChild(canvas);
+      if (onOption && pick.effect === 'stamp') followCelebrationAnchor(anchor, [root]);
       root.className = `xp-cel is-on is-${pick.effect}`;
       const sound = CELEBRATION_SOUNDS[pick.effect];
       const late = Boolean(root.querySelector('.is-late'));
@@ -7351,6 +7378,7 @@ function quizModelBadgeHtml(item) {
       clearTimeout(correctCelebration.timer);
       correctCelebration.timer = setTimeout(() => {
         root.className = 'xp-cel';
+        root.style.translate = '';
         root.innerHTML = '';
       }, duration);
       return true;
