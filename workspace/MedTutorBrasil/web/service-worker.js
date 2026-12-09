@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medtutor-static-v387';
+const CACHE_NAME = 'medtutor-static-v388';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -6,10 +6,10 @@ const APP_SHELL = [
   '/material-icons.css?v=20261005-material-symbols-v3',
   '/material-icons.js?v=20261206-tela-nivel-v1',
   '/landing.css?v=20261025-ux-v1',
-  '/styles.css?v=20261209-palco-acerto-v4',
+  '/styles.css?v=20261209-palco-acerto-v5',
   '/design-system.css?v=20261209-flashcard-aberto-v1',
-  '/reader-mode.css?v=20261206-modo-leitura-v4',
-  '/reader-mode.js?v=20261206-modo-leitura-v4',
+  '/reader-mode.css?v=20261209-pdf-leitura-v1',
+  '/reader-mode.js?v=20261209-pdf-leitura-v1',
   '/quick-generate.css?v=20261207-busca-previa-v1',
   '/quick-generate.js?v=20261207-busca-previa-v1',
   '/academic-report-renderer.js?v=20261129-erro-422-v1',
@@ -21,7 +21,7 @@ const APP_SHELL = [
   '/avatar/avatar.css?v=20261208-curva-niveis-v1',
   '/gamification-frames.js?v=20261208-momentos-v4',
   '/announcement-prompt.js?v=20261005-consent-prompt-v1',
-  '/app.min.js?v=20261209-palco-acerto-v4',
+  '/app.min.js?v=20261209-palco-acerto-v5',
   '/manifest.webmanifest',
   '/icons/medtutor-icon-v2.svg?v=20261201-logo-c-v1',
   '/icons/medtutor-icon-180.png?v=20261201-logo-c-v1'
