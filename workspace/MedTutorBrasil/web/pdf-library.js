@@ -342,7 +342,7 @@
     document.documentElement.classList.add('mtpdf-open');
     const overlay = ensureOverlay();
     const reader = {
-      name, stored, localFile, buffer,
+      name, stored, localFile, buffer, size: buffer?.byteLength || 0,
       doc: null, pages: [], zoom: 1, fitWidth: true, current: 1,
       rendered: new Map(), observer: null, saveTimer: null, destroyed: false
     };
@@ -372,6 +372,9 @@
       : null;
     const subtitleEl = el('span', { text: subtitle });
 
+    const readTop = readingButton(false);
+    const readBottom = readingButton(true);
+    reader.readingButtons = [readTop, readBottom];
     const top = el('header', { class: 'mtpdf-top' }, [
       el('button', { class: 'mtpdf-iconbtn', type: 'button', 'aria-label': 'Fechar o PDF', title: 'Fechar', onclick: () => closeReader() }, icon('close')),
       el('div', { class: 'mtpdf-title stack' }, [el('strong', { text: name }), subtitleEl]),
@@ -383,6 +386,7 @@
         el('button', { class: 'mtpdf-btn ghost', type: 'button', onclick: () => { reader.fitWidth = true; layout(); } }, 'Ajustar à largura')
       ]),
       saveButton,
+      readTop,
       progress
     ]);
 
@@ -400,6 +404,7 @@
     const canvasArea = el('div', { class: 'mtpdf-canvas', tabindex: '0' });
     const bottom = el('nav', { class: 'mtpdf-bottom', 'aria-label': 'Navegação do PDF' }, [
       el('button', { type: 'button', onclick: () => pageList.classList.toggle('open') }, [icon('view_list'), el('span', { text: 'Páginas' })]),
+      readBottom,
       el('button', { type: 'button', onclick: () => stepZoom(-1), 'aria-label': 'Diminuir zoom' }, [icon('zoom_out'), el('span', { text: 'Menos' })]),
       pageLabel.cloneNode(),
       el('button', { type: 'button', onclick: () => stepZoom(1), 'aria-label': 'Aumentar zoom' }, [icon('zoom_in'), el('span', { text: 'Mais' })]),
@@ -579,6 +584,7 @@
   function closeReader(silent = false) {
     const reader = state.reader;
     if (!reader) return;
+    if (reader.readingOpen) closeReadingMode();
     reader.destroyed = true;
     clearTimeout(reader.saveTimer);
     saveProgress(reader);
@@ -598,6 +604,203 @@
     renderLibrary();
   }
 
+
+  // ---------- Modo leitura ----------
+  // O texto das páginas sai do PDF.js e vai para a mesma tela de leitura do
+  // Tratado (reader-mode.js): coluna central, sumário, tamanho do texto e
+  // marcações na nuvem com a chave "pdf-<id>" e o número da página.
+  const READING_MAX_PAGES = 400;
+
+  function median(values) {
+    const list = values.filter(v => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+    return list.length ? list[Math.floor(list.length / 2)] : 0;
+  }
+
+  // Itens de texto do PDF.js de uma página → blocos { type: 'p' | 'h', text }.
+  function blocksFromTextItems(items) {
+    const lines = [];
+    let line = null;
+    const flush = () => {
+      if (line && line.text.trim()) lines.push({ ...line, text: line.text.replace(/\s+/g, ' ').trim() });
+      line = null;
+    };
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!item || typeof item.str !== 'string') continue;
+      const y = Array.isArray(item.transform) ? Number(item.transform[5]) || 0 : 0;
+      const h = Math.abs(Number(item.height) || (Array.isArray(item.transform) ? Number(item.transform[3]) : 0) || 0);
+      if (line && line.text.trim() && Math.abs(line.y - y) > Math.max(2, (line.h || h) * 0.6)) flush();
+      if (!line) line = { text: '', y, h: 0 };
+      if (item.str.trim()) line.h = Math.max(line.h, h);
+      line.text += item.str;
+      if (item.hasEOL) flush();
+    }
+    flush();
+    if (!lines.length) return [];
+    const gaps = [];
+    for (let i = 1; i < lines.length; i++) gaps.push(lines[i - 1].y - lines[i].y);
+    const gapNormal = median(gaps) || median(lines.map(l => l.h)) * 1.2 || 12;
+    const heightNormal = median(lines.map(l => l.h)) || 10;
+    const blocks = [];
+    let para = null;
+    lines.forEach((l, i) => {
+      const heading = l.h >= heightNormal * 1.25 && l.text.length <= 90;
+      const gap = i ? lines[i - 1].y - l.y : 0;
+      if (heading) {
+        if (para) blocks.push(para);
+        para = null;
+        const prev = blocks[blocks.length - 1];
+        if (prev && prev.type === 'h' && gap > 0 && gap <= gapNormal * 1.8) prev.text += ` ${l.text}`;
+        else blocks.push({ type: 'h', text: l.text });
+        return;
+      }
+      const newPara = !para || gap < 0 || gap > gapNormal * 1.45;
+      if (newPara) {
+        if (para) blocks.push(para);
+        para = { type: 'p', text: l.text };
+      } else if (/[A-Za-zÀ-ÿ]-$/.test(para.text) && /^[a-zà-ÿ]/.test(l.text)) {
+        para.text = para.text.slice(0, -1) + l.text;
+      } else {
+        para.text += ` ${l.text}`;
+      }
+    });
+    if (para) blocks.push(para);
+    return blocks;
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
+  function textHash(value) {
+    let h = 0x811c9dc5;
+    const s = String(value || '');
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(36);
+  }
+
+  // Chave das marcações: o id do PDF guardado ou, no PDF do aparelho, o nome
+  // e o tamanho (o mesmo arquivo aberto de novo volta com as marcações).
+  function readingDocKey({ storedId = '', name = '', size = 0 } = {}) {
+    if (storedId && /^[a-f0-9]{24}$/.test(storedId)) return `pdf-${storedId}`;
+    return `pdf-local-${textHash(`${String(name).toLowerCase()}|${Number(size) || 0}`)}`.slice(0, 80);
+  }
+
+  function readingHtml({ name, docKey, storedId = '', pages, totalPages }) {
+    const parts = [`<article class="rd-pdf-doc" data-rd-doc-key="${escapeHtml(docKey)}" data-rd-title="${escapeHtml(name)}" data-rd-source="pdf"${storedId ? ` data-rd-source-id="${escapeHtml(storedId)}"` : ''}>`, `<h1>${escapeHtml(name)}</h1>`];
+    if (totalPages > pages.length) parts.push(`<p class="rd-pdf-note">Mostrando as ${pages.length} primeiras de ${totalPages} páginas. As outras estão na página original.</p>`);
+    pages.forEach((blocks, index) => {
+      const number = index + 1;
+      parts.push(`<section class="rd-pdf-page" data-rd-page="${number}"><h2>Página ${number}</h2>`);
+      if (!blocks.length) parts.push('<p class="rd-pdf-note">Esta página não tem texto para ler (é imagem). Veja na página original.</p>');
+      for (const block of blocks) parts.push(block.type === 'h' ? `<h3>${escapeHtml(block.text)}</h3>` : `<p>${escapeHtml(block.text)}</p>`);
+      parts.push(`<button type="button" class="rd-pdf-orig" data-pdf-page="${number}">Ver página ${number} original</button></section>`);
+    });
+    parts.push('</article>');
+    return parts.join('');
+  }
+
+  async function extractReadingPages(reader, onProgress) {
+    if (reader.readingPages) return reader.readingPages;
+    const total = Math.min(reader.doc.numPages, READING_MAX_PAGES);
+    const pages = [];
+    for (let number = 1; number <= total; number++) {
+      if (reader.destroyed) return null;
+      const page = await reader.doc.getPage(number);
+      const content = await page.getTextContent();
+      pages.push(blocksFromTextItems(content.items));
+      try { page.cleanup(); } catch (error) { /* nada */ }
+      if (onProgress && (number % 5 === 0 || number === total)) onProgress(number, total);
+    }
+    reader.readingPages = pages;
+    return pages;
+  }
+
+  async function openReadingMode() {
+    const reader = state.reader;
+    if (!reader?.doc || reader.readingBusy) return;
+    const modal = document.getElementById('readerModal');
+    const content = document.getElementById('readerModalContent');
+    if (!modal || !content) { toast('O Modo leitura não está disponível nesta tela.'); return; }
+    reader.readingBusy = true;
+    const buttons = reader.readingButtons || [];
+    const setLabel = text => buttons.forEach(button => { const label = button.querySelector('.mtpdf-readlabel'); if (label) label.textContent = text; button.disabled = !!reader.readingBusy; });
+    setLabel('Preparando…');
+    try {
+      const pages = await extractReadingPages(reader, (done, total) => setLabel(`Lendo ${done}/${total}`));
+      if (!pages || state.reader !== reader) return;
+      if (!pages.some(blocks => blocks.length)) {
+        toast('Este PDF é só imagem (escaneado): não há texto para o Modo leitura. Use a página original.');
+        return;
+      }
+      const docKey = readingDocKey({ storedId: reader.stored?.id, name: reader.name, size: reader.size });
+      const titleEl = document.getElementById('readerModalTitle');
+      const subtitleEl = document.getElementById('readerModalSubtitle');
+      if (titleEl) titleEl.textContent = reader.name;
+      if (subtitleEl) subtitleEl.textContent = reader.stored?.subject ? `${reader.stored.subject} • PDF` : 'PDF • Modo leitura';
+      content.innerHTML = readingHtml({ name: reader.name, docKey, storedId: reader.stored?.id || '', pages, totalPages: reader.doc.numPages });
+      modal.classList.add('rd-pdf-source');
+      reader.readingOpen = true;
+      bindReadingModal(modal, content);
+      modal.classList.add('active');
+      const startPage = reader.current > 1 ? content.querySelector(`[data-rd-page="${reader.current}"]`) : null;
+      if (startPage) setTimeout(() => startPage.scrollIntoView({ block: 'start' }), 120);
+    } catch (error) {
+      console.error('[Meus PDFs] Modo leitura', error);
+      toast('Não deu para montar o Modo leitura deste PDF.');
+    } finally {
+      reader.readingBusy = false;
+      setLabel('Modo leitura');
+    }
+  }
+
+  // Página que está no topo do Modo leitura (para voltar ao PDF no mesmo lugar).
+  function readingPageInView(content) {
+    const scroll = document.getElementById('rdScroll');
+    if (!scroll) return 0;
+    const top = scroll.getBoundingClientRect().top + 80;
+    let found = 0;
+    for (const section of content.querySelectorAll('[data-rd-page]')) {
+      if (section.getBoundingClientRect().top <= top) found = Number(section.getAttribute('data-rd-page')) || 0;
+      else break;
+    }
+    return found;
+  }
+
+  function closeReadingMode({ toPage = 0 } = {}) {
+    const modal = document.getElementById('readerModal');
+    if (!modal?.classList.contains('rd-pdf-source')) return;
+    if (typeof window.closeModals === 'function' && modal.classList.contains('active')) window.closeModals();
+    else modal.classList.remove('active');
+    if (toPage) setTimeout(() => goToPage(toPage, { instant: true }), 60);
+  }
+
+  let readingBound = false;
+  function bindReadingModal(modal, content) {
+    if (readingBound) return;
+    readingBound = true;
+    content.addEventListener('click', event => {
+      const button = event.target.closest('.rd-pdf-orig');
+      if (!button || !modal.classList.contains('rd-pdf-source')) return;
+      closeReadingMode({ toPage: Number(button.getAttribute('data-pdf-page')) || 0 });
+    });
+    new MutationObserver(() => {
+      if (modal.classList.contains('active') || !modal.classList.contains('rd-pdf-source')) return;
+      // Saiu do Modo leitura: o PDF continua aberto, na página que era lida.
+      const page = readingPageInView(content);
+      modal.classList.remove('rd-pdf-source');
+      const reader = state.reader;
+      if (reader) {
+        reader.readingOpen = false;
+        if (page && page !== reader.current) setTimeout(() => goToPage(page, { instant: true }), 60);
+      }
+    }).observe(modal, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  function readingButton(compact) {
+    const button = el('button', { class: compact ? '' : 'mtpdf-btn primary mtpdf-readbtn', type: 'button', onclick: () => openReadingMode(), title: 'Ler o texto do PDF em coluna, com marcações' },
+      [icon('chrome_reader_mode'), el('span', { class: 'mtpdf-readlabel', text: compact ? 'Leitura' : 'Modo leitura' })]);
+    return button;
+  }
 
   // ---------- relatório → PDF ----------
   // O relatório gerado no app vira um PDF de verdade (texto selecionável, para
@@ -720,5 +923,5 @@
     return saved;
   }
 
-  window.MedTutorPdfLibrary = { open, close, openLocalFile, saveReportAsPdf, _formatBytes: formatBytes, _prepareReportHtml: prepareReportHtml };
+  window.MedTutorPdfLibrary = { open, close, openLocalFile, saveReportAsPdf, _formatBytes: formatBytes, _prepareReportHtml: prepareReportHtml, _blocksFromTextItems: blocksFromTextItems, _readingHtml: readingHtml, _readingDocKey: readingDocKey };
 })();
