@@ -81,3 +81,4 @@ html.mtpdf-open, html.mtpdf-open body { overflow: hidden; }
 .mtpdf-page-host, .mtpdf-page-host * { box-sizing: border-box; }
 .mtpdf-page-host .mtpdf-top { border-radius: var(--mt-radius-lg) var(--mt-radius-lg) 0 0; border: 1px solid var(--mt-line); }
 .mtpdf-page-host .mtpdf-library { padding: 20px 0; }
+@media (max-width: 760px) { .mtpdf-top .mtpdf-readbtn { display: none; } }
