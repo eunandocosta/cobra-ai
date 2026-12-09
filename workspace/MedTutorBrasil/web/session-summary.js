@@ -130,7 +130,7 @@
   // O app.js é script clássico: as funções e variáveis de topo ficam visíveis
   // por nome. Lê com typeof para não quebrar se o app ainda não carregou.
   /* global sharedQuestionsBank, findStudyMaterialForQuestion, MedTutorGamification, setSrsQueueFilter,
-     redoQuizSessionMistakes, navigateTab, syncQuizCarouselFinish, getDailyGoalStatus */
+     redoQuizSessionMistakes, navigateTab, syncQuizCarouselFinish, getDailyGoalStatus, MedTutorGamificationPreferences */
   // A escolha da meta é uma preferência deste aparelho (não dá prêmio).
   const GOAL_KEY = 'medtutor_session_goal_v1';
   function readGoalPreference() {
@@ -169,7 +169,7 @@
     if (now - session.lastAt > SESSION_IDLE_MS) { session = createSession(now); hideGoalChip(); }
     if (session.startXp == null) session.startXp = totalXp();
     // A meta vale como estava quando a sessão começou (a sugerida não muda no meio).
-    if (!session.goal) session.goal = resolveGoal(readGoalPreference(), dailyInfo());
+    if (!session.goal) { session.goal = resolveGoal(readGoalPreference(), dailyInfo()); preloadApplause(); }
     recordAnswer(session, { id: question.id, mode: source, correct, topic: topicOf(question), subject: question.subject || question.disciplina || '' }, now);
     if (typeof syncQuizCarouselFinish === 'function') { try { syncQuizCarouselFinish(); } catch (error) {} }
     if (!session.goalReachedAt && goalProgress(session, session.goal).reached) {
@@ -180,16 +180,43 @@
   }
   function reset() { session = createSession(); hideGoalChip(); }
 
-  // Aviso pequeno no topo: não cobre a explicação e deixa continuar estudando.
-  function hideGoalChip() { doc.getElementById('sessionGoalChip')?.remove(); }
+  // Faixa no topo com confetes e aplausos: não cobre a explicação e deixa
+  // continuar estudando. O som segue a chave de sons do app.
+  const CONFETTI_COUNT = 70;
+  const CONFETTI_MS = 3600;
+  function sounds() { return typeof MedTutorGamificationPreferences !== 'undefined' ? MedTutorGamificationPreferences : null; }
+  // O app só toca som já carregado, então o aplauso é carregado quando a sessão começa.
+  function preloadApplause() { try { sounds()?.getAudio('sessionGoalApplause')?.load(); } catch (error) { /* som é opcional */ } }
+  function playApplause() { try { sounds()?.play('sessionGoalApplause')?.catch?.(() => false); } catch (error) { /* som é opcional */ } }
+  function throwConfetti() {
+    doc.getElementById('sessionGoalConfetti')?.remove();
+    if (root.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const layer = doc.createElement('div');
+    layer.id = 'sessionGoalConfetti';
+    layer.className = 'session-goal-confetti';
+    layer.setAttribute('aria-hidden', 'true');
+    let pieces = '';
+    for (let index = 0; index < CONFETTI_COUNT; index++) {
+      const left = Math.round(Math.random() * 1000) / 10;
+      const delay = Math.round(Math.random() * 900);
+      const fall = 1700 + Math.round(Math.random() * 1500);
+      const drift = Math.round((Math.random() - 0.5) * 160);
+      const spin = Math.round(360 + Math.random() * 720) * (index % 2 ? 1 : -1);
+      pieces += `<i class="c${index % 5}${index % 3 === 0 ? ' is-round' : ''}" style="left:${left}%;animation-delay:${delay}ms;animation-duration:${fall}ms;--dx:${drift}px;--r:${spin}deg"></i>`;
+    }
+    layer.innerHTML = pieces;
+    doc.body.appendChild(layer);
+    setTimeout(() => layer.remove(), CONFETTI_MS + 900);
+  }
+  function hideGoalChip() { doc.getElementById('sessionGoalChip')?.remove(); doc.getElementById('sessionGoalConfetti')?.remove(); }
   function showGoalChip(mode) {
     if (!session.goalReachedAt || doc.getElementById('sessionEndOverlay')) return;
     hideGoalChip();
     const chip = doc.createElement('div');
     chip.id = 'sessionGoalChip';
-    chip.className = 'session-goal-chip';
+    chip.className = 'session-goal-chip session-goal-banner';
     chip.setAttribute('role', 'status');
-    chip.innerHTML = `${icon('flag')}<span><strong>Meta da sessão cumprida</strong><small>${esc(goalLabel(session.goal))}. Pode continuar se quiser.</small></span>
+    chip.innerHTML = `${icon('celebration')}<span><strong>Meta da sessão cumprida</strong><small>${esc(goalLabel(session.goal))}. Pode continuar se quiser.</small></span>
       <button type="button" class="session-goal-chip-open" data-goal-chip="open">Ver resumo</button>
       <button type="button" class="session-goal-chip-close" data-goal-chip="close" aria-label="Continuar estudando">${icon('close')}</button>`;
     chip.addEventListener('click', event => {
@@ -198,6 +225,8 @@
       if (action) hideGoalChip();
     });
     doc.body.appendChild(chip);
+    throwConfetti();
+    playApplause();
   }
 
   // Cartão "Meta da sessão" no Hoje, logo depois da meta do dia.

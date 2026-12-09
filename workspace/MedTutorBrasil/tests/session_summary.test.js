@@ -89,3 +89,12 @@ assert.ok(summaryJs.includes("typeChip('auto', 'Sugerida pelo app')") && summary
 const goalCardFn = app.slice(app.indexOf('function renderDailyGoalCard'), app.indexOf('// A meta do dia mora dentro do botão Continuar.'));
 assert.ok(goalCardFn.includes('StudySessionSummary.renderHomeCard()'), 'o Hoje desenha o cartão da meta da sessão');
 console.log('  [PASS] Meta da sessão: sugerida, questões e tempo ativo');
+
+// 7. Faixa de meta cumprida com confetes e aplausos.
+assert.ok(summaryJs.includes('session-goal-banner') && summaryJs.includes('throwConfetti();') && summaryJs.includes('playApplause();'), 'a faixa solta confetes e aplausos');
+assert.ok(summaryJs.includes("sounds()?.play('sessionGoalApplause')") && summaryJs.includes("getAudio('sessionGoalApplause')?.load()"), 'o aplauso passa pela chave de sons e é carregado antes');
+assert.ok(app.includes("sessionGoalApplause: '/assets/audio/gamification/meta-sessao-aplausos.mp3'"), 'som cadastrado no app');
+const applause = path.join(__dirname, '..', 'web', 'assets', 'audio', 'gamification', 'meta-sessao-aplausos.mp3');
+assert.ok(fs.existsSync(applause) && fs.statSync(applause).size < 80000, 'aplauso leve');
+assert.ok(css.includes('.session-goal-confetti') && /prefers-reduced-motion: reduce\) \{[^}]*\}[^}]*\.session-goal-confetti \{ display: none; \}/.test(css), 'sem confete para quem pede menos movimento');
+console.log('  [PASS] Faixa de meta cumprida com confetes e aplausos');
