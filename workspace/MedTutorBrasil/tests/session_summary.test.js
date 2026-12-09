@@ -97,4 +97,6 @@ assert.ok(app.includes("sessionGoalApplause: '/assets/audio/gamification/meta-se
 const applause = path.join(__dirname, '..', 'web', 'assets', 'audio', 'gamification', 'meta-sessao-aplausos.mp3');
 assert.ok(fs.existsSync(applause) && fs.statSync(applause).size < 80000, 'aplauso leve');
 assert.ok(css.includes('.session-goal-confetti') && /prefers-reduced-motion: reduce\) \{[^}]*\}[^}]*\.session-goal-confetti \{ display: none; \}/.test(css), 'sem confete para quem pede menos movimento');
+assert.ok(summaryJs.includes('throwRibbon();') && summaryJs.includes('session-goal-ribbon-band') && css.includes('.session-goal-ribbon { position: fixed;') && css.includes('pointer-events: none'), 'a faixa atravessa a tela sem bloquear o toque');
+assert.ok(fs.readFileSync(path.join(path.dirname(applause), 'CREDITOS.md'), 'utf8').includes('CC0'), 'aplauso é gravação real com licença livre e crédito');
 console.log('  [PASS] Faixa de meta cumprida com confetes e aplausos');

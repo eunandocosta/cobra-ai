@@ -135,3 +135,23 @@
   100% { opacity: 0; transform: translate(var(--dx, 0), 105vh) rotate(var(--r, 540deg)); }
 }
 @media (prefers-reduced-motion: reduce) { .session-goal-banner, .session-goal-banner > .material-symbol-font { animation: none; } .session-goal-confetti { display: none; } }
+
+/* Faixa que atravessa a tela ao cumprir a meta da sessão. */
+.session-goal-ribbon { position: fixed; left: 0; right: 0; top: 30%; z-index: 9645; display: grid; place-items: center; pointer-events: none; transition: opacity .35s ease; }
+.session-goal-ribbon.is-leaving { opacity: 0; }
+.session-goal-ribbon-wrap { position: relative; width: min(88vw, 760px); transform: rotate(-3deg); animation: session-goal-unroll .55s cubic-bezier(.2, 1.3, .4, 1) both; }
+.session-goal-ribbon-band {
+  position: relative; z-index: 1; padding: clamp(14px, 2.6vw, 22px) clamp(14px, 3vw, 32px); text-align: center;
+  background: var(--mt-brand); color: var(--mt-on-brand);
+  box-shadow: 0 22px 50px -18px rgba(var(--mt-shade-rgb, 11, 19, 32), .7), inset 0 2px 0 rgba(var(--mt-shade-rgb, 11, 19, 32), .12), inset 0 -2px 0 rgba(var(--mt-shade-rgb, 11, 19, 32), .18);
+}
+.session-goal-ribbon-band::before, .session-goal-ribbon-band::after { content: ""; position: absolute; left: 10px; right: 10px; border-top: 2px dashed var(--mt-on-brand); opacity: .45; }
+.session-goal-ribbon-band::before { top: 6px; }
+.session-goal-ribbon-band::after { bottom: 6px; }
+.session-goal-ribbon-band strong { display: block; font: 800 clamp(19px, 5.2vw, 40px)/1.1 var(--mt-font-display, var(--mt-font-text, inherit)); letter-spacing: .04em; text-transform: uppercase; }
+.session-goal-ribbon-band small { display: block; margin-top: 4px; font: 600 clamp(13px, 2.6vw, 17px)/1.2 var(--mt-font-text, inherit); opacity: .9; }
+.session-goal-ribbon-tail { position: absolute; top: 14px; bottom: -14px; width: clamp(34px, 7vw, 64px); background: var(--mt-brand-hover, var(--mt-brand)); filter: brightness(.8); }
+.session-goal-ribbon-tail.is-left { left: clamp(-40px, -4.5vw, -20px); clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 38% 50%); }
+.session-goal-ribbon-tail.is-right { right: clamp(-40px, -4.5vw, -20px); clip-path: polygon(0 0, 100% 0, 62% 50%, 100% 100%, 0 100%); }
+@keyframes session-goal-unroll { from { opacity: 0; transform: rotate(-3deg) scaleX(.15); } to { opacity: 1; transform: rotate(-3deg) scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .session-goal-ribbon-wrap { animation: none; } }

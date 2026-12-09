@@ -180,8 +180,22 @@
   }
   function reset() { session = createSession(); hideGoalChip(); }
 
-  // Faixa no topo com confetes e aplausos: não cobre a explicação e deixa
-  // continuar estudando. O som segue a chave de sons do app.
+  // Meta cumprida: uma faixa atravessa a tela com confetes e aplausos por uns
+  // 3 segundos (não bloqueia o toque) e depois fica só o aviso do topo com
+  // "Ver resumo". O som segue a chave de sons do app.
+  const RIBBON_MS = 3200;
+  function throwRibbon() {
+    doc.getElementById('sessionGoalRibbon')?.remove();
+    const ribbon = doc.createElement('div');
+    ribbon.id = 'sessionGoalRibbon';
+    ribbon.className = 'session-goal-ribbon';
+    ribbon.setAttribute('aria-hidden', 'true');
+    ribbon.innerHTML = `<div class="session-goal-ribbon-wrap"><i class="session-goal-ribbon-tail is-left"></i><i class="session-goal-ribbon-tail is-right"></i>
+      <div class="session-goal-ribbon-band"><strong>Meta da sessão cumprida</strong><small>${esc(goalLabel(session.goal))}</small></div></div>`;
+    doc.body.appendChild(ribbon);
+    setTimeout(() => ribbon.classList.add('is-leaving'), RIBBON_MS - 400);
+    setTimeout(() => ribbon.remove(), RIBBON_MS);
+  }
   const CONFETTI_COUNT = 70;
   const CONFETTI_MS = 3600;
   function sounds() { return typeof MedTutorGamificationPreferences !== 'undefined' ? MedTutorGamificationPreferences : null; }
@@ -208,7 +222,7 @@
     doc.body.appendChild(layer);
     setTimeout(() => layer.remove(), CONFETTI_MS + 900);
   }
-  function hideGoalChip() { doc.getElementById('sessionGoalChip')?.remove(); doc.getElementById('sessionGoalConfetti')?.remove(); }
+  function hideGoalChip() { doc.getElementById('sessionGoalChip')?.remove(); doc.getElementById('sessionGoalConfetti')?.remove(); doc.getElementById('sessionGoalRibbon')?.remove(); }
   function showGoalChip(mode) {
     if (!session.goalReachedAt || doc.getElementById('sessionEndOverlay')) return;
     hideGoalChip();
@@ -224,9 +238,15 @@
       if (action === 'open') open(hasAnswers(mode) ? mode : (mode === 'fc' ? 'quiz' : 'fc'));
       if (action) hideGoalChip();
     });
-    doc.body.appendChild(chip);
+    throwRibbon();
     throwConfetti();
     playApplause();
+    // O aviso com "Ver resumo" entra quando a faixa sai.
+    const reachedAt = session.goalReachedAt;
+    setTimeout(() => {
+      if (session.goalReachedAt !== reachedAt || doc.getElementById('sessionEndOverlay') || doc.getElementById('sessionGoalChip')) return;
+      doc.body.appendChild(chip);
+    }, RIBBON_MS - 300);
   }
 
   // Cartão "Meta da sessão" no Hoje, logo depois da meta do dia.
