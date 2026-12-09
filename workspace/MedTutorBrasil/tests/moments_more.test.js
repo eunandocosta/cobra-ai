@@ -68,7 +68,7 @@ assert.deepStrictEqual(unlocked.sort(), ['momento-chefao-1', 'momento-pausa-1'])
 // App: ligações dos momentos.
 const web = path.join(__dirname, '..', 'web');
 const app = fs.readFileSync(path.join(web, 'app.js'), 'utf8');
-for (const name of ['function tryQuizChefao', 'maybePlayQuizChefaoIntro(current)', 'function isQuizGoldenQuestion', 'golden: goldenHit', 'event.clinical = true', 'event.conceptDone = conceptKey', 'function showPomodoroInvite', "kind: 'pomodoro', action", 'Reta final', "pick.effect === 'dourada'", 'chefao: `Por vencer']) assert.ok(app.includes(name), name);
+for (const name of ['function tryQuizChefao', 'maybePlayQuizChefaoIntro(current)', 'function isQuizGoldenQuestion', 'golden: goldenHit', 'event.clinical = true', 'event.conceptDone = conceptKey', 'function showActiveStudyBonsai', "kind: 'pomodoro', action", 'Reta final', "pick.effect === 'dourada'", 'chefao: `Por vencer']) assert.ok(app.includes(name), name);
 const css = fs.readFileSync(path.join(web, 'styles.css'), 'utf8');
 for (const cls of ['.qz-session-banner.is-chefao{', '.qz-session-banner.is-dourada{', '.sq-win.is-diagnostico', '.sq-win.is-conceito', '.pp-full{']) assert.ok(css.includes(cls), cls);
 assert.ok(!/(is-chefao|is-dourada|is-diagnostico|is-conceito|is-pausa|\.pp-)[^{]*\{[^}]*#(EF4444|DC2626|B91C1C|F87171)/i.test(css), 'sem vermelho');
