@@ -6,7 +6,7 @@ console.log('🧪 Iniciando testes da largura total no Estudar...');
 const css = fs.readFileSync(path.join(__dirname, '..', 'web', 'design-system.css'), 'utf8');
 const block = css.slice(css.indexOf('Estudar (quiz e flashcards) ocupa toda a largura'));
 assert(block.length > 100, 'bloco de largura total deve existir');
-assert(/\.view-content:has\(> #tab-quizzes\.active\)[^{]*\{max-width:none;overflow-x:clip\}/.test(block), 'área de estudo sem limite de 1100 px e sem rolagem horizontal');
+assert(/\.view-content:has\(> #tab-quizzes\.active\)[^{]*\{max-width:none;overflow-x:clip;padding-left:24px;padding-right:24px\}/.test(block), 'área de estudo sem limite de 1100 px e sem rolagem horizontal');
 assert(/#tab-quizzes \.quiz-container,#tab-flashcards \.flashcard-wrapper,\.mt-answer-dock\{max-width:none;width:100%\}/.test(block), 'questão, flashcard e barra de resposta acompanham a largura');
 console.log('  [PASS] Quiz, flashcard e barra de resposta usam a largura toda');
 assert(block.includes('.unified-study-control-card:not(.filters-open) .study-nav-hierarchy'), 'filtros recolhidos num resumo');
