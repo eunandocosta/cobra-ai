@@ -1,11 +1,11 @@
-const CACHE_NAME = 'medtutor-static-v393';
+const CACHE_NAME = 'medtutor-static-v395';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/landing.html',
   '/material-icons.css?v=20261005-material-symbols-v3',
   '/material-icons.js?v=20261206-tela-nivel-v1',
-  '/landing.css?v=20261209-landing-v1',
+  '/landing.css?v=20261209-landing-completa-v1',
   '/styles.css?v=20261209-sem-travada-v1',
   '/design-system.css?v=20261209-flashcard-aberto-v1',
   '/reader-mode.css?v=20261209-pdf-leitura-v1',
@@ -25,8 +25,10 @@ const APP_SHELL = [
   '/announcement-prompt.js?v=20261005-consent-prompt-v1',
   '/app.min.js?v=20261209-sem-travada-v1',
   '/manifest.webmanifest',
-  '/icons/medtutor-icon-v2.svg?v=20261201-logo-c-v1',
-  '/icons/medtutor-icon-180.png?v=20261201-logo-c-v1'
+  '/icons/medtutor-icon-v2.svg?v=20261209-favicon-v1',
+  '/icons/medtutor-icon-180.png?v=20261209-favicon-v1',
+  '/icons/medtutor-icon-32.png?v=20261209-favicon-v1',
+  '/favicon.ico?v=20261209-favicon-v1'
 ];
 
 self.addEventListener('install', event => {
