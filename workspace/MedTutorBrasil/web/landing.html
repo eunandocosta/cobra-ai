@@ -8,10 +8,10 @@
   </script>
   <meta name="theme-color" content="#0B1320" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#F0F5F9" media="(prefers-color-scheme: light)">
-  <meta name="description" content="Estude medicina fazendo questões: conceito por conceito, explicação completa em toda questão, Tutor com referências do PubMed e caderno de erros com reescrita.">
+  <meta name="description" content="Estude medicina fazendo questões: conceito por conceito, explicação completa em toda questão, reescrita depois do erro, revisão espaçada e um Tutor que cita artigos do PubMed e da SciELO.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="MedTutor Brasil — Medicina se aprende praticando">
-  <meta property="og:description" content="Questões a partir da sua aula, explicação completa em toda questão e um Tutor que cita artigos do PubMed e da SciELO.">
+  <meta property="og:description" content="Cada recurso do MedTutor segue uma técnica de fixação estudada pela ciência da aprendizagem. Veja como funciona e por quê.">
   <title>MedTutor Brasil — Medicina se aprende praticando</title>
   <link rel="icon" href="/favicon.ico?v=20261209-favicon-v1" sizes="48x48">
   <link rel="icon" href="/icons/medtutor-icon-v2.svg?v=20261209-favicon-v1" type="image/svg+xml">
@@ -20,8 +20,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,500,0..1,0&icon_names=arrow_forward,auto_awesome,bolt,check,check_circle,close,dark_mode,edit_note,emoji_events,error,expand_more,format_quote,hub,light_mode,lightbulb,local_fire_department,login,menu_book,monetization_on,psychology,quiz,radio_button_unchecked,school,search,smart_toy,timer,toll,upload_file,verified&display=block" rel="stylesheet">
-  <link rel="stylesheet" href="/landing.css?v=20261209-landing-v1">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,500,0..1,0&icon_names=arrow_forward,auto_awesome,bolt,bookmark,celebration,check,check_circle,close,dark_mode,edit_note,emoji_events,event_repeat,expand_more,flag,format_quote,help,history,history_edu,hub,ink_highlighter,light_mode,lightbulb,local_fire_department,menu_book,monetization_on,park,playing_cards,psychology,radio_button_unchecked,replay,school,search,shield,smart_toy,sports_mma,sports_score,star,stethoscope,style,timer,trending_up,upload_file,verified&display=block" rel="stylesheet">
+  <link rel="stylesheet" href="/landing.css?v=20261209-landing-completa-v1">
 </head>
 <body>
   <a class="skip" href="#inicio">Pular para o conteúdo</a>
@@ -33,10 +33,10 @@
         <span>MedTutor <b>Brasil</b></span>
       </a>
       <nav class="lp-nav" aria-label="Seções">
-        <a href="#conceitos">Como estuda</a>
+        <a href="#metodo">Método</a>
+        <a href="#funcionalidades">Funcionalidades</a>
         <a href="#tutor">Tutor</a>
-        <a href="#recursos">Recursos</a>
-        <a href="#jogo">Progresso</a>
+        <a href="#ciencia">Ciência</a>
         <a href="#perguntas">Dúvidas</a>
       </nav>
       <div class="lp-actions">
@@ -55,10 +55,10 @@
       <div class="lp-hero-copy">
         <span class="lp-kicker"><span class="ms">school</span> Para estudantes de medicina</span>
         <h1>Medicina se aprende <em>praticando</em>.</h1>
-        <p class="lp-lead">Envie a sua aula e estude conceito por conceito com questões que dá para refazer, explicação completa em toda resposta e um Tutor que mostra de onde tirou cada informação.</p>
+        <p class="lp-lead">Envie a sua aula e estude conceito por conceito com questões que dá para refazer, explicação completa em toda resposta e um Tutor que mostra de onde tirou cada informação. Cada recurso segue uma técnica de fixação estudada pela ciência da aprendizagem.</p>
         <div class="lp-cta">
           <a class="lp-btn lp-btn-primary lp-btn-lg" href="/cadastro">Criar minha conta <span class="ms">arrow_forward</span></a>
-          <a class="lp-btn lp-btn-outline lp-btn-lg" href="/login">Já tenho conta</a>
+          <a class="lp-btn lp-btn-outline lp-btn-lg" href="#metodo">Ver como funciona</a>
         </div>
         <ul class="lp-proof">
           <li><span class="ms">check</span> Questões a partir do seu material</li>
@@ -67,7 +67,6 @@
         </ul>
       </div>
 
-      <!-- Questão de exemplo, no mesmo visual do app -->
       <div class="lp-hero-demo" aria-label="Exemplo de questão no MedTutor">
         <div class="mock-card mock-q">
           <div class="mock-q-head">
@@ -93,24 +92,65 @@
       </div>
     </section>
 
-    <!-- ===== Três regras do método ===== -->
-    <section class="lp-wrap lp-pillars" aria-label="Como o MedTutor ensina">
-      <article><span class="lp-ico"><span class="ms">quiz</span></span><div><h3>Muitas questões, para refazer</h3><p>Menos leitura, mais prática. Cada questão volta na hora certa.</p></div></article>
-      <article><span class="lp-ico"><span class="ms">edit_note</span></span><div><h3>Errou? Reescreva</h3><p>Você escreve a resposta certa com as suas palavras para fixar.</p></div></article>
-      <article><span class="lp-ico"><span class="ms">menu_book</span></span><div><h3>Explicação completa</h3><p>Toda questão explica a certa e por que cada errada não cabe.</p></div></article>
+    <!-- ===== O método em cinco princípios ===== -->
+    <section class="lp-section lp-wrap" id="metodo">
+      <div class="lp-head">
+        <span class="lp-kicker">O método</span>
+        <h2>Cinco princípios, uma ideia: lembrar é o que fixa.</h2>
+        <p>Ler de novo dá a sensação de que você sabe. Puxar a resposta da memória é o que faz você saber de verdade. O MedTutor foi desenhado em volta disso, para quem aprende fazendo e perde o foco em leituras longas.</p>
+      </div>
+      <ol class="lp-principles">
+        <li><span class="lp-pn">1</span><div><h3>Testar em vez de reler</h3><p>Toda aula vira questão. Responder obriga o cérebro a buscar a informação, e essa busca fortalece a memória.</p></div></li>
+        <li><span class="lp-pn">2</span><div><h3>Espaçar no tempo</h3><p>O que você erra volta antes; o que acerta volta cada vez mais tarde, perto da hora em que você esqueceria.</p></div></li>
+        <li><span class="lp-pn">3</span><div><h3>Corrigir o erro na hora</h3><p>Errar não é fracasso: com a explicação certa logo em seguida, o erro vira um dos momentos que mais ensinam.</p></div></li>
+        <li><span class="lp-pn">4</span><div><h3>Explicar com as próprias palavras</h3><p>Reescrever a resposta depois de errar transforma a correção em algo que você produziu, e não só leu.</p></div></li>
+        <li><span class="lp-pn">5</span><div><h3>Manter o ritmo</h3><p>Blocos curtos de foco, recompensa imediata pelo acerto e metas pequenas fazem você voltar amanhã.</p></div></li>
+      </ol>
     </section>
 
-    <!-- ===== Conceito por conceito ===== -->
-    <section class="lp-section lp-wrap lp-split" id="conceitos">
-      <div class="lp-split-copy">
+    <!-- ===== Índice de funcionalidades ===== -->
+    <section class="lp-section lp-wrap" id="funcionalidades">
+      <div class="lp-head">
+        <span class="lp-kicker">Funcionalidades</span>
+        <h2>Tudo o que o MedTutor faz, e por que faz.</h2>
+        <p>Toque em um recurso para ir direto a ele.</p>
+      </div>
+      <nav class="lp-toc" aria-label="Índice das funcionalidades">
+        <a href="#f-conceitos"><span class="ms">hub</span> Conceito por conceito</a>
+        <a href="#f-explicacao"><span class="ms">menu_book</span> Explicação completa</a>
+        <a href="#f-reescrita"><span class="ms">edit_note</span> Fixe com suas palavras</a>
+        <a href="#f-caderno"><span class="ms">history_edu</span> Caderno de erros</a>
+        <a href="#f-espacada"><span class="ms">event_repeat</span> Revisão espaçada</a>
+        <a href="#f-revanche"><span class="ms">sports_mma</span> Resgate e Revanche</a>
+        <a href="#f-surpresa"><span class="ms">playing_cards</span> Questão surpresa</a>
+        <a href="#f-casos"><span class="ms">stethoscope</span> Casos e diferenças</a>
+        <a href="#tutor"><span class="ms">smart_toy</span> Tutor com referências</a>
+        <a href="#f-busca"><span class="ms">search</span> Buscar com IA</a>
+        <a href="#f-leitura"><span class="ms">ink_highlighter</span> Leitura ativa</a>
+        <a href="#f-pomodoro"><span class="ms">timer</span> Pomodoro</a>
+        <a href="#jogo"><span class="ms">emoji_events</span> XP e moedas</a>
+        <a href="#f-sessao"><span class="ms">flag</span> Fim de sessão</a>
+      </nav>
+    </section>
+
+    <!-- ======================= PARTE 1 ======================= -->
+    <div class="lp-chapter lp-wrap"><span>Parte 1</span><h2>Aprender: a aula vira treino</h2></div>
+
+    <section class="lp-feature lp-wrap" id="f-conceitos">
+      <div class="lp-feature-copy">
         <span class="lp-kicker">Conceito por conceito</span>
-        <h2>Sua aula vira um mapa de conceitos, e cada conceito vira treino.</h2>
-        <p>O MedTutor lê o material que você envia, separa os conceitos principais e monta questões e flashcards para cada um. A barra de cobertura mostra o quanto da aula você já dominou.</p>
+        <h2>Sua aula vira um mapa, e cada conceito vira questão.</h2>
+        <p>O MedTutor lê o material que você envia, separa os conceitos principais em blocos (por exemplo, os quatro tipos de hipersensibilidade) e monta questões para cada um, nos dois sentidos. A barra de cobertura mostra quanto da aula você já domina e o que falta.</p>
         <ul class="lp-list">
-          <li><span class="ms">check_circle</span> Casos clínicos no estilo ENARE, do básico ao avançado</li>
-          <li><span class="ms">check_circle</span> Questões de "diferença entre os tipos", com quadro lado a lado</li>
-          <li><span class="ms">check_circle</span> "Como meu professor": envie uma prova e as questões seguem o estilo dela</li>
+          <li><span class="ms">check_circle</span> Nenhum conceito fica de fora: se a aula fala de quatro tipos, você treina os quatro</li>
+          <li><span class="ms">check_circle</span> As alternativas erradas são os conceitos vizinhos, que são os que você mais confunde</li>
+          <li><span class="ms">check_circle</span> Filtros para responder só o que falta, só o que não domina ou só o que nunca respondeu</li>
         </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>Dividir o conteúdo em blocos pequenos reduz a carga da memória de trabalho e deixa claro onde você está. Ver o progresso por conceito ajuda a decidir o que estudar a seguir, em vez de estudar de novo o que já sabe.</p>
+          <p class="lp-cite">Base: carga cognitiva (Sweller, 1988); metacognição e escolha do que estudar (Metcalfe, 2009).</p>
+        </aside>
       </div>
       <div class="mock-card mock-map" aria-hidden="true">
         <div class="mock-map-head"><b>Infecções de pele</b><small>Aula 4 · Dermatologia</small></div>
@@ -126,7 +166,203 @@
       </div>
     </section>
 
-    <!-- ===== Tutor com referências (destaque) ===== -->
+    <section class="lp-feature lp-feature-rev lp-wrap" id="f-explicacao">
+      <div class="lp-feature-copy">
+        <span class="lp-kicker">Explicação completa</span>
+        <h2>Acertou ou errou, você sempre entende o porquê.</h2>
+        <p>Toda questão traz a ideia central em uma frase, por que a certa é certa, por que a alternativa que você marcou não cabe e uma dica para lembrar. Se ainda não ficou claro, o botão "Explicar melhor" refaz a explicação de outro jeito.</p>
+        <ul class="lp-list">
+          <li><span class="ms">check_circle</span> "Por que a sua não é": a explicação fala do seu erro, não de um erro genérico</li>
+          <li><span class="ms">check_circle</span> Selo "Além da aula" quando a explicação traz algo de fora, com o artigo de onde veio</li>
+          <li><span class="ms">check_circle</span> Fotos clínicas da lesão quando ajudam, e você vota se a figura serviu</li>
+        </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>Saber só que errou ensina pouco. A correção explicada logo depois da resposta é o que muda a memória, e erros cometidos com confiança são corrigidos com mais força quando a explicação vem na hora. Juntar texto e imagem cria duas pistas para a mesma lembrança.</p>
+          <p class="lp-cite">Base: feedback (Hattie e Timperley, 2007); efeito de hipercorreção (Butterfield e Metcalfe, 2001); codificação dupla (Paivio, 1986).</p>
+        </aside>
+      </div>
+      <div class="mock-card mock-explain" aria-hidden="true">
+        <div class="mock-ex-wrong"><span class="ms">close</span> Você marcou <b>A · Celulite</b></div>
+        <dl>
+          <div><dt><span class="ms">lightbulb</span> A ideia</dt><dd>Borda nítida e elevada indica derme superficial: erisipela.</dd></div>
+          <div><dt><span class="ms">check_circle</span> Por que a B</dt><dd>O estreptococo atinge a derme superficial e os linfáticos, por isso a placa fica bem delimitada.</dd></div>
+          <div><dt><span class="ms">help</span> Por que a sua não é</dt><dd>A celulite vai mais fundo, até o subcutâneo, e a borda fica difusa.</dd></div>
+          <div><dt><span class="ms">bookmark</span> Para lembrar</dt><dd>Erisipela "eleva a borda"; na celulite o contorno some.</dd></div>
+        </dl>
+        <span class="mock-btn-soft"><span class="ms">auto_awesome</span> Explicar melhor</span>
+      </div>
+    </section>
+
+    <!-- ======================= PARTE 2 ======================= -->
+    <div class="lp-chapter lp-wrap"><span>Parte 2</span><h2>Fixar: errar, reescrever, voltar</h2></div>
+
+    <section class="lp-feature lp-wrap" id="f-reescrita">
+      <div class="lp-feature-copy">
+        <span class="lp-kicker">Fixe com suas palavras</span>
+        <h2>Depois de errar, você escreve a resposta certa.</h2>
+        <p>Quando erra, o MedTutor convida você a escrever com as suas palavras o que é o certo. Não vale nota e não tem pressão: é só para fixar. A IA confere se a ideia está correta e aponta o que faltou.</p>
+        <ul class="lp-list">
+          <li><span class="ms">check_circle</span> Sem nota: escrever é treino, não prova</li>
+          <li><span class="ms">check_circle</span> Funciona no Quiz e no flashcard escrito</li>
+          <li><span class="ms">check_circle</span> Uma boa escrita rende XP e conta para a moldura "Escrita de ouro"</li>
+        </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>O que você produz é lembrado melhor do que o que você só lê. Reformular com as próprias palavras obriga a entender a resposta, e não só a reconhecê-la entre as alternativas.</p>
+          <p class="lp-cite">Base: efeito de geração (Slamecka e Graf, 1978); autoexplicação (Chi e colegas, 1994).</p>
+        </aside>
+      </div>
+      <div class="mock-card mock-write" aria-hidden="true">
+        <span class="mock-label"><span class="ms">edit_note</span> Fixe com suas palavras</span>
+        <div class="mock-textarea">Na erisipela a infecção é mais superficial, então a borda fica elevada e bem marcada. Na celulite é mais profunda e a borda some.<i></i></div>
+        <div class="mock-write-ok"><span class="ms fill">check_circle</span><span><b>Ideia certa.</b> Faltou citar o estreptococo como causa mais comum.</span></div>
+        <small class="mock-muted">Sem nota · só para fixar</small>
+      </div>
+    </section>
+
+    <section class="lp-feature lp-feature-rev lp-wrap" id="f-caderno">
+      <div class="lp-feature-copy">
+        <span class="lp-kicker">Caderno de erros e a regra dos 2 minutos</span>
+        <h2>Errou? A questão vai para o caderno e só sai com acerto de verdade.</h2>
+        <p>Quiz e flashcard dividem um caderno de erros só. Você pode refazer a questão na mesma hora, mas esse acerto conta como treino. O acerto que tira a questão do caderno só vale depois de pelo menos 2 minutos.</p>
+        <ul class="lp-list">
+          <li><span class="ms">check_circle</span> Refazer na hora é livre: nada trava</li>
+          <li><span class="ms">check_circle</span> Depois de 2 minutos, o acerto conta e a questão sai do caderno</li>
+          <li><span class="ms">check_circle</span> Discorda da correção? "Não concordo" desfaz o erro</li>
+        </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>Acertar logo depois de ver a resposta é memória de curtíssimo prazo: parece aprendizado, mas some rápido. Esperar um pouco faz você precisar buscar a resposta de verdade. Esse esforço a mais é uma "dificuldade desejável", e é ele que fixa.</p>
+          <p class="lp-cite">Base: dificuldades desejáveis (Bjork, 1994); efeito do espaçamento (Cepeda e colegas, 2006).</p>
+        </aside>
+      </div>
+      <div class="mock-card mock-notebook" aria-hidden="true">
+        <div class="mock-nb-head"><b>Caderno de erros</b><span class="mock-chip">3 para vencer</span></div>
+        <div class="mock-nb-item">
+          <div class="mock-ring" style="--p:.3"><span>1:24</span></div>
+          <div><b>Celulite × erisipela</b><small>Refazer agora conta como treino</small></div>
+        </div>
+        <div class="mock-nb-item is-ready">
+          <div class="mock-ring" style="--p:1"><span><span class="ms">check</span></span></div>
+          <div><b>Impetigo bolhoso</b><small>Pronto: o próximo acerto vale</small></div>
+        </div>
+        <div class="mock-nb-item">
+          <div class="mock-ring" style="--p:.25"><span>1:30</span></div>
+          <div><b>Tinea pedis</b><small>O acerto vale daqui a 1 min 30 s</small></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="lp-feature lp-wrap" id="f-espacada">
+      <div class="lp-feature-copy">
+        <span class="lp-kicker">Revisão espaçada</span>
+        <h2>Cada flashcard volta na hora em que você ia esquecer.</h2>
+        <p>Depois de cada resposta o app calcula quando aquele card deve voltar. O que você erra volta logo; o que domina, em dias ou semanas. Você abre o Hoje e a revisão do dia já está pronta.</p>
+        <ul class="lp-list">
+          <li><span class="ms">check_circle</span> Flashcards na ordem da aula, ou embaralhados quando você quiser</li>
+          <li><span class="ms">check_circle</span> Flashcard escrito: você digita e a IA corrige</li>
+          <li><span class="ms">check_circle</span> A agenda fica na nuvem: troque de aparelho sem perder nada</li>
+        </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>Estudar o mesmo conteúdo espalhado em vários dias fixa muito mais do que o mesmo tempo concentrado numa noite. Prática de recuperação e prática espaçada são as duas técnicas com evidência mais forte numa grande revisão sobre métodos de estudo.</p>
+          <p class="lp-cite">Base: curva do esquecimento (Ebbinghaus, 1885); revisão de técnicas de estudo (Dunlosky e colegas, 2013).</p>
+        </aside>
+      </div>
+      <div class="mock-card mock-flash" aria-hidden="true">
+        <small class="mock-muted">Flashcard · Imunologia</small>
+        <p class="mock-flash-q">Qual tipo de hipersensibilidade é mediado por IgE?</p>
+        <div class="mock-flash-a">Tipo I (imediata): IgE ligada a mastócitos libera histamina.</div>
+        <div class="mock-flash-btns">
+          <span class="b-bad">Errei<small>volta hoje</small></span>
+          <span>Difícil<small>amanhã</small></span>
+          <span class="b-ok">Bom<small>em 3 dias</small></span>
+          <span class="b-ok">Fácil<small>em 1 semana</small></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="lp-feature lp-feature-rev lp-wrap" id="f-revanche">
+      <div class="lp-feature-copy">
+        <span class="lp-kicker">Resgate, Virada e Revanche</span>
+        <h2>Dois erros seguidos? O app te ajuda a virar o jogo.</h2>
+        <p>Depois de dois erros seguidos entra uma questão da mesma aula que você já acertou antes: o <b>Resgate</b>. Se você tinha uma sequência longa, três acertos seguidos devolvem a sequência perdida: a <b>Virada</b>. E a questão que você errou volta sozinha depois de 2 minutos e 4 outras questões, valendo XP em dobro: a <b>Revanche</b>.</p>
+        <ul class="lp-list">
+          <li><span class="ms">check_circle</span> Erro nunca aparece em vermelho de fracasso: a Revanche tem cor de superação</li>
+          <li><span class="ms">check_circle</span> Acertar a Revanche é um "Nocaute", com som de ringue</li>
+          <li><span class="ms">check_circle</span> Funciona no Quiz e nos flashcards</li>
+        </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>Uma sequência de erros derruba a motivação e faz muita gente largar a sessão. Uma questão que você sabe devolve a confiança. A Revanche é uma recuperação espaçada e intercalada com outras questões, o formato que mais fixa uma resposta que acabou de ser corrigida.</p>
+          <p class="lp-cite">Base: autoeficácia (Bandura, 1977); recuperação repetida e espaçada (Karpicke e Roediger, 2008).</p>
+        </aside>
+      </div>
+      <div class="mock-revanche" aria-hidden="true">
+        <div class="mock-rv-band"><span class="mock-rv-glove">🥊</span><span><b>ROUND 2 · REVANCHE</b><small>Aquela que você errou voltou</small></span><em>XP ×2</em></div>
+        <div class="mock-card mock-rv-card">
+          <p class="mock-stem">Qual a principal diferença clínica entre celulite e erisipela?</p>
+          <div class="mock-rv-ko"><span class="ms fill">emoji_events</span> NOCAUTE! Erro vencido · XP ×2</div>
+        </div>
+        <div class="mock-card mock-rv-virada"><span class="ms">trending_up</span><span><b>Virada 2 de 3</b><small>Mais um acerto e a sequência de 12 volta</small></span></div>
+      </div>
+    </section>
+
+    <section class="lp-feature lp-wrap" id="f-surpresa">
+      <div class="lp-feature-copy">
+        <span class="lp-kicker">Questão surpresa e momentos especiais</span>
+        <h2>No meio da sessão, aparece algo que você não esperava.</h2>
+        <p>A cada 15 questões ou 30 minutos vira uma carta: uma <b>Questão surpresa</b> de outra aula da mesma disciplina, valendo XP em dobro. "Lembra dessa?" traz uma questão que você acertou há mais de uma semana. E ainda tem o Chefão da aula, a questão Dourada, a Reta final da meta e outros momentos, cada um com a sua coleção de molduras.</p>
+        <ul class="lp-list">
+          <li><span class="ms">check_circle</span> A surpresa prefere as aulas estudadas há mais tempo</li>
+          <li><span class="ms">check_circle</span> Chefão: feche a aula acertando a questão que você mais errou</li>
+          <li><span class="ms">check_circle</span> Questão Dourada rara, com XP ×3</li>
+        </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>Misturar assuntos antigos no estudo de hoje obriga o cérebro a reconhecer qual conhecimento usar, que é exatamente o que a prova pede. E uma recompensa que não se sabe quando vem prende a atenção muito mais do que uma recompensa fixa.</p>
+          <p class="lp-cite">Base: prática intercalada (Rohrer e Taylor, 2007); reforço em esquema variável (Ferster e Skinner, 1957).</p>
+        </aside>
+      </div>
+      <div class="mock-surprise" aria-hidden="true">
+        <div class="mock-sq-card"><span class="mock-sq-suit">🃏</span><b>Questão surpresa</b><small>Imunologia · aula estudada há 9 dias</small><em>XP ×2</em></div>
+        <div class="mock-sq-list">
+          <span class="mock-card"><span class="ms">history</span> Lembra dessa?</span>
+          <span class="mock-card"><span class="ms">shield</span> Chefão da aula</span>
+          <span class="mock-card"><span class="ms fill c-coin">star</span> Questão Dourada</span>
+          <span class="mock-card"><span class="ms">sports_score</span> Reta final</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="lp-feature lp-feature-rev lp-wrap" id="f-casos">
+      <div class="lp-feature-copy">
+        <span class="lp-kicker">Casos clínicos e diferença entre os tipos</span>
+        <h2>Do conceito isolado ao raciocínio de prova.</h2>
+        <p>Os casos clínicos no estilo ENARE vão do básico ao avançado. As questões de "diferença entre os tipos" colocam conceitos parecidos lado a lado e mostram, no fim, um quadro comparativo. E o modo "Como meu professor" lê uma prova que você enviar e gera questões no estilo dela.</p>
+        <ul class="lp-list">
+          <li><span class="ms">check_circle</span> Casos no nível que você escolher</li>
+          <li><span class="ms">check_circle</span> Quadro lado a lado depois das questões de diferença</li>
+          <li><span class="ms">check_circle</span> Questões conferidas às cegas para não ter duas respostas certas</li>
+        </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>Comparar casos parecidos lado a lado ensina a enxergar o detalhe que muda o diagnóstico. Usar o conhecimento num contexto clínico, e não só repetir a definição, é o que faz ele aparecer na hora da prova e do plantão.</p>
+          <p class="lp-cite">Base: comparação de exemplos (Gentner, Loewenstein e Thompson, 2003); transferência de aprendizagem (Barnett e Ceci, 2002).</p>
+        </aside>
+      </div>
+      <div class="mock-card mock-compare" aria-hidden="true">
+        <div class="mock-cmp-row mock-cmp-head"><span></span><b>Celulite</b><b>Erisipela</b></div>
+        <div class="mock-cmp-row"><span>Profundidade</span><p>Derme profunda e subcutâneo</p><p>Derme superficial</p></div>
+        <div class="mock-cmp-row"><span>Borda</span><p>Difusa</p><p>Elevada e nítida</p></div>
+        <div class="mock-cmp-row"><span>Agente comum</span><p><i>S. aureus</i> e estreptococo</p><p>Estreptococo</p></div>
+      </div>
+    </section>
+
+    <!-- ======================= PARTE 3 ======================= -->
+    <div class="lp-chapter lp-wrap"><span>Parte 3</span><h2>Aprofundar: dúvida respondida com fonte</h2></div>
+
     <section class="lp-band" id="tutor">
       <div class="lp-wrap lp-split lp-split-rev">
         <div class="mock-card mock-chat" aria-hidden="true">
@@ -143,43 +379,117 @@
         <div class="lp-split-copy">
           <span class="lp-kicker lp-kicker-on-deep"><span class="ms">verified</span> Diferencial do MedTutor</span>
           <h2>Um Tutor que mostra de onde tirou a resposta.</h2>
-          <p>Quando a sua aula não basta, o Tutor busca artigos no PubMed, na Europe PMC e na SciELO e cita a fonte embaixo da resposta. Você confere, aprofunda e confia no que está estudando.</p>
+          <p>Pergunte sobre a questão que está na tela. O Tutor parte da sua aula e, quando ela não basta, busca artigos no PubMed, na Europe PMC e na SciELO e cita a fonte embaixo da resposta. Você confere, aprofunda e confia no que está estudando.</p>
           <ul class="lp-list">
-            <li><span class="ms">check_circle</span> Explica o seu erro, não uma resposta genérica</li>
+            <li><span class="ms">check_circle</span> Explica o seu erro, lado a lado com a alternativa certa</li>
             <li><span class="ms">check_circle</span> Não entrega o gabarito antes de você responder</li>
-            <li><span class="ms">check_circle</span> Questão com duas respostas possíveis é conferida e separada</li>
+            <li><span class="ms">check_circle</span> "Virar treino": a conversa vira questões para praticar</li>
           </ul>
+          <aside class="lp-why lp-why-deep">
+            <h3><span class="ms">psychology</span> Por que funciona</h3>
+            <p>Perguntar "por que é assim?" e receber uma explicação ligada ao que você já sabe aprofunda a memória. A referência dá confiança para estudar sem medo de decorar algo errado.</p>
+            <p class="lp-cite">Base: interrogação elaborativa (Pressley e colegas, 1987; Dunlosky e colegas, 2013).</p>
+          </aside>
         </div>
       </div>
     </section>
 
-    <!-- ===== Recursos ===== -->
-    <section class="lp-section lp-wrap" id="recursos">
-      <div class="lp-head">
-        <span class="lp-kicker">Tudo num lugar só</span>
-        <h2>Do material da aula à revisão da véspera.</h2>
+    <section class="lp-feature lp-wrap" id="f-busca">
+      <div class="lp-feature-copy">
+        <span class="lp-kicker">Buscar com IA</span>
+        <h2>Cole a lista de temas da prova. O app encontra o resto.</h2>
+        <p>Você cola os temas que o professor passou. O MedTutor encontra as aulas certas entre os seus materiais, mostra os conceitos que vão virar questões com uma estimativa antes de gerar e monta o relatório de cada matéria em Word, PDF ou Markdown.</p>
+        <ul class="lp-list">
+          <li><span class="ms">check_circle</span> Só os temas principais viram questões, sem desperdício</li>
+          <li><span class="ms">check_circle</span> Tags por prova (como AV2) para estudar tudo junto</li>
+          <li><span class="ms">check_circle</span> Um botão "Gerar questões" em qualquer aula</li>
+        </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>Estudar o que a prova cobra evita gastar energia em tema que não cai. Ter o plano pronto também tira a decisão do "por onde começo", que é onde muita sessão de estudo morre antes de começar.</p>
+          <p class="lp-cite">Base: alinhamento entre ensino e avaliação (Biggs, 1996); intenções de implementação (Gollwitzer, 1999).</p>
+        </aside>
       </div>
-      <div class="lp-grid">
-        <article class="lp-feat"><span class="lp-ico"><span class="ms">search</span></span><h3>Buscar com IA</h3><p>Cole a lista de temas da prova. O app encontra as aulas certas, monta o relatório de cada matéria (Word, PDF ou Markdown) e gera as questões.</p></article>
-        <article class="lp-feat"><span class="lp-ico"><span class="ms">edit_note</span></span><h3>Caderno de erros</h3><p>Quiz e flashcard num caderno só. Cada erro volta para você reescrever e treinar de novo, até virar acerto.</p></article>
-        <article class="lp-feat"><span class="lp-ico"><span class="ms">menu_book</span></span><h3>Leitura que vira prática</h3><p>Leia no Tratado ou no PDF, marque o que importa e transforme o trecho marcado em flashcard.</p></article>
-        <article class="lp-feat"><span class="lp-ico"><span class="ms">timer</span></span><h3>Pomodoro</h3><p>Blocos de estudo ativo com pausa premiada. A cada 30 minutos você vê quanto estudou de verdade.</p></article>
-        <article class="lp-feat"><span class="lp-ico"><span class="ms">psychology</span></span><h3>Revisão espaçada</h3><p>O que você erra volta antes; o que domina, mais tarde. A agenda do dia já vem pronta.</p></article>
-        <article class="lp-feat"><span class="lp-ico"><span class="ms">hub</span></span><h3>Desafio da Turma</h3><p>Estude com colegas pela mesma tag de prova e compare o progresso da semana.</p></article>
+      <div class="mock-card mock-search" aria-hidden="true">
+        <span class="mock-label"><span class="ms">search</span> Temas da AV2</span>
+        <div class="mock-textarea">Piodermites · Micoses superficiais · Hipersensibilidade tipos I a IV</div>
+        <ul>
+          <li><span class="ms fill">check_circle</span> Aula 4 · Infecções de pele <em>8 conceitos</em></li>
+          <li><span class="ms fill">check_circle</span> Aula 6 · Micoses <em>6 conceitos</em></li>
+          <li><span class="ms fill">check_circle</span> Aula 9 · Hipersensibilidades <em>18 conceitos</em></li>
+        </ul>
+        <div class="mock-search-foot"><span class="mock-chip mock-chip-soft">Word</span><span class="mock-chip mock-chip-soft">PDF</span><span class="mock-chip mock-chip-soft">Markdown</span><span class="mock-btn-soft"><span class="ms">auto_awesome</span> Gerar questões</span></div>
       </div>
     </section>
 
-    <!-- ===== Gamificação ===== -->
-    <section class="lp-section lp-wrap lp-split" id="jogo">
-      <div class="lp-split-copy">
-        <span class="lp-kicker">Vontade de voltar amanhã</span>
-        <h2>Cada acerto conta. Literalmente.</h2>
-        <p>XP por questão, sequência do dia, moedas para a loja do seu personagem pixel e molduras que só quem estuda conquista. No meio da sessão aparecem momentos especiais: questão surpresa, Chefão, questão Dourada e a Revanche depois de dois erros.</p>
+    <section class="lp-feature lp-feature-rev lp-wrap" id="f-leitura">
+      <div class="lp-feature-copy">
+        <span class="lp-kicker">Leitura ativa</span>
+        <h2>Quando precisar ler, a leitura também vira prática.</h2>
+        <p>Leia no Tratado ou nos seus PDFs numa coluna confortável, marque os trechos importantes e transforme um trecho marcado em flashcard com um toque. As marcações ficam salvas na nuvem.</p>
         <ul class="lp-list">
-          <li><span class="ms">check_circle</span> Meta diária com carimbo e congelamento da sequência</li>
-          <li><span class="ms">check_circle</span> Moedas só se ganham estudando, nunca se compram</li>
-          <li><span class="ms">check_circle</span> Tudo salvo na nuvem: troque de aparelho sem perder nada</li>
+          <li><span class="ms">check_circle</span> Coluna de leitura na largura ideal para os olhos</li>
+          <li><span class="ms">check_circle</span> Marca-texto por página no PDF</li>
+          <li><span class="ms">check_circle</span> "Virar flashcard" direto do trecho marcado</li>
         </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>Grifar sozinho quase não ajuda a lembrar. O que ajuda é transformar o grifo numa pergunta que você vai precisar responder depois. A leitura vira ponto de partida para o teste, e não o fim do estudo.</p>
+          <p class="lp-cite">Base: grifar tem baixa utilidade e testar tem alta (Dunlosky e colegas, 2013).</p>
+        </aside>
+      </div>
+      <div class="mock-card mock-read" aria-hidden="true">
+        <small class="mock-muted">Tratado · Dermatologia</small>
+        <p>A erisipela é uma infecção da derme superficial com acometimento linfático proeminente. <mark>Clinicamente, apresenta placa eritematosa de bordas elevadas e bem demarcadas</mark>, frequentemente nos membros inferiores ou na face.</p>
+        <span class="mock-btn-soft"><span class="ms">style</span> Virar flashcard</span>
+      </div>
+    </section>
+
+    <!-- ======================= PARTE 4 ======================= -->
+    <div class="lp-chapter lp-wrap"><span>Parte 4</span><h2>Manter o ritmo: foco e vontade de voltar</h2></div>
+
+    <section class="lp-feature lp-wrap" id="f-pomodoro">
+      <div class="lp-feature-copy">
+        <span class="lp-kicker">Pomodoro e estudo ativo</span>
+        <h2>Blocos de foco com uma pausa que vale a pena.</h2>
+        <p>Escolha o ritmo (15+5, 25+5 ou 50+10) e estude. O fim do bloco espera você terminar a questão, e voltar da pausa no tempo certo rende XP. A cada 30 minutos de estudo ativo de verdade, um bonsai cresce e um gongo marca o momento.</p>
+        <ul class="lp-list">
+          <li><span class="ms">check_circle</span> Só conta o tempo em que você está respondendo</li>
+          <li><span class="ms">check_circle</span> Pausa premiada: XP extra por voltar no horário</li>
+          <li><span class="ms">check_circle</span> O cronômetro fica na nuvem e segue você entre aparelhos</li>
+        </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>A atenção cai com o tempo em tarefas longas. Pausas curtas e planejadas recuperam o foco, e um bloco com fim definido é mais fácil de começar do que uma tarde inteira de estudo.</p>
+          <p class="lp-cite">Base: técnica Pomodoro (Cirillo, 2006); pausas breves e queda de atenção (Ariga e Lleras, 2011).</p>
+        </aside>
+      </div>
+      <div class="mock-card mock-pomo" aria-hidden="true">
+        <div class="mock-ring mock-ring-lg" style="--p:.64"><span>16:02<small>Foco</small></span></div>
+        <div class="mock-pomo-txt">
+          <b>Pomodoro clássico</b>
+          <small>25 min de foco · 5 de pausa</small>
+          <div class="mock-bonsai"><span class="ms fill">park</span><span><b>60 min de estudo ativo completo</b><small>O seu bonsai cresceu</small></span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="lp-feature lp-feature-rev lp-wrap" id="jogo">
+      <div class="lp-feature-copy">
+        <span class="lp-kicker">XP, sequência, moedas e personagem</span>
+        <h2>Cada acerto conta. E as regras são justas.</h2>
+        <p>Acertos rendem XP, que cresce conforme a sequência aumenta. A meta do dia ganha um carimbo e mantém a sua sequência de dias. Moedas compram roupas e acessórios para o seu personagem pixel, e molduras mostram o que você conquistou.</p>
+        <ul class="lp-list">
+          <li><span class="ms">check_circle</span> Errar não tira XP e não toca som de fracasso</li>
+          <li><span class="ms">check_circle</span> Resposta em menos de 3 segundos não vale XP: chute não compensa</li>
+          <li><span class="ms">check_circle</span> Congelamentos protegem a sequência nos dias difíceis</li>
+          <li><span class="ms">check_circle</span> Moedas só se ganham estudando, nunca se compram</li>
+        </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>Recompensa imediata ajuda a manter o esforço em tarefas cujo resultado só aparece no dia da prova. As regras premiam o comportamento que fixa (acertar depois de pensar) e nunca punem o erro, que faz parte do aprendizado.</p>
+          <p class="lp-cite">Base: gamificação na educação (Sailer e Homner, 2020); aprender com os erros (Metcalfe, 2017).</p>
+        </aside>
       </div>
       <div class="mock-game" aria-hidden="true">
         <div class="mock-card mock-profile">
@@ -203,6 +513,54 @@
       </div>
     </section>
 
+    <section class="lp-feature lp-wrap" id="f-sessao">
+      <div class="lp-feature-copy">
+        <span class="lp-kicker">Fim de sessão e Turma</span>
+        <h2>Toda sessão termina com um resumo e um próximo passo.</h2>
+        <p>Ao fim do Quiz ou dos flashcards você vê quantas acertou, quanto tempo estudou de verdade e pode refazer as erradas na hora. No Desafio da Turma, você e seus colegas estudam pela mesma tag de prova e acompanham o progresso da semana.</p>
+        <ul class="lp-list">
+          <li><span class="ms">check_circle</span> "Refazer as erradas agora" com um toque</li>
+          <li><span class="ms">check_circle</span> Meta da sessão sugerida no Hoje</li>
+          <li><span class="ms">check_circle</span> Desafio com meta coletiva, sem ranking que humilha</li>
+        </ul>
+        <aside class="lp-why">
+          <h3><span class="ms">psychology</span> Por que funciona</h3>
+          <p>Fechar a sessão olhando o que errou ajuda a calibrar o quanto você realmente sabe, já que estudantes costumam superestimar o próprio domínio. Estudar com um grupo que tem a mesma meta aumenta o compromisso de voltar.</p>
+          <p class="lp-cite">Base: ilusão de saber e julgamento do próprio aprendizado (Kornell e Bjork, 2008); aprendizagem cooperativa (Johnson e Johnson, 2009).</p>
+        </aside>
+      </div>
+      <div class="mock-card mock-end" aria-hidden="true">
+        <span class="mock-end-ico"><span class="ms fill">celebration</span></span>
+        <b>Sessão concluída</b>
+        <div class="mock-end-stats"><span><b>18/20</b><small>acertos</small></span><span><b>34 min</b><small>estudo ativo</small></span><span><b>+412</b><small>XP</small></span></div>
+        <span class="lp-btn lp-btn-primary"><span class="ms">replay</span> Refazer as erradas agora</span>
+      </div>
+    </section>
+
+    <!-- ===== Resumo científico ===== -->
+    <section class="lp-section lp-wrap" id="ciencia">
+      <div class="lp-head">
+        <span class="lp-kicker">A ciência por trás</span>
+        <h2>Técnica por técnica, onde ela está no app.</h2>
+        <p>Resumo das técnicas de fixação usadas no MedTutor e o que a pesquisa em aprendizagem diz sobre cada uma.</p>
+      </div>
+      <div class="lp-sci" role="table" aria-label="Técnicas de fixação no MedTutor">
+        <div class="lp-sci-row lp-sci-head" role="row"><span role="columnheader">Técnica</span><span role="columnheader">Onde está no app</span><span role="columnheader">O que a pesquisa diz</span></div>
+        <div class="lp-sci-row" role="row"><b role="cell">Prática de recuperação</b><span role="cell">Quiz, flashcards, Conceito por conceito</span><span role="cell">Testar a memória fixa mais do que reler o mesmo conteúdo (Roediger e Karpicke, 2006).</span></div>
+        <div class="lp-sci-row" role="row"><b role="cell">Prática espaçada</b><span role="cell">Revisão espaçada, regra dos 2 min, Revanche, Lembra dessa?</span><span role="cell">Distribuir o estudo no tempo melhora a retenção de longo prazo (Cepeda e colegas, 2006).</span></div>
+        <div class="lp-sci-row" role="row"><b role="cell">Feedback explicado</b><span role="cell">Explicação completa, "Por que a sua não é", Tutor</span><span role="cell">Correção com explicação ensina mais do que saber só se acertou (Hattie e Timperley, 2007).</span></div>
+        <div class="lp-sci-row" role="row"><b role="cell">Efeito de geração</b><span role="cell">Fixe com suas palavras, flashcard escrito</span><span role="cell">O que você produz é lembrado melhor do que o que só lê (Slamecka e Graf, 1978).</span></div>
+        <div class="lp-sci-row" role="row"><b role="cell">Hipercorreção</b><span role="cell">Explicação logo após o erro, Caderno de erros</span><span role="cell">Erros cometidos com confiança são corrigidos com mais força (Butterfield e Metcalfe, 2001).</span></div>
+        <div class="lp-sci-row" role="row"><b role="cell">Prática intercalada</b><span role="cell">Questão surpresa, grupos por tag, Revanche</span><span role="cell">Misturar assuntos ensina a escolher a estratégia certa (Rohrer e Taylor, 2007).</span></div>
+        <div class="lp-sci-row" role="row"><b role="cell">Comparação de exemplos</b><span role="cell">Diferença entre os tipos, casos clínicos</span><span role="cell">Comparar casos parecidos revela o princípio que os separa (Gentner e colegas, 2003).</span></div>
+        <div class="lp-sci-row" role="row"><b role="cell">Interrogação elaborativa</b><span role="cell">Tutor, "Explicar melhor"</span><span role="cell">Perguntar "por quê?" liga o fato novo ao que você já sabe (Dunlosky e colegas, 2013).</span></div>
+        <div class="lp-sci-row" role="row"><b role="cell">Codificação dupla</b><span role="cell">Fotos clínicas nas questões</span><span role="cell">Palavra e imagem juntas criam duas pistas para a mesma lembrança (Paivio, 1986).</span></div>
+        <div class="lp-sci-row" role="row"><b role="cell">Dificuldades desejáveis</b><span role="cell">Regra dos 2 min, sem XP para chute</span><span role="cell">Um esforço extra na hora de lembrar melhora a retenção (Bjork, 1994).</span></div>
+        <div class="lp-sci-row" role="row"><b role="cell">Pausas e blocos de foco</b><span role="cell">Pomodoro, estudo ativo</span><span role="cell">Pausas breves evitam a queda de atenção em tarefas longas (Ariga e Lleras, 2011).</span></div>
+      </div>
+      <p class="lp-sci-note">As referências mostram a base de cada técnica. O MedTutor é uma ferramenta de apoio ao estudo e não garante resultado em prova.</p>
+    </section>
+
     <!-- ===== Como começar ===== -->
     <section class="lp-section lp-wrap">
       <div class="lp-head">
@@ -211,8 +569,8 @@
       </div>
       <ol class="lp-steps">
         <li><span class="lp-step-n">1</span><span class="ms">upload_file</span><h3>Envie a aula</h3><p>PDF ou slides da sua faculdade, organizados por disciplina e período.</p></li>
-        <li><span class="lp-step-n">2</span><span class="ms">auto_awesome</span><h3>Gere as questões</h3><p>Um toque em "Gerar questões" e a aula vira quiz e flashcards.</p></li>
-        <li><span class="lp-step-n">3</span><span class="ms">bolt</span><h3>Pratique todo dia</h3><p>Abra o Hoje e siga a meta. O app cuida do que revisar.</p></li>
+        <li><span class="lp-step-n">2</span><span class="ms">auto_awesome</span><h3>Gere as questões</h3><p>Um toque em "Gerar questões" e a aula vira quiz e flashcards, conceito por conceito.</p></li>
+        <li><span class="lp-step-n">3</span><span class="ms">bolt</span><h3>Pratique todo dia</h3><p>Abra o Hoje e siga a meta. O app cuida do que revisar e quando.</p></li>
       </ol>
     </section>
 
@@ -223,7 +581,9 @@
         <h2>Antes de começar</h2>
       </div>
       <details><summary>O MedTutor substitui minhas aulas?<span class="ms">expand_more</span></summary><p>Não. Ele transforma o que você já estuda em prática ativa. Aulas, professores e fontes acadêmicas continuam essenciais.</p></details>
+      <details><summary>As questões saem da minha aula ou da internet?<span class="ms">expand_more</span></summary><p>Da sua aula. Quando uma explicação traz algo de fora, ela aparece com o selo "Além da aula" e o artigo de onde veio.</p></details>
       <details><summary>De onde vêm as referências do Tutor?<span class="ms">expand_more</span></summary><p>Primeiro da sua própria aula. Quando ela não basta, o Tutor busca artigos no PubMed, na Europe PMC e na SciELO e mostra a fonte com o link.</p></details>
+      <details><summary>E se uma questão tiver duas respostas certas?<span class="ms">expand_more</span></summary><p>Antes de chegar a você, cada questão gerada é respondida às cegas por outra IA. Se ela encontra mais de uma resposta defensável, a questão é separada. Se mesmo assim você discordar, o Tutor confere e pode anular o erro.</p></details>
       <details><summary>Funciona no celular?<span class="ms">expand_more</span></summary><p>Sim. Abra pelo navegador e, se quiser, adicione à tela inicial para usar como aplicativo. Seu progresso fica na nuvem.</p></details>
       <details><summary>Preciso pagar para começar?<span class="ms">expand_more</span></summary><p>Crie sua conta e comece a estudar. Alguns recursos avançados, como guardar marcações em PDF, ficam no plano Premium.</p></details>
     </section>
@@ -246,7 +606,7 @@
         <svg class="lp-logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112"/><path d="M68 330h52V176l136 176 136-176v154h52"/></svg>
         <span>MedTutor <b>Brasil</b></span>
       </a>
-      <nav><a href="/anuncios">Atualizações</a><a href="#recursos">Recursos</a><a href="#perguntas">Dúvidas</a><a href="/login">Entrar</a><a href="/cadastro">Criar conta</a></nav>
+      <nav><a href="/anuncios">Atualizações</a><a href="#funcionalidades">Funcionalidades</a><a href="#ciencia">Ciência</a><a href="#perguntas">Dúvidas</a><a href="/login">Entrar</a><a href="/cadastro">Criar conta</a></nav>
       <p>© 2026 MedTutor Brasil. Ferramenta educacional de apoio ao estudo; não substitui avaliação ou orientação profissional.</p>
     </div>
   </footer>
