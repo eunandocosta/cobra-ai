@@ -4014,7 +4014,8 @@ function quizModelBadgeHtml(item) {
           lembraClock: '/assets/audio/gamification/lembra-relogio.mp3',
           // Pomodoro (2026-12-08): sino suave no fim do foco e três notas quando a pausa acaba.
           pomodoroBell: '/assets/audio/gamification/pomodoro-sino.mp3',
-          pomodoroReady: '/assets/audio/gamification/pomodoro-pronto.mp3'
+          pomodoroReady: '/assets/audio/gamification/pomodoro-pronto.mp3',
+          activeStudyBonsai: '/assets/audio/gamification/pomodoro-pronto.mp3'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
@@ -4157,7 +4158,6 @@ function quizModelBadgeHtml(item) {
         const result = MedTutorGamificationRules.applyStudyTimeProgress(MedTutorGamification.state, session.id, session.cumulativeSeconds, now);
         MedTutorGamification.state = result.state;
         MedTutorGamification.render();
-        if (session.cumulativeSeconds % 30 === 0) { try { maybeSuggestPomodoro(session.cumulativeSeconds); } catch (error) { /* sem convite agora */ } }
         if (now - this.lastLocalSaveAt >= this.localSaveMs) {
           this.lastLocalSaveAt = now;
           this.persistSession();
@@ -27477,6 +27477,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       },
       // Respondeu a questão com o foco já no fim: a pausa abre logo depois do efeito do acerto.
       onAnswer() {
+        try { trackActiveStudyForPomodoro(); } catch (error) { /* sem convite agora */ }
         if (!this.waitingSince) return;
         setTimeout(() => { if (this.waitingSince && !this.inExam()) this.endFocus(); }, 1600);
       },
@@ -27721,22 +27722,62 @@ Retorne EXCLUSIVAMENTE um JSON:
         <p class="pm-home-note">Cada pausa cumprida vale <b>+${R.POMODORO_PAUSE_XP} XP</b> (a longa, <b>+${R.POMODORO_LONG_XP}</b>) e conta para a moldura Pausa premiada. Vale quando o foco teve estudo de verdade. Hoje: ${p.focusToday} ${p.focusToday === 1 ? 'foco' : 'focos'} e ${p.pausesToday} ${p.pausesToday === 1 ? 'pausa premiada' : 'pausas premiadas'} · moldura ${MedTutorPomodoro.momentLine()}.${p.phase !== 'off' ? ' Mudanças valem a partir do próximo foco.' : ''}</p>`;
     }
 
-    // Sem Pomodoro ligado, depois de 45 min de estudo, uma vez por dia: "Que tal Pomodoro?".
-    function maybeSuggestPomodoro(sessionSeconds) {
-      if (typeof document === 'undefined' || sessionSeconds < MedTutorGamificationRules.PAUSE_EVERY_STUDY_SECONDS) return false;
-      if (MedTutorPomodoro.get().phase !== 'off' || MedTutorPomodoro.inExam() || document.querySelector('.pp-card, .pp-full')) return false;
-      const today = getLocalDateKey();
-      try { if (localStorage.getItem('medtutor_pomodoro_hint_day') === today) return false; localStorage.setItem('medtutor_pomodoro_hint_day', today); } catch (error) { return false; }
+    // Sem Pomodoro ligado, a cada 30 min de estudo ativo, o card "XX min de estudo ativo
+    // completo" com o círculo que conta até os minutos e vira um bonsai (Fernando, 2026-12-08).
+    // Sem convite nem botões. Ativo = respostas com no máximo 5 min entre uma e outra;
+    // depois de 5 min sem responder, o tempo para de contar até a próxima resposta.
+    // XX = minutos ativos somados no dia (30, 60, 90...). Não dá prêmio: fica no aparelho.
+    const POMODORO_INVITE_KEY = 'medtutor_pomodoro_active_study_v1';
+    function trackActiveStudyForPomodoro(now = Date.now()) {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(POMODORO_INVITE_KEY) || 'null'); } catch (error) { saved = null; }
+      const next = MedTutorGamificationRules.advanceActiveStudy(saved, now);
+      // Com o Pomodoro ligado o card não aparece, e a contagem recomeça do zero.
+      const on = MedTutorPomodoro.get().phase !== 'off';
+      const day = new Date(now).toDateString();
+      let blocks = saved && saved.day === day ? Math.max(0, Number(saved.blocks) || 0) : 0;
+      if (next.due && !on) blocks += 1;
+      try { localStorage.setItem(POMODORO_INVITE_KEY, JSON.stringify({ activeMs: on ? 0 : next.activeMs, lastAnswerAt: next.lastAnswerAt, day, blocks })); } catch (error) { /* sem armazenamento */ }
+      const minutes = blocks * Math.round(MedTutorGamificationRules.POMODORO_INVITE_ACTIVE_MS / 60000);
+      if (next.due && !on) setTimeout(() => { try { showActiveStudyBonsai(minutes); } catch (error) { /* próxima vez */ } }, 2200);
+      return next;
+    }
+    const ACTIVE_STUDY_BONSAI_PARTS = (() => {
+      const svg = (body) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`);
+      return {
+  pot: svg(`<path d="M24 80h52l-5 12H29z" fill="#1E3A5F"/><rect x="20" y="76" width="60" height="6" rx="2" fill="#27507F"/><rect x="31" y="92" width="6" height="3" rx="1" fill="#1E3A5F"/><rect x="63" y="92" width="6" height="3" rx="1" fill="#1E3A5F"/><path d="M26 77h48" stroke="#5B86B8" stroke-width="1.2" stroke-linecap="round"/><ellipse cx="50" cy="77" rx="26" ry="2.2" fill="#6B4F2A"/>`),
+  trunk: svg(`<path d="M50 77c-2-7 4-11 2-18s-12-8-10-16 10-6 12-12" fill="none" stroke="#7A4A22" stroke-width="7" stroke-linecap="round"/><path d="M46 48c-6-2-12-2-16-6" fill="none" stroke="#7A4A22" stroke-width="3.5" stroke-linecap="round"/><path d="M53 40c6-3 11-6 15-11" fill="none" stroke="#7A4A22" stroke-width="3" stroke-linecap="round"/><path d="M50 74c-1-4 2-7 2-11" fill="none" stroke="#A0703E" stroke-width="1.6" stroke-linecap="round"/><path d="M42 77c2-2 6-2 8 0M50 77c3-2 7-2 9 0" stroke="#7A4A22" stroke-width="2" fill="none" stroke-linecap="round"/>`),
+  pad1: svg(`<g><ellipse cx="30" cy="42" rx="15" ry="7" fill="#15803D"/><ellipse cx="27" cy="39.5" rx="10" ry="4.5" fill="#22C55E"/><ellipse cx="25" cy="38" rx="5" ry="2" fill="#86EFAC"/></g>`),
+  pad2: svg(`<g><ellipse cx="68" cy="30" rx="14" ry="6.5" fill="#15803D"/><ellipse cx="66" cy="27.5" rx="9.5" ry="4.2" fill="#22C55E"/><ellipse cx="64" cy="26" rx="4.5" ry="1.8" fill="#86EFAC"/></g>`),
+  pad3: svg(`<g><ellipse cx="51" cy="20" rx="17" ry="8" fill="#166534"/><ellipse cx="49" cy="17" rx="12" ry="5" fill="#22C55E"/><ellipse cx="46" cy="15" rx="6" ry="2.2" fill="#BBF7D0"/></g>`)
+};
+    })();
+    function showActiveStudyBonsai(minutes) {
+      if (typeof document === 'undefined' || MedTutorPomodoro.get().phase !== 'off' || MedTutorPomodoro.inExam() || document.querySelector('.pp-card, .pp-full, .ab-card')) return false;
+      const total = Math.max(1, Math.round(Number(minutes) || Math.round(MedTutorGamificationRules.POMODORO_INVITE_ACTIVE_MS / 60000)));
+      const P = ACTIVE_STUDY_BONSAI_PARTS;
       const card = document.createElement('div');
-      card.className = 'pp-card';
-      card.setAttribute('role', 'dialog');
-      card.setAttribute('aria-label', 'Estudar com Pomodoro');
-      card.innerHTML = `<span class="pp-ic" aria-hidden="true">⏱</span><div class="pp-txt"><b>45 min de estudo. Que tal Pomodoro?</b><small>Com ele, cada pausa no fim do foco vale <b>+${MedTutorGamificationRules.POMODORO_PAUSE_XP} XP</b> e conta para a moldura.</small></div><div class="pp-btns"><button type="button" class="pp-go">Ligar</button><button type="button" class="pp-no">Agora não</button></div>`;
-      card.querySelector('.pp-no').addEventListener('click', () => card.remove());
-      card.querySelector('.pp-go').addEventListener('click', () => { card.remove(); MedTutorPomodoro.act('start'); });
+      card.className = 'ab-card';
+      card.setAttribute('role', 'status');
+      card.innerHTML = `<span class="ab-disc" aria-hidden="true"><span class="ab-ring"></span><span class="ab-num"><b>0</b><small>min</small></span><span class="ab-tree"><img class="ab-pot" src="${P.pot}" alt=""><img class="ab-trunk" src="${P.trunk}" alt=""><img class="ab-pad1" src="${P.pad1}" alt=""><img class="ab-pad2" src="${P.pad2}" alt=""><img class="ab-pad3" src="${P.pad3}" alt=""><i class="ab-leaf" style="left:24px;top:22px"></i><i class="ab-leaf" style="left:44px;top:14px"></i></span></span><span class="ab-txt"><b>${total} min</b> de estudo ativo completo</span>`;
       document.body.appendChild(card);
-      MedTutorGamificationPreferences.play('lembraClock').catch(() => false);
-      setTimeout(() => card.remove(), 60000);
+      const ring = card.querySelector('.ab-ring');
+      const num = card.querySelector('.ab-num b');
+      const t0 = performance.now();
+      const step = (now) => {
+        const k = Math.max(0, Math.min(1, (now - t0 - 300) / 1200));
+        const e = 1 - Math.pow(1 - k, 3);
+        ring.style.setProperty('--p', `${Math.round(e * 100)}%`);
+        num.textContent = String(Math.round(e * total));
+        if (k < 1) { requestAnimationFrame(step); return; }
+        card.classList.add('is-flash');
+        setTimeout(() => {
+          card.classList.add('is-tree');
+          if (MedTutorPomodoro.get().settings.sound) MedTutorGamificationPreferences.play('activeStudyBonsai').catch(() => false);
+        }, 250);
+      };
+      requestAnimationFrame(step);
+      setTimeout(() => { card.classList.add('is-out'); setTimeout(() => card.remove(), 420); }, 7000);
       return true;
     }
     // ---- Momentos especiais no flashcard (Fernando, 2026-12-09) ----
