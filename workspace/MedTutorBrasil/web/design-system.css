@@ -847,7 +847,7 @@ html:root .mt-dock-rate .srs-rating-buttons-group button.btn-outline-action.dang
 .study-written.is-docked{display:contents}
 
 /* ===== Estudar (quiz e flashcards) ocupa toda a largura ao lado da barra lateral ===== */
-.view-content:has(> #tab-quizzes.active),.view-content:has(> #tab-flashcards.active){max-width:none;overflow-x:clip}
+.view-content:has(> #tab-quizzes.active),.view-content:has(> #tab-flashcards.active){max-width:none;overflow-x:clip;padding-left:24px;padding-right:24px}
 #tab-quizzes .quiz-container,#tab-flashcards .flashcard-wrapper,.mt-answer-dock{max-width:none;width:100%}
 #tab-quizzes .quiz-box,#tab-flashcards .flashcard-side{min-width:0;overflow-wrap:anywhere}
 
