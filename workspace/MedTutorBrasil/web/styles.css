@@ -14125,6 +14125,89 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 .pp-full.is-ready .pp-back{animation:ppPulse 1.4s ease-in-out infinite}
 @keyframes ppPulse{50%{transform:scale(1.06);box-shadow:0 0 0 10px rgba(255,255,255,.18)}}
 .pp-cancel{background:transparent;color:#FFFFFF;opacity:.8;text-decoration:underline}
+/* ---- Pomodoro (2026-12-08): pílula no topo, painel, pausa e cartão do Hoje ---- */
+.pm-pill{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 12px 0 5px;border-radius:999px;border:1px solid rgba(13,148,136,.35);background:#F0FDFA;color:#0F766E;font:800 14px/1 Inter,sans-serif;margin-right:8px;cursor:pointer;white-space:nowrap;flex:none}
+[data-theme="dark"] .pm-pill{background:rgba(20,184,166,.12);border-color:rgba(45,212,191,.4);color:#5EEAD4}
+.pm-pill.is-off{padding:0 12px;gap:6px}
+.pm-pill.no-time .pm-time{display:none}
+.pm-ring{display:inline-block;flex:none;width:28px;height:28px;border-radius:50%;background:conic-gradient(#14B8A6 var(--p),rgba(13,148,136,.2) 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 5px),#000 calc(100% - 4px));mask:radial-gradient(farthest-side,transparent calc(100% - 5px),#000 calc(100% - 4px))}
+.pm-time{font-variant-numeric:tabular-nums;font-size:15px}
+.pm-dots{display:inline-flex;gap:3px}
+.pm-dots i{width:7px;height:7px;border-radius:50%;background:rgba(13,148,136,.22)}
+.pm-dots i.on{background:#14B8A6}
+.pm-pill.is-pause{background:linear-gradient(100deg,#10B981,#14B8A6);color:#FFFFFF;border-color:transparent}
+.pm-pill.is-pause .pm-ring{background:conic-gradient(#FEF08A var(--p),rgba(255,255,255,.3) 0)}
+.pm-pill.is-pause .pm-dots i{background:rgba(255,255,255,.35)}.pm-pill.is-pause .pm-dots i.on{background:#FEF08A}
+.pm-pill.is-last{background:linear-gradient(100deg,#CCFBF1,#E0E7FF);border-color:#6366F1;color:#3730A3;box-shadow:0 0 0 4px rgba(99,102,241,.15);animation:pmGlow 1.6s ease-in-out infinite}
+[data-theme="dark"] .pm-pill.is-last{background:linear-gradient(100deg,rgba(20,184,166,.22),rgba(99,102,241,.28));color:#C7D2FE;border-color:#818CF8}
+@keyframes pmGlow{50%{box-shadow:0 0 0 7px rgba(99,102,241,.08)}}
+.pm-tip{position:fixed;z-index:9800;max-width:min(260px,calc(100vw - 24px));background:#312E81;color:#FFFFFF;font:700 12.5px/1.3 Inter,sans-serif;padding:8px 11px;border-radius:10px;box-shadow:0 8px 24px rgba(15,27,61,.25)}
+.pm-pop{position:fixed;z-index:9800;width:340px;max-width:calc(100vw - 24px);background:#FFFFFF;color:#0F1B3D;border-radius:18px;box-shadow:0 22px 50px rgba(15,27,61,.28);border:1px solid rgba(15,27,61,.08);padding:16px;font:500 13px/1.4 Inter,sans-serif}
+[data-theme="dark"] .pm-pop{background:#131C2E;color:#E2E8F0;border-color:rgba(148,163,184,.2)}
+.pm-pop h4{margin:0 0 2px;font:800 16px/1.25 Sora,Inter,sans-serif}
+.pm-pop .sub{opacity:.72;font-size:12.5px;margin-bottom:12px}
+.pm-opt{display:flex;width:100%;text-align:left;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;border:1.5px solid rgba(15,27,61,.1);background:transparent;color:inherit;margin-bottom:8px;cursor:pointer;font:inherit}
+[data-theme="dark"] .pm-opt{border-color:rgba(148,163,184,.22)}
+.pm-opt.sel{border-color:#14B8A6;background:rgba(20,184,166,.08)}
+.pm-opt b{font-size:14px;display:block}
+.pm-opt small{display:block;opacity:.7;font-size:12px}
+.pm-opt .r{margin-left:auto;width:18px;height:18px;border-radius:50%;border:2px solid rgba(100,116,139,.45);flex:none}
+.pm-opt.sel .r{border:5px solid #14B8A6}
+.pm-own{font-size:12.5px;opacity:.8;margin:-2px 2px 6px}
+.pm-row{display:flex;align-items:center;justify-content:space-between;padding:8px 2px;border-top:1px solid rgba(15,27,61,.08);font-size:13px}
+[data-theme="dark"] .pm-row{border-color:rgba(148,163,184,.15)}
+.pm-sw{width:36px;height:20px;border-radius:99px;background:#14B8A6;position:relative;flex:none}
+.pm-sw:after{content:"";position:absolute;right:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#FFFFFF}
+.pm-sw.offsw{background:rgba(100,116,139,.4)}.pm-sw.offsw:after{right:auto;left:2px}
+.pm-go{display:block;width:100%;margin-top:10px;border:0;border-radius:12px;padding:12px;font:800 14.5px Inter,sans-serif;background:linear-gradient(100deg,#10B981,#14B8A6);color:#FFFFFF;cursor:pointer}
+.pm-more{display:block;width:100%;margin-top:8px;border:0;background:transparent;color:#0D9488;font:700 13px Inter,sans-serif;cursor:pointer;text-decoration:underline}
+[data-theme="dark"] .pm-more{color:#5EEAD4}
+.pm-ctrl{display:flex;gap:8px;margin-top:10px}
+.pm-ctrl button{flex:1;border:1.5px solid rgba(15,27,61,.12);background:transparent;color:inherit;border-radius:10px;padding:9px;font:700 13px Inter,sans-serif;cursor:pointer}
+[data-theme="dark"] .pm-ctrl button{border-color:rgba(148,163,184,.25)}
+.pm-cyc{display:flex;gap:8px;justify-content:center;margin:4px 0 0}
+.pm-cyc i{width:12px;height:12px;border-radius:50%;background:rgba(255,255,255,.3)}
+.pm-cyc i.on{background:#FEF08A}
+.pm-cyct{font:700 12.5px Inter,sans-serif;opacity:.88}
+.pm-home{margin-top:16px;padding:18px 20px;border-radius:20px;background:var(--mt-surface,#FFFFFF);border:1px solid rgba(15,27,61,.08);color:inherit}
+[data-theme="dark"] .pm-home{background:#131C2E;border-color:rgba(148,163,184,.16)}
+.pm-home.is-on{border-color:rgba(20,184,166,.45);box-shadow:0 0 0 3px rgba(20,184,166,.08)}
+.pm-home-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.pm-home-head strong{display:block;font:800 18px/1.2 Sora,Inter,sans-serif}
+.pm-home-head small{display:block;opacity:.72;font-size:13px;font-variant-numeric:tabular-nums}
+.pm-home-ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:22px;background:rgba(20,184,166,.12)}
+.pm-home-head .pm-dots{margin-left:auto}
+.pm-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.pm-chip{border:1.5px solid rgba(15,27,61,.12);background:transparent;color:inherit;border-radius:999px;padding:7px 13px;font:700 13px Inter,sans-serif;cursor:pointer}
+[data-theme="dark"] .pm-chip{border-color:rgba(148,163,184,.25)}
+.pm-chip.sel{border-color:#14B8A6;background:rgba(20,184,166,.12);color:#0F766E}
+[data-theme="dark"] .pm-chip.sel{color:#5EEAD4}
+.pm-chip.is-own{cursor:default}
+.pm-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.pm-step{border:1px solid rgba(15,27,61,.08);border-radius:14px;padding:9px 10px;font-size:12.5px}
+[data-theme="dark"] .pm-step{border-color:rgba(148,163,184,.16)}
+.pm-step>span{display:block;opacity:.72;margin-bottom:6px;font-weight:600}
+.pm-step>div{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.pm-step b{font-size:14px;white-space:nowrap}
+.pm-step button{width:30px;height:30px;border-radius:9px;border:1.5px solid rgba(15,27,61,.12);background:transparent;color:inherit;font:800 16px/1 Inter,sans-serif;cursor:pointer;flex:none}
+[data-theme="dark"] .pm-step button{border-color:rgba(148,163,184,.25)}
+.pm-step button:disabled{opacity:.35;cursor:default}
+.pm-toggles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pm-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;border:0;background:transparent;color:inherit;padding:6px 2px;font:500 13px Inter,sans-serif;cursor:pointer;text-align:left}
+.pm-home .pm-go{max-width:360px}
+.pm-home-note{margin:12px 0 0;font-size:12.5px;opacity:.78;line-height:1.45}
+@media (max-width:700px){
+  .pm-pill{height:34px;padding:0 9px 0 4px;margin-right:4px;gap:6px}
+  .pm-pill .pm-dots{display:none}
+  .pm-pill .pm-ring{width:24px;height:24px}
+  .pm-pill.is-off{width:34px;padding:0;justify-content:center}
+  .pm-pill.is-off .pm-lbl{display:none}
+  .pm-steps{grid-template-columns:1fr 1fr}
+  .pm-toggles{grid-template-columns:1fr}
+  .pm-home{padding:16px}
+  /* No celular o nome da tela cede lugar ao relógio quando o Pomodoro está ligado. */
+  body:has(.pm-pill:not(.is-off)) #currentViewTitle{display:none}
+}
 @media (max-width:700px){.pp-card{left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));max-width:none}}
 @media (prefers-reduced-motion:reduce){.pp-card,.pp-full,.pp-full *{animation:none!important}}
 /* Comemoração do acerto (2026-12-08): carimbo, borda acesa, personagem, raro e fogos.

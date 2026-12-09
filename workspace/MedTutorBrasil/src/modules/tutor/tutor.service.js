@@ -7,7 +7,8 @@
 // aula não cobre a pergunta, o tutor busca artigos no PubMed (Europe PMC) e
 // responde com o selo "Além da aula" e o crédito aos autores.
 const { GoogleGenerativeAI, SchemaType: T } = require('@google/generative-ai');
-const { generateContentWithFallback, modelChain } = require('../../shared/gemini-model-fallback');
+const { generateContentWithFallback, modelChain, usableModels } = require('../../shared/gemini-model-fallback');
+const ambiguityCheck = require('../quizzes/ambiguity-check');
 const { runWithAiLimit } = require('../../shared/ai-limiter');
 const evidencias = require('../evidencias/evidencias.service');
 
@@ -374,7 +375,33 @@ async function findArticles(question, theme, { genAI, generate = flashGenerate, 
 }
 
 // O aluno errou: a alternativa dele também satisfaz o enunciado? (questão mal formulada)
-async function swapTest(context = {}, { genAI, generate = flashGenerate }) {
+const normalizeOption = value => clean(value, 300).replace(/^[A-Ea-e][).:\-]\s*/, '').toLowerCase();
+
+// A alternativa do aluno também satisfaz o enunciado, julgada às cegas por um modelo?
+async function confirmBlind(context, options, { genAI, blindCheck = defaultBlindCheck }) {
+  const letters = 'ABCDE';
+  const keyIndex = options.findIndex(option => normalizeOption(option) === normalizeOption(context.correctAnswer));
+  const studentIndex = options.findIndex(option => normalizeOption(option) === normalizeOption(context.studentAnswer));
+  if (keyIndex < 0 || studentIndex < 0 || keyIndex === studentIndex || options.length > letters.length) return { ok: false, usage: [] };
+  try {
+    const { results, usage } = await blindCheck([{ pergunta: context.stem, alternativas: options, gabarito: letters[keyIndex] }], genAI);
+    const result = results[0] || {};
+    return { ok: result.checked === true && (result.satisfy || []).includes(letters[studentIndex]), usage: (usage || []).map(entry => ({ model: entry.model, promptTokens: entry.promptTokens, outputTokens: entry.outputTokens })) };
+  } catch (error) {
+    console.warn('[Tutor] Conferência cega do "defensável" falhou:', error?.message || error);
+    return { ok: false, usage: [] };
+  }
+}
+
+function defaultBlindCheck(questions, genAI) {
+  return ambiguityCheck.checkAmbiguity(questions, {
+    genAI,
+    models: usableModels(modelChain('ambiguity')),
+    generateWith: (ai, options, prompt, models) => generateContentWithFallback(ai, options, prompt, models, (model, request) => runWithAiLimit(() => model.generateContent(request)))
+  });
+}
+
+async function swapTest(context = {}, { genAI, generate = flashGenerate, blindCheck }) {
   const options = Array.isArray(context.options) ? context.options.slice(0, 6) : [];
   if (!context.answered || !context.wrong || !context.stem || !context.studentAnswer || !context.correctAnswer || options.length < 2) return null;
   try {
@@ -385,9 +412,17 @@ Alternativas: ${options.map((opt, i) => `${String.fromCharCode(65 + i)}) ${clean
 Gabarito: ${clean(context.correctAnswer, 300)}
 Alternativa que o aluno marcou: ${clean(context.studentAnswer, 300)}
 
-Teste da troca: leia o enunciado com a alternativa do aluno como resposta. Pelo conhecimento médico consolidado, a afirmação do enunciado também é verdadeira para ela? Só marque defensavel=true se a característica que o enunciado usa para decidir realmente vale para a alternativa do aluno (ex.: o enunciado pede "doença com protocolo de tratamento no SUS" e a alternativa dele também tem protocolo no SUS). Se o enunciado traz um dado que só a certa tem, marque false.`);
+Teste da troca: leia o enunciado com a alternativa do aluno como resposta. Pelo conhecimento médico consolidado, a afirmação do enunciado também é verdadeira para ela? Só marque defensavel=true se a característica que o enunciado usa para decidir realmente vale para a alternativa do aluno, como regra e não como exceção: um livro-texto a descreveria assim. Se só vale em casos raros ou em uma forma incomum (ex.: o enunciado pede "inflamação granulomatosa com necrose central" e a doença do aluno só raramente forma granuloma), marque false (ex.: o enunciado pede "doença com protocolo de tratamento no SUS" e a alternativa dele também tem protocolo no SUS). Se o enunciado traz um dado que só a certa tem, marque false.`);
     const out = parseJson(generated.result.response.text()) || {};
-    return { defensavel: out.defensavel === true, motivo: field(out.motivo, 300), oQueFaltou: field(out.o_que_faltou, 300), usage: usageOf(generated.result, generated.modelName) };
+    const verdict = { defensavel: out.defensavel === true, motivo: field(out.motivo, 300), oQueFaltou: field(out.o_que_faltou, 300), usage: usageOf(generated.result, generated.modelName) };
+    if (!verdict.defensavel) return verdict;
+    // "Defensável" só vale com a confirmação da conferência cega (sem gabarito e sem saber
+    // o que o aluno marcou): quem sabe a resposta do aluno tende a ser condescendente.
+    // Sem confirmação, o Tutor explica o erro em vez de dizer que a questão é ambígua.
+    const confirmed = await confirmBlind(context, options, { genAI, blindCheck });
+    if (confirmed.usage.length) verdict.usageExtra = confirmed.usage;
+    if (!confirmed.ok) return { ...verdict, defensavel: false, motivo: '', naoConfirmada: true };
+    return { ...verdict, confirmada: true };
   } catch (error) {
     console.warn('[Tutor] Teste da troca falhou:', error?.message || error);
     return null;
@@ -506,9 +541,10 @@ async function answer(payload = {}, deps = {}) {
   // Veredito guardado pelo app para esta questão evita repetir a chamada a cada pergunta.
   const cached = payload.context?.troca && typeof payload.context.troca.defensavel === 'boolean' ? payload.context.troca : null;
   const swap = cached
-    ? { defensavel: cached.defensavel, motivo: field(cached.motivo, 300), oQueFaltou: field(cached.oQueFaltou, 300) }
-    : await swapTest(payload.context, { genAI, generate });
+    ? { defensavel: cached.defensavel, confirmada: cached.confirmada === true, motivo: field(cached.motivo, 300), oQueFaltou: field(cached.oQueFaltou, 300) }
+    : await swapTest(payload.context, { genAI, generate, blindCheck: deps.blindCheck });
   if (swap?.usage) usage.push(swap.usage);
+  if (swap?.usageExtra) usage.push(...swap.usageExtra);
   const swapNote = swap?.defensavel
     ? `\nRevisão independente desta questão: a alternativa que o aluno marcou TAMBÉM satisfaz o enunciado${swap.motivo ? ` (${swap.motivo})` : ''}. O enunciado está mal formulado. Não defenda o gabarito: em "resposta" diga com franqueza que o enunciado não separa as duas e qual é a diferença real entre elas; em "seu_erro" diga que o raciocínio dele cabia${swap.oQueFaltou ? ` e o que faltou no enunciado (${swap.oQueFaltou})` : ''}.`
     : '';
@@ -558,7 +594,8 @@ Se as fontes não bastarem, marque coberto=false; fora de alem_da_aula, escreva 
     // Só fala do erro de quem errou, e nunca antes de o aluno responder.
     seu_erro: payload.context?.answered && payload.context?.wrong ? field(data.seu_erro, 500) : '',
     defensavel: Boolean(swap?.defensavel),
-    troca: swap ? { defensavel: swap.defensavel, motivo: swap.motivo, oQueFaltou: swap.oQueFaltou } : null,
+    // confirmada = a conferência cega concordou: o app anula o erro e tira a questão de cena.
+    troca: swap ? { defensavel: swap.defensavel, confirmada: swap.defensavel && (swap.confirmada === true), motivo: swap.motivo, oQueFaltou: swap.oQueFaltou } : null,
     comparar: normalizeComparison(data.comparar),
     alem_da_aula: field(data.alem_da_aula, 900),
     // Buscou artigos e nenhum respondeu: o complemento é conhecimento geral, e a tela avisa.
@@ -604,6 +641,6 @@ Confira a resposta com base nas fontes. Seja gentil e direto. Escrever com as pr
 }
 
 module.exports = {
-  chunkText, stripNonText, normalizeComparison, quantize, dequantize, cosine, indexMaterial, embedQuestion, answer, checkQuickTest,
+  chunkText, stripNonText, normalizeComparison, quantize, dequantize, cosine, indexMaterial, embedQuestion, answer, checkQuickTest, swapTest,
   EMBED_MODEL, EMBED_DIMS, MAX_MATERIAL_CHARS
 };
