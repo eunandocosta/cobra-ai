@@ -209,6 +209,21 @@
     if (changed) p.updatedAt = now;
     return { pomodoro: changed ? p : normalizePomodoro(value), ok, xp, long, changed };
   }
+  // Convite do Pomodoro (Fernando, 2026-12-08): a cada 30 min de estudo ativo.
+  // Ativo = respostas seguidas com no máximo 5 min entre uma e outra; passou de
+  // 5 min sem responder, esse intervalo não conta e a contagem só volta na próxima resposta.
+  const POMODORO_INVITE_ACTIVE_MS = 30 * 60 * 1000;
+  const ACTIVE_STUDY_MAX_GAP_MS = 5 * 60 * 1000;
+  function advanceActiveStudy(value, now) {
+    const raw = value && typeof value === 'object' ? value : {};
+    let activeMs = Math.max(0, Number(raw.activeMs) || 0);
+    const last = Math.max(0, Number(raw.lastAnswerAt) || 0);
+    const gap = now - last;
+    if (last && gap > 0 && gap <= ACTIVE_STUDY_MAX_GAP_MS) activeMs += gap;
+    const due = activeMs >= POMODORO_INVITE_ACTIVE_MS;
+    if (due) activeMs = 0;
+    return { activeMs, lastAnswerAt: now, due };
+  }
   const MAX_DONE_KEYS = 3000;
   const normalizeDoneKeys = value => (Array.isArray(value) ? [...new Set(value.map(item => String(item).slice(0, 160)).filter(Boolean))].slice(-MAX_DONE_KEYS) : []);
   function normalizeMoments(value) {
@@ -1226,6 +1241,9 @@
     normalizePomodoro,
     normalizePomodoroSettings,
     applyPomodoroAction,
+    POMODORO_INVITE_ACTIVE_MS,
+    ACTIVE_STUDY_MAX_GAP_MS,
+    advanceActiveStudy,
     MIN_ANSWER_MS,
     comboMilestoneBonus,
     CELEBRATION_STAMP_PHRASES,

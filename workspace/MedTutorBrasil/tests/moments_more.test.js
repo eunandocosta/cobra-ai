@@ -82,7 +82,7 @@ assert.deepStrictEqual(unlocked.sort(), ['momento-chefao-1', 'momento-pausa-1'])
 // App: ligações dos momentos.
 const web = path.join(__dirname, '..', 'web');
 const app = fs.readFileSync(path.join(web, 'app.js'), 'utf8');
-for (const name of ['function handleFlashcardMomentAward', 'decorateFlashcardMomentEvent(gamificationEvent, item, rating)', 'renderFlashcardMomentBanner(item)', 'applyFlashcardSessionInserts(sorted, list)', 'function tryQuizChefao', 'maybePlayQuizChefaoIntro(current)', 'function isQuizGoldenQuestion', 'golden: goldenHit', 'event.clinical = true', 'event.conceptDone = conceptKey', 'function maybeSuggestPomodoro', "kind: 'pomodoro', action", 'Reta final', "pick.effect === 'dourada'", 'chefao: `Por vencer']) assert.ok(app.includes(name), name);
+for (const name of ['function handleFlashcardMomentAward', 'decorateFlashcardMomentEvent(gamificationEvent, item, rating)', 'renderFlashcardMomentBanner(item)', 'applyFlashcardSessionInserts(sorted, list)', 'function tryQuizChefao', 'maybePlayQuizChefaoIntro(current)', 'function isQuizGoldenQuestion', 'golden: goldenHit', 'event.clinical = true', 'event.conceptDone = conceptKey', 'function showActiveStudyBonsai', "kind: 'pomodoro', action", 'Reta final', "pick.effect === 'dourada'", 'chefao: `Por vencer']) assert.ok(app.includes(name), name);
 assert.ok(fs.readFileSync(path.join(web, 'index.html'), 'utf8').includes('id="fcMomentBanner"'), 'faixa do momento no flashcard');
 const css = fs.readFileSync(path.join(web, 'styles.css'), 'utf8');
 for (const cls of ['.qz-session-banner.is-chefao{', '.qz-session-banner.is-dourada{', '.sq-win.is-diagnostico', '.sq-win.is-conceito', '.pp-full{']) assert.ok(css.includes(cls), cls);
