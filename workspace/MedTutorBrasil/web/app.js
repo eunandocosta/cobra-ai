@@ -7328,17 +7328,23 @@ function quizModelBadgeHtml(item) {
         const size = vw < 700 ? 80 : 96;
         let left;
         let top;
-        if (stage) {
-          // Personagem à direita do palco, de pé na base; o balão fala para a esquerda.
-          const stageSize = Math.min(size, Math.round((stage.height - 8) / 1.125));
-          left = stage.left + stage.width * 0.78 - stageSize / 2;
-          top = stage.top + stage.height - 4 - stageSize * 1.125;
-          html += `<div class="xp-cel-buddy" style="left:${Math.round(left)}px;top:${Math.round(top)}px;width:${stageSize}px;height:${Math.round(stageSize * 1.125)}px"></div><span class="xp-cel-bubble" style="left:${Math.round(left - 4)}px;top:${Math.round(top + 8)}px">${escapeHtml(pick.phrase)}</span>`;
+        // Personagem de pé na borda de cima da resposta certa (Fernando, 2026-12-09):
+        // no Quiz, a alternativa certa; no flashcard, a barra de resposta (ou a faixa
+        // de seguidas presa nela). Ele sobe de trás da borda, pula e fala.
+        const dockEl = !onOption ? document.getElementById('fcAnswerDock') : null;
+        const stripEl = dockEl?.previousElementSibling?.matches?.('[data-combo-strip]') ? dockEl.previousElementSibling : null;
+        const edge = onOption ? spot.anchorRect : (shownRect(stripEl) || shownRect(dockEl));
+        if (edge) {
+          left = Math.max(8, Math.min(vw - 8, edge.right) - 24 - size);
+          top = edge.top - size * 1.125 + 2;
+        } else if (stage) {
+          left = stage.left + stage.width * 0.78 - size / 2;
+          top = stage.top + stage.height - 4 - size * 1.125;
         } else {
           left = Math.max(8, Math.min(vw - 8, anchorRect.right) - 16 - size);
           top = anchorRect.top - size * 1.125;
-          html += `<div class="xp-cel-buddy" style="left:${Math.round(left)}px;top:${Math.round(top)}px;width:${size}px;height:${Math.round(size * 1.125)}px"></div><span class="xp-cel-bubble" style="left:${Math.round(left - 4)}px;top:${Math.round(top + 8)}px">${escapeHtml(pick.phrase)}</span>`;
         }
+        html += `<div class="xp-cel-buddy" style="left:${Math.round(left)}px;top:${Math.round(top)}px;width:${size}px;height:${Math.round(size * 1.125)}px"></div><span class="xp-cel-bubble" style="left:${Math.round(left - 4)}px;top:${Math.round(top + 8)}px">${escapeHtml(pick.phrase)}</span>`;
         // No 5, 15... o "×1,75" grande sai primeiro; o personagem entra quando ele some.
         if (award?.multiplierUp || award?.jackpot) html = html.replace('class="xp-cel-buddy"', 'class="xp-cel-buddy is-late"').replace('class="xp-cel-bubble"', 'class="xp-cel-bubble is-late"');
         duration = award?.multiplierUp || award?.jackpot ? 3600 : 2700;
@@ -7387,7 +7393,7 @@ function quizModelBadgeHtml(item) {
       if (!html) return false;
       root.innerHTML = html;
       if (canvas) root.querySelector('.xp-cel-buddy')?.appendChild(canvas);
-      if (onOption && pick.effect === 'stamp') followCelebrationAnchor(anchor, [root]);
+      if (onOption && (pick.effect === 'stamp' || pick.effect === 'buddy')) followCelebrationAnchor(anchor, [root]);
       root.className = `xp-cel is-on is-${pick.effect}`;
       const sound = CELEBRATION_SOUNDS[pick.effect];
       const late = Boolean(root.querySelector('.is-late'));
