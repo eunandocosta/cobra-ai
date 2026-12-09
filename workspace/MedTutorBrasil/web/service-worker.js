@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medtutor-static-v381';
+const CACHE_NAME = 'medtutor-static-v382';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -6,7 +6,7 @@ const APP_SHELL = [
   '/material-icons.css?v=20261005-material-symbols-v3',
   '/material-icons.js?v=20261206-tela-nivel-v1',
   '/landing.css?v=20261025-ux-v1',
-  '/styles.css?v=20261209-pomodoro-v2',
+  '/styles.css?v=20261209-pomodoro-v3',
   '/design-system.css?v=20261208-quadro-conceitos-v1',
   '/reader-mode.css?v=20261206-modo-leitura-v4',
   '/reader-mode.js?v=20261206-modo-leitura-v4',
@@ -16,12 +16,12 @@ const APP_SHELL = [
   '/topic-report-search.js?v=20261207-busca-previa-v1',
   '/material-tags.js?v=20261207-tags-recupera-v1',
   '/exam-study-planner.js?v=20260927-sce-review-deck-v2',
-  '/gamification-rules.js?v=20261209-pomodoro-v2',
+  '/gamification-rules.js?v=20261209-pomodoro-v3',
   '/avatar/avatar.js?v=20261208-curva-niveis-v1',
   '/avatar/avatar.css?v=20261208-curva-niveis-v1',
   '/gamification-frames.js?v=20261208-momentos-v4',
   '/announcement-prompt.js?v=20261005-consent-prompt-v1',
-  '/app.min.js?v=20261209-pomodoro-v2',
+  '/app.min.js?v=20261209-pomodoro-v3',
   '/manifest.webmanifest',
   '/icons/medtutor-icon-v2.svg?v=20261201-logo-c-v1',
   '/icons/medtutor-icon-180.png?v=20261201-logo-c-v1'

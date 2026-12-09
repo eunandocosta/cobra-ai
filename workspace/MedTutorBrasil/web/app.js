@@ -4157,7 +4157,6 @@ function quizModelBadgeHtml(item) {
         const result = MedTutorGamificationRules.applyStudyTimeProgress(MedTutorGamification.state, session.id, session.cumulativeSeconds, now);
         MedTutorGamification.state = result.state;
         MedTutorGamification.render();
-        if (session.cumulativeSeconds % 30 === 0) { try { maybeSuggestPomodoro(session.cumulativeSeconds); } catch (error) { /* sem convite agora */ } }
         if (now - this.lastLocalSaveAt >= this.localSaveMs) {
           this.lastLocalSaveAt = now;
           this.persistSession();
@@ -27218,6 +27217,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       },
       // Respondeu a questão com o foco já no fim: a pausa abre logo depois do efeito do acerto.
       onAnswer() {
+        try { trackActiveStudyForPomodoro(); } catch (error) { /* sem convite agora */ }
         if (!this.waitingSince) return;
         setTimeout(() => { if (this.waitingSince && !this.inExam()) this.endFocus(); }, 1600);
       },
@@ -27462,21 +27462,33 @@ Retorne EXCLUSIVAMENTE um JSON:
         <p class="pm-home-note">Cada pausa cumprida vale <b>+${R.POMODORO_PAUSE_XP} XP</b> (a longa, <b>+${R.POMODORO_LONG_XP}</b>) e conta para a moldura Pausa premiada. Vale quando o foco teve estudo de verdade. Hoje: ${p.focusToday} ${p.focusToday === 1 ? 'foco' : 'focos'} e ${p.pausesToday} ${p.pausesToday === 1 ? 'pausa premiada' : 'pausas premiadas'} · moldura ${MedTutorPomodoro.momentLine()}.${p.phase !== 'off' ? ' Mudanças valem a partir do próximo foco.' : ''}</p>`;
     }
 
-    // Sem Pomodoro ligado, depois de 45 min de estudo, uma vez por dia: "Que tal Pomodoro?".
-    function maybeSuggestPomodoro(sessionSeconds) {
-      if (typeof document === 'undefined' || sessionSeconds < MedTutorGamificationRules.PAUSE_EVERY_STUDY_SECONDS) return false;
-      if (MedTutorPomodoro.get().phase !== 'off' || MedTutorPomodoro.inExam() || document.querySelector('.pp-card, .pp-full')) return false;
-      const today = getLocalDateKey();
-      try { if (localStorage.getItem('medtutor_pomodoro_hint_day') === today) return false; localStorage.setItem('medtutor_pomodoro_hint_day', today); } catch (error) { return false; }
+    // Sem Pomodoro ligado, a cada 30 min de estudo ativo, o convite "Que tal Pomodoro?"
+    // (Fernando, 2026-12-08). Ativo = respostas com no máximo 5 min entre uma e outra;
+    // depois de 5 min sem responder, o tempo para de contar até a próxima resposta.
+    const POMODORO_INVITE_KEY = 'medtutor_pomodoro_active_study_v1';
+    function trackActiveStudyForPomodoro(now = Date.now()) {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(POMODORO_INVITE_KEY) || 'null'); } catch (error) { saved = null; }
+      const next = MedTutorGamificationRules.advanceActiveStudy(saved, now);
+      // Com o Pomodoro ligado o convite não aparece, e a contagem recomeça do zero.
+      const on = MedTutorPomodoro.get().phase !== 'off';
+      try { localStorage.setItem(POMODORO_INVITE_KEY, JSON.stringify({ activeMs: on ? 0 : next.activeMs, lastAnswerAt: next.lastAnswerAt })); } catch (error) { /* sem armazenamento */ }
+      if (next.due && !on) setTimeout(() => { try { showPomodoroInvite(); } catch (error) { /* próxima vez */ } }, 2200);
+      return next;
+    }
+    function showPomodoroInvite() {
+      if (typeof document === 'undefined' || MedTutorPomodoro.get().phase !== 'off' || MedTutorPomodoro.inExam() || document.querySelector('.pp-card, .pp-full')) return false;
+      const minutes = Math.round(MedTutorGamificationRules.POMODORO_INVITE_ACTIVE_MS / 60000);
+      const s = MedTutorPomodoro.get().settings;
       const card = document.createElement('div');
-      card.className = 'pp-card';
+      card.className = 'pp-card pm-invite';
       card.setAttribute('role', 'dialog');
       card.setAttribute('aria-label', 'Estudar com Pomodoro');
-      card.innerHTML = `<span class="pp-ic" aria-hidden="true">⏱</span><div class="pp-txt"><b>45 min de estudo. Que tal Pomodoro?</b><small>Com ele, cada pausa no fim do foco vale <b>+${MedTutorGamificationRules.POMODORO_PAUSE_XP} XP</b> e conta para a moldura.</small></div><div class="pp-btns"><button type="button" class="pp-go">Ligar</button><button type="button" class="pp-no">Agora não</button></div>`;
+      card.innerHTML = `<span class="pm-invite-clock" aria-hidden="true"><span class="pm-ring" style="--p:100%"></span><b>${minutes}</b><small>min</small></span><div class="pp-txt"><b>${minutes} min de estudo ativo. Que tal Pomodoro?</b><small>Foco de ${s.focusMin} min e pausa no fim: cada pausa vale <b>+${MedTutorGamificationRules.POMODORO_PAUSE_XP} XP</b> e conta para a moldura Pausa premiada.</small><span class="pm-dots pm-invite-dots" aria-hidden="true">${Array.from({ length: s.longEvery }, () => '<i></i>').join('')}</span></div><div class="pp-btns"><button type="button" class="pp-go">⏱ Ligar</button><button type="button" class="pp-no">Agora não</button></div>`;
       card.querySelector('.pp-no').addEventListener('click', () => card.remove());
       card.querySelector('.pp-go').addEventListener('click', () => { card.remove(); MedTutorPomodoro.act('start'); });
       document.body.appendChild(card);
-      MedTutorGamificationPreferences.play('lembraClock').catch(() => false);
+      if (s.sound) MedTutorGamificationPreferences.play('pomodoroBell').catch(() => false);
       setTimeout(() => card.remove(), 60000);
       return true;
     }
