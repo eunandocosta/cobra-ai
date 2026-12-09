@@ -4157,9 +4157,12 @@ function quizModelBadgeHtml(item) {
         }
         const session = this.loadSession();
         session.cumulativeSeconds += 1;
+        const previousMinute = Math.floor((Number(MedTutorGamification.state.totalStudySeconds) || 0) / 60);
         const result = MedTutorGamificationRules.applyStudyTimeProgress(MedTutorGamification.state, session.id, session.cumulativeSeconds, now);
         MedTutorGamification.state = result.state;
-        MedTutorGamification.render();
+        // O tempo de estudo aparece em minutos (perfil, nível, molduras por tempo):
+        // redesenhar tudo a cada segundo travava as animações (2026-12-09). Só na virada do minuto.
+        if (Math.floor((Number(result.state.totalStudySeconds) || 0) / 60) !== previousMinute) MedTutorGamification.render();
         if (now - this.lastLocalSaveAt >= this.localSaveMs) {
           this.lastLocalSaveAt = now;
           this.persistSession();
@@ -23500,14 +23503,23 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     // duas vezes, ia inteiro para o IndexedDB e era comparado inteiro com a nuvem
     // (181 ms por resposta com 1.500 questões num celular). Agora chamadas
     // seguidas viram uma gravação só, e nunca rodam duas ao mesmo tempo.
-    var SHARED_QUESTIONS_SAVE_DELAY_MS = 400;
+    // Gravar o banco leva ~140 ms num celular médio: espera a comemoração do acerto
+    // acabar (2,5 s sem nova resposta) para não travar a animação (2026-12-09).
+    // Quem responde sem parar grava no máximo a cada 15 s; sair ou esconder a
+    // página grava na hora (pagehide/visibilitychange abaixo).
+    var SHARED_QUESTIONS_SAVE_DELAY_MS = 2500;
+    var SHARED_QUESTIONS_SAVE_MAX_WAIT_MS = 15000;
     var sharedQuestionsSaveTimer = null;
+    var sharedQuestionsSavePendingSince = 0;
     var sharedQuestionsSaveInFlight = null;
     var sharedQuestionsSaveQueued = false;
     function saveSharedQuestionsBank() {
       scheduleDailyGoalRefresh();
+      const now = Date.now();
       if (sharedQuestionsSaveTimer) clearTimeout(sharedQuestionsSaveTimer);
-      sharedQuestionsSaveTimer = setTimeout(flushSharedQuestionsBankSave, SHARED_QUESTIONS_SAVE_DELAY_MS);
+      else sharedQuestionsSavePendingSince = now;
+      const wait = Math.max(0, Math.min(SHARED_QUESTIONS_SAVE_DELAY_MS, sharedQuestionsSavePendingSince + SHARED_QUESTIONS_SAVE_MAX_WAIT_MS - now));
+      sharedQuestionsSaveTimer = setTimeout(flushSharedQuestionsBankSave, wait);
     }
 
     // Grava agora o que estiver pendente (também ao sair da página ou escondê-la).
@@ -40925,7 +40937,12 @@ ${rawText}`;
       showToast(`🎯 Treinando "${topic.label}": ${questions.length} ${questions.length === 1 ? 'questão' : 'questões'}, erradas primeiro.`);
     }
 
-    function renderSceBars() {
+    // O painel Desempenho fica na aba dele e é redesenhado quando ela abre
+    // (navigateTab). Com outra aba aberta não faz nada. Antes rodava a cada resposta (Quiz e flashcard) e
+    // comparava cada questão com a grade inteira, travando a comemoração
+    // (~70 ms num computador rápido, ~360 ms num celular médio com 1.500 questões).
+    function renderSceBars({ force = false } = {}) {
+      if (!force && currentTab !== 'sce') return;
       renderStudyPerformancePanel();
       const container = document.getElementById('sceDisciplineBars');
       if (!container) return;
