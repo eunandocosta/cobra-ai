@@ -14286,7 +14286,9 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 @keyframes xpCelRise{0%{transform:translateY(var(--h));opacity:1}100%{transform:translateY(0);opacity:0}}
 .xp-cel-fw s{position:absolute;width:160px;height:160px;margin:-80px;border-radius:50%;background:radial-gradient(circle,var(--c) 0,transparent 65%);opacity:0;animation:xpCelFlash .5s both}
 @keyframes xpCelFlash{0%{opacity:0;transform:scale(.3)}20%{opacity:.75}100%{opacity:0;transform:scale(1.6)}}
-@media (max-width:700px){.xp-cel-stamp{font-size:18px;right:10px}.xp-cel-rare b{font-size:24px}.xp-cel-bubble{font-size:13px}}
+.xp-cel-stamp-row{position:absolute;left:0;right:0;height:0;display:flex;justify-content:center;align-items:center}
+.xp-cel-stamp.is-stage{position:relative;right:auto;font-size:26px}
+@media (max-width:700px){.xp-cel-stamp{font-size:18px;right:10px}.xp-cel-stamp.is-stage{font-size:20px;right:auto}.xp-cel-rare b{font-size:24px}.xp-cel-bubble{font-size:13px}}
 @media (prefers-reduced-motion: reduce){.xp-cel-fw,.xp-cel-spark,.xp-cel-sweep{display:none}.xp-cel-buddy canvas{animation-duration:2.6s}}
 /* Pílula de seguidas: número rola no acerto e mostra quanto falta para o próximo multiplicador. */
 .xp-combo-next{display:none;font-size:11px;font-weight:800;color:#C2410C;white-space:nowrap;animation:xpCelNext .5s .3s both}

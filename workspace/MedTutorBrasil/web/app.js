@@ -4421,12 +4421,21 @@ function quizModelBadgeHtml(item) {
           const preview = MedTutorGamificationRules.applyEvent(draft, { ...event, dayKey: event.dayKey || getLocalDateKey() }, Date.now());
           const award = preview?.award;
           if (preview?.duplicate || !award || !(Number(award.earnedXp) > 0) || award.levelUp) return null;
-          const fx = MedTutorGamificationPreferences.enabled('alerts') ? showAnswerHit(anchor, award) : false;
+          const alerts = MedTutorGamificationPreferences.enabled('alerts');
+          const gainedCoins = (Number(award.coins) || 0) + (Number(award.missionCoins) || 0);
+          const drawHit = () => {
+            const shown = showAnswerHit(anchor, award);
+            if (gainedCoins > 0) showCoinFly(anchor, gainedCoins, award.coinBalance);
+            return shown;
+          };
+          // O clique ainda redesenha a tela (próximo cartão no flashcard, "Acertou" que
+          // empurra as alternativas no Quiz): o palco é medido no quadro seguinte,
+          // antes da pintura, sem atraso visível.
+          const deferHit = alerts && typeof requestAnimationFrame === 'function' && Boolean(anchor.closest?.('#fcAnswerDock, #flashcardBox, .quiz-box'));
+          const fx = alerts ? (deferHit ? (requestAnimationFrame(drawHit), true) : drawHit()) : false;
           MedTutorGamificationPreferences.play('correct', { rate: comboSoundRate(award.combo) }).catch(() => false);
           playStreakMultiplierSound(award);
-          const gainedCoins = (Number(award.coins) || 0) + (Number(award.missionCoins) || 0);
           if (gainedCoins > 0) {
-            if (MedTutorGamificationPreferences.enabled('alerts')) showCoinFly(anchor, gainedCoins, award.coinBalance);
             setTimeout(() => MedTutorGamificationPreferences.play('coin', { rate: COIN_SOUND_RATES[award.coins] || 1 }).catch(() => false), 700);
           }
           if (award.missionsCompleted?.length || award.chestOpened) showMissionToast(award);
@@ -7127,7 +7136,82 @@ function quizModelBadgeHtml(item) {
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepareAnswerHit, { once: true });
       else prepareAnswerHit();
     }
+    // Palco do acerto (Fernando, 2026-12-09): toda a comemoração (carimbo, +XP, moedas,
+    // personagem, fogos, selos dos momentos) sai no espaço vazio da tela, nunca por cima
+    // da pergunta, da resposta ou dos botões. Flashcard: entre a pergunta e a barra de
+    // resposta. Quiz no computador: embaixo da pergunta, na coluna da esquerda. Sem
+    // espaço livre (Quiz no celular, pergunta longa): faixa logo acima da barra, sem fundo (Fernando, 2026-12-09).
+    const CELEBRATION_STAGE_MIN = 120;
+    const CELEBRATION_STAGE_MAX = 250;
+    function shownRect(el) {
+      return el?.getClientRects?.().length ? el.getBoundingClientRect() : null;
+    }
+    function celebrationStage(anchor, { minHeight = CELEBRATION_STAGE_MIN } = {}) {
+      if (!anchor?.isConnected || typeof window === 'undefined') return null;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const nav = shownRect(document.querySelector('.mobile-bottom-nav'));
+      const floor = (nav && nav.top > vh / 2 ? nav.top : vh) - 10;
+      const band = () => {
+        const height = Math.max(vw < 700 ? 150 : 170, minHeight);
+        const width = Math.min(vw - 24, 720);
+        return { left: Math.round((vw - width) / 2), top: Math.round(floor - height), width, height, tight: true };
+      };
+      const fit = (left, width, top, bottom) => {
+        top = Math.max(top, 64);
+        bottom = Math.min(bottom, floor);
+        if (bottom - top < minHeight) return null;
+        if (bottom - top > CELEBRATION_STAGE_MAX) {
+          top += (bottom - top - CELEBRATION_STAGE_MAX) / 2;
+          bottom = top + CELEBRATION_STAGE_MAX;
+        }
+        return { left: Math.round(left), top: Math.round(top), width: Math.round(width), height: Math.round(bottom - top), tight: false };
+      };
+      const quizBox = anchor.closest('.quiz-box');
+      if (quizBox) {
+        const prompt = shownRect(quizBox.querySelector('.quiz-question-prompt'));
+        const options = shownRect(quizBox.querySelector('.quiz-options-list'));
+        // Duas colunas: o espaço livre fica embaixo da pergunta, à esquerda.
+        if (prompt && options && options.left >= prompt.right - 4) {
+          let used = prompt.bottom;
+          Array.from(quizBox.children).forEach(child => {
+            const rect = shownRect(child);
+            if (rect && rect.height && rect.top >= prompt.top - 2 && rect.right <= options.left + 2) used = Math.max(used, rect.bottom);
+          });
+          const stage = fit(prompt.left, prompt.width, used + 14, options.bottom);
+          if (stage) return stage;
+        }
+        return band();
+      }
+      const card = document.getElementById('flashcardBox');
+      if (card && (anchor.closest('#flashcardBox, #fcAnswerDock') || anchor === card)) {
+        const face = shownRect(card.querySelector(card.classList.contains('flipped') ? '.flashcard-side.back' : '.flashcard-side.front')) || shownRect(card);
+        const dockEl = document.getElementById('fcAnswerDock');
+        const dock = shownRect(dockEl);
+        const strip = dockEl?.previousElementSibling?.matches?.('[data-combo-strip]') ? shownRect(dockEl.previousElementSibling) : null;
+        const limit = Math.min(strip?.top ?? Infinity, dock?.top ?? Infinity, dock ? Infinity : (shownRect(card)?.bottom ?? floor)) - 12;
+        const column = dock || face;
+        if (face && column) {
+          const stage = fit(column.left, column.width, face.bottom + 14, limit);
+          if (stage) return stage;
+          const height = Math.max(vw < 700 ? 140 : 160, minHeight);
+          const bottom = Math.min(limit, floor);
+          return { left: Math.round(column.left), top: Math.round(bottom - height), width: Math.round(column.width), height, tight: true };
+        }
+      }
+      return null;
+    }
+    // Onde o +XP sai dentro do palco: no meio, ou à esquerda quando o personagem fala.
+    function celebrationStagePoint(stage, pick, bigMultiplier = false) {
+      const buddy = pick?.effect === 'buddy';
+      // Selo de momento no alto do palco; o +XP desce para não ficar embaixo dele.
+      if (CELEBRATION_MOMENT_EFFECTS.includes(pick?.effect)) return { x: stage.left + stage.width * 0.5, y: stage.top + stage.height * 0.84 };
+      // Com o "×1,75" grande (que sobe acima do +XP), o selo desce para caber no palco.
+      return { x: stage.left + stage.width * (buddy ? 0.3 : 0.5), y: stage.top + stage.height * (bigMultiplier ? 0.78 : buddy ? 0.55 : 0.7) };
+    }
     function answerHitPoint(anchor) {
+      const stagePoint = answerHitFx.stagePoint;
+      if (stagePoint && Date.now() - stagePoint.at < 1500) return stagePoint;
       const pointer = answerHitFx.pointer;
       if (pointer && Date.now() - pointer.at < 1200) return pointer;
       if (!anchor?.isConnected || !anchor.getClientRects().length) return null;
@@ -7139,8 +7223,12 @@ function quizModelBadgeHtml(item) {
     // camada fixa por cima, nas coordenadas do clique: a questão é redesenhada logo depois
     // e o efeito não pode depender do elemento da alternativa.
     const correctCelebration = { root: null, timer: null, lastPhrase: '' };
+    // Selos dos momentos (Surpresa, Revanche, Chefão...): desenhados por showSurpriseWin/showRevancheKnockout.
+    const CELEBRATION_MOMENT_EFFECTS = ['revanche', 'surprise', 'lembra', 'chefao', 'dourada', 'diagnostico', 'conceito'];
     const CELEBRATION_SOUNDS = { stamp: 'celStamp', edge: 'celEdge', buddy: 'celBuddy', rare: 'celRare', fireworks: 'celFireworks' };
     function celebrationTargets(anchor) {
+      // Flashcard: o botão da nota some quando o próximo cartão entra; o alvo é o cartão.
+      if (anchor?.isConnected && !anchor.getClientRects().length && anchor.closest('#fcAnswerDock')) anchor = document.getElementById('flashcardBox');
       if (!anchor?.isConnected || !anchor.getClientRects().length) return null;
       const card = anchor.closest('.quiz-box, #flashcardBox') || document.querySelector('#flashcardBox:not([hidden])');
       const isQuiz = Boolean(anchor.closest('.quiz-box'));
@@ -7162,15 +7250,34 @@ function quizModelBadgeHtml(item) {
         return null; // atlas ainda não carregou
       }
     }
-    function showCorrectCelebration(anchor, award) {
-      let pick;
+    // No Quiz o "Acertou" entra logo depois do clique e empurra as alternativas:
+    // o carimbo e o selo acompanham a alternativa certa por um instante.
+    function followCelebrationAnchor(anchor, elements) {
+      if (!anchor?.isConnected || typeof requestAnimationFrame !== 'function') return;
+      const startTop = anchor.getBoundingClientRect().top;
+      const until = Date.now() + 700;
+      elements.forEach(el => { if (el) el.style.translate = ''; });
+      const step = () => {
+        if (!anchor.isConnected) return;
+        const delta = Math.round(anchor.getBoundingClientRect().top - startTop);
+        elements.forEach(el => { if (el?.isConnected) el.style.translate = delta ? `0 ${delta}px` : ''; });
+        if (Date.now() < until) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+    function chooseCorrectCelebration(award) {
       try {
-        pick = MedTutorGamificationRules.pickCorrectCelebration(award);
+        let pick = MedTutorGamificationRules.pickCorrectCelebration(award);
         if (pick?.effect === 'stamp' && pick.phrase === correctCelebration.lastPhrase) pick = MedTutorGamificationRules.pickCorrectCelebration(award);
-      } catch (error) { return false; }
+        return pick || null;
+      } catch (error) { return null; }
+    }
+    function showCorrectCelebration(anchor, award, chosen, stageArg) {
+      let pick = chosen === undefined ? chooseCorrectCelebration(award) : chosen;
       if (!pick) return false;
       const spot = celebrationTargets(anchor);
       if (!spot) return false;
+      const stage = stageArg === undefined ? celebrationStage(anchor) : stageArg;
       let canvas = null;
       if (pick.effect === 'buddy') {
         canvas = celebrationBuddyCanvas();
@@ -7184,34 +7291,62 @@ function quizModelBadgeHtml(item) {
         correctCelebration.root = root;
       }
       const root = correctCelebration.root;
-      const { target, cardRect, anchorRect } = spot;
+      const { target, cardRect } = spot;
+      // Sem palco (tela que não é Quiz nem flashcard), vale o lugar antigo.
+      const moment = CELEBRATION_MOMENT_EFFECTS.includes(pick.effect);
+      // Quiz: carimbo e selos dos momentos ficam na ponta direita da alternativa certa
+      // (Fernando, 2026-12-09); o resto vai para o palco.
+      const onOption = Boolean(anchor?.closest?.('.quiz-box'));
+      const anchorRect = stage && !onOption
+        ? { left: stage.left + stage.width / 2 - stage.width * 0.55, top: stage.top + stage.height * (moment ? 0.3 : 0.38), width: stage.width, height: 0, right: stage.left + stage.width }
+        : spot.anchorRect;
       const vw = window.innerWidth;
       let html = '';
       let duration = 1600;
       if (pick.effect === 'stamp') {
         correctCelebration.lastPhrase = pick.phrase;
-        const tall = target.height > 140;
-        const stampTop = tall ? Math.min(90, target.height / 3) : target.height / 2;
-        html = `${celebrationBox(target, 'xp-cel-sweep')}</div>${celebrationBox(target, 'xp-cel-anchor')}<span class="xp-cel-stamp" style="top:${Math.round(stampTop)}px">✓ ${escapeHtml(pick.phrase)}</span></div>`;
+        if (stage && !onOption) {
+          const sweep = spot.target !== cardRect ? `${celebrationBox(target, 'xp-cel-sweep')}</div>` : '';
+          html += `${sweep}${celebrationBox(stage, 'xp-cel-anchor')}<div class="xp-cel-stamp-row" style="top:${Math.round(stage.height * 0.28)}px"><span class="xp-cel-stamp is-stage">✓ ${escapeHtml(pick.phrase)}</span></div></div>`;
+        } else {
+          const tall = target.height > 140;
+          const stampTop = tall ? Math.min(90, target.height / 3) : target.height / 2;
+          html += `${celebrationBox(target, 'xp-cel-sweep')}</div>${celebrationBox(target, 'xp-cel-anchor')}<span class="xp-cel-stamp" style="top:${Math.round(stampTop)}px">✓ ${escapeHtml(pick.phrase)}</span></div>`;
+        }
       } else if (pick.effect === 'edge') {
         html = `${celebrationBox(cardRect, 'xp-cel-edge')}</div>`;
       } else if (pick.effect === 'rare') {
+        const box = stage ? { left: stage.left, top: stage.top + stage.height * 0.42, width: stage.width, height: 0 } : anchorRect;
         const sparks = Array.from({ length: 9 }, (_, index) => `<i class="xp-cel-spark" style="left:${(8 + Math.random() * 84).toFixed(1)}%;top:${Math.round(-50 + Math.random() * 70)}px;animation-delay:${150 + index * 90}ms"></i>`).join('');
-        html = `${celebrationBox(anchorRect, 'xp-cel-anchor')}<div class="xp-cel-rare"><b>${escapeHtml(pick.phrase)}</b><small>✨ raro</small></div>${sparks}</div>`;
+        html += `${celebrationBox(box, 'xp-cel-anchor')}<div class="xp-cel-rare"><b>${escapeHtml(pick.phrase)}</b><small>✨ raro</small></div>${sparks}</div>`;
         duration = 2300;
       } else if (pick.effect === 'buddy') {
         const size = vw < 700 ? 80 : 96;
-        const right = Math.max(8, Math.min(vw - 8, anchorRect.right) - 16 - size);
-        const top = anchorRect.top - size * 1.125;
-        html = `<div class="xp-cel-buddy" style="left:${Math.round(right)}px;top:${Math.round(top)}px;width:${size}px;height:${Math.round(size * 1.125)}px"></div><span class="xp-cel-bubble" style="left:${Math.round(right - 4)}px;top:${Math.round(top + 8)}px">${escapeHtml(pick.phrase)}</span>`;
+        let left;
+        let top;
+        if (stage) {
+          // Personagem à direita do palco, de pé na base; o balão fala para a esquerda.
+          const stageSize = Math.min(size, Math.round((stage.height - 8) / 1.125));
+          left = stage.left + stage.width * 0.78 - stageSize / 2;
+          top = stage.top + stage.height - 4 - stageSize * 1.125;
+          html += `<div class="xp-cel-buddy" style="left:${Math.round(left)}px;top:${Math.round(top)}px;width:${stageSize}px;height:${Math.round(stageSize * 1.125)}px"></div><span class="xp-cel-bubble" style="left:${Math.round(left - 4)}px;top:${Math.round(top + 8)}px">${escapeHtml(pick.phrase)}</span>`;
+        } else {
+          left = Math.max(8, Math.min(vw - 8, anchorRect.right) - 16 - size);
+          top = anchorRect.top - size * 1.125;
+          html += `<div class="xp-cel-buddy" style="left:${Math.round(left)}px;top:${Math.round(top)}px;width:${size}px;height:${Math.round(size * 1.125)}px"></div><span class="xp-cel-bubble" style="left:${Math.round(left - 4)}px;top:${Math.round(top + 8)}px">${escapeHtml(pick.phrase)}</span>`;
+        }
         // No 5, 15... o "×1,75" grande sai primeiro; o personagem entra quando ele some.
         if (award?.multiplierUp || award?.jackpot) html = html.replace('class="xp-cel-buddy"', 'class="xp-cel-buddy is-late"').replace('class="xp-cel-bubble"', 'class="xp-cel-bubble is-late"');
         duration = award?.multiplierUp || award?.jackpot ? 3600 : 2700;
       } else if (pick.effect === 'fireworks') {
-        const w = cardRect.width;
-        const h = Math.min(cardRect.height, window.innerHeight);
-        const spots = w > 700 ? [[0.18, 0.5], [0.5, 0.28], [0.82, 0.2]] : [[0.25, 0.32], [0.75, 0.22], [0.5, 0.14]];
+        const area = stage || { left: cardRect.left, top: cardRect.top, width: cardRect.width, height: Math.min(cardRect.height, window.innerHeight) };
+        const w = area.width;
+        const h = area.height;
+        const spots = stage
+          ? (w > 500 ? [[0.16, 0.45], [0.5, 0.3], [0.84, 0.4]] : [[0.22, 0.42], [0.78, 0.36], [0.5, 0.26]])
+          : (w > 700 ? [[0.18, 0.5], [0.5, 0.28], [0.82, 0.2]] : [[0.25, 0.32], [0.75, 0.22], [0.5, 0.14]]);
         const colors = [['#FFB020', '#FF7A1A'], ['#16A34A', '#4ADE80'], ['#3BC8FF', '#2F6BFF']];
+        const reachBase = stage ? Math.min(70, h * 0.3) : 70;
         let parts = '';
         spots.forEach(([sx, sy], burst) => {
           const x = Math.round(sx * w);
@@ -7221,23 +7356,34 @@ function quizModelBadgeHtml(item) {
           parts += `<u style="left:${x}px;top:${y}px;--h:${Math.round(h - y)}px;animation-delay:${launch}ms"></u><s style="left:${x}px;top:${y}px;--c:${colors[burst][0]};animation-delay:${pop}ms"></s>`;
           for (let index = 0; index < 26; index++) {
             const angle = (index / 26) * Math.PI * 2;
-            const reach = 70 + Math.random() * 55;
+            const reach = reachBase + Math.random() * (stage ? 40 : 55);
             parts += `<i style="left:${x}px;top:${y}px;--x:${Math.round(Math.cos(angle) * reach)}px;--y:${Math.round(Math.sin(angle) * reach)}px;--c:${colors[burst][index % 2]};animation-delay:${pop}ms"></i>`;
           }
         });
-        html = `${celebrationBox({ left: cardRect.left, top: cardRect.top, width: w, height: h }, 'xp-cel-fw')}${parts}</div>`;
+        html += `${celebrationBox(area, 'xp-cel-fw')}${parts}</div>`;
         duration = 2200;
       }
-      if (pick.effect === 'revanche') return showRevancheKnockout(anchorRect);
-      if (pick.effect === 'surprise') return showSurpriseWin(anchorRect, award);
-      if (pick.effect === 'lembra') return showSurpriseWin(anchorRect, award, { title: 'LEMBROU!', detail: 'Ficou na memória', cls: 'is-lembra' });
-      if (pick.effect === 'chefao') return showSurpriseWin(anchorRect, award, { title: 'CHEFÃO VENCIDO!', detail: `Aula fechada · XP ×${MedTutorGamificationRules.CHEFAO_XP_MULTIPLIER}`, cls: 'is-chefao' });
-      if (pick.effect === 'dourada') return showSurpriseWin(anchorRect, award, { title: 'QUESTÃO DOURADA!', detail: `XP ×${MedTutorGamificationRules.GOLDEN_XP_MULTIPLIER}`, cls: 'is-dourada' });
-      if (pick.effect === 'diagnostico') return showSurpriseWin(anchorRect, award, { title: 'DIAGNÓSTICO CERTEIRO!', detail: `${MedTutorGamificationRules.DIAGNOSTICO_STREAK} casos clínicos seguidos`, cls: 'is-diagnostico' });
-      if (pick.effect === 'conceito') return showSurpriseWin(anchorRect, award, { title: 'CONCEITO DOMINADO!', detail: 'Todas as questões dele certas', cls: 'is-conceito' });
+      if (moment) {
+        const lastBefore = document.body.lastElementChild;
+        const showMoment = () => {
+          if (pick.effect === 'revanche') return showRevancheKnockout(anchorRect);
+          if (pick.effect === 'surprise') return showSurpriseWin(anchorRect, award);
+          if (pick.effect === 'lembra') return showSurpriseWin(anchorRect, award, { title: 'LEMBROU!', detail: 'Ficou na memória', cls: 'is-lembra' });
+          if (pick.effect === 'chefao') return showSurpriseWin(anchorRect, award, { title: 'CHEFÃO VENCIDO!', detail: `Aula fechada · XP ×${MedTutorGamificationRules.CHEFAO_XP_MULTIPLIER}`, cls: 'is-chefao' });
+          if (pick.effect === 'dourada') return showSurpriseWin(anchorRect, award, { title: 'QUESTÃO DOURADA!', detail: `XP ×${MedTutorGamificationRules.GOLDEN_XP_MULTIPLIER}`, cls: 'is-dourada' });
+          if (pick.effect === 'diagnostico') return showSurpriseWin(anchorRect, award, { title: 'DIAGNÓSTICO CERTEIRO!', detail: `${MedTutorGamificationRules.DIAGNOSTICO_STREAK} casos clínicos seguidos`, cls: 'is-diagnostico' });
+          if (pick.effect === 'conceito') return showSurpriseWin(anchorRect, award, { title: 'CONCEITO DOMINADO!', detail: 'Todas as questões dele certas', cls: 'is-conceito' });
+          return false;
+        };
+        const shown = showMoment();
+        const drawn = document.body.lastElementChild;
+        if (shown && onOption && drawn && drawn !== lastBefore) followCelebrationAnchor(anchor, [drawn]);
+        return shown;
+      }
       if (!html) return false;
       root.innerHTML = html;
       if (canvas) root.querySelector('.xp-cel-buddy')?.appendChild(canvas);
+      if (onOption && pick.effect === 'stamp') followCelebrationAnchor(anchor, [root]);
       root.className = `xp-cel is-on is-${pick.effect}`;
       const sound = CELEBRATION_SOUNDS[pick.effect];
       const late = Boolean(root.querySelector('.is-late'));
@@ -7245,12 +7391,24 @@ function quizModelBadgeHtml(item) {
       clearTimeout(correctCelebration.timer);
       correctCelebration.timer = setTimeout(() => {
         root.className = 'xp-cel';
+        root.style.translate = '';
         root.innerHTML = '';
       }, duration);
       return true;
     }
     function showAnswerHit(anchor, award) {
       if (document.getElementById('goalFireOverlay')) return false;
+      // O "×1,75" grande sobe acima do +XP: pede um palco mais alto.
+      const bigMultiplier = Boolean(award?.jackpot || award?.multiplierUp);
+      let pick = chooseCorrectCelebration(award);
+      // Selos dos momentos também são altos: sem 200 px livres, vão para a faixa com fundo.
+      const tallEffect = bigMultiplier || (CELEBRATION_MOMENT_EFFECTS.includes(pick?.effect) && !anchor?.closest?.('.quiz-box'));
+      const stage = celebrationStage(anchor, { minHeight: tallEffect ? 200 : CELEBRATION_STAGE_MIN });
+      // O "×1,75" grande já é a festa desse acerto: o carimbo sairia por cima dele.
+      if (bigMultiplier && pick?.effect === 'stamp') pick = null;
+      // No Quiz o selo do momento fica na alternativa: o +XP não precisa descer.
+      const pointPick = anchor?.closest?.('.quiz-box') && CELEBRATION_MOMENT_EFFECTS.includes(pick?.effect) ? null : pick;
+      answerHitFx.stagePoint = stage ? { ...celebrationStagePoint(stage, pointPick, bigMultiplier), at: Date.now() } : null;
       const point = answerHitPoint(anchor);
       const fx = point && ensureAnswerHitFx();
       if (!fx) return false;
@@ -7290,7 +7448,7 @@ function quizModelBadgeHtml(item) {
         anchor.classList.remove('xp-hit-pop');
         requestAnimationFrame(() => anchor.classList.add('xp-hit-pop'));
       }
-      showCorrectCelebration(anchor, award);
+      showCorrectCelebration(anchor, award, pick, stage);
       clearTimeout(fx.timer);
       fx.timer = setTimeout(() => {
         fx.root.className = 'xp-hit';
