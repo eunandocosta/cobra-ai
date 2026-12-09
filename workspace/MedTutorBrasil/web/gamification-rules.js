@@ -83,6 +83,132 @@
   const PAUSE_MIN_MS = 5 * 60 * 1000;
   const PAUSE_MAX_MS = 15 * 60 * 1000;
   const PAUSE_XP = 10;
+  // ---- Pomodoro (Fernando, 2026-12-08) ----
+  // A Pausa premiada passa a ser a pausa do Pomodoro: no fim de cada foco abre a
+  // pausa; voltar depois que ela acaba (até 10 min a mais) vale +10 XP, e a pausa
+  // longa (a cada N focos) vale +25. Só vale se o foco teve 60% de estudo de
+  // verdade (o mesmo contador de tempo de estudo do app). Tudo fica na nuvem, no
+  // estado da gamificação, então o relógio continua igual em outro aparelho.
+  const POMODORO_LIMITS = { focusMin: [10, 90], pauseMin: [5, 30], longMin: [10, 45], longEvery: [2, 8] };
+  const POMODORO_PRESETS = {
+    curto: { focusMin: 15, pauseMin: 5, longMin: 15, longEvery: 4 },
+    classico: { focusMin: 25, pauseMin: 5, longMin: 15, longEvery: 4 },
+    longo: { focusMin: 50, pauseMin: 10, longMin: 20, longEvery: 4 }
+  };
+  const POMODORO_DEFAULTS = { ...POMODORO_PRESETS.classico, showMinutes: true, sound: true };
+  const POMODORO_LATE_MS = 10 * 60 * 1000;
+  const POMODORO_EARLY_MS = 5000;
+  const POMODORO_PAUSE_XP = 10;
+  const POMODORO_LONG_XP = 25;
+  const POMODORO_FOCUS_STUDY_SHARE = 0.6;
+  const POMODORO_PHASES = ['off', 'focus', 'pause'];
+  const clampInt = (value, [min, max], fallback) => {
+    const n = Math.round(Number(value));
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+  };
+  function normalizePomodoroSettings(value) {
+    const raw = value && typeof value === 'object' ? value : {};
+    return {
+      focusMin: clampInt(raw.focusMin, POMODORO_LIMITS.focusMin, POMODORO_DEFAULTS.focusMin),
+      pauseMin: clampInt(raw.pauseMin, POMODORO_LIMITS.pauseMin, POMODORO_DEFAULTS.pauseMin),
+      longMin: clampInt(raw.longMin, POMODORO_LIMITS.longMin, POMODORO_DEFAULTS.longMin),
+      longEvery: clampInt(raw.longEvery, POMODORO_LIMITS.longEvery, POMODORO_DEFAULTS.longEvery),
+      showMinutes: raw.showMinutes !== false,
+      sound: raw.sound !== false
+    };
+  }
+  function normalizePomodoro(value) {
+    const raw = value && typeof value === 'object' ? value : {};
+    const phase = POMODORO_PHASES.includes(raw.phase) ? raw.phase : 'off';
+    const num = key => Math.max(0, Number(raw[key]) || 0);
+    return {
+      settings: normalizePomodoroSettings(raw.settings),
+      phase,
+      startedAt: num('startedAt'),
+      endsAt: num('endsAt'),
+      heldMs: phase === 'focus' ? num('heldMs') : 0,
+      cycle: Math.floor(num('cycle')),
+      long: phase === 'pause' && Boolean(raw.long),
+      focusStudyStart: Math.floor(num('focusStudyStart')),
+      focusOk: Boolean(raw.focusOk),
+      day: DAY_RE_POMO.test(String(raw.day || '')) ? String(raw.day) : '',
+      focusToday: Math.floor(num('focusToday')),
+      pausesToday: Math.floor(num('pausesToday')),
+      updatedAt: num('updatedAt')
+    };
+  }
+  const DAY_RE_POMO = /^\d{4}-\d{2}-\d{2}$/;
+  // Muda o Pomodoro por uma ação. Puro: devolve o novo estado e o prêmio (XP) da pausa.
+  function applyPomodoroAction(value, action, now, { studySeconds = 0, settings = null, dayKey = '' } = {}) {
+    const p = normalizePomodoro(value);
+    const s = p.settings;
+    const day = DAY_RE_POMO.test(String(dayKey)) ? String(dayKey) : new Date(now).toISOString().slice(0, 10);
+    if (p.day !== day) { p.day = day; p.focusToday = 0; p.pausesToday = 0; }
+    const study = Math.max(0, Math.floor(Number(studySeconds) || 0));
+    const startFocus = () => {
+      p.phase = 'focus';
+      p.startedAt = now;
+      p.endsAt = now + p.settings.focusMin * 60000;
+      p.heldMs = 0;
+      p.long = false;
+      p.focusStudyStart = study;
+      p.focusOk = false;
+    };
+    const endFocus = counts => {
+      const neededSeconds = POMODORO_FOCUS_STUDY_SHARE * s.focusMin * 60;
+      p.focusOk = counts && study - p.focusStudyStart >= neededSeconds;
+      p.cycle += 1;
+      p.focusToday += 1;
+      p.long = p.cycle % s.longEvery === 0;
+      p.phase = 'pause';
+      p.startedAt = now;
+      p.endsAt = now + (p.long ? s.longMin : s.pauseMin) * 60000;
+      p.heldMs = 0;
+    };
+    let xp = 0;
+    let ok = true;
+    let long = false;
+    let changed = true;
+    if (action === 'settings') {
+      p.settings = normalizePomodoroSettings({ ...s, ...(settings || {}) });
+    } else if (action === 'start') {
+      if (settings) p.settings = normalizePomodoroSettings({ ...s, ...settings });
+      p.cycle = 0;
+      startFocus();
+    } else if (action === 'stop') {
+      p.phase = 'off';
+      p.heldMs = 0;
+      p.long = false;
+    } else if (action === 'hold') {
+      if (p.phase !== 'focus' || p.heldMs > 0) ok = false;
+      else p.heldMs = Math.max(1000, p.endsAt - now);
+    } else if (action === 'unhold') {
+      if (p.phase !== 'focus' || !p.heldMs) ok = false;
+      else { p.endsAt = now + p.heldMs; p.heldMs = 0; }
+    } else if (action === 'focus-end') {
+      if (p.phase !== 'focus' || p.heldMs > 0 || now < p.endsAt - POMODORO_EARLY_MS) ok = false;
+      else endFocus(true);
+    } else if (action === 'skip') {
+      // Pular o foco vai para a pausa sem prêmio; pular a pausa começa o próximo foco.
+      if (p.phase === 'focus') endFocus(false);
+      else if (p.phase === 'pause') { if (p.long) p.cycle = 0; startFocus(); }
+      else ok = false;
+    } else if (action === 'pause-done') {
+      if (p.phase !== 'pause') { ok = false; changed = false; }
+      else {
+        long = p.long;
+        ok = p.focusOk && now >= p.endsAt - POMODORO_EARLY_MS && now <= p.endsAt + POMODORO_LATE_MS;
+        if (ok) { xp = long ? POMODORO_LONG_XP : POMODORO_PAUSE_XP; p.pausesToday += 1; }
+        if (long) p.cycle = 0;
+        startFocus();
+      }
+    } else {
+      ok = false;
+    }
+    if (!ok && action !== 'pause-done') changed = false;
+    if (changed) p.updatedAt = now;
+    return { pomodoro: changed ? p : normalizePomodoro(value), ok, xp, long, changed };
+  }
   const MAX_DONE_KEYS = 3000;
   const normalizeDoneKeys = value => (Array.isArray(value) ? [...new Set(value.map(item => String(item).slice(0, 160)).filter(Boolean))].slice(-MAX_DONE_KEYS) : []);
   function normalizeMoments(value) {
@@ -312,6 +438,7 @@
       purchases: {},
       wish: null,
       missions: emptyMissions(''),
+      pomodoro: normalizePomodoro(null),
       levelCurve: LEVEL_CURVE_VERSION,
       levelShift: 0
     };
@@ -427,6 +554,7 @@
       purchases: normalizePurchases(state.purchases),
       wish: normalizeWish(state.wish),
       missions: normalizeMissions(state.missions),
+      pomodoro: normalizePomodoro(state.pomodoro),
       ...normalizeLevelCurve(state)
     };
   }
@@ -640,6 +768,8 @@
       purchases: mergePurchases(a.purchases, b.purchases),
       wish: (b.wish?.at || 0) > (a.wish?.at || 0) ? b.wish : a.wish,
       missions: mergeMissions(a.missions, b.missions),
+      // O relógio segue a última mudança, de qualquer aparelho.
+      pomodoro: b.pomodoro.updatedAt > a.pomodoro.updatedAt ? b.pomodoro : a.pomodoro,
       levelCurve: Math.max(a.levelCurve, b.levelCurve),
       levelShift: Math.max(a.levelShift, b.levelShift)
     });
@@ -785,6 +915,20 @@
       state.recentEventIds.push(eventId);
       state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
       return { state: normalizeState(state), duplicate: false, award: { base: 0, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: 0, coins: 0, kind: event.kind, outcome: 'annulled', fast: false, mistakeWon: false, combo: state.combo, level: getLevel(state.totalXp).level, levelUp: false, annulled: before.missStreak > 0, comboRestored: state.combo > before.combo ? state.combo : 0 } };
+    }
+    // Pomodoro: ligar, pausar, pular e voltar da pausa. Só a volta da pausa no
+    // tempo dá XP e conta para a moldura Pausa premiada; nada mexe no combo.
+    if (event.kind === 'pomodoro') {
+      const result = applyPomodoroAction(state.pomodoro, String(event.action || ''), now, { studySeconds: Math.max(Number(event.studySeconds) || 0, state.totalStudySeconds), settings: event.settings, dayKey: dateKey });
+      const previousLevel = getLevel(state.totalXp).level;
+      state.pomodoro = result.pomodoro;
+      state.moments = normalizeMoments(state.moments);
+      if (result.xp > 0) { state.totalXp += result.xp; state.moments.pausa += 1; }
+      state.recentEventIds.push(eventId);
+      state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
+      const level = getLevel(state.totalXp).level;
+      const momentUp = result.xp > 0 ? 'pausa' : '';
+      return { state, duplicate: false, award: { kind: 'pomodoro', action: String(event.action || ''), ok: result.ok, long: result.long, pomodoro: { ...result.pomodoro }, momentUp, momentsUp: momentUp ? [momentUp] : [], moments: { ...state.moments }, base: result.xp, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: result.xp, outcome: 'bonus', fast: false, mistakeWon: false, combo: state.combo, level, levelUp: level > previousLevel } };
     }
     // Bônus fixos, sem mexer no combo: Turma (100 meta batida, 30 participação),
     // medalha da questão (prata +5, ouro +15) e meta do dia (+20, registra o dia).
@@ -1068,6 +1212,16 @@
     PAUSE_MIN_MS,
     PAUSE_MAX_MS,
     PAUSE_XP,
+    POMODORO_LIMITS,
+    POMODORO_PRESETS,
+    POMODORO_DEFAULTS,
+    POMODORO_LATE_MS,
+    POMODORO_PAUSE_XP,
+    POMODORO_LONG_XP,
+    POMODORO_FOCUS_STUDY_SHARE,
+    normalizePomodoro,
+    normalizePomodoroSettings,
+    applyPomodoroAction,
     MIN_ANSWER_MS,
     comboMilestoneBonus,
     CELEBRATION_STAMP_PHRASES,
