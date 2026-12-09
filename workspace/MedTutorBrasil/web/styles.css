@@ -14097,6 +14097,10 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 .sq-win.is-diagnostico .sq-win-stamp{background:linear-gradient(90deg,#0F766E,#22C55E)}
 .sq-win.is-conceito .sq-win-stamp{background:linear-gradient(90deg,#0EA5E9,#6366F1)}
 .sq-win.is-pausa .sq-win-stamp{background:linear-gradient(90deg,#10B981,#14B8A6)}
+/* Momentos no flashcard (2026-12-09) */
+.fc-moment-banner{margin:6px 0 10px}
+.fc-moment-banner .qz-session-banner{margin:0}
+.flashcard-wrapper.is-dourada .flashcard-side{box-shadow:0 0 0 2px #FCD34D,0 0 26px rgba(245,158,11,.35)}
 .pp-card{position:fixed;right:18px;bottom:18px;z-index:9700;display:flex;align-items:center;gap:12px;max-width:min(440px,calc(100vw - 36px));padding:12px 14px;border-radius:16px;background:linear-gradient(100deg,#10B981,#14B8A6);color:#FFFFFF;box-shadow:0 14px 36px rgba(15,27,61,.28);animation:ppIn .4s cubic-bezier(.2,1.4,.4,1) both}
 .pp-ic{font-size:30px}
 .pp-txt b{display:block;font-size:15px}
@@ -14193,6 +14197,38 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 .pm-toggles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .pm-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;border:0;background:transparent;color:inherit;padding:6px 2px;font:500 13px Inter,sans-serif;cursor:pointer;text-align:left}
 .pm-home .pm-go{max-width:360px}
+/* Card "XX min de estudo ativo completo" com o bonsai (2026-12-08) */
+.ab-card{position:fixed;right:18px;bottom:18px;z-index:9700;display:flex;align-items:center;gap:14px;padding:12px 20px 12px 12px;border-radius:18px;background:linear-gradient(100deg,#10B981,#14B8A6);color:#FFFFFF;box-shadow:0 14px 36px rgba(15,27,61,.28);font:800 16px/1.25 Inter,sans-serif;animation:abIn .45s cubic-bezier(.2,1.4,.4,1) both}
+.ab-card.is-out{animation:abOut .4s ease-in both}
+@keyframes abIn{from{transform:translateY(30px);opacity:0}to{transform:none;opacity:1}}
+@keyframes abOut{to{transform:translateY(20px);opacity:0}}
+.ab-disc{position:relative;flex:none;width:72px;height:72px;border-radius:50%;background:rgba(255,255,255,.16);overflow:hidden;transition:background .35s}
+.ab-card.is-tree .ab-disc{background:radial-gradient(circle at 50% 35%,#FFFBEB,#FEF3C7 70%)}
+.ab-ring{position:absolute;inset:3px;border-radius:50%;background:conic-gradient(#FEF08A var(--p,0%),rgba(255,255,255,.28) 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 6px),#000 calc(100% - 5px));mask:radial-gradient(farthest-side,transparent calc(100% - 6px),#000 calc(100% - 5px));transition:opacity .3s,transform .3s}
+.ab-num{position:absolute;inset:0;display:grid;place-items:center;line-height:1;transition:opacity .3s,transform .3s}
+.ab-num b{font:900 24px/1 Sora,Inter,sans-serif;margin-top:-8px}
+.ab-num small{position:absolute;bottom:17px;font:800 10px/1 Inter,sans-serif;opacity:.9}
+.ab-card.is-tree .ab-ring,.ab-card.is-tree .ab-num{opacity:0;transform:scale(.6)}
+.ab-card.is-flash .ab-ring{filter:drop-shadow(0 0 6px #FEF08A)}
+.ab-tree{position:absolute;inset:0}
+.ab-tree img{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0}
+.ab-card.is-tree .ab-pot{animation:abPot .35s ease-out .05s both}
+.ab-card.is-tree .ab-trunk{transform-origin:50% 82%;animation:abGrow .55s cubic-bezier(.3,1.2,.5,1) .3s both}
+.ab-card.is-tree .ab-pad1{transform-origin:30% 42%;animation:abPop .4s cubic-bezier(.2,1.6,.4,1) .75s both}
+.ab-card.is-tree .ab-pad2{transform-origin:68% 30%;animation:abPop .4s cubic-bezier(.2,1.6,.4,1) .95s both}
+.ab-card.is-tree .ab-pad3{transform-origin:50% 18%;animation:abPop .4s cubic-bezier(.2,1.6,.4,1) 1.15s both}
+@keyframes abPot{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes abGrow{from{opacity:1;transform:scaleY(0)}to{opacity:1;transform:scaleY(1)}}
+@keyframes abPop{0%{opacity:0;transform:scale(0)}100%{opacity:1;transform:scale(1)}}
+.ab-leaf{position:absolute;width:6px;height:4px;border-radius:6px 0;background:#4ADE80;opacity:0}
+.ab-card.is-tree .ab-leaf{animation:abLeaf 1.8s ease-in 1.5s both}
+.ab-card.is-tree .ab-leaf:nth-of-type(2){animation-delay:1.9s;background:#86EFAC}
+@keyframes abLeaf{0%{opacity:0;transform:translate(0,0) rotate(0)}15%{opacity:1}100%{opacity:0;transform:translate(14px,30px) rotate(160deg)}}
+.ab-txt{white-space:nowrap;text-shadow:0 1px 0 rgba(0,0,0,.08)}
+.ab-txt b{color:#FEF08A}
+.ab-card.is-tree .ab-disc{animation:abSway 3s ease-in-out 1.6s infinite}
+@keyframes abSway{50%{transform:rotate(-2deg)}}
+@media(max-width:700px){.ab-card{left:12px;right:12px;bottom:84px;font-size:15px}.ab-txt{white-space:normal}}
 .pm-home-note{margin:12px 0 0;font-size:12.5px;opacity:.78;line-height:1.45}
 @media (max-width:700px){
   .pm-pill{height:34px;padding:0 9px 0 4px;margin-right:4px;gap:6px}
