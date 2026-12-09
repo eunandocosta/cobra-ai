@@ -6,6 +6,7 @@ const { generatePremiumClinicalCase } = require('./clinical-case-premium');
 const { buildExamplesBlock } = require('./clinical-case-examples');
 const { reviewGeneratedQuestions } = require('./question-review');
 const ambiguityCheck = require('./ambiguity-check');
+const flashcardOpenQuestion = require('./flashcard-open-question');
 const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('./visual-reference.guard');
 const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument } = require('./vague-stem.rewrite');
 const { repairPdfLigatures } = require('./pdf-ligature.repair');
@@ -2267,7 +2268,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
    * - Acurácia > 50% e <= 80%: 0.5 ponto (Parcialmente correta)
    * - Acurácia <= 50%: 0.0 pontos (Insuficiente)
    */
-  async evaluateFlashcardAnswer({ question = '', referenceAnswer = '', keyConcepts = [], studentAnswer = '' } = {}) {
+  async evaluateFlashcardAnswer({ question = '', referenceAnswer = '', keyConcepts = [], studentAnswer = '', contest = false } = {}) {
     if (!studentAnswer || !studentAnswer.trim()) {
       throw new Error('A resposta do estudante não pode estar vazia.');
     }
@@ -2285,9 +2286,11 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
             status: { type: "STRING" },
             strengths: { type: "STRING" },
             gaps: { type: "STRING" },
-            feedback: { type: "STRING" }
+            feedback: { type: "STRING" },
+            trecho_que_exclui: { type: "STRING" },
+            resposta_diferente_do_gabarito: { type: "BOOLEAN" }
           },
-          required: ["accuracy", "score", "status", "feedback"]
+          required: ["trecho_que_exclui", "resposta_diferente_do_gabarito", "accuracy", "score", "status", "feedback"]
         }
       }
     };
@@ -2309,6 +2312,8 @@ REGRAS DE JUSTIÇA OBRIGATÓRIAS:
 - Só exija um subtipo, via ou alternativa específica quando isso estiver explicitamente delimitado na pergunta visível.
 - Não exija correspondência literal nem penalize a resposta por diferir do gabarito se o conceito estiver correto. Use os Conceitos-Chave para avaliar cobertura, não para invalidar equivalentes.
 
+ANTES DE DAR A NOTA, decida: existe algum TRECHO LITERAL da pergunta visível que torna a resposta do estudante errada? O gabarito pode trazer detalhes (local, idade, exame, achado) que NÃO estão na pergunta; esses detalhes não valem contra o estudante. Copie o trecho exato da pergunta em "trecho_que_exclui", ou deixe vazio se nenhum trecho da pergunta exclui a resposta. Em "resposta_diferente_do_gabarito", diga true se o estudante respondeu outra entidade (outra doença, agente, droga ou exame), e não um sinônimo ou forma equivalente do gabarito.
+
 Avalie a precisão clínica e conceitual da resposta do estudante atribuindo uma porcentagem de acerto de 0 a 100%.
 
 REGRAS OBRIGATÓRIAS DE PONTUAÇÃO (Cada questão vale 1.0 ponto):
@@ -2317,6 +2322,8 @@ REGRAS OBRIGATÓRIAS DE PONTUAÇÃO (Cada questão vale 1.0 ponto):
 - 50% ou menos (<= 50%): Resposta insuficiente ou incorreta. Pontuação = 0.0 pontos.
 
 Retorne EXCLUSIVAMENTE um objeto JSON contendo:
+- "trecho_que_exclui": trecho literal da pergunta visível que torna a resposta errada, ou "".
+- "resposta_diferente_do_gabarito": true ou false.
 - "accuracy": número inteiro de 0 a 100 representando a porcentagem de acerto.
 - "score": número (1.0, 0.5 ou 0.0) correspondente à regra de pontuação.
 - "status": string ("completamente_correta", "parcialmente_correta" ou "insuficiente").
@@ -2371,6 +2378,27 @@ Retorne EXCLUSIVAMENTE um objeto JSON contendo:
       let score = 0.0;
       let status = 'insuficiente';
 
+      // Pergunta aberta: a nota baixa só fica se um trecho da PERGUNTA excluir a resposta.
+      const generateWith = (ai, options, text, models) => generateContentWithFallback(ai, options, text, models, (model, request) => runWithAiLimit(() => model.generateContent(request)));
+      const graderDeps = { genAI, generateWith, models: usableModels(modelChain('ambiguity')) };
+      const review = await flashcardOpenQuestion.reviewGrade({
+        question, studentAnswer, accuracy,
+        excerpt: parsed.trecho_que_exclui,
+        differentAnswer: parsed.resposta_diferente_do_gabarito === true || parsed.resposta_diferente_do_gabarito === 'true',
+        contest: contest === true
+      }, graderDeps);
+      let openQuestion = null;
+      if (review.accuracy !== accuracy) {
+        accuracy = review.accuracy;
+        parsed.strengths = 'Sua resposta satisfaz tudo o que a pergunta descreve.';
+        parsed.gaps = 'Nada: a pergunta não trazia o detalhe que separa sua resposta do gabarito.';
+        parsed.feedback = `A pergunta estava aberta: o gabarito esperado era "${String(referenceAnswer).split(/\n/)[0].trim()}", mas nada no enunciado exclui a sua resposta.`;
+      }
+      if (review.openQuestion) {
+        const rewritten = await flashcardOpenQuestion.rewriteOpenFront({ question, referenceAnswer, alsoAccepted: studentAnswer }, { genAI, generateWith, models: usableModels(modelChain('questions')) });
+        openQuestion = { acceptedAnswer: studentAnswer, rewrittenFront: rewritten?.front || '', excludedBy: rewritten?.excludedBy || '' };
+      }
+
       // Aplicação estrita das regras definidas pelo usuário
       if (accuracy > 80) {
         score = 1.0;
@@ -2393,6 +2421,9 @@ Retorne EXCLUSIVAMENTE um objeto JSON contendo:
         strengths: Array.isArray(parsed.strengths) ? parsed.strengths.join(' ') : (parsed.strengths || 'Conceitos abordados corretamente.'),
         gaps: Array.isArray(parsed.gaps) ? parsed.gaps.join(' ') : (parsed.gaps || 'Sem lacunas significativas.'),
         feedback: parsed.feedback || 'Avaliação concluída.',
+        excludedBy: review.excludedBy || '',
+        contested: contest === true,
+        openQuestion,
         model: modelName
       };
     } catch (err) {

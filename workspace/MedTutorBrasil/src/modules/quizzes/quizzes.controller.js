@@ -324,12 +324,13 @@ class QuizzesController {
 
   async evaluateFlashcard(req, res) {
     try {
-      const { question, referenceAnswer, keyConcepts, studentAnswer } = req.body || {};
+      const { question, referenceAnswer, keyConcepts, studentAnswer, contest } = req.body || {};
       const result = await quizzesService.evaluateFlashcardAnswer({
         question,
         referenceAnswer,
         keyConcepts,
-        studentAnswer
+        studentAnswer,
+        contest: contest === true
       });
       return res.json({
         ...result,
