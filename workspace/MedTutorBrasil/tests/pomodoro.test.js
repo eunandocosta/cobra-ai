@@ -93,7 +93,7 @@ assert.strictEqual(a2.activeMs, 5 * MIN, 'exatamente 5 min ainda conta');
 
 // Front: pílula no topo, cartão no Hoje, convite que liga o Pomodoro, sons.
 const app = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8');
-for (const name of ['var MedTutorPomodoro', 'function renderPomodoroHomeCard', "kind: 'pomodoro'", 'pomodoroBell', 'pomodoroReady', 'Continuar estudando sem a pausa', 'de estudo ativo completo', 'function trackActiveStudyForPomodoro', 'ACTIVE_STUDY_BONSAI_PARTS', 'activeStudyBonsai']) assert.ok(app.includes(name), name);
+for (const name of ['var MedTutorPomodoro', 'function renderPomodoroHomeCard', "kind: 'pomodoro'", 'pomodoroBell', 'pomodoroReady', 'Continuar estudando sem a pausa', 'de estudo ativo completo', 'function trackActiveStudyForPomodoro', 'ACTIVE_STUDY_BONSAI_PARTS', 'activeStudyBonsai', 'estudo-ativo-gongo.mp3']) assert.ok(app.includes(name), name);
 assert.ok(!app.includes('Que tal Pomodoro?'), 'o card de 30 min não convida');
 assert.ok(require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'styles.css'), 'utf8').includes('.ab-card.is-tree .ab-trunk'), 'o bonsai cresce no card');
 assert.ok(!app.includes('function maybeOfferPremiumPause'), 'convite antigo de 45 min saiu');

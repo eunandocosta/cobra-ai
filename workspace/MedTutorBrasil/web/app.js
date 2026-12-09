@@ -4015,7 +4015,7 @@ function quizModelBadgeHtml(item) {
           // Pomodoro (2026-12-08): sino suave no fim do foco e três notas quando a pausa acaba.
           pomodoroBell: '/assets/audio/gamification/pomodoro-sino.mp3',
           pomodoroReady: '/assets/audio/gamification/pomodoro-pronto.mp3',
-          activeStudyBonsai: '/assets/audio/gamification/pomodoro-pronto.mp3'
+          activeStudyBonsai: '/assets/audio/gamification/estudo-ativo-gongo.mp3'
       },
       getAudio(type) {
         if (!this.sources[type]) return null;
