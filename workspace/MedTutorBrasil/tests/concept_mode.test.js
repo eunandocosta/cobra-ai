@@ -55,7 +55,7 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   }
   const sandbox = { isInMistakeNotebook: item => Boolean(item.errorNotebook?.active) };
   vm.createContext(sandbox);
-  vm.runInContext(['var CONCEPT_BATCH_SIZE = 8;', ...['conceptSeededOrder', 'buildConceptStudyPlan', 'chunkConceptPlan', 'decodeConceptText', 'computeConceptCoverage'].map(extract),
+  vm.runInContext(['var CONCEPT_BATCH_SIZE = 8;', ...['conceptSeededOrder', 'conceptBlockKind', 'buildConceptStudyPlan', 'chunkConceptPlan', 'decodeConceptText', 'computeConceptCoverage'].map(extract),
     'this.api = { buildConceptStudyPlan, chunkConceptPlan, computeConceptCoverage };'].join('\n'), sandbox);
   const ui = sandbox.api;
   const plan = JSON.parse(JSON.stringify(ui.buildConceptStudyPlan(map, { perConcept: 2 })));
@@ -154,7 +154,7 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   assert.ok(padded.distractors.every(name => ['IgA', 'IgG', 'IgM', 'Membrana', 'Secretado'].includes(name)), 'só nomes reais do mapa');
 
   // Progresso a partir das questões salvas e reposição das linhas barradas.
-  vm.runInContext(['conceptProgressFromItems', 'conceptPlanLineKey', 'conceptPlanMissingLines'].map(extract).join('\n') + '\nthis.api2 = { conceptProgressFromItems, conceptPlanLineKey, conceptPlanMissingLines };', sandbox);
+  vm.runInContext(['conceptLooksLikeCase', 'conceptItemIsPlainApply', 'conceptProgressFromItems', 'conceptPlanLineKey', 'conceptPlanMissingLines'].map(extract).join('\n') + '\nthis.api2 = { conceptProgressFromItems, conceptPlanLineKey, conceptPlanMissingLines };', sandbox);
 
   // ===== Aula com muitos conceitos: mapa recolhido e tela de quantidade (2026-12-10) =====
   vm.runInContext(extract('conceptPlanParts') + '\nthis.api3 = { conceptPlanParts };', sandbox);
@@ -314,7 +314,7 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   // App: estilo e nível no modo; avançado do ENARE num lote à parte.
   const sb2 = { isInMistakeNotebook: () => false };
   vm.createContext(sb2);
-  vm.runInContext(['var CONCEPT_BATCH_SIZE = 8;', ...['conceptSeededOrder', 'buildConceptStudyPlan', 'chunkConceptPlan', 'conceptStyleConfig', 'splitConceptBatchesByStyle'].map(extract),
+  vm.runInContext(['var CONCEPT_BATCH_SIZE = 8;', ...['conceptSeededOrder', 'conceptBlockKind', 'buildConceptStudyPlan', 'chunkConceptPlan', 'conceptStyleConfig', 'splitConceptBatchesByStyle'].map(extract),
     'this.api = { buildConceptStudyPlan, conceptStyleConfig, splitConceptBatchesByStyle };'].join('\n'), sb2);
   const ui2 = sb2.api;
   const fullPlan = ui2.buildConceptStudyPlan(map, { perConcept: 2 });
