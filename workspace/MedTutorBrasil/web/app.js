@@ -15698,6 +15698,53 @@ ${cleanText}
       return filtered;
     }
 
+    // Contar aulas por disciplina sem preparar cada aula de novo. Antes, os
+    // seletores chamavam getMaterialsForSubject(...).length para cada disciplina
+    // da grade, e cada chamada normalizava o texto inteiro de todas as aulas
+    // (centenas de MB de trabalho descartado ao abrir o app). A disciplina de
+    // cada aula é a mesma que normalizeMaterial calcula.
+    function countMaterialsBySubjectName() {
+      const counts = new Map();
+      if (typeof chatDriveMaterials === 'undefined' || !Array.isArray(chatDriveMaterials)) return counts;
+      const fallbackSubject = typeof currentStudySubject !== 'undefined' ? currentStudySubject : 'Clínica Médica';
+      chatDriveMaterials.forEach(m => {
+        if (!m || typeof m !== 'object') return;
+        const subject = m.subject || m.disciplina || fallbackSubject || '';
+        counts.set(subject, (counts.get(subject) || 0) + 1);
+      });
+      return counts;
+    }
+
+    // Mesmo número que getMaterialsForSubject(subjectName).length.
+    function countMaterialsForSubject(subjectName, subjectCounts) {
+      const sName = subjectName || currentStudySubject;
+      if (!sName) return 0;
+      const counts = subjectCounts || countMaterialsBySubjectName();
+      let total = 0;
+      counts.forEach((count, subject) => {
+        if (isSameCurriculumSubject(subject, sName)) total += count;
+      });
+      return total;
+    }
+
+    function countQuestionsBySubjectName() {
+      const counts = new Map();
+      (Array.isArray(sharedQuestionsBank) ? sharedQuestionsBank : []).forEach(q => {
+        const subject = q?.subject || q?.disciplina || '';
+        counts.set(subject, (counts.get(subject) || 0) + 1);
+      });
+      return counts;
+    }
+
+    function countQuestionsForSubject(subjectName, subjectCounts) {
+      const counts = subjectCounts || countQuestionsBySubjectName();
+      let total = 0;
+      counts.forEach((count, subject) => {
+        if (isSameCurriculumSubject(subject, subjectName)) total += count;
+      });
+      return total;
+    }
+
     // Devolve um filtro de perguntas para a "matéria específica / slide"
     // escolhida no 3º seletor. Usado pela listagem e pela exclusão em lote.
     function questionMatchesSlideFilter(slideFilter) {
@@ -16095,6 +16142,9 @@ ${cleanText}
       // 2. Dropdowns de Disciplina: fcDisciplineSelect & qzDisciplineSelect
       const disciplinesInScope = getDisciplinesForPeriod(currentStudyPeriodFilter);
       let discOptionsHtml = '';
+      // Uma passada pelas aulas e pelas questões serve a todas as disciplinas.
+      const materialCountsBySubject = countMaterialsBySubjectName();
+      const questionCountsBySubject = countQuestionsBySubjectName();
 
       if (currentStudyPeriodFilter === 'all' && typeof universityCurriculum !== 'undefined' && universityCurriculum.length > 0) {
         const curriculumDisciplines = getUniqueCurriculumDisciplines(getAllCurriculumSubjects());
@@ -16106,8 +16156,8 @@ ${cleanText}
               const sName = s.name;
               if (!sName) return;
               const isSel = sName === currentStudySubject || (sName && sName.toLowerCase() === (currentStudySubject || '').toLowerCase());
-              const mCount = getMaterialsForSubject(sName).length;
-              const qCount = sharedQuestionsBank.filter(q => isSameCurriculumSubject(q.subject || q.disciplina, sName)).length;
+              const mCount = countMaterialsForSubject(sName, materialCountsBySubject);
+              const qCount = countQuestionsForSubject(sName, questionCountsBySubject);
               const countBadge = mCount > 0 ? ` (${mCount} ${mCount === 1 ? 'aula' : 'aulas'})` : (qCount > 0 ? ` (${qCount} cards)` : '');
               discOptionsHtml += `<option value="${sName.replace(/"/g, '&quot;')}" ${isSel ? 'selected' : ''}>${sName}${countBadge}</option>`;
             });
@@ -16118,8 +16168,8 @@ ${cleanText}
         disciplinesInScope.forEach(d => {
           const sName = d.name;
           const isSel = sName === currentStudySubject || (sName && sName.toLowerCase() === (currentStudySubject || '').toLowerCase());
-          const mCount = getMaterialsForSubject(sName).length;
-          const qCount = sharedQuestionsBank.filter(q => isSameCurriculumSubject(q.subject || q.disciplina, sName)).length;
+          const mCount = countMaterialsForSubject(sName, materialCountsBySubject);
+          const qCount = countQuestionsForSubject(sName, questionCountsBySubject);
           const countBadge = mCount > 0 ? ` (${mCount} ${mCount === 1 ? 'aula' : 'aulas'})` : (qCount > 0 ? ` (${qCount} cards)` : '');
           discOptionsHtml += `<option value="${sName.replace(/"/g, '&quot;')}" ${isSel ? 'selected' : ''}>${sName}${countBadge}</option>`;
         });
@@ -16138,11 +16188,14 @@ ${cleanText}
 
       // 3. Dropdowns de Slides: fcTargetSlideSelect & quizTargetSlideSelect
       let slideOptionsHtml = '';
+      const currentSubjectQuestions = materials.length > 0
+        ? sharedQuestionsBank.filter(q => isSameCurriculumSubject(q.subject || q.disciplina, currentStudySubject))
+        : [];
       if (materials.length > 0) {
         slideOptionsHtml = `<option value="all">📚 Todos os Slides (${materials.length} aulas na disciplina)</option>` +
           materials.map((m, idx) => {
             const isSel = currentQuizSlideFilter === m.name;
-            const countForSlide = sharedQuestionsBank.filter(q => isSameCurriculumSubject(q.subject || q.disciplina, currentStudySubject) && (q.slideName === m.name || (q.disease && m.disease && q.disease.includes(m.disease)))).length;
+            const countForSlide = currentSubjectQuestions.filter(q => (q.slideName === m.name || (q.disease && m.disease && q.disease.includes(m.disease)))).length;
             const countStr = countForSlide > 0 ? ` [${countForSlide} questões]` : '';
             const stepNum = m.learningOrder || (idx + 1);
             const icon = m.pedagogicalIcon || '📄';
@@ -31374,10 +31427,11 @@ Retorne EXCLUSIVAMENTE um JSON:
 
     async function synchronizePendingDisciplinesQuestions() {
       const subjects = [];
+      const materialCountsBySubject = countMaterialsBySubjectName();
       (universityCurriculum || []).forEach(period => (period.subjects || []).forEach(subject => {
         const name = typeof subject === 'string' ? subject : subject?.name;
         if (!name || subjects.includes(name)) return;
-        const hasMaterials = getMaterialsForSubject(name).length > 0;
+        const hasMaterials = countMaterialsForSubject(name, materialCountsBySubject) > 0;
         const hasQuestions = sharedQuestionsBank.some(question => isSameCurriculumSubject(question.subject || question.disciplina, name));
         if (hasMaterials && !hasQuestions) subjects.push(name);
       }));
