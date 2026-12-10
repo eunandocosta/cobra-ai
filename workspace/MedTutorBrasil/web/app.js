@@ -5657,6 +5657,8 @@ function quizModelBadgeHtml(item) {
     var frameUnlockQueue = [];
     var frameUnlockActive = false;
     var frameUnlockHeroFrame = null;
+    var frameUnlockFrames = [];
+    var frameUnlockGift = false;
     var frameUnlockReturnFocus = null;
     var frameUnlockPreviousInert = false;
     var frameUnlockPreviousOverflow = '';
@@ -5682,6 +5684,9 @@ function quizModelBadgeHtml(item) {
       return {
         level: `Por chegar ao nível ${n} de XP.`,
         streak: `Por estudar ${n} dias seguidos.`,
+        activeDays: `Por estudar em ${n} dias diferentes.`,
+        selo: `${String(MedTutorFrameCatalog.SELOS?.find(item => item.key === rule.key)?.verb || 'Ganhe este selo {n} vezes').replace('{n}', n)}.`,
+        domain: `${String(frame.verb || '').replace('{n}', n)}.`,
         combo: `Por acertar ${n} questões seguidas.`,
         challengerVotes: `Por receber ${n} votos positivos nos duelos.`,
         neuroAnswered: `Por responder ${n} questões de Sistema Nervoso.`,
@@ -5716,22 +5721,24 @@ function quizModelBadgeHtml(item) {
         : (frames.length === 1 ? 'Você ganhou uma nova moldura!' : `Você ganhou ${frames.length} novas molduras!`);
       // O badge da moldura chega junto (mesmo marco).
       const heroBadge = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog.frameBadgeSpec?.(hero) : null;
-      document.getElementById('frameUnlockAvatar').innerHTML = frameOptionMarkup(hero.id, hero.colors, initials, false) +
-        (heroBadge ? `<span class="frame-unlock-badge" title="Badge desta moldura">${MedTutorFrameCatalog.badgeSvg(heroBadge, { size: 58, label: `Badge ${hero.title}` })}</span>` : '');
       const withBadges = frames.filter(frame => typeof MedTutorFrameCatalog !== 'undefined' && MedTutorFrameCatalog.frameBadgeSpec?.(frame)).length;
       if (heroBadge && !gift && frames.length === 1) document.getElementById('frameUnlockHeader').textContent = 'Você ganhou uma nova moldura e o badge dela!';
       else if (withBadges && !gift) document.getElementById('frameUnlockHeader').textContent = `Você ganhou ${frames.length} novas molduras e ${withBadges === 1 ? '1 badge' : `${withBadges} badges`}!`;
-      document.getElementById('frameUnlockTitle').textContent = hero.title;
-      document.getElementById('frameUnlockReason').textContent = gift
-        ? 'Contamos as questões, revisões e dias de estudo que você fez antes das molduras existirem.'
-        : frameUnlockReason(hero);
+      // Todas as conquistas ficam visíveis: a mais valiosa abre em destaque e
+      // cada miniatura (com nome) troca o destaque ao toque.
+      frameUnlockFrames = [hero, ...frames.slice(0, -1).reverse()];
+      frameUnlockGift = gift;
       const more = document.getElementById('frameUnlockMore');
-      const others = frames.slice(0, -1);
       if (more) {
-        more.hidden = !others.length;
-        more.innerHTML = others.slice(-11).map(frame => `<span class="frame-unlock-mini" title="${escapeHtml(frame.title)}" style="--frame-main:${frame.colors[0]};--frame-light:${frame.colors[1]};--frame-deep:${frame.colors[2]}">${buildGamificationFrameSvg(frame.id)}</span>`).join('') +
-          (others.length > 11 ? `<span class="frame-unlock-more-count">+${others.length - 11}</span>` : '');
+        const list = frameUnlockFrames.slice(0, 12);
+        // Mesmo nome de coleção em todas: a miniatura mostra só o marco.
+        const prefixes = new Set(list.map(frame => String(frame.title).split(' · ')[0]));
+        const shortName = title => (prefixes.size === 1 && String(title).includes(' · ') ? String(title).split(' · ').slice(1).join(' · ') : String(title));
+        more.hidden = frameUnlockFrames.length < 2;
+        more.innerHTML = frameUnlockFrames.length < 2 ? '' : list.map((frame, index) => `<button type="button" class="frame-unlock-mini" data-frame-unlock-index="${index}" aria-pressed="${index === 0}" title="${escapeHtml(frame.title)}" onclick="selectFrameUnlockHero(${index})" style="--frame-main:${frame.colors[0]};--frame-light:${frame.colors[1]};--frame-deep:${frame.colors[2]}"><span class="frame-unlock-mini-art">${buildGamificationFrameSvg(frame.id)}</span><span class="frame-unlock-mini-name">${escapeHtml(shortName(frame.title))}</span></button>`).join('') +
+          (frameUnlockFrames.length > 12 ? `<span class="frame-unlock-more-count">+${frameUnlockFrames.length - 12}</span>` : '');
       }
+      selectFrameUnlockHero(0);
       const appRoot = document.querySelector('.app-root');
       if (appRoot) { frameUnlockPreviousInert = appRoot.inert; appRoot.inert = true; }
       frameUnlockPreviousOverflow = document.body.style.overflow;
@@ -5743,6 +5750,22 @@ function quizModelBadgeHtml(item) {
       modal.classList.add('active', 'confetti-active');
       modal.setAttribute('aria-hidden', 'false');
       requestAnimationFrame(() => document.getElementById('frameUnlockEquipButton')?.focus());
+    }
+    function selectFrameUnlockHero(index) {
+      const frame = frameUnlockFrames[index];
+      if (!frame) return;
+      frameUnlockHeroFrame = frame;
+      const { initials } = getGamificationProfileInfo();
+      const badge = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog.frameBadgeSpec?.(frame) : null;
+      const avatar = document.getElementById('frameUnlockAvatar');
+      avatar.innerHTML = frameOptionMarkup(frame.id, frame.colors, initials, false) +
+        (badge ? `<span class="frame-unlock-badge" title="Badge desta moldura">${MedTutorFrameCatalog.badgeSvg(badge, { size: 58, label: `Badge ${frame.title}` })}</span>` : '');
+      if (index > 0) { avatar.style.animation = 'none'; void avatar.offsetWidth; avatar.style.animation = ''; }
+      document.getElementById('frameUnlockTitle').textContent = frame.title;
+      document.getElementById('frameUnlockReason').textContent = frameUnlockGift
+        ? 'Contamos as questões, revisões e dias de estudo que você fez antes das molduras existirem.'
+        : frameUnlockReason(frame);
+      document.querySelectorAll('#frameUnlockMore [data-frame-unlock-index]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.frameUnlockIndex) === index)));
     }
     function closeFrameUnlockModal() {
       const modal = document.getElementById('frameUnlockModal');
@@ -5768,7 +5791,7 @@ function quizModelBadgeHtml(item) {
       if (!frameUnlockActive) return;
       if (event.key === 'Escape') { event.preventDefault(); closeFrameUnlockModal(); }
       if (event.key === 'Tab') {
-        const buttons = [document.getElementById('frameUnlockEquipButton'), document.getElementById('frameUnlockContinueButton')].filter(Boolean);
+        const buttons = [...document.querySelectorAll('#frameUnlockMore:not([hidden]) .frame-unlock-mini'), document.getElementById('frameUnlockEquipButton'), document.getElementById('frameUnlockContinueButton')].filter(Boolean);
         if (!buttons.length) return;
         event.preventDefault();
         const index = buttons.indexOf(document.activeElement);
@@ -5778,6 +5801,7 @@ function quizModelBadgeHtml(item) {
     if (typeof window !== 'undefined') {
       window.closeFrameUnlockModal = closeFrameUnlockModal;
       window.equipUnlockedFrameFromModal = equipUnlockedFrameFromModal;
+      window.selectFrameUnlockHero = selectFrameUnlockHero;
     }
     function recordFrameCatalogQuizAnswer(item, isCorrect) {
       if (typeof MedTutorFrameCatalog === 'undefined' || !item?.id) return;
@@ -16268,7 +16292,8 @@ ${cleanText}
       const up = [];
       if (isCorrect) {
         const gap = prevDay ? daysBetweenKeys(prevDay, today) : 0;
-        if (gap >= 7) up.push('memoria');
+        // 7 dias já é o momento "Lembra dessa?"; a Memória longa pede o dobro.
+        if (gap >= 14) up.push('memoria');
         if (gap >= 30) up.push('inesquecivel');
         if (written) up.push('sempista');
         const step = Number(item?.conceptStep) || 0;
