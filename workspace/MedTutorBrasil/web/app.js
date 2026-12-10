@@ -1565,6 +1565,84 @@ function quizModelBadgeHtml(item) {
       });
     }
 
+    // Leitura só do que mudou: cada aparelho guarda, por coleção, a data mais
+    // recente (campo atualizadoEm) que já recebeu da nuvem. Quando outro aparelho
+    // grava, baixa-se apenas o que foi atualizado depois dessa data, com uma hora
+    // de folga para relógios diferentes e envios que ficaram na fila sem rede.
+    // Ler as coleções inteiras pelo SDK chegava a ~2 GB de memória.
+    const CLOUD_DELTA_OVERLAP_MS = 60 * 60 * 1000;
+
+    function getCloudSyncMarks(uid) {
+      try {
+        const marks = JSON.parse(localStorage.getItem(`medtutor_firestore_sync_marks_v1_${uid}`) || '{}');
+        return marks && typeof marks === 'object' && !Array.isArray(marks) ? marks : {};
+      } catch (error) { return {}; }
+    }
+
+    function saveCloudSyncMarks(uid, marks) {
+      try { localStorage.setItem(`medtutor_firestore_sync_marks_v1_${uid}`, JSON.stringify(marks || {})); } catch (error) {}
+    }
+
+    // Data mais recente entre os itens e a marca anterior, nunca no futuro
+    // (um aparelho com relógio adiantado não pode esconder gravações dos outros).
+    function latestCloudUpdateMark(items, priorMark, nowMs = Date.now()) {
+      let latest = Date.parse(priorMark || '') || 0;
+      (Array.isArray(items) ? items : []).forEach(item => {
+        const time = typeof item?.atualizadoEm === 'string' ? Date.parse(item.atualizadoEm) : 0;
+        if (time > latest) latest = time;
+      });
+      if (!latest) return '';
+      return new Date(Math.min(latest, nowMs)).toISOString();
+    }
+
+    // Hora do servidor em cada gravação (campo sincronizadoEm). A data do
+    // aparelho (atualizadoEm) falha quando o envio fica na fila sem rede ou o
+    // relógio está errado; a do servidor é dada quando o envio chega de fato.
+    function cloudServerStampField() {
+      try {
+        const stamp = typeof firebase !== 'undefined' && firebase.firestore?.FieldValue?.serverTimestamp?.();
+        return stamp ? { sincronizadoEm: stamp } : {};
+      } catch (error) { return {}; }
+    }
+
+    // Tira o carimbo do documento recebido (não é dado do estudo e não deve ir
+    // para a cópia do aparelho) e devolve a hora em milissegundos.
+    function takeCloudServerStamp(data) {
+      if (!data || typeof data !== 'object' || !('sincronizadoEm' in data)) return 0;
+      const stamp = data.sincronizadoEm;
+      delete data.sincronizadoEm;
+      try {
+        if (stamp && typeof stamp.toMillis === 'function') return Number(stamp.toMillis()) || 0;
+        if (stamp && typeof stamp.seconds === 'number') return stamp.seconds * 1000 + Math.floor((stamp.nanoseconds || 0) / 1e6);
+      } catch (error) {}
+      return 0;
+    }
+
+    const CLOUD_SERVER_OVERLAP_MS = 5 * 60 * 1000;
+
+    // Marca da hora do servidor: a maior já recebida; na primeira vez, uma hora
+    // antes do início desta leitura (os documentos antigos não têm o carimbo).
+    function nextCloudServerMark(receivedMs, priorMs, readStartedMs) {
+      const latest = Math.max(Number(priorMs) || 0, ...(Array.isArray(receivedMs) ? receivedMs : []).map(value => Number(value) || 0));
+      return latest || Math.max(0, (Number(readStartedMs) || 0) - CLOUD_DELTA_OVERLAP_MS);
+    }
+
+    // Junta os resultados das duas buscas (data do aparelho e hora do servidor)
+    // sem repetir documento.
+    function mergeCloudSnapshots(snapshots) {
+      const byId = new Map();
+      (Array.isArray(snapshots) ? snapshots : []).forEach(snapshot => {
+        (snapshot?.docs || []).forEach(doc => { if (doc?.id && !byId.has(doc.id)) byId.set(doc.id, doc); });
+      });
+      const docs = [...byId.values()];
+      return { docs, size: docs.length, empty: docs.length === 0 };
+    }
+
+    function cloudDeltaStart(mark) {
+      const time = Date.parse(mark || '');
+      return time ? new Date(time - CLOUD_DELTA_OVERLAP_MS).toISOString() : '';
+    }
+
     function getFirestoreSyncRegistry(uid, scope) {
       try { return JSON.parse(localStorage.getItem(`medtutor_firestore_sync_${scope}_${uid}`) || '{}') || {}; } catch (error) { return {}; }
     }
@@ -1868,7 +1946,7 @@ function quizModelBadgeHtml(item) {
         data_criacao_arquivo: String(material.sourceCreatedAt || material.data_criacao_arquivo || ''),
         origem_data_criacao_arquivo: String(material.sourceCreatedAtOrigin || material.origem_data_criacao_arquivo || ''),
         criadoEm: material.createdAt || materialUploadTimeFromId(material.id) || material.criadoEm || new Date().toISOString(),
-        atualizadoEm: new Date().toISOString()
+        atualizadoEm: new Date().toISOString(), ...cloudServerStampField()
       };
     }
 
@@ -2375,7 +2453,7 @@ function quizModelBadgeHtml(item) {
               source_file_sha256: plan.primary.sourceHash || plan.sourceHashes[0] || '',
               source_file_sha256_aliases: plan.sourceHashes,
               ...(plan.bestReport ? { relatorio_academico: plan.bestReport } : {}),
-              atualizadoEm: new Date().toISOString()
+              atualizadoEm: new Date().toISOString(), ...cloudServerStampField()
             }, { merge: true });
             changedCloud = true;
             for (const duplicate of plan.duplicates) {
@@ -2688,7 +2766,7 @@ function quizModelBadgeHtml(item) {
         for (let start = 0; start < items.length; start += 400) {
           const batch = firestoreDb.batch();
           items.slice(start, start + 400).forEach(material => {
-            batch.set(colRef.doc(material.id), { ordem_ia: material.ordem_ia, atualizadoEm: new Date().toISOString() }, { merge: true });
+            batch.set(colRef.doc(material.id), { ordem_ia: material.ordem_ia, atualizadoEm: new Date().toISOString(), ...cloudServerStampField() }, { merge: true });
           });
           await batch.commit();
         }
@@ -2737,7 +2815,7 @@ function quizModelBadgeHtml(item) {
                 estrutura_tdah: true,
                 pedagogicalData: reportData.pedagogicalData || null
               },
-              atualizadoEm: new Date().toISOString()
+              atualizadoEm: new Date().toISOString(), ...cloudServerStampField()
             }, { merge: true });
             await this.markCloudDataRevision(uid);
             console.log('[Firestore] Relatório acadêmico salvo com sucesso para material:', materialId);
@@ -3270,7 +3348,7 @@ function quizModelBadgeHtml(item) {
                 conteudo_md: trimmed.slice(0, FIRESTORE_TEXT_CHUNK_SIZE),
                 conteudo_caracteres: trimmed.length,
                 conteudo_chunks: splitFirestoreText(trimmed).length,
-                atualizadoEm: new Date().toISOString()
+                atualizadoEm: new Date().toISOString(), ...cloudServerStampField()
               }, { merge: true });
               await this.writeMaterialTextChunks(docRef, trimmed);
               await this.markCloudDataRevision(uid);
@@ -3349,7 +3427,7 @@ function quizModelBadgeHtml(item) {
           if (typeof stored.conteudo_md !== 'string' || stored.conteudo_md.length > 1000000) {
             requiredFields.conteudo_md = String(material?.markdownText || material?.conteudo_md || material?.text || '').slice(0, FIRESTORE_TEXT_CHUNK_SIZE);
           }
-          await docRef.set({ ...requiredFields, figuras_clinicas: safeImages, atualizadoEm: new Date().toISOString() }, { merge: true });
+          await docRef.set({ ...requiredFields, figuras_clinicas: safeImages, atualizadoEm: new Date().toISOString(), ...cloudServerStampField() }, { merge: true });
           await this.markCloudDataRevision(uid);
           console.info('[Firestore Visual] Análise visual vinculada ao material:', { materialId, paginasAnalisadas: associations.length });
           return true;
@@ -3396,7 +3474,7 @@ function quizModelBadgeHtml(item) {
               const payload = buildQuestionCloudPayload(q, docId);
               const fingerprint = firestoreFingerprint(payload);
               if (registry[docId] === fingerprint) return;
-              operations.push({ type: 'set', ref: docRef, data: { ...payload, atualizadoEm: new Date().toISOString() } });
+              operations.push({ type: 'set', ref: docRef, data: { ...payload, atualizadoEm: new Date().toISOString(), ...cloudServerStampField() } });
               registry[docId] = fingerprint;
               changedCount++;
             });
@@ -3468,7 +3546,7 @@ function quizModelBadgeHtml(item) {
               };
               const fingerprint = firestoreFingerprint(payload);
               if (registry[docId] === fingerprint) return;
-              operations.push({ type: 'set', ref: docRef, data: { ...payload, atualizadoEm: session.updatedAt || new Date().toISOString() } });
+              operations.push({ type: 'set', ref: docRef, data: { ...payload, atualizadoEm: session.updatedAt || new Date().toISOString(), ...cloudServerStampField() } });
               registry[docId] = fingerprint;
               changedCount++;
             });
@@ -3713,12 +3791,46 @@ function quizModelBadgeHtml(item) {
 
             // As quatro leituras independem umas das outras. Dispará-las juntas
             // reduz a janela de sincronização sem bloquear a interação da tela.
+            // Aparelho que já tem cópia completa baixa só as aulas e questões
+            // atualizadas desde a última leitura. Primeiro acesso, cópia vazia
+            // ou cache ainda não validado continuam lendo a coleção inteira.
+            const syncMarks = getCloudSyncMarks(uid);
+            const readStartedMs = Date.now();
+            const hasValidatedLocalCopy = !!localRevision && chatsCacheHydrated && (materialsCacheHydrated || hasLocalMaterialsCache);
+            const materialsDeltaStart = hasValidatedLocalCopy && Array.isArray(chatDriveMaterials) && chatDriveMaterials.length
+              ? cloudDeltaStart(syncMarks.materiais || latestCloudUpdateMark(chatDriveMaterials, '')) : '';
+            const questionsDeltaStart = hasValidatedLocalCopy && Array.isArray(sharedQuestionsBank) && sharedQuestionsBank.length
+              ? cloudDeltaStart(syncMarks.questoes || latestCloudUpdateMark(sharedQuestionsBank, '')) : '';
+            // Os chats só entram na leitura parcial depois de uma leitura inteira
+            // feita já com as marcas (a data da conversa muda no próprio aparelho).
+            const chatsDeltaStart = hasValidatedLocalCopy && Array.isArray(chatSessions) && chatSessions.length
+              ? cloudDeltaStart(syncMarks.chats) : '';
+            // Duas buscas por coleção: pela data do aparelho (documentos gravados
+            // por versões antigas) e pela hora do servidor (envios que ficaram
+            // na fila sem rede chegam com data antiga do aparelho).
+            const readCollection = (name, deltaStart, serverMarkMs) => {
+              const collectionRef = firestoreDb.collection('users').doc(uid).collection(name);
+              if (!deltaStart) return collectionRef.get();
+              const reads = [collectionRef.where('atualizadoEm', '>', deltaStart).get()];
+              if (Number(serverMarkMs) > 0) {
+                reads.push(collectionRef.where('sincronizadoEm', '>', new Date(Number(serverMarkMs) - CLOUD_SERVER_OVERLAP_MS)).get());
+              }
+              return Promise.all(reads).then(mergeCloudSnapshots);
+            };
             const [matsSnap, currSnap, qSnap, chatsSnap] = await Promise.all([
-              firestoreDb.collection('users').doc(uid).collection('materiais_estudo').get(),
+              readCollection('materiais_estudo', materialsDeltaStart, syncMarks.materiaisServidor),
               firestoreDb.collection('users').doc(uid).collection('grade_curricular').get(),
-              firestoreDb.collection('users').doc(uid).collection('banco_questoes').get(),
-              firestoreDb.collection('users').doc(uid).collection('historico_chats').get()
+              readCollection('banco_questoes', questionsDeltaStart, syncMarks.questoesServidor),
+              chatsDeltaStart
+                ? readCollection('historico_chats', chatsDeltaStart, syncMarks.chatsServidor)
+                : firestoreDb.collection('users').doc(uid).collection('historico_chats').get()
             ]);
+            const describeRead = (deltaStart, snapshot) => deltaStart ? `${snapshot.size} atualizado(s) desde ${deltaStart}` : 'leitura completa';
+            console.info(`[Firestore] Aulas: ${describeRead(materialsDeltaStart, matsSnap)}; questões: ${describeRead(questionsDeltaStart, qSnap)}; chats: ${describeRead(chatsDeltaStart, chatsSnap)}.`);
+            const receivedChatDates = [];
+            const receivedServerStamps = { materiais: [], questoes: [], chats: [] };
+            const receivedMaterialDates = [];
+            const receivedQuestionDates = [];
 
             let materialCacheHydratedSuccessfully = matsSnap.empty;
             if (!matsSnap.empty) {
@@ -3731,6 +3843,8 @@ function quizModelBadgeHtml(item) {
                   continue;
                 }
                 const material = { ...doc.data(), id: doc.id };
+                receivedServerStamps.materiais.push(takeCloudServerStamp(material));
+                receivedMaterialDates.push({ atualizadoEm: material.atualizadoEm });
                 // Não lê todos os chunks durante a abertura. Se já existir uma
                 // cópia completa no IndexedDB, ela é reutilizada; caso contrário,
                 // o texto integral é buscado sob demanda ao abrir/gerar o estudo.
@@ -3866,7 +3980,9 @@ function quizModelBadgeHtml(item) {
               for (let index = 0; index < qSnap.docs.length; index += 1) {
                 const d = qSnap.docs[index];
                 const q = d.data();
+                receivedServerStamps.questoes.push(takeCloudServerStamp(q));
                 cloudQuestionDocsById.set(q.id || d.id, q);
+                receivedQuestionDates.push({ atualizadoEm: q.atualizadoEm });
                 const learningFocus = q.learningFocus || q.foco_aprendizagem || '';
                 const difficultyLevel = q.difficultyLevel || q.nivel_dificuldade || (learningFocus === 'material_base'
                   ? 'iniciante'
@@ -3928,10 +4044,15 @@ function quizModelBadgeHtml(item) {
             try { localStorage.setItem(this.getChatsCacheHydratedKey(uid), 'true'); } catch (error) {}
             const localChatsById = new Map((Array.isArray(chatSessions) ? chatSessions : []).map(session => [session.id, session]));
             const remoteChatsById = new Map();
-            const remoteChatRegistry = {};
+            // Na leitura parcial só chegam as conversas alteradas: o registro
+            // das demais é mantido, senão o envio seguinte as apagaria da nuvem.
+            const priorChatRegistry = chatsDeltaStart ? getFirestoreSyncRegistry(uid, 'chats') : {};
+            const remoteChatRegistry = { ...priorChatRegistry };
             for (let index = 0; index < chatsSnap.docs.length; index += 1) {
               const doc = chatsSnap.docs[index];
               const data = doc.data() || {};
+              receivedServerStamps.chats.push(takeCloudServerStamp(data));
+              receivedChatDates.push({ atualizadoEm: data.atualizadoEm });
               const remoteSession = {
                 id: data.id || doc.id,
                 title: data.titulo || 'Atendimento Clínico',
@@ -3961,6 +4082,11 @@ function quizModelBadgeHtml(item) {
             const mergedChats = new Map(remoteChatsById);
             localChatsById.forEach((localSession, id) => {
               const cloudSession = remoteChatsById.get(id);
+              if (!cloudSession && priorChatRegistry[id]) {
+                // Conversa já enviada e sem alteração na nuvem desde a última leitura.
+                mergedChats.set(id, localSession);
+                return;
+              }
               if (!cloudSession) {
                 const isDisposableEmptyPlaceholder = remoteChatsById.size > 0
                   && !(localSession.messages || []).length
@@ -3998,6 +4124,17 @@ function quizModelBadgeHtml(item) {
             if (typeof renderChatHistorySidebar === 'function') renderChatHistorySidebar();
             if (typeof loadCurrentChatMessages === 'function') loadCurrentChatMessages();
 
+            // As marcas só avançam depois que tudo foi unido e guardado.
+            saveCloudSyncMarks(uid, {
+              ...syncMarks,
+              materiais: latestCloudUpdateMark(receivedMaterialDates, materialsDeltaStart ? (syncMarks.materiais || latestCloudUpdateMark(chatDriveMaterials, '')) : '') || syncMarks.materiais || '',
+              questoes: latestCloudUpdateMark(receivedQuestionDates, questionsDeltaStart ? (syncMarks.questoes || latestCloudUpdateMark(sharedQuestionsBank, '')) : '') || syncMarks.questoes || '',
+              // Sem nenhuma conversa na nuvem a marca é o início desta leitura.
+              chats: latestCloudUpdateMark(receivedChatDates, chatsDeltaStart ? syncMarks.chats : '') || syncMarks.chats || new Date(readStartedMs).toISOString(),
+              materiaisServidor: nextCloudServerMark(receivedServerStamps.materiais, syncMarks.materiaisServidor, readStartedMs),
+              questoesServidor: nextCloudServerMark(receivedServerStamps.questoes, syncMarks.questoesServidor, readStartedMs),
+              chatsServidor: nextCloudServerMark(receivedServerStamps.chats, syncMarks.chatsServidor, readStartedMs)
+            });
             try { localStorage.setItem(revisionKey, remoteRevision || 'legacy-v1'); } catch (error) {}
             }
             if (chatsNeedCloudUpload) await this.saveChatSessions(chatSessions);
@@ -4537,6 +4674,10 @@ function quizModelBadgeHtml(item) {
         if (!result.duplicate && typeof MedTutorTurma !== 'undefined') MedTutorTurma.recordAward(normalized, result.award);
         if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp, { anchor, instant });
         if (!result.duplicate && typeof showNewSeloBadges === 'function') showNewSeloBadges(previousState.selos, this.state.selos, anchor);
+        // Selo ou coleção do domínio que subiu pode liberar moldura nova.
+        if (!result.duplicate && (result.award?.selosUp?.length || result.award?.domainUp?.length) && typeof syncFrameCatalogUnlocks === 'function') {
+          setTimeout(() => { try { syncFrameCatalogUnlocks(); } catch (error) { /* próxima checagem */ } }, 1600);
+        }
         return result;
       },
 
@@ -5302,7 +5443,10 @@ function quizModelBadgeHtml(item) {
         answered: new Set(answered.map(question => String(question.id))).size,
         neuroAnswered: new Set(answered.filter(isNeuroQuestion).map(question => String(question.id))).size,
         // Momentos especiais vencidos (contagem na nuvem, estado da gamificação).
-        moments: { ...(MedTutorGamification.state.moments || {}) }
+        moments: { ...(MedTutorGamification.state.moments || {}) },
+        // Selos do acerto e coleções do domínio também dão moldura (contagem na nuvem).
+        selos: { ...(MedTutorGamification.state.selos || {}) },
+        domain: { ...(MedTutorGamification.state.domain || {}) }
       });
     }
     function saveFrameCatalogUnlocksToProfile(progress) {
@@ -5598,10 +5742,13 @@ function quizModelBadgeHtml(item) {
     // texto: tudo é refeito daqui, pelo catálogo.
     //   selo:<chave>:<degrau 0-5>   frame:<id da moldura>
     function gamificationBadgeGroupOf(frame) {
-      return frame.family === 'momentos' ? `momentos:${frame.moment}` : (frame.family || 'louros');
+      if (frame.family === 'momentos') return `momentos:${frame.moment}`;
+      if (frame.family === 'dominio') return `dominio:${frame.collection}`;
+      if (frame.family === 'conquistas' && frame.ecgTier) return 'conquistas:ecg';
+      return frame.family || 'louros';
     }
     function gamificationFrameBadgeLabels(frame, catalog) {
-      const title = frame.family === 'momentos' ? (catalog.MOMENT_TITLES?.[frame.moment] || frame.title) : String(frame.title).split(' · ')[0];
+      const title = frame.family === 'momentos' ? (catalog.MOMENT_TITLES?.[frame.moment] || frame.title) : frame.family === 'dominio' ? (catalog.DOMAIN_TITLES?.[frame.collection] || String(frame.title).split(' · ')[0]) : String(frame.title).split(' · ')[0];
       const tier = frame.family === 'momentos' ? (catalog.BADGE_TIERS[(Number(frame.tier) || 1) - 1]?.[0] || '') : String(frame.title).split(' · ').slice(1).join(' · ');
       return { title, tier };
     }
@@ -5635,7 +5782,8 @@ function quizModelBadgeHtml(item) {
       });
       const groups = new Map();
       getGamificationFrameDefinitions().forEach(frame => {
-        if (!catalog.frameBadgeSpec(frame)) return;
+        // Selos já entram acima pelo id selo:<chave>:<degrau>.
+        if (frame.family === 'selo' || !catalog.frameBadgeSpec(frame)) return;
         const group = gamificationBadgeGroupOf(frame);
         const list = groups.get(group) || [];
         list.push(frame);
@@ -5968,19 +6116,16 @@ function quizModelBadgeHtml(item) {
         if (states.get(frame.id).unlocked) stats.unlocked += 1;
         familyStats.set(family, stats);
       });
-      // Badges (2026-12-09): cada moldura tem o seu (mesmo marco); os selos do acerto são coleções só de badges.
+      // Badges (2026-12-10): toda moldura vem com o seu badge, no estilo dela (selos e Laços inclusive).
       const catalog = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog : null;
-      const selos = gamificationSeloCollections();
-      const seloStats = selos.reduce((sum, item) => ({ unlocked: sum.unlocked + item.reached, total: sum.total + item.selo.mins.length }), { unlocked: 0, total: 0 });
       const badgeFrames = definitions.filter(frame => catalog?.frameBadgeSpec?.(frame));
-      const badgeTotals = { have: seloStats.unlocked + badgeFrames.filter(frame => states.get(frame.id).unlocked).length, total: seloStats.total + badgeFrames.length };
-      if (gamificationFrameFamilyFilter !== 'all' && gamificationFrameFamilyFilter !== 'selos' && !familyStats.has(gamificationFrameFamilyFilter)) gamificationFrameFamilyFilter = 'all';
+      const badgeTotals = { have: badgeFrames.filter(frame => states.get(frame.id).unlocked).length, total: badgeFrames.length };
+      if (gamificationFrameFamilyFilter !== 'all' && !familyStats.has(gamificationFrameFamilyFilter)) gamificationFrameFamilyFilter = 'all';
       const totalUnlocked = Array.from(familyStats.values()).reduce((sum, stats) => sum + stats.unlocked, 0);
       const tabs = document.getElementById('gamificationFrameTabs');
       if (tabs) {
         const chip = (id, title, stats) => `<button type="button" class="gamification-frame-tab${gamificationFrameFamilyFilter === id ? ' active' : ''}" data-family="${escapeHtml(id)}" aria-pressed="${gamificationFrameFamilyFilter === id ? 'true' : 'false'}">${escapeHtml(title)} <small>${stats.unlocked}/${stats.total}</small></button>`;
         tabs.innerHTML = chip('all', 'Todas', { unlocked: totalUnlocked, total: definitions.length }) +
-          (selos.length ? chip('selos', 'Selos do acerto', seloStats) : '') +
           Array.from(familyStats.entries()).map(([id, stats]) => chip(id, (familyTitles[id] || id).replace(/^Louros acadêmicos e Pulso Neon$/, 'Louros e Neon').split(' · ')[0], stats)).join('');
         tabs.querySelectorAll('.gamification-frame-tab').forEach(button => button.addEventListener('click', () => {
           gamificationFrameFamilyFilter = button.dataset.family;
@@ -5988,31 +6133,28 @@ function quizModelBadgeHtml(item) {
         }));
       }
       let lastFamily = null;
-      // Momentos especiais: uma coleção por momento (Surpresa, Revanche...).
+      // Momentos, selos do acerto e coleções do domínio: uma coleção por momento/selo/coleção.
+      const subGroupOf = frame => (frame.family === 'momentos' ? `momentos:${frame.moment}` : frame.family === 'selo' ? `selo:${frame.selo}` : frame.family === 'dominio' ? `dominio:${frame.collection}` : '');
+      const subTitleOf = frame => (frame.family === 'momentos' ? catalog?.MOMENT_TITLES?.[frame.moment]
+        : frame.family === 'selo' ? catalog?.SELOS?.find(item => item.key === frame.selo)?.title
+          : frame.family === 'dominio' ? catalog?.DOMAIN_TITLES?.[frame.collection] : '') || '';
       const momentStats = new Map();
       definitions.forEach(frame => {
-        if (frame.family !== 'momentos') return;
-        const stats = momentStats.get(frame.moment) || { unlocked: 0, total: 0 };
+        const sub = subGroupOf(frame);
+        if (!sub) return;
+        const stats = momentStats.get(sub) || { unlocked: 0, total: 0 };
         stats.total += 1;
         if (states.get(frame.id).unlocked) stats.unlocked += 1;
-        momentStats.set(frame.moment, stats);
+        momentStats.set(sub, stats);
       });
       const familyHeading = (title, stats, note = '') => `<h4 class="gamification-frame-family"><span>${escapeHtml(title)}${note ? ` <small class="gamification-frame-family-note">${escapeHtml(note)}</small>` : ''}</span><span class="gamification-frame-family-count">${stats.unlocked}/${stats.total}</span><span class="gamification-frame-family-bar" role="progressbar" aria-label="Itens desbloqueados nesta coleção" aria-valuemin="0" aria-valuemax="${stats.total}" aria-valuenow="${stats.unlocked}"><i style="width:${Math.round(stats.unlocked / Math.max(1, stats.total) * 100)}%"></i></span></h4>`;
-      const selosHtml = (gamificationFrameFamilyFilter === 'all' || gamificationFrameFamilyFilter === 'selos') ? selos.map(item => {
-        const { selo, have, reached } = item;
-        return familyHeading(selo.title, { unlocked: reached, total: selo.mins.length }, `Só badges · ${have.toLocaleString('pt-BR')}`) + selo.mins.map((min, index) => {
-          const unlocked = index < reached;
-          const tierName = catalog.BADGE_TIERS[index][0];
-          const rule = `${selo.verb.replace('{n}', min.toLocaleString('pt-BR'))}. Você tem ${have.toLocaleString('pt-BR')}.`;
-          return `<div class="gamification-frame-option gamification-badge-option${unlocked ? '' : ' is-locked'}" role="img" aria-label="${escapeHtml(`Badge ${selo.title} ${tierName}${unlocked ? ', conquistado' : `, bloqueado. ${rule}`}`)}" tabindex="0">${catalog.badgeSvg(catalog.seloBadgeSpec(selo.key, index), { locked: !unlocked, size: 64 })}<span class="frame-option-name">${escapeHtml(tierName)} · ${min.toLocaleString('pt-BR')}</span>${unlocked ? '' : frameOptionProgressMarkup({ have, goal: min })}<span class="gamification-frame-tooltip" role="tooltip">${escapeHtml(rule)}</span></div>`;
-        }).join('');
-      }).join('') : '';
-      grid.innerHTML = selosHtml + (gamificationFrameFamilyFilter === 'selos' ? '' : definitions.filter(frame => gamificationFrameFamilyFilter === 'all' || (frame.family || 'louros') === gamificationFrameFamilyFilter).map(frame => {
+      grid.innerHTML = definitions.filter(frame => gamificationFrameFamilyFilter === 'all' || (frame.family || 'louros') === gamificationFrameFamilyFilter).map(frame => {
         const family = frame.family || 'louros';
-        const group = family === 'momentos' ? `momentos:${frame.moment}` : family;
-        const stats = family === 'momentos' ? momentStats.get(frame.moment) : familyStats.get(family);
-        const title = family === 'momentos' ? (catalog?.MOMENT_TITLES?.[frame.moment] || familyTitles[family] || '') : (familyTitles[family] || '');
-        const heading = group !== lastFamily ? familyHeading(title, stats, family === 'laco' ? 'Só molduras' : '') : '';
+        const sub = subGroupOf(frame);
+        const group = sub || family;
+        const stats = sub ? momentStats.get(sub) : familyStats.get(family);
+        const title = sub ? (subTitleOf(frame) || familyTitles[family] || '') : (familyTitles[family] || '');
+        const heading = group !== lastFamily ? familyHeading(title, stats) : '';
         lastFamily = group;
         const badgeSpec = catalog?.frameBadgeSpec?.(frame);
         const state = states.get(frame.id);
@@ -6020,7 +6162,7 @@ function quizModelBadgeHtml(item) {
         const accessible = state.unlocked ? `Selecionar moldura ${frame.title}${selected ? ', equipada' : ''}` : `Moldura bloqueada. ${state.requirement}`;
         // Bloqueada: cinza, parada, com cadeado e quanto falta (sem o "BLOQUEADO" vermelho).
         return `${heading}<button type="button" class="gamification-frame-option${selected ? ' is-selected' : ''}${state.unlocked ? '' : ' is-locked'}" data-frame-id="${frame.id}" aria-label="${escapeHtml(accessible)}" aria-disabled="${state.unlocked ? 'false' : 'true'}" aria-pressed="${selected ? 'true' : 'false'}">${selected ? '<span class="frame-option-equipped">Equipada</span>' : ''}${frameOptionMarkup(frame.id, frame.colors, initials, true, { animate: state.unlocked }).replace(/<\/div>$/, state.unlocked ? '</div>' : '<span class="frame-option-lockbadge" aria-hidden="true"><span class="material-symbols-outlined">lock</span></span></div>')}${badgeSpec ? `<span class="frame-option-badge" title="Badge desta moldura">${catalog.badgeSvg(badgeSpec, { locked: !state.unlocked, size: 34 })}</span>` : ''}<span class="frame-option-name" title="${escapeHtml(frame.title)}">${escapeHtml(String(frame.title).split(' · ').pop())}</span>${state.unlocked ? '' : frameOptionProgressMarkup(state)}<span class="gamification-frame-tooltip" role="tooltip">${state.requirement}</span></button>`;
-      }).join(''));
+      }).join('');
       renderGamificationEquippedCard(definitions.find(frame => frame.id === equipped && states.get(frame.id)?.unlocked), initials, totalUnlocked, definitions.length, badgeTotals);
       grid.querySelectorAll('.gamification-frame-option').forEach(button => {
         const showLater = () => {
@@ -6149,7 +6291,7 @@ function quizModelBadgeHtml(item) {
       };
     }
 
-    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, revanche = false, surprise = false, lembra = false, golden = false, anchor = null } = {}) {
+    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, revanche = false, surprise = false, lembra = false, golden = false, domainUp = null, anchor = null } = {}) {
       if (!item?.id) return Promise.resolve(null);
       const event = mistakeWon ? { ...makeMistakeWonEvent(item, 'quiz'), ...(revanche ? { revanche: true } : {}) } : {
         eventId: makeGamificationEventId('quiz', item.id),
@@ -6175,6 +6317,7 @@ function quizModelBadgeHtml(item) {
       }
       // Modo prova não conta para a questão surpresa.
       if (typeof quizStudyMode !== 'undefined' && quizStudyMode === 'exam') event.noSurprise = true;
+      if (Array.isArray(domainUp) && domainUp.length) event.domainUp = domainUp;
       return MedTutorGamification.award(event, { quiet, anchor });
     }
 
@@ -15835,20 +15978,40 @@ ${cleanText}
       });
       return keys;
     }
+    // Modo prova: a prova mais próxima da disciplina desta aula, tirada do
+    // Planejamento de prova. Só vale de hoje até a data marcada.
+    function conceptTutorExamDay(record, now = new Date()) {
+      try {
+        if (typeof MedTutorMastery === 'undefined' || typeof examStudyPlans === 'undefined' || !Array.isArray(examStudyPlans)) return '';
+        const norm = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const subject = norm(record?.subjectName);
+        const lesson = norm(record?.materialName);
+        const today = MedTutorMastery.dayKey(now);
+        const days = examStudyPlans
+          .filter(plan => /^\d{4}-\d{2}-\d{2}/.test(String(plan?.examDate || '')) && String(plan.examDate).slice(0, 10) >= today)
+          .filter(plan => (subject && norm(plan.subject) === subject)
+            || (lesson && (plan.tasks || []).some(task => norm(task?.materialName || task?.material || task?.title) === lesson)))
+          .map(plan => String(plan.examDate).slice(0, 10))
+          .sort();
+        return days[0] || '';
+      } catch (error) {
+        return '';
+      }
+    }
     function conceptTutorSummary(mapId, now = new Date()) {
       if (typeof MedTutorMastery === 'undefined') return null;
       const record = loadConceptMaps()[mapId];
       if (!record) return null;
       const keys = conceptTutorKeys(record);
       if (!keys.length) return null;
-      return MedTutorMastery.summarize(record.tutor || {}, keys, now);
+      return MedTutorMastery.summarize(record.tutor || {}, keys, now, { examDay: conceptTutorExamDay(record, now) });
     }
     // Fila da nova rodada: o que espera, o que volta hoje e o degrau de cada ponto.
     function conceptTutorQueue(record, now = new Date()) {
       if (typeof MedTutorMastery === 'undefined' || !record?.tutor) return null;
       const keys = conceptTutorKeys(record);
       if (!keys.length) return null;
-      const queue = MedTutorMastery.roundQueue(record.tutor, keys, now);
+      const queue = MedTutorMastery.roundQueue(record.tutor, keys, now, { examDay: conceptTutorExamDay(record, now) });
       return queue.wait.length || queue.review.length ? queue : null;
     }
     // Uma resposta que vale (não é treino) atualiza o ponto e avisa o que mudou.
@@ -15862,12 +16025,20 @@ ${cleanText}
         const isPoint = key.startsWith('p:');
         const step = Number(item.conceptStep) || 1;
         const maxStep = isPoint ? step : Math.max(3, conceptTutorTopSteps(record.id).get(key) || 0);
+        const before = tutor[key] && typeof tutor[key] === 'object' ? tutor[key] : null;
+        const upToDateBefore = Boolean(conceptTutorSummary(record.id)?.upToDate);
         const result = MedTutorMastery.applyAnswer(tutor[key], {
-          correct: Boolean(isCorrect), step, maxStep, questionId: item.id, at: new Date(),
+          correct: Boolean(isCorrect), step, maxStep, questionId: item.id, at: new Date(), examDay: conceptTutorExamDay(record),
           // Os pontos da aula têm uma questão só: fecham com 1 acerto.
           ...(isPoint ? { runNeeded: 1 } : {})
         });
+        // Volta por cima (coleção, 2026-12-10): o ponto caiu e depois voltou a subir.
+        if (result.change === 'dropped' || result.change === 'lost') result.point.fell = true;
+        result.comeback = result.change === 'climbed' && before?.fell === true;
+        if (result.comeback) result.point.fell = false;
+        result.firstTouch = !(Number(before?.attempts) > 0);
         saveConceptMapRecord({ ...record, tutor: { ...tutor, [key]: result.point }, updatedAt: new Date().toISOString() }, { pushDelayMs: CONCEPT_TUTOR_PUSH_DELAY_MS });
+        result.upToDateNow = !upToDateBefore && Boolean(conceptTutorSummary(record.id)?.upToDate);
         announceConceptTutorChange(item, result);
         return result;
       } catch (error) {
@@ -15875,10 +16046,33 @@ ${cleanText}
         return null;
       }
     }
+    // Coleções do domínio (2026-12-10): o que esta resposta conta. A contagem
+    // fica no estado da gamificação (nuvem); aqui só se decide pela questão.
+    //   prevDay: último dia em que esta questão foi lembrada (antes desta resposta)
+    function domainUpForAnswer(item, isCorrect, { tutor = null, prevDay = '', firstTry = false, written = false, today = getLocalDateKey() } = {}) {
+      const up = [];
+      if (isCorrect) {
+        const gap = prevDay ? daysBetweenKeys(prevDay, today) : 0;
+        if (gap >= 7) up.push('memoria');
+        if (gap >= 30) up.push('inesquecivel');
+        if (written) up.push('sempista');
+        const step = Number(item?.conceptStep) || 0;
+        const capped = tutor?.change === 'capped';
+        if (!capped && step === 2) up.push('porque');
+        if (!capped && step === 3 && firstTry) up.push('casonovo');
+        if (!capped && (step === 4 || item?.conceptDirection === 'diferenca' || item?.conceptDirection === 'contraste')) up.push('olhoclinico');
+        if (tutor?.change === 'mastered') up.push('dominio');
+        if (tutor?.comeback) up.push('voltaporcima');
+      }
+      // Primeiro palpite: a primeira resposta num ponto novo, certa ou errada.
+      if (tutor?.firstTouch) up.push('palpite');
+      if (tutor?.upToDateNow) up.push('aulaemdia');
+      return [...new Set(up)];
+    }
     function announceConceptTutorChange(item, result) {
       if (!result?.change || typeof showToast !== 'function') return;
       const name = decodeConceptText(item.conceptName || 'Este ponto');
-      const back = result.point.due ? MedTutorMastery.formatDay(result.point.due, new Date()) : 'amanhã';
+      const back = result.point.due ? MedTutorMastery.formatBack(result.point.due, result.point.dueAt && result.point.due === MedTutorMastery.dayKey(new Date()) ? result.point.dueAt : '', new Date()) : 'amanhã';
       const stepName = MedTutorMastery.STEP_NAMES[result.point.step] || '';
       const text = {
         climbed: `⬆️ ${name}: degrau "${stepName}" fechado. Ele volta ${back}.`,
@@ -15886,7 +16080,7 @@ ${cleanText}
         mastered: `🏆 ${name} dominado. Agora só volta para manutenção, ${back}.`,
         dropped: `🔁 ${name} volta ${back}, um degrau abaixo, para firmar a base.`,
         lost: `🔁 ${name} saiu de dominado e volta ${back} para firmar de novo.`,
-        capped: `✅ ${name} já rendeu o que dava hoje. Mais acertos nele agora valem pouco: ele volta ${back === 'hoje' ? 'amanhã' : back}.`
+        capped: `✅ ${name} já rendeu o que dava hoje. Mais acertos nele agora valem pouco: ele volta ${back === 'hoje' || back.startsWith('às') ? 'amanhã' : back}.`
       }[result.change];
       if (text) showToast(text);
     }
@@ -15900,11 +16094,14 @@ ${cleanText}
         summary.counts.rising + summary.counts.seen ? `<b>${summary.counts.rising + summary.counts.seen}</b> em subida` : '',
         summary.counts.todo ? `<b>${summary.counts.todo}</b> por ver` : ''
       ].filter(Boolean).join(' · ');
-      const back = summary.nextDue ? MedTutorMastery.formatDay(summary.nextDue, new Date()) : '';
+      const back = summary.nextDue ? MedTutorMastery.formatBack(summary.nextDue, summary.nextDueAt, new Date()) : '';
+      const exam = summary.exam?.active
+        ? `<span class="concept-tutor-exam" title="Com a prova perto, as voltas encurtam. Com a prova em até 2 dias, o ponto volta 30 minutos depois e fica firme com acerto em questão nova depois desse intervalo.">⏱️ Modo prova: ${summary.exam.daysLeft === 0 ? 'a prova é hoje' : summary.exam.daysLeft === 1 ? 'a prova é amanhã' : `faltam ${summary.exam.daysLeft} dias`}</span>`
+        : '';
       const today = summary.upToDate
         ? `Aula em dia${back ? `: volte ${back}` : ''}.`
         : `Hoje ainda ${summary.dueKeys.length === 1 ? 'rende <b>1</b> ponto' : `rendem <b>${summary.dueKeys.length}</b> pontos`}.`;
-      return `<div class="concept-tutor-line${summary.upToDate ? ' is-up-to-date' : ''}" title="Cada ponto sobe de degrau com 2 acertos seguidos em questões diferentes, volta em 1, 3, 7, 16 e 35 dias e fica dominado com acerto no degrau mais alto em 3 dias, o último depois de 7 dias."><span>🎓 Tutor: ${parts} de ${summary.total} pontos.</span><span>${today}</span></div>`;
+      return `<div class="concept-tutor-line${summary.upToDate ? ' is-up-to-date' : ''}" title="Cada ponto sobe de degrau com 2 acertos seguidos em questões diferentes, volta em 1, 3, 7, 16 e 35 dias e fica dominado com acerto no degrau mais alto em 3 dias, o último depois de 7 dias."><span>🎓 Tutor: ${parts} de ${summary.total} pontos.</span>${exam}<span>${today}</span></div>`;
     }
 
     // Conceitos com erro (Caderno de Erros) de um mapa: ganham questão extra na nova rodada.
@@ -16006,7 +16203,7 @@ ${cleanText}
       if (!nextPart && !(Array.isArray(retryIds) && retryIds.length)) {
         const tutorSummary = conceptTutorSummary(mapId);
         if (tutorSummary?.upToDate) {
-          const back = tutorSummary.nextDue ? MedTutorMastery.formatDay(tutorSummary.nextDue, new Date()) : 'amanhã';
+          const back = tutorSummary.nextDue ? MedTutorMastery.formatBack(tutorSummary.nextDue, tutorSummary.nextDueAt, new Date()) : 'amanhã';
           const goOn = await appConfirm(`Esta aula está em dia. Todos os pontos que você estudou já têm volta marcada, e a próxima é ${back}. O que fixa agora é acertar de novo depois do intervalo: mais questões hoje rendem pouco.`, { title: 'Aula em dia', confirmLabel: 'Gerar mesmo assim', cancelLabel: 'Voltar depois' });
           if (!goOn) return;
           ignoreTutor = true;
@@ -16281,7 +16478,7 @@ ${cleanText}
       if (tutorQueue) {
         conceptProgress.tutor = tutorQueue;
         if (tutorQueue.wait.length && typeof showToast === 'function') {
-          const back = tutorQueue.nextDue ? MedTutorMastery.formatDay(tutorQueue.nextDue, new Date()) : 'amanhã';
+          const back = tutorQueue.nextDue ? MedTutorMastery.formatBack(tutorQueue.nextDue, tutorQueue.nextDueAt, new Date()) : 'amanhã';
           const n = tutorQueue.wait.length;
           showToast(`🎓 Tutor: ${n === 1 ? '1 ponto ficou' : `${n} pontos ficaram`} fora desta rodada porque só ${n === 1 ? 'rende' : 'rendem'} depois do intervalo (a próxima volta é ${back}).`);
         }
@@ -25255,7 +25452,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             if (qs2?.exists) docRef = qs2.ref;
           }
           if (docRef) {
-            await docRef.set({ nome: trimmed, atualizadoEm: new Date().toISOString() }, { merge: true });
+            await docRef.set({ nome: trimmed, atualizadoEm: new Date().toISOString(), ...cloudServerStampField() }, { merge: true });
             console.info('[Rename] Material renomeado no Firestore:', docRef.id, '→', trimmed);
           }
         } catch (err) {
@@ -27442,6 +27639,7 @@ Retorne EXCLUSIVAMENTE um JSON:
 
         // Caderno de Erros: nota cheia tira o card do caderno; nota menor grava o erro.
         if (evaluationResult.score >= 1) {
+          flashcardWrittenOk.add(String(item.id));
           if (registerMistakeNotebookCorrect(item, undefined, 'flashcard') === 'removed') {
             notebookOutcome = 'removed';
             flashcardWonByWriting.add(String(item.id));
@@ -29673,6 +29871,9 @@ Retorne EXCLUSIVAMENTE um JSON:
 
       // A dourada vale só na 1ª resposta dela no dia (certa ou errada).
       const goldenHit = quizStudyMode !== 'exam' && takeQuizGolden(item) && isCorrect;
+      // Coleções do domínio: o que vale saber antes de atualizar a questão.
+      const domainPrevDay = lastCorrectDayOf(item);
+      const domainFirstTry = !(Number(item.quizStats?.attempts) > 0);
       // Atualiza estatísticas da questão
       if (!item.quizStats) item.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
       item.quizStats.attempts++;
@@ -29680,7 +29881,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       item.quizStats.lastChoice = optIdx;
       item.quizStats.lastStatus = isCorrect ? 'correct' : 'incorrect';
       recordQuizAnswerHistory(item, isCorrect);
-      recordConceptTutorAnswer(item, isCorrect, { fast: answeredTooFast });
+      const tutorResult = recordConceptTutorAnswer(item, isCorrect, { fast: answeredTooFast });
+      const domainUp = answeredTooFast ? [] : domainUpForAnswer(item, isCorrect, { tutor: tutorResult, prevDay: domainPrevDay, firstTry: domainFirstTry });
       let mistakeWon = false;
       if (!isCorrect) {
         const scheduled = scheduleQuizMistakeReview(item);
@@ -29703,6 +29905,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         surprise: isQuizSurpriseInsert(qId),
         lembra: isQuizLembraInsert(qId),
         golden: goldenHit,
+        domainUp,
         anchor: document.getElementById(`opt_${qId}_${correctIndex}`)
       })).then(result => handleQuizRescueAward(item, result)).catch(() => null);
 
@@ -39306,7 +39509,7 @@ ${rawText}`;
         const batch = firestoreDb.batch();
         const tombstones = getMaterialTombstones(uid);
         applied.filter(mat => !isMaterialTombstoned(tombstones, mat))
-          .forEach(mat => batch.set(colRef.doc(mat.id), { nome: mat.name, atualizadoEm: new Date().toISOString() }, { merge: true }));
+          .forEach(mat => batch.set(colRef.doc(mat.id), { nome: mat.name, atualizadoEm: new Date().toISOString(), ...cloudServerStampField() }, { merge: true }));
         await batch.commit();
         const registry = getFirestoreSyncRegistry(uid, 'materiais');
         applied.forEach(mat => {
@@ -39999,7 +40202,7 @@ ${rawText}`;
             subject: item.newSubject,
             materia: item.newTopic || item.oldTopic || item.name,
             topic: item.newTopic || item.oldTopic || item.name,
-            atualizadoEm: new Date().toISOString()
+            atualizadoEm: new Date().toISOString(), ...cloudServerStampField()
           }));
           await batch.commit();
           committedChanges.push(...portion);
@@ -41631,6 +41834,8 @@ ${rawText}`;
 
     // Acerto na escrita que tirou o card do Caderno: o "Erro vencido" sai na nota seguinte.
     var flashcardWonByWriting = new Set();
+    // Sem pista (2026-12-10): cards que o aluno acertou escrevendo a resposta (nota cheia).
+    var flashcardWrittenOk = new Set();
     function applyFlashcardSrsRating(item, rating, { sessionInsert = null, onMiss = null } = {}) {
       if (!item || ![1, 2, 3, 4].includes(Number(rating))) return null;
       // Card de Resgate: vale XP, moedas e a Virada, mas a revisão agendada não muda.
@@ -41648,6 +41853,9 @@ ${rawText}`;
         gamificationEvent.eventId = makeGamificationEventId('flashcard-rescue', `${item.id}@${Date.now()}`);
         delete gamificationEvent.deck;
       }
+      // Coleções do domínio: a última lembrança deste card, antes desta nota.
+      const domainPrevDay = Number(item.srs?.reps) > 0 && item.srs?.lastReviewed ? getLocalDateKey(new Date(item.srs.lastReviewed)) : '';
+      const domainFirstTry = !(Number(item.srs?.reps) > 0) && !item.srs?.lastReviewed;
       if (!isRescue) item.srs = calculateSrsNext(item.srs, Number(rating));
       // "Repetir" é o próprio aluno confirmando o erro. "Bom" e "Fácil" só tiram
       // o card do Caderno de Erros se já passaram 2 minutos desde o erro.
@@ -41664,7 +41872,11 @@ ${rawText}`;
       if (Number(rating) === 2 && typeof StudySessionSummary !== 'undefined') StudySessionSummary.record(item, true, 'flashcard');
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
       decorateFlashcardMomentEvent(gamificationEvent, item, rating);
-      if (!isRescue) recordConceptTutorAnswer(item, Number(rating) >= 2, { fast: answeredTooFast });
+      const tutorResult = isRescue ? null : recordConceptTutorAnswer(item, Number(rating) >= 2, { fast: answeredTooFast });
+      if (gamificationEvent && !isRescue && !answeredTooFast) {
+        const domainUp = domainUpForAnswer(item, Number(rating) >= 2, { tutor: tutorResult, prevDay: domainPrevDay, firstTry: domainFirstTry, written: flashcardWrittenOk.delete(String(item.id)) });
+        if (domainUp.length) gamificationEvent.domainUp = domainUp;
+      }
       if (Number(rating) >= 2) recordQuestionMedal(item, true);
       if (recordLaurelCuratedAnswer(item)) syncFrameCatalogUnlocks();
       const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');

@@ -244,7 +244,9 @@
     { id: 'maratonista', title: 'Maratonista' },
     { id: 'curadoria', title: 'Selo da Curadoria' },
     { id: 'laco', title: 'Laços das campanhas de saúde' },
-    { id: 'momentos', title: 'Momentos especiais' }
+    { id: 'momentos', title: 'Momentos especiais' },
+    { id: 'selo', title: 'Selos do acerto' },
+    { id: 'dominio', title: 'Do zero ao domínio' }
   ];
   // Momentos especiais (Fernando, 2026-12-08): 6 molduras por momento, pelo
   // número de vezes que ele foi vencido. A contagem vem do estado da
@@ -313,13 +315,52 @@
     ['Rubi', 200, ['#ff4d7d', '#ffd6e2', '#5a0a24']], ['Prisma', 500, ['#8ef3ff', '#ffffff', '#3b1c6b']]
   ];
 
+  // Coleções do domínio (2026-12-10): saem do estudo "Do zero ao domínio". Cada
+  // marco dá a moldura e o badge no mesmo estilo (o badge é o medalhão da moldura).
+  // [chave, nome, símbolo, tema, marcos, frase, cores dos 6 marcos, nomes dos marcos]
+  const DOMAIN_COLLECTIONS = [
+    ['dominio', 'Domínio', 'summit', 'laurel', [5, 15, 40, 100, 250, 500], 'Domine {n} pontos da aula', null, ['Bronze', 'Prata', 'Ouro', 'Esmeralda', 'Diamante', 'Prisma']],
+    ['memoria', 'Memória longa', 'moon', 'celestial', [10, 25, 50, 100, 250, 500], 'Acerte {n} questões vistas há 7 dias ou mais', [['#f6c97a', '#fff3d6', '#1b1446'], ['#dfe6ff', '#ffffff', '#141a4a'], ['#ffd76a', '#fff6cc', '#12123f'], ['#9ec5ff', '#ffffff', '#0d1440'], ['#d59bff', '#f6e6ff', '#1d0f45'], ['#f0c3ff', '#ffffff', '#120a3a']], ['Crepúsculo', 'Lua', 'Estrela', 'Constelação', 'Nebulosa', 'Galáxia']],
+    ['inesquecivel', 'Inesquecível', 'constel', 'constellation', [5, 15, 40, 100, 250, 500], 'Acerte {n} questões vistas há 30 dias ou mais', [['#b9c6ff', '#ffffff', '#10154a'], ['#ffe08a', '#fffbe6', '#1a1440'], ['#8fe3ff', '#ffffff', '#0a1c44'], ['#ffb3e6', '#fff0fa', '#2a0f40'], ['#c4f5ff', '#ffffff', '#101a3e'], ['#ffe9a8', '#ffffff', '#0a0724']], ['Órion', 'Plêiades', 'Cruzeiro', 'Andrômeda', 'Via Láctea', 'Cosmos']],
+    ['sempista', 'Sem pista', 'quill', 'quill', [25, 50, 100, 250, 500, 1000], 'Acerte {n} flashcards escrevendo a resposta', [['#b08155', '#f3dcc0', '#3a2414'], ['#5f6b7a', '#dfe6ee', '#151a22'], ['#4c6fd1', '#dbe5ff', '#0f1f4f'], ['#9c3b56', '#ffd9e3', '#3b0d1c'], ['#d9a521', '#fff3c4', '#3b2a00'], ['#e6b422', '#fff5cf', '#2b1a5a']], ['Sépia', 'Grafite', 'Índigo', 'Bordô', 'Ouro', 'Iluminura']],
+    ['porque', 'Porquê', 'bulb', 'synapse', [10, 25, 50, 100, 250, 500], 'Acerte {n} questões de explicar o porquê', [['#f48fb1', '#fde4ee', '#4a1030'], ['#ce93d8', '#f6e3fa', '#3e1450'], ['#9fa8ff', '#e6e8ff', '#1c2266'], ['#4dd0e1', '#e0fbff', '#073f47'], ['#ffd54f', '#fff8dd', '#4a3a00'], ['#ff80ab', '#fff0f6', '#2a0a3d']], ['Faísca', 'Ligação', 'Rede', 'Circuito', 'Insight', 'Gênio']],
+    ['casonovo', 'Caso novo', 'clip', 'monitor', [10, 25, 50, 100, 250, 500], 'Acerte de primeira {n} casos novos', [['#00e676', '#b9ffd9', '#0a4d2c'], ['#26c6da', '#e0f7fa', '#004d55'], ['#ffd740', '#fff8d6', '#4d3d00'], ['#7c4dff', '#e6dcff', '#24105c'], ['#ff6e9c', '#ffe0ea', '#5a0f2c'], ['#00bfa5', '#d7fff8', '#002b26']], ['Plantão', 'Enfermaria', 'Emergência', 'UTI', 'Centro cirúrgico', 'Lenda']],
+    ['olhoclinico', 'Olho clínico', 'eye', 'lens', [10, 25, 50, 100, 250, 500], 'Acerte {n} questões de diferenciar irmãos', [['#90a4ae', '#eceff1', '#263238'], ['#80deea', '#e0f7fa', '#0b3d47'], ['#a5d6a7', '#e8f5e9', '#1b3d1d'], ['#b39ddb', '#ede7f6', '#2a1a52'], ['#bff3ff', '#ffffff', '#1d5a73'], ['#e0f7ff', '#ffffff', '#0a2a3a']], ['Lupa', 'Lente', 'Óculos', 'Microscópio', 'Cristal', 'Raio X']],
+    ['voltaporcima', 'Volta por cima', 'stairs', 'stairs', [5, 15, 40, 100, 250, 500], 'Faça {n} pontos voltarem a subir depois de cair', [['#7fe0cf', '#e0fbf6', '#0b4a40'], ['#3fd0b8', '#d6fff8', '#06433a'], ['#1fbfae', '#c9fff6', '#053d36'], ['#14b8a6', '#ccfbf1', '#0b3b37'], ['#2dd4bf', '#f0fdfa', '#042f2e'], ['#5eead4', '#ffffff', '#022c22']], ['1º degrau', '2º degrau', '3º degrau', '4º degrau', '5º degrau', 'Topo']],
+    ['aulaemdia', 'Aula em dia', 'calcheck', 'stamp', [3, 10, 25, 50, 100, 250], 'Deixe {n} aulas em dia (fila zerada)', [['#9cc8e8', '#eef7ff', '#1d3c55'], ['#a5d6c4', '#edfaf4', '#1d4536'], ['#c5b6e8', '#f4effe', '#35295a'], ['#e8c59c', '#fff6ea', '#553a1d'], ['#9ee3e8', '#effdff', '#1d5055'], ['#f5d68a', '#fffaf0', '#3a2c10']], ['Calmo', 'Sereno', 'Leve', 'Firme', 'Pleno', 'Mestre']],
+    ['palpite', 'Primeiro palpite', 'sun', 'sun', [10, 25, 50, 100, 250, 500], 'Arrisque o primeiro palpite em {n} pontos novos', [['#ffc79a', '#fff4ea', '#c8703a'], ['#ffd27a', '#fff8e6', '#c98a1c'], ['#ffdc5c', '#fffbea', '#c99a12'], ['#ffd23a', '#fffdf0', '#d08f00'], ['#ffcf26', '#ffffff', '#d88a00'], ['#ffe066', '#ffffff', '#e09a00']], ['Aurora', 'Alvorada', 'Manhã', 'Meio-dia', 'Zênite', 'Sol pleno']]
+  ];
+  function domainDefinition(key, tier) {
+    const entry = DOMAIN_COLLECTIONS.find(item => item[0] === key);
+    if (!entry) return null;
+    const [, name, sym, theme, mins, verb, palette, names] = entry;
+    const colors = (palette && palette[tier - 1]) || MOMENT_TIERS[tier - 1][2];
+    return { id: `dominio-${key}-${tier}`, family: 'dominio', collection: key, title: `${name} · ${names[tier - 1]}`, colors, sym, theme, tier, verb, glow: tier >= 4, rule: { type: 'domain', key, min: mins[tier - 1] } };
+  }
+  // Selos do acerto ganham moldura (antes eram só badge): moeda serrilhada, mesmo metal e marco do badge.
+  function seloFrameDefinition(key, tier) {
+    const selo = SELOS.find(item => item.key === key);
+    if (!selo) return null;
+    return { id: `selo-${key}-${tier}`, family: 'selo', selo: key, title: `${selo.title} · ${BADGE_TIERS[tier - 1][0]}`, colors: BADGE_TIERS[tier - 1][1], icon: selo.icon, tier, rule: { type: 'selo', key, min: selo.mins[tier - 1] } };
+  }
+
+  // [nome, batimentos, nível de XP, cores]
+  const ECG_TIERS = [
+    ['Repouso', 60, 10, ['#00e676', '#b9ffd9', '#0a4d2c']], ['Caminhada', 80, 20, ['#1de9b6', '#ccfff2', '#004d40']],
+    ['Trote', 100, 30, ['#18e0ff', '#e0ffff', '#004a55']], ['Corrida', 120, 45, ['#448aff', '#e0ebff', '#0d2a66']],
+    ['Sprint', 150, 60, ['#b388ff', '#f0e6ff', '#2e1366']], ['Maratona', 180, 80, ['#ffd740', '#fffbe0', '#5c4600']]
+  ];
   const STATIC_DEFINITIONS = [
     ...ASCLEPIO_MATERIALS.map(([name, ...colors], index) => ({
       id: `asclepio-${index + 1}`, family: 'asclepio', title: `Asclépio · ${name}`, colors,
       glow: index + 1 >= 14, iridescent: index + 1 === 20,
       rule: { type: 'level', min: (index + 1) * 5 }, svg: c => asclepioSvg(c, index + 1)
     })),
-    { id: 'ecg', family: 'conquistas', title: 'Ritmo Cardíaco', colors: ['#00e676', '#b9ffd9', '#0a4d2c'], rule: { type: 'level', min: 10 }, svg: singleSvgs.ecg },
+    // Ritmo Cardíaco em 6 níveis (Fernando, 2026-12-10): o 1º continua sendo o 'ecg' (nível 10), para ninguém perder.
+    ...ECG_TIERS.map(([name, bpm, min, colors], index) => ({
+      id: index ? `ecg-${index + 1}` : 'ecg', family: 'conquistas', title: index ? `Ritmo Cardíaco · ${name}` : 'Ritmo Cardíaco', colors, ecgTier: index + 1, bpm,
+      rule: { type: 'level', min }, svg: singleSvgs.ecg
+    })),
     { id: 'chama', family: 'conquistas', title: 'Chama da Constância', colors: ['#ff7043', '#ffe0b2', '#7a1f00'], rule: { type: 'streak', min: 7 }, svg: singleSvgs.chama },
     { id: 'raio', family: 'conquistas', title: 'Combo Relâmpago', colors: ['#ffee58', '#fffde7', '#5d4b00'], rule: { type: 'combo', min: 25 }, svg: singleSvgs.raio },
     { id: 'desafiador', family: 'conquistas', title: 'Escudo do Desafiador', colors: ['#ef5350', '#ffebee', '#5b0f0f'], rule: { type: 'challengerVotes', min: 10 }, svg: singleSvgs.desafiador },
@@ -402,8 +443,18 @@
   // Traduz a definição da moldura para o desenho em metal.
   function metalItem(definition) {
     const { family, colors } = definition;
+    // Louros acadêmicos e Pulso Neon (molduras antigas, desenhadas no app): badge no mesmo estilo.
+    if ((!family || family === 'louros') && Array.isArray(colors) && colors.length >= 3) {
+      if (definition.type === 'laurel') return { family: 'louros', colors: [colors[1], colors[2], colors[0]], sym: 'text', text: `${definition.period}º`, pips: 0 };
+      if (definition.type === 'neon') return { family: 'conquistas', colors, sym: 'ecg' };
+      return null;
+    }
+    if (!definition.rule && family !== 'laco') return null;
     if (family === 'anual') return { family, colors, prism: definition.tier === 6, sym: 'text', text: String(definition.year).slice(2), ribbonLabel: String(definition.year), pips: definition.tier };
-    if (family === 'asclepio') { const tier = Number(definition.id.split('-')[1]); return { family, colors, prism: tier === 20, sym: 'rod', ribbonLabel: ROMAN[tier], pips: ((tier - 1) % 4) + 1 }; }
+    if (family === 'asclepio') { const tier = Number(definition.id.split('-')[1]); return { family, colors, prism: false, theme: tier === 20 ? 'celestial' : '', sym: 'rod', ribbonLabel: ROMAN[tier], pips: tier === 20 ? 5 : ((tier - 1) % 4) + 1 }; }
+    if (family === 'dominio') return { family, colors, prism: definition.tier === 6 && definition.collection === 'dominio', sym: definition.sym, theme: definition.theme, ribbonLabel: shortCount(definition.rule.min), pips: Math.min(5, definition.tier) };
+    if (family === 'selo') { const ic = definition.icon || {}; return { family, colors, prism: definition.tier === 6, sym: ic.emoji ? 'emoji' : ic.text ? 'text' : ic.sym, text: ic.emoji || ic.text || '', ribbonLabel: shortCount(definition.rule.min), pips: Math.min(5, definition.tier) }; }
+    if (family === 'conquistas' && definition.ecgTier) return { family, colors, sym: 'ecg', ecgTier: definition.ecgTier, bpm: definition.bpm, ribbonLabel: definition.ecgTier > 1 ? `${definition.bpm} BPM` : '', pips: definition.ecgTier };
     if (family === 'conquistas') return { family, colors, sym: CONQUEST_SYMBOLS[definition.id] || 'check' };
     if (family === 'maratonista' || family === 'curadoria') { const tier = Number(definition.id.split('-')[1]); return { family, colors, sym: family === 'maratonista' ? 'hourglass' : 'check', ribbonLabel: shortCount(definition.rule.min), pips: tier }; }
     if (family === 'laco') return { family, colors, sym: 'ribbon', ribbonLabel: `${MONTH_ABBR[definition.month - 1]} ${definition.year}` };
@@ -414,8 +465,14 @@
   const stripAnimation = svg => svg
     .replace(/<animateMotion\b[\s\S]*?<\/animateMotion>/g, '')
     .replace(/<animate(Transform)?\b[^>]*\/>/g, '');
+  // O selo da base e a fita ficam num segundo <svg> (pf-front) acima da foto/iniciais.
+  const FRONT_MARK = '<!--pf-front-->';
   function wrapMetal(art, { animate = true } = {}) {
-    return `<svg class="profile-frame-svg pf-catalog pf-metal" viewBox="0 0 160 160" overflow="visible" aria-hidden="true">${animate ? art : stripAnimation(art)}</svg>`;
+    const body = animate ? art : stripAnimation(art);
+    const at = body.indexOf(FRONT_MARK);
+    const open = extra => `<svg class="profile-frame-svg pf-catalog pf-metal${extra}" viewBox="0 0 160 160" overflow="visible" aria-hidden="true">`;
+    if (at < 0) return `${open('')}${body}</svg>`;
+    return `${open('')}${body.slice(0, at)}</svg>${open(' pf-front')}${body.slice(at + FRONT_MARK.length)}</svg>`;
   }
   function buildSvg(id, options = {}) {
     const definition = getDefinition(id);
@@ -460,6 +517,19 @@
       target: (c) => `<circle r="19" fill="none" stroke="${c}" stroke-width="3.4"/><circle r="11" fill="none" stroke="${c}" stroke-width="3.4"/><circle r="4" fill="${c}"/>`,
       pen: (c) => `<path d="M-16 18 L-12 6 L10 -16 C13 -19 18 -14 15 -11 L-7 11Z" fill="${c}"/><path d="M-16 18 L-12 6 L-7 11Z" fill="#000" fill-opacity=".35"/><path d="M-4 20 H18" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`,
       clock: (c) => `<circle r="17" fill="none" stroke="${c}" stroke-width="3.6"/><path d="M0 -10 V0 L8 6" fill="none" stroke="${c}" stroke-width="3.6" stroke-linecap="round"/><path d="M-20 -12 A23 23 0 0 1 -12 -20" stroke="${c}" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M-21 -20 L-12 -20 L-19 -12" fill="${c}"/>`,
+      // Coleções do domínio (2026-12-10)
+      summit: (c) => `<path d="M-21 17 L-6 -5 L0 3 L7 -9 L21 17Z" fill="${c}" stroke-linejoin="round"/><path d="M7 -9 V-22 L17 -18.5 L7 -15" fill="${c}" stroke="${c}" stroke-width="2" stroke-linejoin="round"/><path d="M-6 -5 L-2 1 L-9 1Z M7 -9 L11 -2 L3 -2Z" fill="#fff" fill-opacity=".55"/>`,
+      moon: (c) => `<path d="M5 -19 A19.5 19.5 0 1 0 5 19 A15 15 0 1 1 5 -19Z" fill="${c}"/><path d="M15 -13 L16.6 -9.4 L20.5 -9 L17.5 -6.4 L18.4 -2.5 L15 -4.6 L11.6 -2.5 L12.5 -6.4 L9.5 -9 L13.4 -9.4Z" fill="${c}"/>`,
+      constel: (c) => `<path d="M-17 13 L-6 -2 L4 -15 L15 -4 L9 14" fill="none" stroke="${c}" stroke-width="1.8" stroke-opacity=".75"/>` + [[-17, 13, 4], [-6, -2, 5], [4, -15, 5.5], [15, -4, 4.5], [9, 14, 4]].map(([x, y, r]) => `<path d="M${x} ${y - r} L${x + r * .28} ${y - r * .28} L${x + r} ${y} L${x + r * .28} ${y + r * .28} L${x} ${y + r} L${x - r * .28} ${y + r * .28} L${x - r} ${y} L${x - r * .28} ${y - r * .28}Z" fill="${c}"/>`).join(''),
+      quill: (c) => `<path d="M-15 21 C-9 5 2 -11 19 -21 C17 -6 7 7 -9 15Z" fill="${c}"/><path d="M-15 21 L13 -15" stroke="#000" stroke-opacity=".35" stroke-width="1.4"/><path d="M-20 21 C-18 18 -15 18 -13 21" stroke="${c}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`,
+      bulb: (c) => `<path d="M0 -21 C12 -21 18 -12 18 -4 C18 5 10 9 9 15 H-9 C-10 9 -18 5 -18 -4 C-18 -12 -12 -21 0 -21Z" fill="${c}"/><rect x="-8" y="16.5" width="16" height="3" rx="1.5" fill="${c}"/><rect x="-6" y="21" width="12" height="2.6" rx="1.3" fill="${c}"/><text x="0" y="5" text-anchor="middle" font-family="Sora, Inter, Arial" font-size="20" font-weight="900" fill="#000" fill-opacity=".38">?</text>`,
+      clip: (c) => `<rect x="-14" y="-17" width="28" height="38" rx="4" fill="${c}"/><rect x="-7" y="-21" width="14" height="8" rx="2.5" fill="${c}" stroke="#000" stroke-opacity=".35" stroke-width="1.4"/><path d="M0 -4 V12 M-8 4 H8" stroke="#000" stroke-opacity=".38" stroke-width="4" stroke-linecap="round"/>`,
+      eye: (c) => `<path d="M-22 0 C-12 -15 12 -15 22 0 C12 15 -12 15 -22 0Z" fill="none" stroke="${c}" stroke-width="3.4" stroke-linejoin="round"/><circle r="8.5" fill="${c}"/><circle r="3.6" fill="#000" fill-opacity=".45"/><circle cx="-3" cy="-3" r="2" fill="#fff"/>`,
+      stairs: (c) => `<path d="M-20 19 V9 H-9 V-1 H2 V-11 H13 V19Z" fill="${c}"/><path d="M-17 2 L4 -19 M4 -19 H-5 M4 -19 V-10" fill="none" stroke="${c}" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+      calcheck: (c) => `<rect x="-18" y="-15" width="36" height="34" rx="5" fill="none" stroke="${c}" stroke-width="3.4"/><path d="M-18 -5 H18" stroke="${c}" stroke-width="3.4"/><path d="M-9 -20 V-11 M9 -20 V-11" stroke="${c}" stroke-width="3.4" stroke-linecap="round"/><path d="M-8 7 L-2 13 L9 1" fill="none" stroke="${c}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>`,
+      sun: (c) => `<circle r="9.5" fill="${c}"/>` + Array.from({ length: 12 }, (_, i) => `<path d="M0 -13 L${i % 2 ? 2 : 3} ${i % 2 ? -18 : -21} L0 ${i % 2 ? -20 : -24} L${i % 2 ? -2 : -3} ${i % 2 ? -18 : -21}Z" fill="${c}" transform="rotate(${i * 30})"/>`).join(''),
+      spark: (c) => `<path d="M-3 -21 L1 -5 L17 -1 L1 3 L-3 19 L-7 3 L-23 -1 L-7 -5Z" fill="${c}"/><path d="M15 -19 L16.5 -14.5 L21 -13 L16.5 -11.5 L15 -7 L13.5 -11.5 L9 -13 L13.5 -14.5Z" fill="${c}"/><circle cx="15" cy="13" r="2.6" fill="${c}"/>`,
+      emoji: (c, t) => `<text x="0" y="9" text-anchor="middle" font-size="26" font-family="'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif">&#8203;${t}</text>`,
       text: (c, t, size = 22) => `<text x="0" y="${F(size * .36)}" text-anchor="middle" font-family="Sora, Inter, Arial" font-size="${size}" font-weight="800" fill="${c}" letter-spacing="-.5">${t}</text>`,
     };
     const polygon = (n, r, rot = 0) => 'M' + Array.from({ length: n }, (_, i) => P(r, i * 360 / n + rot).map(F).join(' ')).join(' L') + 'Z';
@@ -469,6 +539,7 @@
       if (k === 'flame') return SYM.flame(color, 1, it.colors[0]);
       if (k === 'shield') return SYM.shield(color, 1, it.colors[2]);
       if (k === 'text') return SYM.text(color, it.text, it.text.length > 2 ? 15 : 22);
+      if (k === 'emoji') return SYM.emoji(color, it.text);
       return SYM[k](color, 1);
     }
     // Direção A detalhada: metal com reflexo, brilho e animação (SVG + SMIL).
@@ -476,8 +547,8 @@
       const f = it.family;
       if (f === 'anual') return [1, 2, 2, 3, 4, 5][it.pips - 1];
       if (f === 'asclepio') { const t = ROM.indexOf(it.ribbonLabel); return Math.min(5, Math.ceil(t / 4)); }
-      if (f === 'maratonista' || f === 'curadoria' || f === 'momentos') return it.pips;
-      if (f === 'conquistas') return 3;
+      if (f === 'maratonista' || f === 'curadoria' || f === 'momentos' || f === 'dominio' || f === 'selo') return it.pips;
+      if (f === 'conquistas') return it.ecgTier ? [3, 3, 3, 4, 4, 5][it.ecgTier - 1] : 3;
       if (f === 'laco') return 2;
       if (f === 'louros') { const n = parseInt(it.text); return n <= 3 ? 2 : n <= 8 ? 3 : n <= 11 ? 4 : 5; }
       return 2;
@@ -501,20 +572,24 @@
       // halo pulsando (nível 5)
       if (R >= 5) s += `<circle cx="80" cy="82" r="80" fill="url(#${id}g)"><animate attributeName="opacity" values=".35;.9;.35" dur="2.6s" repeatCount="indefinite"/><animate attributeName="r" values="74;82;74" dur="2.6s" repeatCount="indefinite"/></circle>`;
       // anel externo de marcas girando (nível 4+)
-      if (R >= 4) s += outerHalo('filigrana', c, pr, id);
+      const th = it.theme || '';
+      if (th === 'celestial' || th === 'constellation') s += outerHalo('estrelas', c, pr, id);
+      else if (R >= 4 && th !== 'sun') s += outerHalo('filigrana', c, pr, id);
       // silhueta da família
       let shape;
       if (fam === 'anual') shape = polygon(6, 72, 0);
       else if (fam === 'laco') shape = scallop(68, 16, 6);
       else if (fam === 'conquistas' && (it.sym === 'shield')) shape = scallop(69, 12, 5);
+      else if (fam === 'selo') shape = scallop(69, 18, 3.4);
+      else if (it.theme === 'stamp') shape = scallop(68, 22, 2.6);
       else shape = `M80 12 A68 68 0 1 1 79.99 12Z`;
       if (fam === 'laco') s += `<path d="M62 126 L48 158 L60 153 L66 165 L78 132Z M98 126 L112 158 L100 153 L94 165 L82 132Z" fill="${M}" stroke="${c[2]}" stroke-width="1.4" stroke-linejoin="round"/>`;
       s += `<path d="${shape}" fill="${c[2]}" stroke="${M}" stroke-width="5" stroke-linejoin="round"/>`;
       s += `<path d="${shape}" fill="none" stroke="url(#${id}b)" stroke-width="1.4" stroke-linejoin="round" transform="translate(80 80) scale(.93) translate(-80 -80)" opacity=".8"/>`;
-      const bandMode = fam === 'conquistas' && (it.sym === 'ecg' || it.sym === 'neuron');
+      const bandMode = (fam === 'conquistas' && (it.sym === 'ecg' || it.sym === 'neuron')) || ['celestial', 'constellation', 'synapse', 'monitor'].includes(th);
       if (bandMode) {
-        // faixa escura (monitor / tecido) entre dois aros de metal
-        s += `<circle cx="80" cy="80" r="52.5" fill="none" stroke="#071018" stroke-width="14"/><circle cx="80" cy="80" r="52.5" fill="none" stroke="${c[2]}" stroke-width="14" opacity=".55"/>`;
+        // faixa escura (monitor / tecido / céu) entre dois aros de metal
+        s += `<circle cx="80" cy="80" r="52.5" fill="none" stroke="${th === 'celestial' || th === 'constellation' ? '#070a2a' : '#071018'}" stroke-width="14"/><circle cx="80" cy="80" r="52.5" fill="none" stroke="${c[2]}" stroke-width="14" opacity=".55"/>`;
         s += `<circle cx="80" cy="80" r="45.5" fill="none" stroke="${M}" stroke-width="3"/><circle cx="80" cy="80" r="59.5" fill="none" stroke="${M}" stroke-width="3"/><circle cx="80" cy="80" r="59.5" fill="none" stroke="url(#${id}s)" stroke-width="3"/>`;
       } else {
       // anel principal metálico, grosso, com chanfro e reflexo correndo
@@ -527,7 +602,7 @@
       }
       if (!bandMode) s += `<circle cx="80" cy="80" r="46.5" fill="none" stroke="${c[2]}" stroke-width="1.6"/><circle cx="80" cy="80" r="57.5" fill="none" stroke="${c[1]}" stroke-width=".8" opacity=".8"/>`;
       // louros na frente do anel (nível 3+ e Louros acadêmicos)
-      if ((R >= 3 && fam !== 'conquistas') || fam === 'louros') s += laurelWreath(pr ? ['#c9a7ff', '#ffffff', '#3b1c6b'] : [c[0], c[1], c[2]], { pairs: R >= 4 ? 10 : 7, radius: 56, leafRy: 7, leafRx: 3 });
+      if ((R >= 3 && fam !== 'conquistas' && fam !== 'dominio') || fam === 'louros' || th === 'laurel') s += laurelWreath(pr ? ['#c9a7ff', '#ffffff', '#3b1c6b'] : [c[0], c[1], c[2]], { pairs: R >= 4 ? 10 : 7, radius: 56, leafRy: 7, leafRx: 3 });
       // pedras lapidadas nas laterais (nível 2+)
       const gemAt = (ang, sz) => { const [x, y] = P(52, ang); return `<g transform="translate(${F(x)} ${F(y)})"><path d="M0 ${-sz} L${sz * .8} 0 L0 ${sz} L${-sz * .8} 0Z" fill="${pr ? '#ffffff' : c[1]}" stroke="${c[2]}" stroke-width="1"/><path d="M0 ${-sz} L${sz * .8} 0 L0 0Z" fill="#fff" opacity=".7"/><path d="M0 ${sz} L${-sz * .8} 0 L0 0Z" fill="${c[2]}" opacity=".35"/></g>`; };
       if (R >= 2 && !bandMode) s += gemAt(90, 6) + gemAt(270, 6);
@@ -561,6 +636,9 @@
       else if (fam !== 'anual' && !bandMode) s += gemAt(0, 6).replace(/translate\([^)]*\)/, 'translate(80 28)');
       if (fam === 'conquistas') s += themeLayer(it, id);
       if (fam === 'momentos') s += momentLayer(it);
+      if (th) s += themeExtra(it, id);
+      // Daqui para baixo (selo e fita) vai numa camada por cima da foto (pedido do Fernando, 2026-12-10).
+      s += FRONT_MARK;
       // miolo vazio: as iniciais ficam no HTML, por baixo do furo
       // selo da família na base + fita com rótulo
       s += `<g transform="translate(80 132)"><circle r="14" fill="${c[2]}" stroke="${M}" stroke-width="3"/><circle r="14" fill="none" stroke="url(#${id}s)" stroke-width="3"/><g transform="scale(.52)">${symFor(it, pr ? '#ffffff' : c[1])}</g></g>`;
@@ -586,8 +664,9 @@
         s += at(70, a, `<g>${sway(i)}<rect x="-8" y="-11" width="16" height="22" rx="3" fill="${l}" stroke="${d}" stroke-width="1.6"/><text x="0" y="5" text-anchor="middle" font-family="Inter, Arial" font-size="13" font-weight="900" fill="${d}">?</text></g>`, a + (i % 2 ? -18 : 18));
       });
       if (k === 'buoy') s += `<circle cx="80" cy="80" r="52" fill="none" stroke="#fff" stroke-width="9" stroke-dasharray="20.4 61.3" stroke-dashoffset="10" opacity=".9"/><circle cx="80" cy="80" r="64" fill="none" stroke="${l}" stroke-width="2" stroke-dasharray="6 5" opacity=".9"/>`;
-      if (k === 'glove') [[90, 1], [270, -1]].forEach(([a, f], i) => {
-        s += at(68, a, `<g transform="scale(${f} 1) rotate(-90)">${sway(i)}<path d="M-9 -5 C-11 -14 -1 -17 5 -14 C11 -17 15 -11 12 -3 C14 3 11 8 6 9 L6 15 H-8 L-8 9 C-12 6 -12 0 -9 -5Z" fill="${m}" stroke="${d}" stroke-width="1.4"/><path d="M-8 9.5 H6" stroke="${l}" stroke-width="2"/></g>`, 0, 1.05);
+      // Luvas em emoji 🥊 (pedido do Fernando, 2026-12-10), uma de cada lado, socando para dentro.
+      if (k === 'glove') [[90, -1], [270, 1]].forEach(([a, f], i) => {
+        s += at(69, a, `<g transform="scale(${f} 1)">${sway(i)}<text x="0" y="8" text-anchor="middle" font-size="22" font-family="'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif">&#8203;🥊</text></g>`, 0);
       });
       if (k === 'clock') {
         for (let i = 0; i < 12; i++) { const [x1, y1] = P(61, i * 30); const [x2, y2] = P(i % 3 ? 65 : 68, i * 30); s += `<line x1="${F(x1)}" y1="${F(y1)}" x2="${F(x2)}" y2="${F(y2)}" stroke="${i % 3 ? l : '#fff'}" stroke-width="${i % 3 ? 1.6 : 3}" stroke-linecap="round"/>`; }
@@ -657,22 +736,95 @@
         s += sig;
       }
       if (k === 'ecg') {
-        // traçado de monitor dentro da faixa escura, com o pulso verde correndo
+        // traçado de monitor dentro da faixa escura, com o pulso correndo (mais rápido a cada nível)
+        const ecgDur = (2.4 * 60 / (it.bpm || 60)).toFixed(2);
         let d = '';
         for (let deg = 0; deg <= 360; deg += 1) {
           const b = (u, a, e, h) => (u > a && u < e ? h * Math.sin(Math.PI * (u - a) / (e - a)) : 0);
-          const u = (deg % 72) - 36;
+          const per = 360 / (4 + (it.ecgTier || 1)), u = ((deg % per) / per) * 72 - 36;
           const off = b(u, -26, -16, 1.6) + b(u, -5, -2.5, -1.6) + b(u, -2.5, 1, 6) + b(u, 1, 4, -3.2) + b(u, 12, 24, 2);
           const [x, y] = P(52.5 + off, deg); d += (deg ? 'L' : 'M') + F(x) + ' ' + F(y);
         }
         s += `<path d="${d}" fill="none" stroke="${c[0]}" stroke-width="1.2" opacity=".45"/>`;
-        s += `<path d="${d}" fill="none" stroke="${c[0]}" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="20 80" opacity=".45"><animate attributeName="stroke-dashoffset" values="100;0" dur="2.4s" repeatCount="indefinite"/></path>`;
-        s += `<path d="${d}" fill="none" stroke="${c[1]}" stroke-width="2" stroke-linecap="round" pathLength="100" stroke-dasharray="20 80"><animate attributeName="stroke-dashoffset" values="100;0" dur="2.4s" repeatCount="indefinite"/></path>`;
+        s += `<path d="${d}" fill="none" stroke="${c[0]}" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="20 80" opacity=".45"><animate attributeName="stroke-dashoffset" values="100;0" dur="${ecgDur}s" repeatCount="indefinite"/></path>`;
+        s += `<path d="${d}" fill="none" stroke="${c[1]}" stroke-width="2" stroke-linecap="round" pathLength="100" stroke-dasharray="20 80"><animate attributeName="stroke-dashoffset" values="100;0" dur="${ecgDur}s" repeatCount="indefinite"/></path>`;
         // grade do monitor
         s += Array.from({ length: 36 }, (_, i) => { const [x1, y1] = P(46.5, i * 10), [x2, y2] = P(58.5, i * 10); return `<line x1="${F(x1)}" y1="${F(y1)}" x2="${F(x2)}" y2="${F(y2)}" stroke="${c[0]}" stroke-width=".4" opacity=".35"/>`; }).join('');
       }
       if (k === 'flame') {
         s += Array.from({ length: 14 }, (_, i) => { const a = i * (360 / 14); const [x, y] = P(64, a); const k2 = i % 2 ? .75 : 1; return `<g transform="translate(${F(x)} ${F(y)}) rotate(${a})"><g><path d="M0 2 C-7 -1 -7 -9 -2 -16 C-2 -10 2 -9 3 -13 C8 -6 7 0 0 2Z" fill="${c[0]}" transform="scale(${k2})"/><path d="M0 0 C-3 -2 -3 -6 0 -9 C1 -6 3 -6 3 -7 C5 -4 4 -1 0 0Z" fill="${c[1]}" transform="scale(${k2})"/><animateTransform attributeName="transform" type="scale" values="1 1;.9 1.18;1.05 .92;1 1" dur="${(0.7 + (i % 3) * 0.15).toFixed(2)}s" repeatCount="indefinite"/></g></g>`; }).join('');
+      }
+      return s;
+    }
+
+    // Temas das coleções do domínio (2026-12-10). O badge herda o mesmo desenho.
+    function themeExtra(it, id) {
+      const th = it.theme, R = it.pips || 1;
+      const [m, l, d] = it.prism ? ['#c9a7ff', '#ffffff', '#3b1c6b'] : it.colors;
+      const at = (r, deg, inner, rot = deg) => { const [x, y] = P(r, deg); return `<g transform="translate(${F(x)} ${F(y)}) rotate(${rot})">${inner}</g>`; };
+      const tw = (i, dur = 2.2) => `<animate attributeName="opacity" values="1;.25;1" dur="${(dur + (i % 5) * .37).toFixed(2)}s" begin="${((i * .29) % 2).toFixed(2)}s" repeatCount="indefinite"/>`;
+      const spark4 = (r, fill) => `<path d="M0 ${-r} L${F(r * .25)} ${F(-r * .25)} L${r} 0 L${F(r * .25)} ${F(r * .25)} L0 ${r} L${F(-r * .25)} ${F(r * .25)} L${-r} 0 L${F(-r * .25)} ${F(-r * .25)}Z" fill="${fill}"/>`;
+      let s = '';
+      if (th === 'celestial' || th === 'constellation') {
+        // céu noturno na faixa: via láctea, estrelas piscando e, no Inesquecível, a constelação inteira
+        s += `<circle cx="80" cy="80" r="52.5" fill="none" stroke="${m}" stroke-width="5" opacity=".22"/>`;
+        const n = th === 'constellation' ? 22 : 8 + R * 3;
+        for (let i = 0; i < n; i++) { const a = (i * 137.5) % 360, r = 47 + ((i * 53) % 11); const [x, y] = P(r, a); s += `<circle cx="${F(x)}" cy="${F(y)}" r="${i % 4 ? .8 : 1.3}" fill="#fff">${tw(i)}</circle>`; }
+        if (th === 'constellation') {
+          const pts = Array.from({ length: 12 }, (_, i) => P(52.5 + (i % 2 ? 3.5 : -3.5), i * 30 + 15));
+          s += `<path d="M${pts.map(([x, y]) => `${F(x)} ${F(y)}`).join(' L')}Z" fill="none" stroke="${l}" stroke-width=".9" opacity=".75"/>`;
+          s += pts.map(([x, y], i) => `<g transform="translate(${F(x)} ${F(y)})">${spark4(i % 3 ? 2.6 : 3.8, i % 3 ? l : '#fff')}${tw(i, 1.8)}</g>`).join('');
+        } else {
+          // constelação parcial (cresce com o marco) e a lua crescente
+          const k = Math.min(6, 2 + R), pts = Array.from({ length: k }, (_, i) => P(52.5 + (i % 2 ? 3 : -3), 20 + i * 16));
+          s += `<path d="M${pts.map(([x, y]) => `${F(x)} ${F(y)}`).join(' L')}" fill="none" stroke="${l}" stroke-width=".9" opacity=".8"/>`;
+          s += pts.map(([x, y], i) => `<g transform="translate(${F(x)} ${F(y)})">${spark4(i % 2 ? 2.4 : 3.4, '#fff')}${tw(i, 1.9)}</g>`).join('');
+          s += at(71, 312, `<path d="M4 -11 A11.5 11.5 0 1 0 4 11 A8.5 8.5 0 1 1 4 -11Z" fill="${l}" stroke="${d}" stroke-width="1"/>`, 15);
+        }
+      }
+      if (th === 'synapse') s += themeLayer({ ...it, colors: [m, l, d], sym: 'neuron' }, id);
+      if (th === 'monitor') s += themeLayer({ ...it, colors: [m, l, d], sym: 'ecg' }, id);
+      if (th === 'quill') {
+        // pena e tinta: duas penas cruzando na base, gotas de tinta e um traço caligráfico no alto
+        // penas deitadas ao longo do anel (como louros), três de cada lado, subindo da base
+        const feather = `<path d="M0 -12 C5 -6 5 6 0 12 C-5 6 -5 -6 0 -12Z" fill="${l}" stroke="${d}" stroke-width="1"/><path d="M0 -11 V13" stroke="${d}" stroke-width=".9"/>` + [-6, -2, 2, 6].map(y => `<path d="M0 ${y} L3.2 ${y - 2.6} M0 ${y} L-3.2 ${y - 2.6}" stroke="${d}" stroke-width=".55"/>`).join('');
+        [[150, 1], [118, 1], [210, -1], [242, -1]].forEach(([a, f]) => { s += at(66, a, `<g transform="scale(1.45)">${feather}</g>`, a + f * 90 + 180); });
+        [[38, 3.6], [322, 3.6], [62, 2.4], [298, 2.4]].forEach(([a, r], i) => { s += at(67, a, `<path d="M0 ${-r * 1.6} C${r} ${-r * .2} ${r} ${r} 0 ${r} C${-r} ${r} ${-r} ${-r * .2} 0 ${-r * 1.6}Z" fill="${d}" stroke="${l}" stroke-width=".7"><animate attributeName="opacity" values="1;.55;1" dur="${2.4 + i * .3}s" repeatCount="indefinite"/></path>`, 180); });
+        const [x0, y0] = P(64, 330), [x1, y1] = P(64, 30);
+        s += `<path d="M${F(x0)} ${F(y0)} C70 4 90 22 ${F(x1)} ${F(y1)}" fill="none" stroke="${d}" stroke-width="2.6" stroke-linecap="round"/><path d="M${F(x0)} ${F(y0)} C70 4 90 22 ${F(x1)} ${F(y1)}" fill="none" stroke="${l}" stroke-width="1.1" stroke-linecap="round" pathLength="100" stroke-dasharray="100" ><animate attributeName="stroke-dashoffset" values="100;0;0" keyTimes="0;.5;1" dur="3.6s" repeatCount="indefinite"/></path>`;
+      }
+      if (th === 'lens') {
+        // lente dividida: dois lados espelhados (um claro, um escuro) e o reflexo do vidro
+        s += `<path d="M80 22 A58 58 0 0 1 80 138" fill="none" stroke="${l}" stroke-width="3" opacity=".9"/><path d="M80 22 A58 58 0 0 0 80 138" fill="none" stroke="${d}" stroke-width="3" opacity=".9"/>`;
+        s += `<path d="M80 18 V30 M80 130 V142" stroke="#fff" stroke-width="1.6" opacity=".85"/>`;
+        s += at(66, 90, `<g transform="scale(.42)">${SYM.eye(l)}</g>`, 0) + at(66, 270, `<g transform="scale(-.42 .42)">${SYM.eye(m)}</g>`, 0);
+        s += `<path d="M44 54 A44 44 0 0 1 70 36" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".55"><animate attributeName="opacity" values=".2;.7;.2" dur="3.2s" repeatCount="indefinite"/></path>`;
+      }
+      if (th === 'stairs') {
+        // degraus subindo pela lateral (nunca vermelho): quem caiu e voltou a subir
+        for (let i = 0; i < 7; i++) { const a = 215 + i * 22, h = 4 + i * 1.6; s += at(65 + h / 2, a, `<rect x="-5" y="${F(-h / 2)}" width="10" height="${F(h)}" rx="1.4" fill="${i % 2 ? m : l}" stroke="${d}" stroke-width=".9"/>`, a); }
+        s += at(68, 0, `<path d="M0 -9 L7 0 H3 V8 H-3 V0 H-7Z" fill="${l}" stroke="${d}" stroke-width="1"><animateTransform attributeName="transform" type="translate" values="0 2;0 -2;0 2" dur="1.8s" repeatCount="indefinite"/></path>`, 0);
+      }
+      if (th === 'stamp') {
+        // carimbo do dia: borda picotada e marcas de calendário, parado e calmo
+        s += `<circle cx="80" cy="80" r="64" fill="none" stroke="${l}" stroke-width="1.2" stroke-dasharray="3 3" opacity=".8"/>`;
+        [45, 135, 225, 315].forEach(a => { s += at(64, a, `<circle r="5.5" fill="${d}" stroke="${l}" stroke-width="1"/><path d="M-2.6 .2 L-.6 2.2 L2.8 -1.8" fill="none" stroke="${l}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`, 0); });
+      }
+      if (th === 'sun') {
+        const n = 12 + R * 2, len = 7 + R * 3.2, last = it.tier === 6;
+        if (last) s += `<defs><radialGradient id="${id}sun" cx=".5" cy=".5" r=".5"><stop offset=".55" stop-color="#fff6c2" stop-opacity=".95"/><stop offset=".8" stop-color="${m}" stop-opacity=".45"/><stop offset="1" stop-color="${m}" stop-opacity="0"/></radialGradient></defs><circle cx="80" cy="80" r="92" fill="url(#${id}sun)"><animate attributeName="r" values="86;96;86" dur="2.4s" repeatCount="indefinite"/><animate attributeName="opacity" values=".7;1;.7" dur="2.4s" repeatCount="indefinite"/></circle>`;
+        const ray = (a, L, w) => { const [x1, y1] = P(62, a - w), [x2, y2] = P(62, a + w), [x3, y3] = P(62 + L, a); return `<path d="M${F(x1)} ${F(y1)} L${F(x3)} ${F(y3)} L${F(x2)} ${F(y2)}Z"/>`; };
+        s += `<g fill="${last ? '#fff3b0' : l}" stroke="${d}" stroke-width=".7" stroke-linejoin="round">${Array.from({ length: n }, (_, i) => ray(i * 360 / n, i % 2 ? len * .6 : len, i % 2 ? 2.6 : 3.6)).join('')}<animateTransform attributeName="transform" type="rotate" values="0 80 80;360 80 80" dur="${last ? 30 : 60}s" repeatCount="indefinite"/></g>`;
+        // reflexo de luz varrendo os raios e brilho de lente piscando (cresce com o marco)
+        s += `<g fill="#ffffff" opacity=".85">${Array.from({ length: n }, (_, i) => i % 3 ? '' : ray(i * 360 / n, (i % 2 ? len * .6 : len) * .8, 1.4)).join('')}<animateTransform attributeName="transform" type="rotate" values="0 80 80;360 80 80" dur="${last ? 6 : 9}s" repeatCount="indefinite"/></g>`;
+        const [fx, fy] = P(70, 45);
+        s += `<g transform="translate(${F(fx)} ${F(fy)})"><circle r="${3 + R * 1.4}" fill="#fff" opacity=".55"/>${spark4(5 + R * 2.2, '#ffffff')}<animate attributeName="opacity" values=".35;1;.35" dur="1.8s" repeatCount="indefinite"/></g>`;
+        if (R >= 3) s += [[.55, 2.2], [.3, 1.4]].map(([t, r]) => `<circle cx="${F(fx + (80 - fx) * t * 2)}" cy="${F(fy + (80 - fy) * t * 2)}" r="${r}" fill="#fff" opacity=".5"><animate attributeName="opacity" values=".15;.6;.15" dur="1.8s" repeatCount="indefinite"/></circle>`).join('');
+        if (last) s += [0, 90, 180, 270].map((a, i) => { const [x, y] = P(64 + len + 6, a + 45); return `<g transform="translate(${F(x)} ${F(y)})">${spark4(6, '#ffffff')}<animate attributeName="opacity" values="1;.2;1" dur="${1.6 + i * .3}s" repeatCount="indefinite"/></g>`; }).join('');
+      }
+      if (th === 'spark') {
+        // faíscas estourando em volta: premia tentar
+        [20, 70, 110, 160, 200, 250, 290, 340].forEach((a, i) => { s += at(i % 2 ? 67 : 72, a, `<g>${spark4(i % 2 ? 4.6 : 7, i % 3 ? l : '#fff')}<animateTransform attributeName="transform" type="scale" values=".3;1.15;.3" dur="1.6s" begin="${(i * .2).toFixed(1)}s" repeatCount="indefinite"/></g>`, 0); });
       }
       return s;
     }
@@ -706,6 +858,7 @@
     }
 
     lux.SYM = SYM;
+    lux.rankOf = rankOf;
     return lux;
   })();
 
@@ -731,6 +884,11 @@
     { key: 'triplo', title: '×3 do dia', icon: { text: '×3' }, mins: SELO_RARE_MINS, verb: 'Ganhe o ×3 do dia {n} vezes (10º, 20º... acerto do dia)' },
     { key: 'sessao', title: 'Meta da sessão', icon: { emoji: '🎉' }, mins: SELO_RARE_MINS, verb: 'Cumpra a meta da sessão {n} vezes' }
   ];
+  // Molduras dos selos do acerto e das coleções do domínio entram no catálogo.
+  STATIC_DEFINITIONS.push(
+    ...SELOS.flatMap(selo => selo.mins.map((min, index) => seloFrameDefinition(selo.key, index + 1))),
+    ...DOMAIN_COLLECTIONS.flatMap(([key]) => [1, 2, 3, 4, 5, 6].map(tier => domainDefinition(key, tier)))
+  );
   let badgeUid = 0;
   const badgePolar = (r, d) => [60 + r * Math.cos((d - 90) * Math.PI / 180), 60 + r * Math.sin((d - 90) * Math.PI / 180)];
   const badgePoly = (n, r, rot = 0) => 'M' + Array.from({ length: n }, (_, i) => badgePolar(r, i * 360 / n + rot).map(f2).join(' ')).join(' L') + 'Z';
@@ -747,6 +905,7 @@
   function escapeXml(value) { return String(value).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
   // spec: { shape: 'coin'|'hex'|'shield', icon, colors: [principal, claro, escuro], pips }
   function badgeSvg(spec, { locked = false, size = 56, label = '' } = {}) {
+    if (spec && spec.def) return themedBadgeSvg(spec.def, { locked, size, label });
     const id = `bdg${++badgeUid}`;
     const [main, light, deep] = locked ? ['#c7ccd4', '#eef1f5', '#6b7380'] : spec.colors;
     const shape = spec.shape || 'coin';
@@ -766,9 +925,127 @@
         : `<g clip-path="url(#${id}c)"><rect class="badge-shine" x="-60" y="-10" width="40" height="140" fill="url(#${id}s)" transform="rotate(20 60 60)"/></g>`) +
       '</svg>';
   }
+  // Badge no estilo da moldura (regra do Fernando, 2026-12-10): o badge é o
+  // medalhão da própria moldura, com o miolo cheio e o símbolo grande. Assim
+  // Celestial tem badge celestial, Sinapse tem neurônios, Laço tem a fita.
+  let medalUid = 0;
+  function medalSvgFromItem(item, { locked = false, size = 56, animate = false, label = '' } = {}) {
+    if (!item) return '';
+    const id = `mdl${++medalUid}`;
+    const [main, light, deep] = item.prism ? ['#c9a7ff', '#ffffff', '#3b1c6b'] : item.colors;
+    let art = metalFrameSvg(item);
+    if (!animate || locked) art = stripAnimation(art);
+    const big = item.sym === 'emoji' ? metalFrameSvg.SYM.emoji(light, item.text).replace('font-size="26"', 'font-size="40"').replace('y="9"', 'y="14"')
+      : item.sym === 'text' ? metalFrameSvg.SYM.text(light, item.text, item.text.length > 2 ? 24 : 34)
+        : `<g transform="scale(1.35)">${(metalFrameSvg.SYM[item.sym] || metalFrameSvg.SYM.check)(light, 1, item.sym === 'flame' ? main : item.sym === 'shield' ? deep : undefined)}</g>`;
+    const sky = item.theme === 'celestial' || item.theme === 'constellation';
+    const core = `<defs><radialGradient id="${id}c" cx=".5" cy=".38" r=".7"><stop offset="0" stop-color="${sky ? '#2b2f7a' : main}" stop-opacity="${sky ? 1 : .6}"/><stop offset="1" stop-color="${sky ? '#05061f' : deep}"/></radialGradient></defs>` +
+      `<circle cx="80" cy="80" r="45.5" fill="url(#${id}c)"/>` +
+      (sky ? Array.from({ length: 14 }, (_, i) => { const a = i * 2.39996, r = 8 + (i * 17) % 34; return `<circle cx="${f2(80 + r * Math.cos(a))}" cy="${f2(80 + r * Math.sin(a))}" r="${i % 3 ? .7 : 1.1}" fill="#fff" opacity=".8"/>`; }).join('') : '') +
+      `<g transform="translate(80 78)">${big}</g>`;
+    const filter = locked ? ` style="filter:grayscale(1) brightness(1.15) opacity(.55)"` : '';
+    const lock = locked ? '<g transform="translate(128 128)"><circle r="17" fill="#fff" stroke="#c7ccd4" stroke-width="1.5"/><rect x="-8" y="-3" width="16" height="12" rx="2.5" fill="#7b8494"/><path d="M-4.6 -3 V-7 A4.6 4.6 0 0 1 4.6 -7 V-3" fill="none" stroke="#7b8494" stroke-width="2.6"/></g>' : '';
+    const cut = art.indexOf(FRONT_MARK);
+    const body = cut < 0 ? art + core : art.slice(0, cut) + core + art.slice(cut + FRONT_MARK.length);
+    return `<svg class="badge-svg badge-medal${locked ? ' is-locked' : ''}" data-material-converted="1" viewBox="-14 -14 188 188" width="${size}" height="${size}" ${label ? `role="img" aria-label="${escapeXml(label)}"` : 'aria-hidden="true"'}><g${filter}>${body}</g>${lock}</svg>`;
+  }
+  function medalSvg(definition, options = {}) { return medalSvgFromItem(definition && metalItem(definition), options); }
+  // Badge com cara de badge (Fernando, 2026-12-10): mantém o escudo (ou hexágono
+  // nos momentos, moeda nos selos) e traz o tema e os enfeites da moldura para ele:
+  // céu, neurônios, monitor, raios, chamas, fita, coroa, louros, asas e pedras.
+  let tbUid = 0;
+  function themedBadgeSvg(definition, { locked = false, size = 56, label = '' } = {}) {
+    const it = definition && metalItem(definition);
+    if (!it) return '';
+    const id = `tbd${++tbUid}`;
+    const R = metalFrameSvg.rankOf(it);
+    const pr = it.prism && !locked;
+    const [main, light, deep] = locked ? ['#c7ccd4', '#eef1f5', '#6b7380'] : pr ? ['#c9a7ff', '#ffffff', '#3b1c6b'] : it.colors;
+    const fam = it.family;
+    const theme = it.theme || (fam === 'conquistas' ? ({ ecg: 'monitor', neuron: 'synapse', bolt: 'bolt', flame: 'flame' })[it.sym] || '' : fam === 'laco' ? 'laco' : '');
+    const sky = theme === 'celestial' || theme === 'constellation';
+    const dark = sky || theme === 'monitor' || theme === 'synapse';
+    const shape = fam === 'momentos' ? 'hex' : fam === 'selo' || fam === 'laco' ? 'coin' : 'shield';
+    const outer = shape === 'hex' ? badgePoly(6, 50, 30) : shape === 'shield' ? badgeShield(0.98) : badgeScallop(50, 18, 3.6);
+    const inner = shape === 'hex' ? badgePoly(6, 40, 30) : shape === 'shield' ? badgeShield(0.78) : 'M60 22 A38 38 0 1 1 59.99 22Z';
+    const M = `url(#${id}m)`;
+    const P = (r, d) => badgePolar(r, d);
+    const metal = pr
+      ? `<linearGradient id="${id}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9fdff"/><stop offset=".25" stop-color="#8ef3ff"/><stop offset=".5" stop-color="#c9a7ff"/><stop offset=".75" stop-color="#ffb3d9"/><stop offset="1" stop-color="#ffe28a"/></linearGradient>`
+      : `<linearGradient id="${id}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${light}"/><stop offset=".3" stop-color="${main}"/><stop offset=".55" stop-color="${deep}"/><stop offset=".75" stop-color="${main}"/><stop offset="1" stop-color="${light}"/></linearGradient>`;
+    const fill = dark && !locked
+      ? `<radialGradient id="${id}d" cx=".5" cy=".35" r=".75"><stop offset="0" stop-color="${sky ? '#2b2f7a' : '#12202c'}"/><stop offset="1" stop-color="${sky ? '#05061f' : '#05090e'}"/></radialGradient>`
+      : `<radialGradient id="${id}d" cx=".5" cy=".35" r=".7"><stop offset="0" stop-color="${locked ? '#eef1f5' : main}" stop-opacity=".6"/><stop offset="1" stop-color="${locked ? '#dfe3e9' : deep}"/></radialGradient>`;
+    let back = '', front = '', mid = '';
+    // louros por trás do escudo (nível 3+, Domínio e Louros sempre)
+    if (!locked && ((R >= 3 && fam !== 'conquistas' && fam !== 'dominio') || theme === 'laurel' || fam === 'louros')) back += `<g transform="translate(60 62) scale(.78) translate(-80 -80)">${laurelWreath(pr ? ['#c9a7ff', '#ffffff', '#3b1c6b'] : [main, light, deep], { pairs: R >= 4 ? 9 : 7, radius: 66, leafRy: 8, leafRx: 3.2 })}</g>`;
+    // asas (Asclépio e Curadoria nível 3+)
+    if (!locked && (fam === 'asclepio' || fam === 'curadoria') && R >= 3) back += [-1, 1].map(sd => `<g transform="translate(${60 + sd * 36} 58) scale(${sd * 1.05} 1.05)"><path d="M0 0 C10 -14 24 -17 32 -13 C25 -9 21 -4 15 0 C22 -1 26 1 28 3 C19 8 9 8 0 6Z" fill="${M}" stroke="${deep}" stroke-width="1.1" stroke-linejoin="round"/></g>`).join('');
+    // sol: raios por trás do badge, mais longos a cada marco; no último, halo de luz
+    if (!locked && theme === 'sun') {
+      const n = 12 + R * 2, len = 8 + R * 3;
+      if (it.pips >= 5 && definition.tier === 6) back += `<defs><radialGradient id="${id}h" cx=".5" cy=".5" r=".5"><stop offset=".45" stop-color="#fff6c2"/><stop offset="1" stop-color="${main}" stop-opacity="0"/></radialGradient></defs><circle cx="60" cy="58" r="66" fill="url(#${id}h)"><animate attributeName="opacity" values=".65;1;.65" dur="2.4s" repeatCount="indefinite"/></circle>`;
+      back += `<g fill="${light}" stroke="${deep}" stroke-width=".7" stroke-linejoin="round">${Array.from({ length: n }, (_, i) => { const d = i * 360 / n, L = i % 2 ? len * .6 : len; const [x1, y1] = badgePolar(44, d - 5), [x2, y2] = badgePolar(44, d + 5), [x3, y3] = badgePolar(44 + L, d); return `<path d="M${f2(x1)} ${f2(y1 - 2)} L${f2(x3)} ${f2(y3 - 2)} L${f2(x2)} ${f2(y2 - 2)}Z"/>`; }).join('')}</g>`;
+    }
+    // fitas do laço
+    if (theme === 'laco') back += `<path d="M44 92 L34 120 L44 115 L49 124 L57 98Z M76 92 L86 120 L76 115 L71 124 L63 98Z" fill="${M}" stroke="${deep}" stroke-width="1.2" stroke-linejoin="round"/>`;
+    // tema dentro do escudo
+    const clip = `clip-path="url(#${id}i)"`;
+    if (!locked) {
+      if (sky) {
+        mid += Array.from({ length: theme === 'constellation' ? 16 : 10 + R * 2 }, (_, i) => { const a = i * 2.39996, r = 6 + (i * 13) % 34; return `<circle cx="${f2(60 + r * Math.cos(a))}" cy="${f2(58 + r * Math.sin(a))}" r="${i % 4 ? .7 : 1.2}" fill="#fff" opacity=".85"/>`; }).join('');
+        const pts = [[36, 36], [46, 28], [58, 34], [70, 26], [82, 34]].slice(0, theme === 'constellation' ? 5 : Math.min(5, 2 + R));
+        mid += `<path d="M${pts.map(p => p.join(' ')).join(' L')}" stroke="${light}" stroke-width=".8" fill="none" opacity=".8"/>` + pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.6" fill="#fff"/>`).join('');
+        if (theme === 'celestial') mid += `<path d="M86 70 A8 8 0 1 0 86 86 A6 6 0 1 1 86 70Z" fill="${light}" opacity=".9"/>`;
+      }
+      if (theme === 'monitor') {
+        let d = ''; for (let x = 20; x <= 100; x += 1) { const u = ((x - 20) % 40) - 20; const y = u > -2 && u < 0 ? -10 : u >= 0 && u < 2 ? 8 : u > 6 && u < 10 ? -3 : 0; d += (x > 20 ? 'L' : 'M') + x + ' ' + (84 + y); }
+        mid += `<g opacity=".35" stroke="${main}" stroke-width=".4">${[30, 45, 60, 75, 90].map(x => `<path d="M${x} 10 V110"/>`).join('')}${[30, 50, 70, 90].map(y => `<path d="M10 ${y} H110"/>`).join('')}</g><path d="${d}" fill="none" stroke="${main}" stroke-width="1.8"/>`;
+      }
+      if (theme === 'synapse') mid += [[34, 34], [86, 36], [32, 82], [88, 80]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.2" fill="${main}"/><path d="M${x} ${y} L${x + (x < 60 ? 10 : -10)} ${y + 6} M${x} ${y} L${x + (x < 60 ? 4 : -4)} ${y - 9}" stroke="${main}" stroke-width="1.2"/>`).join('') + `<path d="M37 36 C50 46 70 46 83 38 M35 80 C50 70 70 70 85 78" fill="none" stroke="${main}" stroke-width="1" opacity=".7"/>`;
+      if (theme === 'bolt') mid += `<path d="M24 40 L34 48 L28 54 L40 62 M96 42 L86 50 L92 56 L80 66" fill="none" stroke="#fff" stroke-width="1.4" opacity=".75"/>`;
+      if (theme === 'flame') mid += [30, 45, 75, 90].map((x, i) => `<path d="M${x} 104 C${x - 7} 98 ${x - 5} 88 ${x} ${80 - (i % 2) * 6} C${x + 5} 88 ${x + 7} 98 ${x} 104Z" fill="${light}" opacity=".55"/>`).join('');
+      if (theme === 'quill') mid += `<path d="M28 92 C40 84 52 98 64 90 S86 86 94 92" fill="none" stroke="${light}" stroke-width="1.4" opacity=".7"/><circle cx="32" cy="36" r="2.4" fill="${light}" opacity=".6"/><circle cx="88" cy="40" r="1.8" fill="${light}" opacity=".6"/>`;
+      if (theme === 'lens') mid += `<path d="M60 10 V112" stroke="#fff" stroke-width="1.2" opacity=".5"/><path d="M60 10 H110 V112 H60Z" fill="#fff" opacity=".1"/><path d="M34 34 A30 30 0 0 1 52 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".55"/>`;
+      if (theme === 'stairs') mid += [0, 1, 2, 3].map(i => `<rect x="${26 + i * 12}" y="${96 - i * 6}" width="12" height="${8 + i * 6}" fill="${light}" opacity="${.25 + i * .1}"/>`).join('');
+      if (theme === 'stamp') mid += `<path d="${shape === 'shield' ? badgeShield(0.7) : inner}" fill="none" stroke="${light}" stroke-width="1" stroke-dasharray="2.5 2.5" opacity=".75"/>`;
+      if (theme === 'sun') mid += `<circle cx="60" cy="56" r="30" fill="#fff" opacity=".35"/><g transform="translate(84 30)"><path d="M0 -9 L2 -2 L9 0 L2 2 L0 9 L-2 2 L-9 0 L-2 -2Z" fill="#fff"/><animate attributeName="opacity" values=".4;1;.4" dur="1.8s" repeatCount="indefinite"/></g>`;
+      if (theme === 'sun') mid += `<g fill="${light}" opacity=".4">${Array.from({ length: 16 }, (_, i) => { const a = i * 22.5 * Math.PI / 180, b = (i * 22.5 + 7) * Math.PI / 180; return `<path d="M60 56 L${f2(60 + 70 * Math.cos(a))} ${f2(56 + 70 * Math.sin(a))} L${f2(60 + 70 * Math.cos(b))} ${f2(56 + 70 * Math.sin(b))}Z"/>`; }).join('')}</g>`;
+      if (theme === 'spark') mid += [[32, 36, 4], [88, 40, 3], [34, 84, 3], [86, 82, 4]].map(([x, y, r]) => `<path d="M${x} ${y - r} L${x + r * .3} ${y - r * .3} L${x + r} ${y} L${x + r * .3} ${y + r * .3} L${x} ${y + r} L${x - r * .3} ${y + r * .3} L${x - r} ${y} L${x - r * .3} ${y - r * .3}Z" fill="#fff" opacity=".8"/>`).join('');
+    }
+    // Revanche: luvas 🥊 em emoji dos dois lados, como na moldura
+    if (!locked && it.sym === 'glove') front += [[8, -1], [112, 1]].map(([x, f]) => `<g transform="translate(${x} 62) scale(${-f} 1)"><text x="0" y="7" text-anchor="middle" font-size="20" font-family="'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif">&#8203;🥊</text></g>`).join('');
+    // pedras nas laterais (nível 2+)
+    const gem = (x, y, z) => `<g transform="translate(${x} ${y})"><path d="M0 ${-z} L${z * .8} 0 L0 ${z} L${-z * .8} 0Z" fill="${pr ? '#fff' : light}" stroke="${deep}" stroke-width=".9"/></g>`;
+    if (!locked && R >= 2 && it.sym !== 'glove') front += gem(shape === 'shield' ? 19 : 11, 58, 4.5) + gem(shape === 'shield' ? 101 : 109, 58, 4.5);
+    // coroa (nível 4+)
+    if (!locked && R >= 4) front += `<g transform="translate(60 ${shape === 'shield' ? 12 : 10}) scale(.62) translate(-80 -30)"><path d="M58 27 L56 9 L65 16 L70 4 L76 14 L80 0 L84 14 L90 4 L95 16 L104 9 L102 27 Z" fill="${M}" stroke="${deep}" stroke-width="1.6" stroke-linejoin="round"/>` +
+      [[56, 9, 2.3], [70, 4, 2.6], [80, 0, 3], [90, 4, 2.6], [104, 9, 2.3]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="${deep}" stroke-width=".8"/>`).join('') +
+      `<rect x="56" y="24" width="48" height="8" rx="2.5" fill="${M}" stroke="${deep}" stroke-width="1.4"/><path d="M80 24.5 L83 28 L80 31.5 L77 28Z" fill="${pr ? '#ff7ac3' : '#e53958'}"/></g>`;
+    // brilhos (nível 5)
+    if (!locked && R >= 5) front += [[10, 22], [112, 26], [8, 96], [114, 92]].map(([x, y], i) => `<path d="M${x} ${y - 5} L${x + 1.4} ${y - 1.4} L${x + 5} ${y} L${x + 1.4} ${y + 1.4} L${x} ${y + 5} L${x - 1.4} ${y + 1.4} L${x - 5} ${y} L${x - 1.4} ${y - 1.4}Z" fill="#fff" stroke="${deep}" stroke-width=".5"><animate attributeName="opacity" values="1;.3;1" dur="${2 + i * .4}s" repeatCount="indefinite"/></path>`).join('');
+    const pips = locked ? 0 : Math.max(0, Math.min(5, Number(it.pips) || 0));
+    const stars = Array.from({ length: pips }, (_, i) => { const x = 60 + (i - (pips - 1) / 2) * 10; return `<path d="M${f2(x)} 96 l2.2 4.2 4.6 .6 -3.3 3.2 .8 4.6 -4.3 -2.2 -4.3 2.2 .8 -4.6 -3.3 -3.2 4.6 -.6Z" fill="${light}" stroke="${deep}" stroke-width=".8"/>`; }).join('');
+    const symColor = locked ? '#9aa2ae' : theme === 'sun' ? deep : light;
+    const big = it.sym === 'emoji' ? `<text x="60" y="70" text-anchor="middle" font-size="30" font-family="'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif">&#8203;${it.text}</text>`
+      : it.sym === 'text' ? `<text x="60" y="${it.text.length > 2 ? 66 : 69}" text-anchor="middle" font-family="Sora, Inter, Arial, sans-serif" font-weight="800" font-size="${it.text.length > 2 ? 20 : 26}" fill="${symColor}">${escapeXml(it.text)}</text>`
+        : `<g transform="translate(60 ${shape === 'shield' ? 56 : 60}) scale(1.08)">${(metalFrameSvg.SYM[it.sym] || metalFrameSvg.SYM.check)(symColor, 1, it.sym === 'flame' ? main : it.sym === 'shield' ? deep : undefined)}</g>`;
+    const lock = locked ? '<g transform="translate(92 96)"><circle r="13" fill="#fff" stroke="#c7ccd4"/><rect x="-6" y="-2" width="12" height="9" rx="2" fill="#7b8494"/><path d="M-3.5 -2 V-5 A3.5 3.5 0 0 1 3.5 -5 V-2" fill="none" stroke="#7b8494" stroke-width="2"/></g>' : '';
+    return `<svg class="badge-svg badge-themed${locked ? ' is-locked' : ''}" data-material-converted="1" viewBox="-6 -10 132 140" width="${size}" height="${size}" ${label ? `role="img" aria-label="${escapeXml(label)}"` : 'aria-hidden="true"'}>` +
+      `<defs>${metal}${fill}<linearGradient id="${id}s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><clipPath id="${id}c"><path d="${outer}"/></clipPath><clipPath id="${id}i"><path d="${inner}"/></clipPath></defs>` +
+      back + `<path d="${outer}" fill="${M}" stroke="${deep}" stroke-width="1.5"/><path d="${inner}" fill="url(#${id}d)" stroke="${light}" stroke-opacity=".7" stroke-width="1.5"/>` +
+      `<g ${clip}>${mid}</g>` + big + stars + front + lock +
+      (locked ? '' : `<g clip-path="url(#${id}c)"><rect class="badge-shine" x="-60" y="-10" width="40" height="140" fill="url(#${id}s)" transform="rotate(20 60 60)"/></g>`) +
+      '</svg>';
+  }
   // Badge da moldura: mesmas cores e símbolo da família. Laços não têm badge.
   function frameBadgeSpec(definition) {
-    if (!definition || definition.family === 'laco') return null;
+    if (!definition) return null;
+    // Toda moldura tem badge no estilo dela (Fernando, 2026-12-10), Laços inclusive.
+    let item = null;
+    try { item = metalItem(definition); } catch (error) { item = null; }
+    if (item) return { def: definition, colors: definition.colors };
+    if (definition.family === 'laco') return null;
     const family = definition.family || 'louros';
     const colors = family === 'louros' && definition.type === 'laurel' ? [definition.colors[1], definition.colors[2], definition.colors[0]] : definition.colors;
     if (!Array.isArray(colors) || colors.length < 3) return null;
@@ -795,6 +1072,8 @@
     const selo = SELOS.find(item => item.key === key);
     if (!selo) return null;
     const index = Math.max(0, Math.min(BADGE_TIERS.length - 1, tierIndex));
+    const def = seloFrameDefinition(key, index + 1);
+    if (def) return { def, colors: def.colors };
     return { shape: 'coin', colors: BADGE_TIERS[index][1], icon: selo.icon, pips: Math.min(5, index + 1) };
   }
   function crossedSeloBadges(before, after) {
@@ -982,6 +1261,19 @@
             : `Campanha encerrada. Este laço era conquistado respondendo ${rule.min} questões no mês.`;
         break;
       }
+      case 'selo': {
+        have = Math.max(0, Number(metrics.selos && metrics.selos[rule.key]) || 0);
+        met = have >= rule.min;
+        const selo = SELOS.find(item => item.key === rule.key);
+        requirement = `${String(selo ? selo.verb : 'Ganhe este selo {n} vezes').replace('{n}', formatNumber(rule.min))}. Você tem ${formatNumber(have)}.`;
+        break;
+      }
+      case 'domain': {
+        have = Math.max(0, Number(metrics.domain && metrics.domain[rule.key]) || 0);
+        met = have >= rule.min;
+        requirement = `${String(definition.verb || '{n}').replace('{n}', formatNumber(rule.min))}. Você tem ${formatNumber(have)}.`;
+        break;
+      }
       case 'moment': {
         have = Math.max(0, Number(metrics.moments && metrics.moments[rule.key]) || 0);
         met = have >= rule.min;
@@ -1109,6 +1401,7 @@
     RETROACTIVE_YEAR,
     createProgress, normalizeProgress, recordActiveDay, recordQuizAnswer, longestStreak, backfillProgress,
     evaluate, collectNewUnlocks, metricsFromProgress,
+    DOMAIN_COLLECTIONS, DOMAIN_TITLES: Object.fromEntries(DOMAIN_COLLECTIONS.map(item => [item[0], item[1]])), domainDefinition, seloFrameDefinition, metalItem, medalSvg, medalSvgFromItem, themedBadgeSvg, metalFrameSvg, wrapMetal,
     BADGE_TIERS, SELOS, MOMENT_TITLES: Object.fromEntries(MOMENTS.map(item => [item[0], item[1]])), badgeSvg, frameBadgeSpec, seloState, seloBadgeSpec, crossedSeloBadges
   };
 });

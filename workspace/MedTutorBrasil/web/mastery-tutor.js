@@ -24,6 +24,14 @@
   const MAINTENANCE_DAYS = [30, 60, 120];
   const MASTERY_DISTINCT_DAYS = 3;
   const MASTERY_LAST_GAP_DAYS = 7;
+  // Modo prova: com a prova em menos de 7 dias as voltas encurtam para 30% do
+  // tempo que falta. Com a prova em até 2 dias a volta é no mesmo dia, 30 min
+  // depois, e o teto do dia sobe, porque não há outra noite para esperar.
+  const EXAM_WINDOW_DAYS = 7;
+  const EXAM_SPRINT_DAYS = 2;
+  const EXAM_GAP_SHARE = 0.3;
+  const EXAM_SPRINT_GAP_MINUTES = 30;
+  const EXAM_SPRINT_DAILY_CAP = 6;
   const STATUS_LABELS = { todo: 'falta', seen: 'visto', rising: 'em subida', firm: 'firme', mastered: 'dominado' };
 
   function dayKey(value) {
@@ -48,6 +56,15 @@
   function clampStep(step) {
     const value = Math.round(Number(step) || 1);
     return Math.max(1, Math.min(MAX_STEP, value));
+  }
+
+  function examInfo(examDay, now) {
+    const daysLeft = examDay ? daysBetween(dayKey(now), String(examDay)) : NaN;
+    const active = Number.isFinite(daysLeft) && daysLeft >= 0 && daysLeft < EXAM_WINDOW_DAYS;
+    return { active, daysLeft: active ? daysLeft : null, sprint: active && daysLeft <= EXAM_SPRINT_DAYS };
+  }
+  function dailyCap(exam) {
+    return exam && exam.sprint ? EXAM_SPRINT_DAILY_CAP : DAILY_CORRECT_CAP;
   }
 
   function emptyPoint() {
@@ -78,7 +95,10 @@
     const maxStep = clampStep(event.maxStep || step);
     const questionId = String(event.questionId || '');
     if (point.day !== today) { point.day = today; point.today = 0; }
-    const wasDue = Boolean(point.due) && today >= point.due;
+    const nowMs = new Date(event.at || Date.now()).getTime();
+    const exam = examInfo(event.examDay, event.at);
+    const cap = dailyCap(exam);
+    const wasDue = Boolean(point.due) && today >= point.due && !(point.dueAt && new Date(point.dueAt).getTime() > nowMs);
     point.attempts += 1;
     point.updatedAt = new Date(event.at || Date.now()).toISOString();
 
@@ -96,6 +116,8 @@
         if (point.step < maxStep) point.topDay = '';
         point.level = 0;
         point.due = addDays(today, REVIEW_DAYS[0]);
+        point.dueAt = '';
+        if (exam.sprint) { point.due = today; point.dueAt = new Date(nowMs + EXAM_SPRINT_GAP_MINUTES * 60000).toISOString(); }
         point.misses = 0;
         change = point.mastered ? 'lost' : before > point.step ? 'dropped' : '';
         point.mastered = false;
@@ -106,7 +128,7 @@
 
     point.misses = 0;
     // Teto do dia: acerto a mais no mesmo dia vale pouco, então não conta.
-    if (point.today >= DAILY_CORRECT_CAP) return { point, change: 'capped' };
+    if (point.today >= cap) return { point, change: 'capped' };
     // A mesma questão repetida no mesmo dia treina a lembrança daquela frase: só
     // conta uma vez. Em outro dia ela vale, porque aí já é lembrar depois de um intervalo.
     const repeated = Boolean(questionId) && questionId === point.lastQ && point.lastQDay === today;
@@ -126,18 +148,27 @@
     if (closesStep) {
       const climbed = step > point.step;
       if (climbed) point.step = step;
-      if (climbed && point.step >= maxStep && !point.topDay) point.topDay = today;
+      if (climbed && point.step >= maxStep && !point.topDay) { point.topDay = today; point.topAt = new Date(nowMs).toISOString(); }
       point.runs[step] = 0;
       const ladder = point.mastered ? MAINTENANCE_DAYS : REVIEW_DAYS;
       const index = Math.min(point.level, ladder.length - 1);
       point.due = addDays(today, ladder[index]);
+      point.dueAt = '';
+      if (exam.sprint) {
+        point.due = today;
+        point.dueAt = new Date(nowMs + EXAM_SPRINT_GAP_MINUTES * 60000).toISOString();
+      } else if (exam.active && !point.mastered) {
+        point.due = addDays(today, Math.max(1, Math.min(ladder[index], Math.round(exam.daysLeft * EXAM_GAP_SHARE))));
+      }
       point.level = Math.min(point.level + 1, ladder.length);
       if (climbed) change = 'climbed';
     }
     // Só conta para firme e dominado o acerto no degrau mais alto do ponto.
     const atTop = point.step >= maxStep && step >= maxStep;
     // Firme: degrau mais alto e acerto em questão nova depois de uma noite.
-    if (atTop && !point.firm && point.topDay && today > point.topDay) {
+    // Na reta final (prova em até 2 dias) vale o acerto 30 min depois, sem esperar a noite.
+    const sprintGapDone = exam.sprint && point.topAt && nowMs - new Date(point.topAt).getTime() >= EXAM_SPRINT_GAP_MINUTES * 60000;
+    if (atTop && !point.firm && point.topDay && (today > point.topDay || sprintGapDone)) {
       point.firm = true;
       change = 'firm';
     }
@@ -147,10 +178,11 @@
       point.mastered = true;
       point.firm = true;
       point.due = addDays(today, MAINTENANCE_DAYS[0]);
+      point.dueAt = '';
       point.level = 1;
       change = 'mastered';
     }
-    if (!change && point.today >= DAILY_CORRECT_CAP) change = 'capped';
+    if (!change && point.today >= cap) change = 'capped';
     return { point, change };
   }
 
@@ -164,20 +196,31 @@
 
   // O ponto ainda rende hoje? Não rende se bateu o teto do dia ou se a volta
   // dele está marcada para depois.
-  function isDueToday(point, now) {
+  function isDueToday(point, now, options) {
     const today = dayKey(now);
     if (!point || !point.attempts) return true;
-    if (point.day === today && point.today >= DAILY_CORRECT_CAP) return false;
+    if (point.day === today && point.today >= dailyCap(examInfo(options && options.examDay, now))) return false;
     if (point.due && point.due > today) return false;
+    // Volta marcada para daqui a pouco, no mesmo dia (reta final).
+    if (point.dueAt && point.due === today && new Date(point.dueAt).getTime() > new Date(now || Date.now()).getTime()) return false;
     return true;
+  }
+  // Quando o ponto volta: dia e, na reta final, a hora.
+  function pointBack(point, now, options) {
+    const today = dayKey(now);
+    if (point.due && point.due > today) return { day: point.due, at: '' };
+    const capped = point.day === today && point.today >= dailyCap(examInfo(options && options.examDay, now));
+    if (!capped && point.dueAt && point.due === today) return { day: today, at: point.dueAt };
+    return { day: addDays(today, 1), at: '' };
   }
 
   /**
    * Resumo de uma aula. keys = [{ key, maxStep }] de todos os pontos da aula;
    * points = estado guardado por chave.
    */
-  function summarize(points, keys, now) {
-    const today = dayKey(now);
+  function summarize(points, keys, now, options) {
+    const exam = examInfo(options && options.examDay, now);
+    let nextDueAt = '';
     const counts = { todo: 0, seen: 0, rising: 0, firm: 0, mastered: 0 };
     const dueKeys = [];
     let nextDue = '';
@@ -186,10 +229,11 @@
       const point = points ? points[entry.key] : null;
       counts[pointStatus(point)] += 1;
       if (point && point.attempts) started += 1;
-      if (isDueToday(point, now)) dueKeys.push(entry.key);
+      if (isDueToday(point, now, options)) dueKeys.push(entry.key);
       else {
-        const back = point.due && point.due > today ? point.due : addDays(today, 1);
-        if (!nextDue || back < nextDue) nextDue = back;
+        const back = pointBack(point, now, options);
+        if (!nextDue || back.day < nextDue) nextDue = back.day;
+        if (back.at && (!nextDueAt || back.at < nextDueAt)) nextDueAt = back.at;
       }
     });
     const total = (keys || []).length;
@@ -199,6 +243,9 @@
       counts,
       dueKeys,
       nextDue,
+      // Hora da volta mais próxima, quando ela é ainda hoje (reta final).
+      nextDueAt: nextDueAt && nextDue === dayKey(now) ? nextDueAt : '',
+      exam,
       // Em dia: a aula já começou e nenhum ponto rende mais hoje.
       upToDate: total > 0 && started > 0 && dueKeys.length === 0,
       lessonMastered: total > 0 && counts.mastered >= Math.ceil(total * 0.9)
@@ -210,25 +257,35 @@
    * ou teto do dia), o que volta hoje como revisão (pede questão inédita) e o
    * degrau já fechado de cada ponto, para a rodada pedir o degrau seguinte.
    */
-  function roundQueue(points, keys, now) {
+  function roundQueue(points, keys, now, options) {
     const wait = [];
     const review = [];
     const fresh = [];
     const steps = {};
     let nextDue = '';
+    let nextDueAt = '';
     const today = dayKey(now);
     (keys || []).forEach(entry => {
       const point = points ? points[entry.key] : null;
       if (!point || !point.attempts) { fresh.push(entry.key); return; }
       steps[entry.key] = Number(point.step) || 0;
-      if (isDueToday(point, now)) { review.push(entry.key); return; }
+      if (isDueToday(point, now, options)) { review.push(entry.key); return; }
       wait.push(entry.key);
-      const back = point.due && point.due > today ? point.due : addDays(today, 1);
-      if (!nextDue || back < nextDue) nextDue = back;
+      const back = pointBack(point, now, options);
+      if (!nextDue || back.day < nextDue) nextDue = back.day;
+      if (back.at && (!nextDueAt || back.at < nextDueAt)) nextDueAt = back.at;
     });
-    return { wait, review, fresh, steps, nextDue };
+    return { wait, review, fresh, steps, nextDue, nextDueAt: nextDueAt && nextDue === today ? nextDueAt : '' };
   }
 
+  // "amanhã", "12/12" ou, quando a volta é ainda hoje, "às 14:35".
+  function formatBack(day, at, now) {
+    if (at) {
+      const date = new Date(at);
+      return `às ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+    }
+    return formatDay(day, now);
+  }
   function formatDay(key, now) {
     const today = dayKey(now);
     const gap = daysBetween(today, key);
@@ -240,7 +297,7 @@
 
   return {
     STEP_NAMES, MAX_STEP, RUN_TO_CLIMB, MISSES_TO_DROP, DAILY_CORRECT_CAP, REVIEW_DAYS, MAINTENANCE_DAYS,
-    MASTERY_DISTINCT_DAYS, MASTERY_LAST_GAP_DAYS, STATUS_LABELS,
+    MASTERY_DISTINCT_DAYS, MASTERY_LAST_GAP_DAYS, STATUS_LABELS, EXAM_WINDOW_DAYS, EXAM_SPRINT_DAYS, EXAM_SPRINT_GAP_MINUTES, EXAM_SPRINT_DAILY_CAP, examInfo, formatBack,
     dayKey, addDays, daysBetween, emptyPoint, applyAnswer, pointStatus, isDueToday, summarize, roundQueue, formatDay
   };
 });
