@@ -8,6 +8,16 @@ function friendlyAiModelName(model) {
   if (/^gemini-/i.test(id)) return id.replace(/^gemini-/i, 'Gemini ').replace(/-flash-lite$/i, ' Flash-Lite').replace(/-flash$/i, ' Flash').replace(/-hydrogen$/i, ' Hydrogen');
   return id || 'IA';
 }
+// Selo da questão que veio do banco compartilhado (de um colega, já conferida na aula do aluno).
+function bankBadgeHtml(item) {
+  if (!item || item.bankServed !== true) return '';
+  const students = Math.max(0, Math.round(Number(item.bankStudents) || 0));
+  const label = item.bankStatus === 'testada' && students >= 5 ? `👥 Testada por ${students} alunos` : '👥 Da turma';
+  const title = item.bankStatus === 'testada'
+    ? 'Questão de um colega, já respondida por outros alunos e conferida com a sua aula.'
+    : 'Questão de um colega, conferida com a sua aula. Ainda está sendo respondida pelos primeiros alunos.';
+  return `<span class="quiz-bank-badge" title="${title}" style="font-size: 10px; font-weight: 700; background: rgba(38, 198, 160, 0.14); color: var(--bank-ink, #26c6a0); border: 1px solid rgba(38, 198, 160, 0.35); padding: 2px 8px; border-radius: 999px; white-space: nowrap;">${label}</span>`;
+}
 // Etiqueta do Quiz com o modelo que gerou a questão (questão antiga, sem modelo guardado, não mostra nada).
 function quizModelBadgeHtml(item) {
   const names = String(item?.generatorModel || '').split(',').map(part => part.trim()).filter(Boolean).map(friendlyAiModelName);
@@ -1127,7 +1137,7 @@ function quizModelBadgeHtml(item) {
         const quickSelect = document.getElementById('userRoleQuickSelect');
         if (quickSelect) quickSelect.value = role;
         // Meus PDFs e "Salvar em Meus PDFs" do relatório: só admin por enquanto.
-        ['navLinkPdfs', 'btnOpenMyPdfs', 'btnSaveReportPdf', 'btnSaveReportPdfBar'].forEach(id => {
+        ['navLinkPdfs', 'btnOpenMyPdfs', 'btnSaveReportPdf', 'btnSaveReportPdfBar', 'btnOpenTutorAnswers'].forEach(id => {
           const element = document.getElementById(id);
           if (!element) return;
           element.hidden = role !== 'admin';
@@ -1879,6 +1889,11 @@ function quizModelBadgeHtml(item) {
         conceptDimension: typeof q.conceptDimension === 'string' && q.conceptDimension ? q.conceptDimension.slice(0, 80) : undefined,
         conceptComparison: q.conceptComparison && typeof q.conceptComparison === 'object' ? firestoreSafeValue(q.conceptComparison, 6000) : undefined,
         complement: firestoreSafeValue(q.complement, 3000),
+        // Banco de questões compartilhado: id no banco e de onde veio (selo e contagem de respostas).
+        bankId: typeof q.bankId === 'string' && /^[A-Za-z0-9]{10,40}$/.test(q.bankId) ? q.bankId : undefined,
+        bankServed: q.bankServed === true ? true : undefined,
+        bankStatus: q.bankServed === true && ['testada', 'candidata'].includes(q.bankStatus) ? q.bankStatus : undefined,
+        bankStudents: q.bankServed === true && Number.isFinite(Number(q.bankStudents)) ? Math.max(0, Math.round(Number(q.bankStudents))) : undefined,
         writtenAnswers: Array.isArray(q.writtenAnswers) && q.writtenAnswers.length ? firestoreSafeValue(q.writtenAnswers.slice(-5), 9000) : undefined
       };
       Object.entries(richFields).forEach(([key, value]) => { if (value !== undefined) payload[key] = value; });
@@ -15177,7 +15192,11 @@ ${cleanText}
       const tutor = progress?.tutor || null;
       const tutorWait = new Set(tutor?.wait || []);
       const tutorReview = new Set(tutor?.review || []);
-      const tutorClosed = id => Number(tutor?.steps?.[`c:${id}`]) || 0;
+      // Sondagem: quem acertou a questão de sondagem pula "reconhecer" e vai
+      // direto para o caso; os outros conceitos do bloco ganham uma a menos.
+      const probed = new Set(tutor?.probed || []);
+      const probedEasy = new Set(tutor?.probedEasy || []);
+      const tutorClosed = id => Math.max(Number(tutor?.steps?.[`c:${id}`]) || 0, probed.has(id) ? 1 : 0);
       const pointIsDue = point => !off.has(point.id) && !tutorWait.has(`p:${point.id}`)
         && (!pointsAsked.has(point.id) || pointsBad.has(point.id) || tutorReview.has(`p:${point.id}`));
       const allPoints = Array.isArray(map?.points) ? map.points : [];
@@ -15213,7 +15232,8 @@ ${cleanText}
             const order = seeded.filter(column => !isAsked(column)).concat(seeded.filter(isAsked));
             const wanted = Math.max(1, Math.min(4, perConcept + (extraFor.includes(concept.id) ? 1 : 0)));
             // Conceito que já fechou "aplicar" e voltou para revisão: uma questão nova basta.
-            const count = closed >= 3 ? 1 : smallBlock ? Math.min(wanted, columns.length) : wanted;
+            const afterProbe = probed.has(concept.id) ? 1 : probedEasy.has(concept.id) ? Math.max(1, wanted - 1) : wanted;
+            const count = closed >= 3 ? 1 : smallBlock ? Math.min(afterProbe, columns.length) : afterProbe;
             const others = block.concepts.filter(other => other.id !== concept.id);
             const siblingNames = (peers.length > 1 ? peers : others).filter(other => other.id !== concept.id).map(other => other.name);
             let recognition = 0;
@@ -16133,6 +16153,125 @@ ${cleanText}
       if (!keys.length) return null;
       return MedTutorMastery.summarize(record.tutor || {}, keys, now, { examDay: conceptTutorExamDay(record, now) });
     }
+    // Sondagem antes de gerar (Fernando, 2026-12-10, opção B). Uma questão curta
+    // por bloco, montada pelo código com o próprio quadro, sem IA. Errar não
+    // conta. O que o aluno já sabe corta a geração.
+    var CONCEPT_PROBE_MAX = 12;
+    function buildConceptProbeQuestions(map, selected, tutorPoints = {}, seed = 1) {
+      const on = Array.isArray(selected) && selected.length ? new Set(selected.map(String)) : null;
+      const questions = [];
+      (map?.blocks || []).forEach((block, blockIndex) => {
+        const concepts = (block.concepts || []).filter(concept => !on || on.has(String(concept.id)));
+        // Só blocos em que o aluno ainda não respondeu nada.
+        if (!concepts.length || concepts.some(concept => Number(tutorPoints?.[`c:${concept.id}`]?.attempts) > 0)) return;
+        const order = conceptSeededOrder(concepts.length, seed * 31 + blockIndex + 1).map(position => concepts[position]);
+        for (const concept of order) {
+          // A coluna com mais respostas diferentes dá as melhores alternativas.
+          let best = null;
+          (block.dimensions || []).forEach((dimension, column) => {
+            const answer = String(concept.values?.[column] || '').trim();
+            if (!answer) return;
+            const others = [...new Set((block.concepts || []).filter(other => other.id !== concept.id)
+              .map(other => String(other.values?.[column] || '').trim()).filter(value => value && value !== answer))];
+            if (others.length && (!best || others.length > best.others.length)) best = { dimension, answer, others };
+          });
+          if (!best) continue;
+          const options = [best.answer, ...best.others.slice(0, 3)];
+          const shuffled = conceptSeededOrder(options.length, seed * 53 + blockIndex + 7).map(position => options[position]);
+          questions.push({
+            id: `probe:${concept.id}`, conceptId: concept.id, conceptName: concept.name, blockName: block.name, blockIndex,
+            dimension: best.dimension, answer: best.answer, options: shuffled,
+            siblingIds: concepts.filter(other => other.id !== concept.id).map(other => other.id)
+          });
+          break;
+        }
+      });
+      return questions.slice(0, CONCEPT_PROBE_MAX);
+    }
+    // O que a sondagem muda: quem acertou fecha "reconhecer" no Tutor; os irmãos
+    // de bloco ganham uma questão de reconhecimento a menos. Erro e "não sei" não mexem em nada.
+    function applyConceptProbeResults(record, questions, answers, now = new Date()) {
+      const known = questions.filter(question => answers[question.id] === true);
+      const probed = known.map(question => question.conceptId);
+      const probedEasy = [...new Set(known.flatMap(question => question.siblingIds))].filter(id => !probed.includes(id));
+      const tutor = { ...(record.tutor && typeof record.tutor === 'object' ? record.tutor : {}) };
+      const today = MedTutorMastery.dayKey(now);
+      known.forEach(question => {
+        const key = `c:${question.conceptId}`;
+        if (Number(tutor[key]?.attempts) > 0) return;
+        // Sem volta marcada: o caso para aplicar ainda rende hoje.
+        tutor[key] = { ...MedTutorMastery.emptyPoint(), step: 1, attempts: 1, correct: 1, day: today, days: [today], probe: true, updatedAt: now.toISOString() };
+      });
+      return { probed, probedEasy, tutor, known: known.length, total: questions.length };
+    }
+    function openConceptProbe(questions, { estimate = null } = {}) {
+      return new Promise(resolve => {
+        if (typeof document === 'undefined' || !questions.length) { resolve(null); return; }
+        const answers = {};
+        let index = 0;
+        let locked = false;
+        const overlay = document.createElement('div');
+        overlay.className = 'app-dialog-overlay concept-map-overlay';
+        const finish = value => { document.removeEventListener('keydown', onKey, true); overlay.remove(); resolve(value); };
+        const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); finish(Object.keys(answers).length ? answers : null); } };
+        const bar = () => `<div class="concept-probe-bar" role="img" aria-label="Questão ${Math.min(index + 1, questions.length)} de ${questions.length}">${questions.map((question, position) => `<i class="${answers[question.id] === true ? 'is-ok' : position < index ? 'is-done' : ''}"></i>`).join('')}</div>`;
+        const renderQuestion = () => {
+          const question = questions[index];
+          locked = false;
+          overlay.innerHTML = `<div class="app-dialog concept-map-dialog concept-probe-dialog" role="dialog" aria-modal="true" aria-labelledby="conceptProbeTitle">
+            <div class="concept-map-head">
+              <div class="concept-map-kicker">Conceito por conceito · antes de começar</div>
+              <h3 class="app-dialog-title" id="conceptProbeTitle">Sondagem: ${questions.length} ${questions.length === 1 ? 'questão rápida' : 'questões rápidas'}</h3>
+              <p class="concept-map-lead">O Tutor quer saber de onde você parte. Errar aqui não conta, e quem tenta antes de estudar guarda melhor depois.</p>
+            </div>
+            ${bar()}
+            <div class="concept-probe-question"><span class="concept-probe-block">${escapeHtml(decodeConceptText(question.blockName || ''))}</span><strong>${escapeHtml(decodeConceptText(question.conceptName))}: ${escapeHtml(decodeConceptText(question.dimension)).toLowerCase()}?</strong></div>
+            <div class="concept-probe-options">${question.options.map((option, position) => `<button type="button" class="concept-probe-option" data-option="${position}"><b>${'ABCD'[position]}</b><span>${escapeHtml(decodeConceptText(option))}</span></button>`).join('')}</div>
+            <div class="app-dialog-actions">
+              <button type="button" class="app-dialog-button app-dialog-cancel" data-skip-all>Pular a sondagem</button>
+              <button type="button" class="app-dialog-button app-dialog-cancel" data-unknown>Não sei</button>
+            </div>
+          </div>`;
+          const next = () => { index++; if (index < questions.length) renderQuestion(); else renderResult(); };
+          overlay.querySelectorAll('[data-option]').forEach(button => button.addEventListener('click', () => {
+            if (locked) return;
+            locked = true;
+            const picked = question.options[Number(button.dataset.option)];
+            answers[question.id] = picked === question.answer;
+            overlay.querySelectorAll('[data-option]').forEach(other => {
+              other.disabled = true;
+              if (question.options[Number(other.dataset.option)] === question.answer) other.classList.add('is-ok');
+            });
+            if (!answers[question.id]) button.classList.add('is-picked');
+            setTimeout(next, answers[question.id] ? 600 : 1500);
+          }));
+          overlay.querySelector('[data-unknown]').addEventListener('click', () => { if (locked) return; answers[question.id] = null; next(); });
+          overlay.querySelector('[data-skip-all]').addEventListener('click', () => finish(Object.keys(answers).length ? answers : null));
+        };
+        const renderResult = () => {
+          const known = questions.filter(question => answers[question.id] === true).length;
+          const numbers = typeof estimate === 'function' ? estimate(answers) : null;
+          const saved = numbers ? Math.max(0, numbers.before - numbers.after) : 0;
+          overlay.innerHTML = `<div class="app-dialog concept-map-dialog concept-probe-dialog" role="dialog" aria-modal="true" aria-labelledby="conceptProbeTitle">
+            <div class="concept-map-head">
+              <div class="concept-map-kicker">Sondagem · resultado</div>
+              <h3 class="app-dialog-title" id="conceptProbeTitle">${known ? `Você já sabe ${known} de ${questions.length} blocos` : 'Tudo novo: a aula começa do zero'}</h3>
+            </div>
+            ${bar()}
+            <div class="concept-probe-stats"><div><b>${known}</b>já sabia</div><div><b>${questions.length - known}</b>${questions.length - known === 1 ? 'começa do zero' : 'começam do zero'}</div>${numbers ? `<div><b>${saved ? `−${saved}` : '0'}</b>questões a menos</div>` : ''}</div>
+            <p class="concept-map-lead">${known
+              ? `No que você já sabe, o Tutor pula "reconhecer" e vai direto para os casos.${numbers && saved ? ` A rodada sai com ${numbers.after} questões em vez de ${numbers.before}.` : ''}`
+              : 'Nenhum problema: o que você tentou agora fica mais fácil de guardar quando a resposta aparecer.'} Os erros da sondagem não vão para o Caderno de Erros.</p>
+            <div class="app-dialog-actions"><button type="button" class="app-dialog-button app-dialog-confirm" data-go>${numbers ? `Gerar as ${numbers.after} questões` : 'Gerar as questões'}</button></div>
+          </div>`;
+          overlay.querySelector('[data-go]').addEventListener('click', () => finish(answers));
+        };
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(overlay);
+        renderQuestion();
+      });
+    }
+
     // Fila da nova rodada: o que espera, o que volta hoje e o degrau de cada ponto.
     function conceptTutorQueue(record, now = new Date()) {
       if (typeof MedTutorMastery === 'undefined' || !record?.tutor) return null;
@@ -16227,7 +16366,21 @@ ${cleanText}
       });
     }
     // Uma resposta que vale (não é treino) atualiza o ponto e avisa o que mudou.
+    // Banco compartilhado: cada aluno conta uma vez por questão; o servidor ignora as rápidas.
+    function reportBankAnswer(item, isCorrect, fast) {
+      const bankId = typeof item?.bankId === 'string' ? item.bankId : '';
+      if (!/^[A-Za-z0-9]{10,40}$/.test(bankId) || fast) return;
+      const sent = reportBankAnswer.sent || (reportBankAnswer.sent = new Set());
+      if (sent.has(bankId)) return;
+      sent.add(bankId);
+      fetch('/api/quizzes/banco/resposta', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bankId, correct: Boolean(isCorrect), fast: false })
+      }).catch(() => {});
+    }
     function recordConceptTutorAnswer(item, isCorrect, { fast = false, free = false } = {}) {
+      try { reportBankAnswer(item, isCorrect, fast); } catch (error) { /* não atrapalha o estudo */ }
       try {
         if (typeof MedTutorMastery === 'undefined' || !item?.conceptMapId || fast) return null;
         const key = conceptTutorKey(item);
@@ -16285,6 +16438,135 @@ ${cleanText}
       if (tutor?.upToDateNow) up.push('aulaemdia');
       return [...new Set(up)];
     }
+    // Painel do admin: resumo do registro de respostas de todos os alunos (o
+    // "vigia"). Só mostra e exporta; a análise é feita com IA, a pedido.
+    function tutorAnswersPanelHtml(data) {
+      const t = data?.totals || {};
+      const pct = value => (value == null ? '—' : `${value}%`);
+      const stat = (value, label) => `<div class="figure-votes-stat"><b>${value}</b><span>${label}</span></div>`;
+      const rows = (list, line) => (list && list.length ? `<ul class="figure-votes-list">${list.map(line).join('')}</ul>` : '<p class="concept-map-lead">Ainda sem dados suficientes.</p>');
+      const stepName = step => (typeof MedTutorMastery !== 'undefined' && MedTutorMastery.STEP_NAMES[step]) || `Degrau ${step}`;
+      const point = row => `<li><span>${escapeHtml(decodeConceptText(row.name || 'sem nome'))}${row.subject ? ` <small>${escapeHtml(decodeConceptText(row.subject))}</small>` : ''}</span><b>${pct(row.accuracy)}</b><small>${row.attempts} respostas · ${row.students} ${row.students === 1 ? 'aluno' : 'alunos'}${row.stumbles ? ` · ${row.stumbles} ${row.stumbles === 1 ? 'tropeço' : 'tropeços'}` : ''}</small></li>`;
+      return `<div class="concept-map-head">
+          <div class="concept-map-kicker">Administração · Tutor por ponto</div>
+          <h3 class="app-dialog-title" id="tutorAnswersTitle">Respostas de todos os alunos</h3>
+          <p class="concept-map-lead">Últimos ${data?.days || 30} dias. Este painel só conta: nada aqui muda questão, regra ou intervalo. Os alunos não são identificados.${data?.sampleNote ? ` <b>${escapeHtml(data.sampleNote)}</b>` : ''}${data?.truncated ? ' O resumo usou só os lotes mais recentes que couberam na leitura.' : ''}</p>
+        </div>
+        <div class="concept-map-blocks">
+          <div class="figure-votes-stats">
+            ${stat(t.answers || 0, 'respostas')}${stat(pct(t.accuracy), 'de acerto')}${stat(t.students || 0, 'alunos')}${stat(t.lessons || 0, 'aulas')}${stat(t.medianAnswersPerStudent || 0, 'respostas por aluno (mediana)')}${stat(data?.probe?.answers ? pct(data.probe.accuracy) : '—', 'acerto na sondagem')}
+          </div>
+          <section class="concept-block"><h4>Por degrau</h4>${rows(data?.bySteps, row => `<li><span>${escapeHtml(stepName(row.step))}</span><b>${pct(row.accuracy)}</b><small>${row.attempts} respostas</small></li>`)}</section>
+          <section class="concept-block"><h4>Com alternativas e sem pista</h4>${rows(data?.byKind, row => `<li><span>${escapeHtml(row.kind)}</span><b>${pct(row.accuracy)}</b><small>${row.attempts} respostas</small></li>`)}</section>
+          <section class="concept-block"><h4>Por modelo que gerou a questão</h4>${rows(data?.byModel, row => `<li><span>${escapeHtml(row.model)}</span><b>${pct(row.accuracy)}</b><small>${row.attempts} respostas</small></li>`)}</section>
+          <section class="concept-block"><h4>Pontos com menor acerto</h4>${rows(data?.hardestPoints, point)}</section>
+          <section class="concept-block"><h4>Pontos com mais tropeços (2 erros seguidos)</h4>${rows(data?.stumblePoints, point)}</section>
+          <section class="concept-block"><h4>Questões suspeitas</h4>${rows(data?.suspectQuestions, row => `<li><span>${escapeHtml(decodeConceptText(row.name || 'sem nome'))} <small>${escapeHtml(stepName(row.step))} · ${escapeHtml(row.model)}</small></span><b>${pct(row.accuracy)}</b><small>${row.attempts} respostas do mesmo aluno</small></li>`)}</section>
+          <section class="concept-block"><h4>Casos fora da curva</h4>${rows(data?.outliers, row => `<li><span>${escapeHtml(row.student)} <small>${escapeHtml(row.reasons.join('; '))}</small></span><b>${pct(row.accuracy)}</b><small>${row.attempts} respostas em ${row.days} ${row.days === 1 ? 'dia' : 'dias'}</small></li>`)}</section>
+        </div>
+        <div class="app-dialog-actions">
+          <button type="button" class="app-dialog-button app-dialog-cancel" data-close>Fechar</button>
+          <button type="button" class="app-dialog-button app-dialog-cancel" data-download>Baixar os números</button>
+          <button type="button" class="app-dialog-button app-dialog-confirm" data-copy>Copiar para analisar com IA</button>
+        </div>`;
+    }
+    function tutorAnswersAiPrompt(data) {
+      return `Você é um analista de aprendizagem. Abaixo está o resumo das respostas dos alunos de um app de estudo de medicina, por ponto de aprendizagem, degrau (1 reconhecer, 2 explicar, 3 aplicar, 4 diferenciar), modelo que gerou a questão e modo de resposta.\n\nRegras: trate separadamente os casos fora da curva; use medianas; diga o tamanho da amostra de cada conclusão e não conclua nada com menos de 5 respostas; não proponha mudança automática. Entregue: (1) questões ou pontos que parecem ruins e por quê, (2) pontos que derrubam a turma, (3) diferenças entre modelos e entre degraus, (4) o que você mediria a seguir, (5) no máximo 3 mudanças para o dono do app decidir.\n\nDados (JSON):\n${JSON.stringify(data)}`;
+    }
+    async function openTutorAnswersPanel(preloaded = null) {
+      if (typeof document === 'undefined') return;
+      const overlay = document.createElement('div');
+      overlay.className = 'app-dialog-overlay concept-map-overlay';
+      overlay.innerHTML = `<div class="app-dialog concept-map-dialog figure-votes-dialog" role="dialog" aria-modal="true" aria-labelledby="tutorAnswersTitle"><p class="concept-map-lead" style="padding: 24px;">Lendo as respostas…</p></div>`;
+      const close = () => { document.removeEventListener('keydown', onKey, true); overlay.remove(); };
+      const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+      let data = null;
+      overlay.addEventListener('click', event => {
+        if (event.target === overlay || event.target.closest('[data-close]')) { close(); return; }
+        if (!data) return;
+        if (event.target.closest('[data-copy]')) {
+          Promise.resolve(navigator.clipboard?.writeText(tutorAnswersAiPrompt(data))).then(() => showToast('Copiado. Cole numa conversa com a IA para pedir a análise.')).catch(() => showToast('Não consegui copiar. Use "Baixar os números".'));
+        }
+        if (event.target.closest('[data-download]')) {
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+          link.download = `respostas-tutor-${String(data.generatedAt || '').slice(0, 10)}.json`;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        }
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(overlay);
+      const dialog = overlay.querySelector('.figure-votes-dialog');
+      try {
+        data = preloaded || await fetch('/api/quizzes/respostas-tutor/painel', { cache: 'no-store' }).then(async response => {
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+          return result;
+        });
+        dialog.innerHTML = tutorAnswersPanelHtml(data);
+      } catch (error) {
+        dialog.innerHTML = `<div class="concept-map-head"><h3 class="app-dialog-title" id="tutorAnswersTitle">Respostas de todos os alunos</h3><p class="concept-map-lead">Não consegui carregar: ${escapeHtml(error?.message || 'erro')}.</p></div><div class="app-dialog-actions"><button type="button" class="app-dialog-button app-dialog-confirm" data-close>Fechar</button></div>`;
+      }
+    }
+    if (typeof window !== 'undefined') window.openTutorAnswersPanel = openTutorAnswersPanel;
+
+    // Exemplo resolvido (estudo "Do zero ao domínio"): depois de 2 erros seguidos
+    // no mesmo ponto, mais uma questão não ajuda; ajuda ver a resposta montada.
+    // Sai do próprio mapa da aula, sem IA.
+    function buildConceptWorkedExample(record, item) {
+      const map = record?.map;
+      if (!map?.blocks || !item) return null;
+      let block = null;
+      let concept = null;
+      map.blocks.forEach(candidate => (candidate.concepts || []).forEach(entry => {
+        if (!concept && String(entry.id) === String(item.conceptId)) { block = candidate; concept = entry; }
+      }));
+      const points = Array.isArray(map.points) ? map.points : [];
+      const ownPoint = item.conceptPointId ? points.find(point => String(point.id) === String(item.conceptPointId)) : null;
+      if (!concept && !ownPoint) return null;
+      const rows = concept ? (block.dimensions || []).map((dimension, column) => ({ label: dimension, value: String(concept.values?.[column] || '').trim() })).filter(row => row.value) : [];
+      const statements = (ownPoint ? [ownPoint] : points.filter(point => concept && String(point.conceptId) === String(concept.id)).slice(0, 3))
+        .map(point => String(point.statement || '').trim()).filter(Boolean);
+      // O irmão com quem a aula diz que ele se confunde, e o que separa os dois.
+      const byId = new Map(map.blocks.flatMap(candidate => (candidate.concepts || []).map(entry => [String(entry.id), entry])));
+      const pair = concept ? (map.confusions || []).find(entry => String(entry.a) === String(concept.id) || String(entry.b) === String(concept.id)) : null;
+      const other = pair ? byId.get(String(String(pair.a) === String(concept.id) ? pair.b : pair.a)) : null;
+      if (!rows.length && !statements.length) return null;
+      return {
+        name: concept?.name || ownPoint?.title || item.conceptName || '',
+        blockName: block?.name || '',
+        rows,
+        statements,
+        contrast: other ? { name: other.name, criterion: String(pair.criterion || '').trim() } : null
+      };
+    }
+    function openConceptWorkedExample(example) {
+      if (!example || typeof document === 'undefined') return;
+      const overlay = document.createElement('div');
+      overlay.className = 'app-dialog-overlay concept-map-overlay';
+      const text = value => escapeHtml(decodeConceptText(value));
+      const steps = [
+        ...example.rows.map(row => `<li><span>${text(row.label)}</span><strong>${text(row.value)}</strong></li>`),
+        ...example.statements.map(statement => `<li><span>O que a aula diz</span><strong>${text(statement)}</strong></li>`),
+        ...(example.contrast ? [`<li><span>Não confunda com ${text(example.contrast.name)}</span><strong>${example.contrast.criterion ? text(example.contrast.criterion) : `Compare os dois no quadro da aula antes de tentar de novo.`}</strong></li>`] : [])
+      ];
+      overlay.innerHTML = `<div class="app-dialog concept-map-dialog concept-worked-dialog" role="dialog" aria-modal="true" aria-labelledby="conceptWorkedTitle">
+        <div class="concept-map-head">
+          <div class="concept-map-kicker">Tutor · exemplo resolvido${example.blockName ? ` · ${text(example.blockName)}` : ''}</div>
+          <h3 class="app-dialog-title" id="conceptWorkedTitle">${text(example.name)}, passo a passo</h3>
+          <p class="concept-map-lead">Dois erros seguidos no mesmo ponto. Antes de tentar de novo, veja a resposta montada. Não é para decorar a lista: siga a ordem.</p>
+        </div>
+        <ol class="concept-worked-steps">${steps.join('')}</ol>
+        <p class="concept-worked-ask">✍️ Agora feche os olhos e diga com as suas palavras o que é ${text(example.name)}. Se travar, releia um passo e tente outra vez.</p>
+        <div class="app-dialog-actions"><button type="button" class="app-dialog-button app-dialog-confirm" data-close>Entendi</button></div>
+      </div>`;
+      const close = () => { document.removeEventListener('keydown', onKey, true); overlay.remove(); };
+      const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+      overlay.querySelector('[data-close]').addEventListener('click', close);
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(overlay);
+    }
     function announceConceptTutorChange(item, result) {
       if (!result?.change || typeof showToast !== 'function') return;
       const name = decodeConceptText(item.conceptName || 'Este ponto');
@@ -16299,6 +16581,13 @@ ${cleanText}
         needfree: `✍️ ${name} está quase lá: falta lembrar sem pista. Responda este ponto no flashcard, sem as alternativas na frente, para ele ficar firme.`,
         capped: `✅ ${name} já rendeu o que dava hoje. Mais acertos nele agora valem pouco: ele volta ${back === 'hoje' || back.startsWith('às') ? 'amanhã' : back}.`
       }[result.change];
+      // Dois erros seguidos: oferece o exemplo resolvido, sem interromper a sessão.
+      if (['dropped', 'lost', 'stuck'].includes(result.change)) {
+        const example = buildConceptWorkedExample(loadConceptMaps()[item.conceptMapId], item);
+        const message = text || `🧩 ${name}: dois erros seguidos. Antes de mais uma questão, veja a resposta montada passo a passo.`;
+        if (example) { showToast(message, { durationMs: 12000, action: { label: 'Ver exemplo resolvido', onClick: () => openConceptWorkedExample(example) } }); return; }
+        if (!text) return;
+      }
       if (text) showToast(text);
     }
     // Linha do tutor na barra de cobertura.
@@ -16424,7 +16713,7 @@ ${cleanText}
         const tutorSummary = conceptTutorSummary(mapId);
         if (tutorSummary?.upToDate) {
           const back = tutorSummary.nextDue ? MedTutorMastery.formatBack(tutorSummary.nextDue, tutorSummary.nextDueAt, new Date()) : 'amanhã';
-          const goOn = await appConfirm(`Esta aula está em dia. Todos os pontos que você estudou já têm volta marcada, e a próxima é ${back}. O que fixa agora é acertar de novo depois do intervalo: mais questões hoje rendem pouco.`, { title: 'Aula em dia', confirmLabel: 'Gerar mesmo assim', cancelLabel: 'Voltar depois' });
+          const goOn = await appConfirm(`Você já está em dia com esta aula! O que você estudou volta ${back} para fixar: acertar de novo depois do intervalo é o que mais fixa. Quer adiantar mais questões agora?`, { title: 'Aula em dia 🎉', confirmLabel: 'Quero mais questões', cancelLabel: 'Voltar depois' });
           if (!goOn) return;
           ignoreTutor = true;
         }
@@ -16700,7 +16989,7 @@ ${cleanText}
         if (tutorQueue.wait.length && typeof showToast === 'function') {
           const back = tutorQueue.nextDue ? MedTutorMastery.formatBack(tutorQueue.nextDue, tutorQueue.nextDueAt, new Date()) : 'amanhã';
           const n = tutorQueue.wait.length;
-          showToast(`🎓 Tutor: ${n === 1 ? '1 ponto ficou' : `${n} pontos ficaram`} fora desta rodada porque só ${n === 1 ? 'rende' : 'rendem'} depois do intervalo (a próxima volta é ${back}).`);
+          showToast(`🎓 Você está em dia com ${n === 1 ? '1 ponto' : `${n} pontos`}: ${n === 1 ? 'ele volta' : 'eles voltam'} ${back}, depois do intervalo, que é quando mais fixa. Esta rodada traz o que rende hoje.`);
         }
       }
       const extraFor = round > 1 && !retryIds.length ? conceptIdsWithMistakes(record.id) : [];
@@ -16726,6 +17015,38 @@ ${cleanText}
         ? { ...record, round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() }
         : { ...record, selected: choice.selectedAll || choice.selected, perConcept: choice.perConcept, ...(Array.isArray(choice.pointsOff) ? { pointsOff: choice.pointsOff } : {}), round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() };
       saveConceptMapRecord(record);
+
+      // Sondagem antes de gerar: só nos blocos em que o aluno ainda não respondeu nada.
+      if (!retryIds.length && !mistakeIds.length && !config.conceptPrebuiltMap && !config.conceptAutoSelect && !config.conceptIgnoreTutor && typeof MedTutorMastery !== 'undefined') {
+        const probeQuestions = buildConceptProbeQuestions(record.map, choice.selected, record.tutor || {}, round);
+        if (probeQuestions.length >= 2) {
+          const planSize = extra => buildConceptStudyPlan(record.map, {
+            selected: choice.selected, perConcept: choice.perConcept, round, extraFor,
+            progress: { ...conceptProgress, tutor: { ...(conceptProgress.tutor || {}), ...extra } }, pointsOff: record.pointsOff || [], loosePoints: choice.loose === false ? 'selected' : 'all'
+          }).length;
+          const probeAnswers = await openConceptProbe(probeQuestions, {
+            estimate: answers => {
+              const outcome = applyConceptProbeResults(record, probeQuestions, answers);
+              return { before: planSize({}), after: planSize({ probed: outcome.probed, probedEasy: outcome.probedEasy }) };
+            }
+          });
+          if (probeAnswers) {
+            const outcome = applyConceptProbeResults(record, probeQuestions, probeAnswers);
+            conceptProgress.tutor = { ...(conceptProgress.tutor || {}), probed: outcome.probed, probedEasy: outcome.probedEasy };
+            if (outcome.known) {
+              record = { ...record, tutor: outcome.tutor, updatedAt: new Date().toISOString() };
+              saveConceptMapRecord(record);
+            }
+            // O palpite também entra no registro de respostas, certo ou errado.
+            probeQuestions.filter(question => question.id in probeAnswers).forEach(question => {
+              const key = `c:${question.conceptId}`;
+              logConceptTutorAnswer({ id: question.id, conceptName: question.conceptName, conceptDirection: 'sondagem' }, record, key,
+                { correct: probeAnswers[question.id] === true, step: 1, maxStep: 3, free: false },
+                { point: record.tutor?.[key] || MedTutorMastery.emptyPoint(), change: '' });
+            });
+          }
+        }
+      }
 
       // Questões de diferença escolhidas no mapa: montadas pelo código, sem IA.
       const differenceSuggestions = Array.isArray(choice.differences)
@@ -16790,6 +17111,12 @@ ${cleanText}
         }
       } finally {
         setStudyGenerationProgress({ done: true });
+      }
+      // Banco compartilhado: mostra como vantagem quantas vieram prontas de colegas.
+      const fromBank = accepted.filter(item => item?.bankServed === true).length;
+      if (fromBank && typeof showToast === 'function') {
+        const fresh = accepted.length - fromBank;
+        showToast(`👥 ${fromBank === 1 ? '1 questão veio pronta' : `${fromBank} questões vieram prontas`}, já ${fromBank === 1 ? 'respondida' : 'respondidas'} por colegas e ${fromBank === 1 ? 'conferida' : 'conferidas'} com a sua aula${fresh ? ` · ${fresh === 1 ? '1 nova gerada' : `${fresh} novas geradas`} para você` : ''}.`);
       }
       // Geração por partes: quantos conceitos marcados ainda esperam a vez.
       const pendingConcepts = !record.partial && Array.isArray(choice.selectedAll) ? choice.selectedAll.filter(id => !choice.selected.includes(id)).length : 0;
@@ -29765,7 +30092,7 @@ Retorne EXCLUSIVAMENTE um JSON:
                 </span>
               ` : ''}
               <span class="mt-tag-pills" data-question-tags="${escapeHtml(String(item.id))}">${typeof renderQuestionTagPillsHtml === 'function' ? renderQuestionTagPillsHtml(item.id) : ''}</span>
-              ${quizModelBadgeHtml(item)}
+              ${quizModelBadgeHtml(item)}${bankBadgeHtml(item)}
             </div>
             <div class="quiz-card-actions">
               ${(typeof isCuratorUser === 'function' && isCuratorUser()) ? `

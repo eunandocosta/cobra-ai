@@ -8,6 +8,7 @@ const { getFirebaseAuth, getFirebaseFirestore } = require('../../shared/firebase
 const clinicalCaseQuota = require('./clinical-case-quota');
 const clinicalCaseExamples = require('./clinical-case-examples');
 const generationJobs = require('./generation-jobs');
+const catalogService = require('../banco/catalog.service');
 
 function curatedScopeId(value, prefix = '') {
   const normalized = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -210,6 +211,18 @@ class QuizzesController {
     return res.status(outcome.status).json(outcome.body);
   }
 
+  // Resposta a uma questão do banco compartilhado (conta para ela virar testada).
+  async recordBankAnswer(req, res) {
+    try {
+      const uid = req.authenticatedUser?.uid || '';
+      const result = await catalogService.getQuestionBank().recordAnswer(uid, String(req.body?.bankId || ''), { correct: req.body?.correct === true, fast: req.body?.fast === true });
+      return res.json(result);
+    } catch (error) {
+      console.warn('[Banco] Resposta não registrada:', String(error?.message || error).slice(0, 200));
+      return res.json({ counted: false });
+    }
+  }
+
   generationStatus(req, res) {
     const job = generationJobs.get(req.params.jobId, req.authenticatedUser?.uid || '');
     if (!job) return res.status(404).json({ error: 'Tarefa de geração não encontrada (o servidor pode ter reiniciado).', code: 'QUIZ-JOB-NOT-FOUND', retryable: true });
@@ -270,6 +283,8 @@ class QuizzesController {
       const examplesContext = { materialId: payload.materialId, materialText, subject: payload.targetSubject || payload.subject || '' };
       const wantsAdvanced = usesPremium && payload.skipAdvanced !== true;
       if (wantsAdvanced) payload.clinicalCaseExamples = await clinicalCaseExamples.loadExamples(examplesContext, { getDb: getFirebaseFirestore });
+      // Banco de questões compartilhado: o "já vi" é de cada aluno.
+      payload.__uid = uid;
       const data = await quizzesService.generateQuestions(payload);
       if (quota && data?.premiumQuestionCount) {
         await clinicalCaseQuota.recordPremiumQuestions(uid, data.premiumQuestionCount, { getDb: getFirebaseFirestore });
