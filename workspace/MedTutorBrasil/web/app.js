@@ -1565,6 +1565,84 @@ function quizModelBadgeHtml(item) {
       });
     }
 
+    // Leitura só do que mudou: cada aparelho guarda, por coleção, a data mais
+    // recente (campo atualizadoEm) que já recebeu da nuvem. Quando outro aparelho
+    // grava, baixa-se apenas o que foi atualizado depois dessa data, com uma hora
+    // de folga para relógios diferentes e envios que ficaram na fila sem rede.
+    // Ler as coleções inteiras pelo SDK chegava a ~2 GB de memória.
+    const CLOUD_DELTA_OVERLAP_MS = 60 * 60 * 1000;
+
+    function getCloudSyncMarks(uid) {
+      try {
+        const marks = JSON.parse(localStorage.getItem(`medtutor_firestore_sync_marks_v1_${uid}`) || '{}');
+        return marks && typeof marks === 'object' && !Array.isArray(marks) ? marks : {};
+      } catch (error) { return {}; }
+    }
+
+    function saveCloudSyncMarks(uid, marks) {
+      try { localStorage.setItem(`medtutor_firestore_sync_marks_v1_${uid}`, JSON.stringify(marks || {})); } catch (error) {}
+    }
+
+    // Data mais recente entre os itens e a marca anterior, nunca no futuro
+    // (um aparelho com relógio adiantado não pode esconder gravações dos outros).
+    function latestCloudUpdateMark(items, priorMark, nowMs = Date.now()) {
+      let latest = Date.parse(priorMark || '') || 0;
+      (Array.isArray(items) ? items : []).forEach(item => {
+        const time = typeof item?.atualizadoEm === 'string' ? Date.parse(item.atualizadoEm) : 0;
+        if (time > latest) latest = time;
+      });
+      if (!latest) return '';
+      return new Date(Math.min(latest, nowMs)).toISOString();
+    }
+
+    // Hora do servidor em cada gravação (campo sincronizadoEm). A data do
+    // aparelho (atualizadoEm) falha quando o envio fica na fila sem rede ou o
+    // relógio está errado; a do servidor é dada quando o envio chega de fato.
+    function cloudServerStampField() {
+      try {
+        const stamp = typeof firebase !== 'undefined' && firebase.firestore?.FieldValue?.serverTimestamp?.();
+        return stamp ? { sincronizadoEm: stamp } : {};
+      } catch (error) { return {}; }
+    }
+
+    // Tira o carimbo do documento recebido (não é dado do estudo e não deve ir
+    // para a cópia do aparelho) e devolve a hora em milissegundos.
+    function takeCloudServerStamp(data) {
+      if (!data || typeof data !== 'object' || !('sincronizadoEm' in data)) return 0;
+      const stamp = data.sincronizadoEm;
+      delete data.sincronizadoEm;
+      try {
+        if (stamp && typeof stamp.toMillis === 'function') return Number(stamp.toMillis()) || 0;
+        if (stamp && typeof stamp.seconds === 'number') return stamp.seconds * 1000 + Math.floor((stamp.nanoseconds || 0) / 1e6);
+      } catch (error) {}
+      return 0;
+    }
+
+    const CLOUD_SERVER_OVERLAP_MS = 5 * 60 * 1000;
+
+    // Marca da hora do servidor: a maior já recebida; na primeira vez, uma hora
+    // antes do início desta leitura (os documentos antigos não têm o carimbo).
+    function nextCloudServerMark(receivedMs, priorMs, readStartedMs) {
+      const latest = Math.max(Number(priorMs) || 0, ...(Array.isArray(receivedMs) ? receivedMs : []).map(value => Number(value) || 0));
+      return latest || Math.max(0, (Number(readStartedMs) || 0) - CLOUD_DELTA_OVERLAP_MS);
+    }
+
+    // Junta os resultados das duas buscas (data do aparelho e hora do servidor)
+    // sem repetir documento.
+    function mergeCloudSnapshots(snapshots) {
+      const byId = new Map();
+      (Array.isArray(snapshots) ? snapshots : []).forEach(snapshot => {
+        (snapshot?.docs || []).forEach(doc => { if (doc?.id && !byId.has(doc.id)) byId.set(doc.id, doc); });
+      });
+      const docs = [...byId.values()];
+      return { docs, size: docs.length, empty: docs.length === 0 };
+    }
+
+    function cloudDeltaStart(mark) {
+      const time = Date.parse(mark || '');
+      return time ? new Date(time - CLOUD_DELTA_OVERLAP_MS).toISOString() : '';
+    }
+
     function getFirestoreSyncRegistry(uid, scope) {
       try { return JSON.parse(localStorage.getItem(`medtutor_firestore_sync_${scope}_${uid}`) || '{}') || {}; } catch (error) { return {}; }
     }
@@ -1868,7 +1946,7 @@ function quizModelBadgeHtml(item) {
         data_criacao_arquivo: String(material.sourceCreatedAt || material.data_criacao_arquivo || ''),
         origem_data_criacao_arquivo: String(material.sourceCreatedAtOrigin || material.origem_data_criacao_arquivo || ''),
         criadoEm: material.createdAt || materialUploadTimeFromId(material.id) || material.criadoEm || new Date().toISOString(),
-        atualizadoEm: new Date().toISOString()
+        atualizadoEm: new Date().toISOString(), ...cloudServerStampField()
       };
     }
 
@@ -2375,7 +2453,7 @@ function quizModelBadgeHtml(item) {
               source_file_sha256: plan.primary.sourceHash || plan.sourceHashes[0] || '',
               source_file_sha256_aliases: plan.sourceHashes,
               ...(plan.bestReport ? { relatorio_academico: plan.bestReport } : {}),
-              atualizadoEm: new Date().toISOString()
+              atualizadoEm: new Date().toISOString(), ...cloudServerStampField()
             }, { merge: true });
             changedCloud = true;
             for (const duplicate of plan.duplicates) {
@@ -2688,7 +2766,7 @@ function quizModelBadgeHtml(item) {
         for (let start = 0; start < items.length; start += 400) {
           const batch = firestoreDb.batch();
           items.slice(start, start + 400).forEach(material => {
-            batch.set(colRef.doc(material.id), { ordem_ia: material.ordem_ia, atualizadoEm: new Date().toISOString() }, { merge: true });
+            batch.set(colRef.doc(material.id), { ordem_ia: material.ordem_ia, atualizadoEm: new Date().toISOString(), ...cloudServerStampField() }, { merge: true });
           });
           await batch.commit();
         }
@@ -2737,7 +2815,7 @@ function quizModelBadgeHtml(item) {
                 estrutura_tdah: true,
                 pedagogicalData: reportData.pedagogicalData || null
               },
-              atualizadoEm: new Date().toISOString()
+              atualizadoEm: new Date().toISOString(), ...cloudServerStampField()
             }, { merge: true });
             await this.markCloudDataRevision(uid);
             console.log('[Firestore] Relatório acadêmico salvo com sucesso para material:', materialId);
@@ -3270,7 +3348,7 @@ function quizModelBadgeHtml(item) {
                 conteudo_md: trimmed.slice(0, FIRESTORE_TEXT_CHUNK_SIZE),
                 conteudo_caracteres: trimmed.length,
                 conteudo_chunks: splitFirestoreText(trimmed).length,
-                atualizadoEm: new Date().toISOString()
+                atualizadoEm: new Date().toISOString(), ...cloudServerStampField()
               }, { merge: true });
               await this.writeMaterialTextChunks(docRef, trimmed);
               await this.markCloudDataRevision(uid);
@@ -3349,7 +3427,7 @@ function quizModelBadgeHtml(item) {
           if (typeof stored.conteudo_md !== 'string' || stored.conteudo_md.length > 1000000) {
             requiredFields.conteudo_md = String(material?.markdownText || material?.conteudo_md || material?.text || '').slice(0, FIRESTORE_TEXT_CHUNK_SIZE);
           }
-          await docRef.set({ ...requiredFields, figuras_clinicas: safeImages, atualizadoEm: new Date().toISOString() }, { merge: true });
+          await docRef.set({ ...requiredFields, figuras_clinicas: safeImages, atualizadoEm: new Date().toISOString(), ...cloudServerStampField() }, { merge: true });
           await this.markCloudDataRevision(uid);
           console.info('[Firestore Visual] Análise visual vinculada ao material:', { materialId, paginasAnalisadas: associations.length });
           return true;
@@ -3396,7 +3474,7 @@ function quizModelBadgeHtml(item) {
               const payload = buildQuestionCloudPayload(q, docId);
               const fingerprint = firestoreFingerprint(payload);
               if (registry[docId] === fingerprint) return;
-              operations.push({ type: 'set', ref: docRef, data: { ...payload, atualizadoEm: new Date().toISOString() } });
+              operations.push({ type: 'set', ref: docRef, data: { ...payload, atualizadoEm: new Date().toISOString(), ...cloudServerStampField() } });
               registry[docId] = fingerprint;
               changedCount++;
             });
@@ -3468,7 +3546,7 @@ function quizModelBadgeHtml(item) {
               };
               const fingerprint = firestoreFingerprint(payload);
               if (registry[docId] === fingerprint) return;
-              operations.push({ type: 'set', ref: docRef, data: { ...payload, atualizadoEm: session.updatedAt || new Date().toISOString() } });
+              operations.push({ type: 'set', ref: docRef, data: { ...payload, atualizadoEm: session.updatedAt || new Date().toISOString(), ...cloudServerStampField() } });
               registry[docId] = fingerprint;
               changedCount++;
             });
@@ -3713,12 +3791,46 @@ function quizModelBadgeHtml(item) {
 
             // As quatro leituras independem umas das outras. Dispará-las juntas
             // reduz a janela de sincronização sem bloquear a interação da tela.
+            // Aparelho que já tem cópia completa baixa só as aulas e questões
+            // atualizadas desde a última leitura. Primeiro acesso, cópia vazia
+            // ou cache ainda não validado continuam lendo a coleção inteira.
+            const syncMarks = getCloudSyncMarks(uid);
+            const readStartedMs = Date.now();
+            const hasValidatedLocalCopy = !!localRevision && chatsCacheHydrated && (materialsCacheHydrated || hasLocalMaterialsCache);
+            const materialsDeltaStart = hasValidatedLocalCopy && Array.isArray(chatDriveMaterials) && chatDriveMaterials.length
+              ? cloudDeltaStart(syncMarks.materiais || latestCloudUpdateMark(chatDriveMaterials, '')) : '';
+            const questionsDeltaStart = hasValidatedLocalCopy && Array.isArray(sharedQuestionsBank) && sharedQuestionsBank.length
+              ? cloudDeltaStart(syncMarks.questoes || latestCloudUpdateMark(sharedQuestionsBank, '')) : '';
+            // Os chats só entram na leitura parcial depois de uma leitura inteira
+            // feita já com as marcas (a data da conversa muda no próprio aparelho).
+            const chatsDeltaStart = hasValidatedLocalCopy && Array.isArray(chatSessions) && chatSessions.length
+              ? cloudDeltaStart(syncMarks.chats) : '';
+            // Duas buscas por coleção: pela data do aparelho (documentos gravados
+            // por versões antigas) e pela hora do servidor (envios que ficaram
+            // na fila sem rede chegam com data antiga do aparelho).
+            const readCollection = (name, deltaStart, serverMarkMs) => {
+              const collectionRef = firestoreDb.collection('users').doc(uid).collection(name);
+              if (!deltaStart) return collectionRef.get();
+              const reads = [collectionRef.where('atualizadoEm', '>', deltaStart).get()];
+              if (Number(serverMarkMs) > 0) {
+                reads.push(collectionRef.where('sincronizadoEm', '>', new Date(Number(serverMarkMs) - CLOUD_SERVER_OVERLAP_MS)).get());
+              }
+              return Promise.all(reads).then(mergeCloudSnapshots);
+            };
             const [matsSnap, currSnap, qSnap, chatsSnap] = await Promise.all([
-              firestoreDb.collection('users').doc(uid).collection('materiais_estudo').get(),
+              readCollection('materiais_estudo', materialsDeltaStart, syncMarks.materiaisServidor),
               firestoreDb.collection('users').doc(uid).collection('grade_curricular').get(),
-              firestoreDb.collection('users').doc(uid).collection('banco_questoes').get(),
-              firestoreDb.collection('users').doc(uid).collection('historico_chats').get()
+              readCollection('banco_questoes', questionsDeltaStart, syncMarks.questoesServidor),
+              chatsDeltaStart
+                ? readCollection('historico_chats', chatsDeltaStart, syncMarks.chatsServidor)
+                : firestoreDb.collection('users').doc(uid).collection('historico_chats').get()
             ]);
+            const describeRead = (deltaStart, snapshot) => deltaStart ? `${snapshot.size} atualizado(s) desde ${deltaStart}` : 'leitura completa';
+            console.info(`[Firestore] Aulas: ${describeRead(materialsDeltaStart, matsSnap)}; questões: ${describeRead(questionsDeltaStart, qSnap)}; chats: ${describeRead(chatsDeltaStart, chatsSnap)}.`);
+            const receivedChatDates = [];
+            const receivedServerStamps = { materiais: [], questoes: [], chats: [] };
+            const receivedMaterialDates = [];
+            const receivedQuestionDates = [];
 
             let materialCacheHydratedSuccessfully = matsSnap.empty;
             if (!matsSnap.empty) {
@@ -3731,6 +3843,8 @@ function quizModelBadgeHtml(item) {
                   continue;
                 }
                 const material = { ...doc.data(), id: doc.id };
+                receivedServerStamps.materiais.push(takeCloudServerStamp(material));
+                receivedMaterialDates.push({ atualizadoEm: material.atualizadoEm });
                 // Não lê todos os chunks durante a abertura. Se já existir uma
                 // cópia completa no IndexedDB, ela é reutilizada; caso contrário,
                 // o texto integral é buscado sob demanda ao abrir/gerar o estudo.
@@ -3866,7 +3980,9 @@ function quizModelBadgeHtml(item) {
               for (let index = 0; index < qSnap.docs.length; index += 1) {
                 const d = qSnap.docs[index];
                 const q = d.data();
+                receivedServerStamps.questoes.push(takeCloudServerStamp(q));
                 cloudQuestionDocsById.set(q.id || d.id, q);
+                receivedQuestionDates.push({ atualizadoEm: q.atualizadoEm });
                 const learningFocus = q.learningFocus || q.foco_aprendizagem || '';
                 const difficultyLevel = q.difficultyLevel || q.nivel_dificuldade || (learningFocus === 'material_base'
                   ? 'iniciante'
@@ -3928,10 +4044,15 @@ function quizModelBadgeHtml(item) {
             try { localStorage.setItem(this.getChatsCacheHydratedKey(uid), 'true'); } catch (error) {}
             const localChatsById = new Map((Array.isArray(chatSessions) ? chatSessions : []).map(session => [session.id, session]));
             const remoteChatsById = new Map();
-            const remoteChatRegistry = {};
+            // Na leitura parcial só chegam as conversas alteradas: o registro
+            // das demais é mantido, senão o envio seguinte as apagaria da nuvem.
+            const priorChatRegistry = chatsDeltaStart ? getFirestoreSyncRegistry(uid, 'chats') : {};
+            const remoteChatRegistry = { ...priorChatRegistry };
             for (let index = 0; index < chatsSnap.docs.length; index += 1) {
               const doc = chatsSnap.docs[index];
               const data = doc.data() || {};
+              receivedServerStamps.chats.push(takeCloudServerStamp(data));
+              receivedChatDates.push({ atualizadoEm: data.atualizadoEm });
               const remoteSession = {
                 id: data.id || doc.id,
                 title: data.titulo || 'Atendimento Clínico',
@@ -3961,6 +4082,11 @@ function quizModelBadgeHtml(item) {
             const mergedChats = new Map(remoteChatsById);
             localChatsById.forEach((localSession, id) => {
               const cloudSession = remoteChatsById.get(id);
+              if (!cloudSession && priorChatRegistry[id]) {
+                // Conversa já enviada e sem alteração na nuvem desde a última leitura.
+                mergedChats.set(id, localSession);
+                return;
+              }
               if (!cloudSession) {
                 const isDisposableEmptyPlaceholder = remoteChatsById.size > 0
                   && !(localSession.messages || []).length
@@ -3998,6 +4124,17 @@ function quizModelBadgeHtml(item) {
             if (typeof renderChatHistorySidebar === 'function') renderChatHistorySidebar();
             if (typeof loadCurrentChatMessages === 'function') loadCurrentChatMessages();
 
+            // As marcas só avançam depois que tudo foi unido e guardado.
+            saveCloudSyncMarks(uid, {
+              ...syncMarks,
+              materiais: latestCloudUpdateMark(receivedMaterialDates, materialsDeltaStart ? (syncMarks.materiais || latestCloudUpdateMark(chatDriveMaterials, '')) : '') || syncMarks.materiais || '',
+              questoes: latestCloudUpdateMark(receivedQuestionDates, questionsDeltaStart ? (syncMarks.questoes || latestCloudUpdateMark(sharedQuestionsBank, '')) : '') || syncMarks.questoes || '',
+              // Sem nenhuma conversa na nuvem a marca é o início desta leitura.
+              chats: latestCloudUpdateMark(receivedChatDates, chatsDeltaStart ? syncMarks.chats : '') || syncMarks.chats || new Date(readStartedMs).toISOString(),
+              materiaisServidor: nextCloudServerMark(receivedServerStamps.materiais, syncMarks.materiaisServidor, readStartedMs),
+              questoesServidor: nextCloudServerMark(receivedServerStamps.questoes, syncMarks.questoesServidor, readStartedMs),
+              chatsServidor: nextCloudServerMark(receivedServerStamps.chats, syncMarks.chatsServidor, readStartedMs)
+            });
             try { localStorage.setItem(revisionKey, remoteRevision || 'legacy-v1'); } catch (error) {}
             }
             if (chatsNeedCloudUpload) await this.saveChatSessions(chatSessions);
@@ -25400,7 +25537,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
             if (qs2?.exists) docRef = qs2.ref;
           }
           if (docRef) {
-            await docRef.set({ nome: trimmed, atualizadoEm: new Date().toISOString() }, { merge: true });
+            await docRef.set({ nome: trimmed, atualizadoEm: new Date().toISOString(), ...cloudServerStampField() }, { merge: true });
             console.info('[Rename] Material renomeado no Firestore:', docRef.id, '→', trimmed);
           }
         } catch (err) {
@@ -39457,7 +39594,7 @@ ${rawText}`;
         const batch = firestoreDb.batch();
         const tombstones = getMaterialTombstones(uid);
         applied.filter(mat => !isMaterialTombstoned(tombstones, mat))
-          .forEach(mat => batch.set(colRef.doc(mat.id), { nome: mat.name, atualizadoEm: new Date().toISOString() }, { merge: true }));
+          .forEach(mat => batch.set(colRef.doc(mat.id), { nome: mat.name, atualizadoEm: new Date().toISOString(), ...cloudServerStampField() }, { merge: true }));
         await batch.commit();
         const registry = getFirestoreSyncRegistry(uid, 'materiais');
         applied.forEach(mat => {
@@ -40150,7 +40287,7 @@ ${rawText}`;
             subject: item.newSubject,
             materia: item.newTopic || item.oldTopic || item.name,
             topic: item.newTopic || item.oldTopic || item.name,
-            atualizadoEm: new Date().toISOString()
+            atualizadoEm: new Date().toISOString(), ...cloudServerStampField()
           }));
           await batch.commit();
           committedChanges.push(...portion);
