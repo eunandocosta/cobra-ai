@@ -1630,11 +1630,10 @@ function quizModelBadgeHtml(item) {
 
     const CLOUD_SERVER_OVERLAP_MS = 5 * 60 * 1000;
 
-    // Marca da hora do servidor: a maior já recebida; na primeira vez, uma hora
-    // antes do início desta leitura (os documentos antigos não têm o carimbo).
-    function nextCloudServerMark(receivedMs, priorMs, readStartedMs) {
-      const latest = Math.max(Number(priorMs) || 0, ...(Array.isArray(receivedMs) ? receivedMs : []).map(value => Number(value) || 0));
-      return latest || Math.max(0, (Number(readStartedMs) || 0) - CLOUD_DELTA_OVERLAP_MS);
+    // Marca da hora do servidor: a maior já recebida. Não usa o relógio do
+    // aparelho; sem nenhuma (zero) a busca traz todos os documentos carimbados.
+    function nextCloudServerMark(receivedMs, priorMs) {
+      return Math.max(Number(priorMs) || 0, ...(Array.isArray(receivedMs) ? receivedMs : []).map(value => Number(value) || 0));
     }
 
     // Junta os resultados das duas buscas (data do aparelho e hora do servidor)
@@ -1651,6 +1650,92 @@ function quizModelBadgeHtml(item) {
     function cloudDeltaStart(mark) {
       const time = Date.parse(mark || '');
       return time ? new Date(time - CLOUD_DELTA_OVERLAP_MS).toISOString() : '';
+    }
+
+    // Leitura leve: as coleções grandes são lidas pela interface web do
+    // Firestore (REST) em vez do SDK. O SDK chegava a ~2 GB de memória para
+    // 2.287 questões e o Safari recarregava a página; pela REST são ~265 MB.
+    // Se a leitura leve falhar, o app usa o SDK como antes.
+    function decodeCloudRestValue(value) {
+      if (!value || typeof value !== 'object') return null;
+      if ('stringValue' in value) return value.stringValue;
+      if ('booleanValue' in value) return !!value.booleanValue;
+      if ('integerValue' in value) return Number(value.integerValue);
+      if ('doubleValue' in value) return Number(value.doubleValue);
+      if ('nullValue' in value) return null;
+      if ('mapValue' in value) return decodeCloudRestFields(value.mapValue?.fields);
+      if ('arrayValue' in value) return (value.arrayValue?.values || []).map(decodeCloudRestValue);
+      if ('timestampValue' in value) {
+        const millis = Date.parse(value.timestampValue) || 0;
+        return { seconds: Math.floor(millis / 1000), nanoseconds: (millis % 1000) * 1e6, toMillis: () => millis, toDate: () => new Date(millis) };
+      }
+      if ('referenceValue' in value) return value.referenceValue;
+      if ('bytesValue' in value) return value.bytesValue;
+      if ('geoPointValue' in value) return value.geoPointValue;
+      return null;
+    }
+
+    function decodeCloudRestFields(fields) {
+      const data = {};
+      Object.keys(fields || {}).forEach(key => { data[key] = decodeCloudRestValue(fields[key]); });
+      return data;
+    }
+
+    function cloudRestSnapshot(documents, collectionRef) {
+      const docs = (Array.isArray(documents) ? documents : []).filter(document => document?.name).map(document => {
+        const id = String(document.name).split('/').pop();
+        return {
+          id,
+          data: () => decodeCloudRestFields(document.fields),
+          get ref() { return collectionRef.doc(id); }
+        };
+      });
+      return { docs, size: docs.length, empty: docs.length === 0 };
+    }
+
+    const CLOUD_REST_PAGE_SIZE = 300;
+
+    async function runCloudRestQuery(uid, structuredQuery) {
+      const projectId = firebase.app().options.projectId;
+      const token = await firebase.auth().currentUser.getIdToken();
+      const response = await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/users/${encodeURIComponent(uid)}:runQuery`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ structuredQuery })
+      });
+      if (!response.ok) throw new Error(`Leitura leve recusada (${response.status})`);
+      const rows = await response.json();
+      if (!Array.isArray(rows)) throw new Error('Leitura leve com resposta inesperada');
+      const failed = rows.find(row => row?.error);
+      if (failed) throw new Error(`Leitura leve com erro: ${failed.error?.message || 'desconhecido'}`);
+      return rows.filter(row => row?.document).map(row => row.document);
+    }
+
+    // where: null lê a coleção inteira em páginas; senão { field, value } lê
+    // tudo o que for maior que o valor (texto ISO ou hora do servidor).
+    async function readCloudCollectionLight(uid, name, where) {
+      const collectionRef = firestoreDb.collection('users').doc(uid).collection(name);
+      const from = [{ collectionId: name }];
+      if (where) {
+        const value = where.value instanceof Date ? { timestampValue: where.value.toISOString() } : { stringValue: String(where.value) };
+        const documents = await runCloudRestQuery(uid, { from, where: { fieldFilter: { field: { fieldPath: where.field }, op: 'GREATER_THAN', value } } });
+        return cloudRestSnapshot(documents, collectionRef);
+      }
+      const all = [];
+      let lastName = '';
+      for (let page = 0; page < 400; page += 1) {
+        const documents = await runCloudRestQuery(uid, {
+          from,
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: CLOUD_REST_PAGE_SIZE,
+          ...(lastName ? { startAt: { values: [{ referenceValue: lastName }], before: false } } : {})
+        });
+        documents.forEach(document => all.push(document));
+        if (documents.length < CLOUD_REST_PAGE_SIZE) break;
+        lastName = documents[documents.length - 1].name;
+        await yieldToBrowser();
+      }
+      return cloudRestSnapshot(all, collectionRef);
     }
 
     function getFirestoreSyncRegistry(uid, scope) {
@@ -3823,22 +3908,32 @@ function quizModelBadgeHtml(item) {
             // Duas buscas por coleção: pela data do aparelho (documentos gravados
             // por versões antigas) e pela hora do servidor (envios que ficaram
             // na fila sem rede chegam com data antiga do aparelho).
-            const readCollection = (name, deltaStart, serverMarkMs) => {
+            const readCollectionWithSdk = (name, deltaStart, serverMarkMs) => {
               const collectionRef = firestoreDb.collection('users').doc(uid).collection(name);
               if (!deltaStart) return collectionRef.get();
-              const reads = [collectionRef.where('atualizadoEm', '>', deltaStart).get()];
-              if (Number(serverMarkMs) > 0) {
-                reads.push(collectionRef.where('sincronizadoEm', '>', new Date(Number(serverMarkMs) - CLOUD_SERVER_OVERLAP_MS)).get());
+              return Promise.all([
+                collectionRef.where('atualizadoEm', '>', deltaStart).get(),
+                collectionRef.where('sincronizadoEm', '>', new Date(Math.max(0, (Number(serverMarkMs) || 0) - CLOUD_SERVER_OVERLAP_MS))).get()
+              ]).then(mergeCloudSnapshots);
+            };
+            const readCollection = async (name, deltaStart, serverMarkMs) => {
+              try {
+                if (!deltaStart) return await readCloudCollectionLight(uid, name, null);
+                return mergeCloudSnapshots(await Promise.all([
+                  readCloudCollectionLight(uid, name, { field: 'atualizadoEm', value: deltaStart }),
+                  readCloudCollectionLight(uid, name, { field: 'sincronizadoEm', value: new Date(Math.max(0, (Number(serverMarkMs) || 0) - CLOUD_SERVER_OVERLAP_MS)) })
+                ]));
+              } catch (lightReadError) {
+                console.warn(`[Firestore] Leitura leve de ${name} falhou; usando a leitura padrão.`, lightReadError);
+                return readCollectionWithSdk(name, deltaStart, serverMarkMs);
               }
-              return Promise.all(reads).then(mergeCloudSnapshots);
             };
             const [matsSnap, currSnap, qSnap, chatsSnap] = await Promise.all([
               readCollection('materiais_estudo', materialsDeltaStart, syncMarks.materiaisServidor),
               firestoreDb.collection('users').doc(uid).collection('grade_curricular').get(),
               readCollection('banco_questoes', questionsDeltaStart, syncMarks.questoesServidor),
-              chatsDeltaStart
-                ? readCollection('historico_chats', chatsDeltaStart, syncMarks.chatsServidor)
-                : firestoreDb.collection('users').doc(uid).collection('historico_chats').get()
+              // Sem marca os chats são lidos inteiros.
+              readCollection('historico_chats', chatsDeltaStart, syncMarks.chatsServidor)
             ]);
             const describeRead = (deltaStart, snapshot) => deltaStart ? `${snapshot.size} atualizado(s) desde ${deltaStart}` : 'leitura completa';
             console.info(`[Firestore] Aulas: ${describeRead(materialsDeltaStart, matsSnap)}; questões: ${describeRead(questionsDeltaStart, qSnap)}; chats: ${describeRead(chatsDeltaStart, chatsSnap)}.`);
@@ -4140,15 +4235,18 @@ function quizModelBadgeHtml(item) {
             if (typeof loadCurrentChatMessages === 'function') loadCurrentChatMessages();
 
             // As marcas só avançam depois que tudo foi unido e guardado.
+            // A marca da data do aparelho avança até o início desta leitura: sem
+            // isso, um lote grande gravado na última hora antes da marca voltava
+            // inteiro a cada leitura. Envio atrasado é coberto pela hora do servidor.
+            const readStartedMark = new Date(readStartedMs).toISOString();
             saveCloudSyncMarks(uid, {
               ...syncMarks,
-              materiais: latestCloudUpdateMark(receivedMaterialDates, materialsDeltaStart ? (syncMarks.materiais || latestCloudUpdateMark(chatDriveMaterials, '')) : '') || syncMarks.materiais || '',
-              questoes: latestCloudUpdateMark(receivedQuestionDates, questionsDeltaStart ? (syncMarks.questoes || latestCloudUpdateMark(sharedQuestionsBank, '')) : '') || syncMarks.questoes || '',
-              // Sem nenhuma conversa na nuvem a marca é o início desta leitura.
-              chats: latestCloudUpdateMark(receivedChatDates, chatsDeltaStart ? syncMarks.chats : '') || syncMarks.chats || new Date(readStartedMs).toISOString(),
-              materiaisServidor: nextCloudServerMark(receivedServerStamps.materiais, syncMarks.materiaisServidor, readStartedMs),
-              questoesServidor: nextCloudServerMark(receivedServerStamps.questoes, syncMarks.questoesServidor, readStartedMs),
-              chatsServidor: nextCloudServerMark(receivedServerStamps.chats, syncMarks.chatsServidor, readStartedMs)
+              materiais: latestCloudUpdateMark(receivedMaterialDates, readStartedMark),
+              questoes: latestCloudUpdateMark(receivedQuestionDates, readStartedMark),
+              chats: latestCloudUpdateMark(receivedChatDates, readStartedMark),
+              materiaisServidor: nextCloudServerMark(receivedServerStamps.materiais, syncMarks.materiaisServidor),
+              questoesServidor: nextCloudServerMark(receivedServerStamps.questoes, syncMarks.questoesServidor),
+              chatsServidor: nextCloudServerMark(receivedServerStamps.chats, syncMarks.chatsServidor)
             });
             try { localStorage.setItem(revisionKey, remoteRevision || 'legacy-v1'); } catch (error) {}
             }
@@ -16060,11 +16158,12 @@ ${cleanText}
         subject: String(record.subjectName || '').slice(0, 160),
         lesson: String(record.materialName || '').slice(0, 300),
         questionId: String(item.id || ''),
-        kind: item.type === 'flashcard' || (item.flashcard && !Array.isArray(item.options)) ? 'flashcard' : 'quiz',
+        kind: answer.free === true || item.type === 'flashcard' || (item.flashcard && !Array.isArray(item.options)) ? 'flashcard' : 'quiz',
         direction: String(item.conceptDirection || ''),
         pointType: String(item.conceptPointType || ''),
         model: String(item.generatorModel || '').slice(0, 80),
         correct: answer.correct,
+        free: answer.free === true,
         step: answer.step,
         maxStep: answer.maxStep,
         stepAfter: Number(result.point.step) || 0,
@@ -16127,7 +16226,7 @@ ${cleanText}
         body: JSON.stringify({ bankId, correct: Boolean(isCorrect), fast: false })
       }).catch(() => {});
     }
-    function recordConceptTutorAnswer(item, isCorrect, { fast = false } = {}) {
+    function recordConceptTutorAnswer(item, isCorrect, { fast = false, free = false } = {}) {
       try { reportBankAnswer(item, isCorrect, fast); } catch (error) { /* não atrapalha o estudo */ }
       try {
         if (typeof MedTutorMastery === 'undefined' || !item?.conceptMapId || fast) return null;
@@ -16142,6 +16241,8 @@ ${cleanText}
         const upToDateBefore = Boolean(conceptTutorSummary(record.id)?.upToDate);
         const result = MedTutorMastery.applyAnswer(tutor[key], {
           correct: Boolean(isCorrect), step, maxStep, questionId: item.id, at: new Date(), examDay: conceptTutorExamDay(record),
+          // Lembrar sem pista: firme e dominado pedem um acerto no flashcard, sem alternativas.
+          needFree: true, free: Boolean(free && isCorrect),
           // Os pontos da aula têm uma questão só: fecham com 1 acerto.
           ...(isPoint ? { runNeeded: 1 } : {})
         });
@@ -16152,7 +16253,7 @@ ${cleanText}
         result.firstTouch = !(Number(before?.attempts) > 0);
         saveConceptMapRecord({ ...record, tutor: { ...tutor, [key]: result.point }, updatedAt: new Date().toISOString() }, { pushDelayMs: CONCEPT_TUTOR_PUSH_DELAY_MS });
         result.upToDateNow = !upToDateBefore && Boolean(conceptTutorSummary(record.id)?.upToDate);
-        logConceptTutorAnswer(item, record, key, { correct: Boolean(isCorrect), step, maxStep }, result);
+        logConceptTutorAnswer(item, record, key, { correct: Boolean(isCorrect), step, maxStep, free: Boolean(free) }, result);
         announceConceptTutorChange(item, result);
         return result;
       } catch (error) {
@@ -16194,6 +16295,7 @@ ${cleanText}
         mastered: `🏆 ${name} dominado. Agora só volta para manutenção, ${back}.`,
         dropped: `🔁 ${name} volta ${back}, um degrau abaixo, para firmar a base.`,
         lost: `🔁 ${name} saiu de dominado e volta ${back} para firmar de novo.`,
+        needfree: `✍️ ${name} está quase lá: falta lembrar sem pista. Responda este ponto no flashcard, sem as alternativas na frente, para ele ficar firme.`,
         capped: `✅ ${name} já rendeu o que dava hoje. Mais acertos nele agora valem pouco: ele volta ${back === 'hoje' || back.startsWith('às') ? 'amanhã' : back}.`
       }[result.change];
       if (text) showToast(text);
@@ -16212,10 +16314,13 @@ ${cleanText}
       const exam = summary.exam?.active
         ? `<span class="concept-tutor-exam" title="Com a prova perto, as voltas encurtam. Com a prova em até 2 dias, o ponto volta 30 minutos depois e fica firme com acerto em questão nova depois desse intervalo.">⏱️ Modo prova: ${summary.exam.daysLeft === 0 ? 'a prova é hoje' : summary.exam.daysLeft === 1 ? 'a prova é amanhã' : `faltam ${summary.exam.daysLeft} dias`}</span>`
         : '';
+      const free = summary.needFree
+        ? `<span class="concept-tutor-free" title="Estes pontos já cumpriram o resto. Para ficarem firmes, falta acertar uma vez no flashcard, sem as alternativas na frente.">✍️ ${summary.needFree === 1 ? '<b>1</b> ponto pede' : `<b>${summary.needFree}</b> pontos pedem`} lembrar sem pista (flashcard)</span>`
+        : '';
       const today = summary.upToDate
         ? `Aula em dia${back ? `: volte ${back}` : ''}.`
         : `Hoje ainda ${summary.dueKeys.length === 1 ? 'rende <b>1</b> ponto' : `rendem <b>${summary.dueKeys.length}</b> pontos`}.`;
-      return `<div class="concept-tutor-line${summary.upToDate ? ' is-up-to-date' : ''}" title="Cada ponto sobe de degrau com 2 acertos seguidos em questões diferentes, volta em 1, 3, 7, 16 e 35 dias e fica dominado com acerto no degrau mais alto em 3 dias, o último depois de 7 dias."><span>🎓 Tutor: ${parts} de ${summary.total} pontos.</span>${exam}<span>${today}</span></div>`;
+      return `<div class="concept-tutor-line${summary.upToDate ? ' is-up-to-date' : ''}" title="Cada ponto sobe de degrau com 2 acertos seguidos em questões diferentes, volta em 1, 3, 7, 16 e 35 dias e fica dominado com acerto no degrau mais alto em 3 dias, o último depois de 7 dias."><span>🎓 Tutor: ${parts} de ${summary.total} pontos.</span>${exam}${free}<span>${today}</span></div>`;
     }
 
     // Conceitos com erro (Caderno de Erros) de um mapa: ganham questão extra na nova rodada.
@@ -41992,7 +42097,7 @@ ${rawText}`;
       if (Number(rating) === 2 && typeof StudySessionSummary !== 'undefined') StudySessionSummary.record(item, true, 'flashcard');
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
       decorateFlashcardMomentEvent(gamificationEvent, item, rating);
-      const tutorResult = isRescue ? null : recordConceptTutorAnswer(item, Number(rating) >= 2, { fast: answeredTooFast });
+      const tutorResult = isRescue ? null : recordConceptTutorAnswer(item, Number(rating) >= 2, { fast: answeredTooFast, free: true });
       if (gamificationEvent && !isRescue && !answeredTooFast) {
         const domainUp = domainUpForAnswer(item, Number(rating) >= 2, { tutor: tutorResult, prevDay: domainPrevDay, firstTry: domainFirstTry, written: flashcardWrittenOk.delete(String(item.id)) });
         if (domainUp.length) gamificationEvent.domainUp = domainUp;
