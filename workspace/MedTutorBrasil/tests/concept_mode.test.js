@@ -155,6 +155,29 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
 
   // Progresso a partir das questões salvas e reposição das linhas barradas.
   vm.runInContext(['conceptProgressFromItems', 'conceptPlanLineKey', 'conceptPlanMissingLines'].map(extract).join('\n') + '\nthis.api2 = { conceptProgressFromItems, conceptPlanLineKey, conceptPlanMissingLines };', sandbox);
+
+  // ===== Aula com muitos conceitos: mapa recolhido e tela de quantidade (2026-12-10) =====
+  vm.runInContext(extract('conceptPlanParts') + '\nthis.api3 = { conceptPlanParts };', sandbox);
+  const partsOf = blocks => JSON.parse(JSON.stringify(sandbox.api3.conceptPlanParts(blocks)));
+  assert.deepStrictEqual(partsOf([{ id: 'a', questions: 20 }, { id: 'b', questions: 18 }]), [{ blockIds: ['a', 'b'], questions: 38 }], 'aula pequena: uma parte só');
+  const bigBlocks = [13, 12, 10, 12, 9, 8, 13, 10, 13, 7, 7, 8].map((questions, index) => ({ id: `b${index}`, questions }));
+  const bigParts = partsOf(bigBlocks.concat([{ id: 'solto', questions: 15, done: true }]));
+  assert.ok(bigParts.length >= 4 && bigParts.length <= 5, 'aula grande vira 4 a 5 partes');
+  assert.strictEqual(bigParts.reduce((sum, part) => sum + part.questions, 0), 137, 'nenhuma questão some na divisão');
+  assert.deepStrictEqual(bigParts.flatMap(part => part.blockIds).slice(0, 12), bigBlocks.map(block => block.id), 'blocos inteiros, na ordem da aula');
+  assert.ok(bigParts.every(part => part.questions >= 15 && part.questions <= 45), 'partes de tamanho parecido');
+  assert.strictEqual(bigParts[bigParts.length - 1].blockIds.includes('solto'), true, 'pontos soltos ficam no fim');
+  const resumed = partsOf(bigBlocks.map((block, index) => ({ ...block, done: index < 2 })));
+  assert.strictEqual(resumed[0].blockIds[0], 'b2', 'bloco que já tem questões vai para o fim: a sugestão é a parte seguinte');
+  assert.deepStrictEqual(partsOf([{ id: 'a', questions: 0 }]), [], 'nada marcado: nenhuma parte');
+  const appSource = require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  assert.ok(appSource.includes('data-block-toggle') && appSource.includes('class="concept-fold-body" hidden'), 'o quadro de cada bloco começa recolhido');
+  assert.ok(appSource.includes('Sugerido pelo app') && appSource.includes('data-qty-confirm'), 'tela de quantidade com a sugestão do app');
+  assert.ok(!appSource.includes('concept-stepper'), 'o controle pequeno de quantidade saiu');
+  assert.ok(appSource.includes("selected: choice.selectedAll || choice.selected"), 'o mapa guarda tudo o que está marcado, não só a parte gerada');
+  assert.ok(appSource.includes("loosePoints: narrowRound || choice.loose === false ? 'selected' : 'all'"), 'pontos soltos só entram na parte que os inclui');
+  const foldCss = require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'design-system.css'), 'utf8');
+  assert.ok(foldCss.includes('.concept-map-blocks.is-folded') && foldCss.includes('.concept-qty-option.is-suggested'));
   const saved = [
     { conceptMapId: 'm1', conceptId: 'b1c1', conceptDirection: 'causa_para_efeito', conceptDimension: 'Motor imune', quizStats: { correct: 1 } },
     { conceptMapId: 'm1', conceptId: 'b1c2', conceptDirection: 'efeito_para_causa', conceptDimension: 'Lesão na pele', quizStats: { correct: 1 } },

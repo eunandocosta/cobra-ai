@@ -15321,17 +15321,45 @@ ${cleanText}
       return plan.filter(entry => entry.direction !== 'contraste' || !pairs.has(`${entry.conceptId}|${entry.pairWith || ''}`));
     }
 
-    function conceptPlanSummary(map, selected, perConcept, extraFor = [], differenceBlocks = null, { round = 1, progress = null, pointsOff = [] } = {}) {
+    function conceptPlanSummary(map, selected, perConcept, extraFor = [], differenceBlocks = null, { round = 1, progress = null, pointsOff = [], loosePoints = 'all' } = {}) {
       const suggestions = Array.isArray(differenceBlocks)
         ? buildConceptDifferenceSuggestions(map, selected).filter(suggestion => differenceBlocks.includes(suggestion.blockId))
         : [];
-      const plan = withoutCoveredContrasts(buildConceptStudyPlan(map, { selected, perConcept, extraFor, round, progress, pointsOff }), suggestions);
+      const plan = withoutCoveredContrasts(buildConceptStudyPlan(map, { selected, perConcept, extraFor, round, progress, pointsOff, loosePoints }), suggestions);
       const concepts = new Set(plan.filter(entry => entry.direction !== 'contraste' && entry.direction !== 'ponto').map(entry => entry.conceptId)).size;
       const contrasts = plan.filter(entry => entry.direction === 'contraste').length;
       const points = plan.filter(entry => entry.direction === 'ponto').length;
       const cases = plan.filter(entry => entry.direction === 'aplicar').length;
       const differences = suggestions.reduce((sum, suggestion) => sum + suggestion.entries.length, 0);
       return { plan, concepts, contrasts, points, cases, differences, total: plan.length + differences };
+    }
+
+    // Aula com muitos conceitos: 137 questões de uma vez são ~12 min de espera e
+    // um baralho que ninguém termina. O plano é cortado em partes de blocos
+    // inteiros (alvo de ~30 questões); os blocos ainda sem questão vêm primeiro.
+    // counts = questões do plano por bloco; done = blocos que já têm questões.
+    function conceptPlanParts(blocks, { target = 30, single = 40 } = {}) {
+      const live = (blocks || []).filter(block => block.questions > 0);
+      const total = live.reduce((sum, block) => sum + block.questions, 0);
+      if (!live.length) return [];
+      const ordered = live.filter(block => !block.done).concat(live.filter(block => block.done));
+      if (total <= single) return [{ blockIds: ordered.map(block => block.id), questions: total }];
+      // Partes de tamanho parecido: corta quando somar o próximo bloco afasta do ideal.
+      const wanted = Math.ceil(total / target);
+      const ideal = total / wanted;
+      const parts = [];
+      let current = { blockIds: [], questions: 0 };
+      ordered.forEach(block => {
+        const further = Math.abs(current.questions + block.questions - ideal) > Math.abs(current.questions - ideal);
+        if (current.questions && further && parts.length < wanted - 1) {
+          parts.push(current);
+          current = { blockIds: [], questions: 0 };
+        }
+        current.blockIds.push(block.id);
+        current.questions += block.questions;
+      });
+      if (current.blockIds.length) parts.push(current);
+      return parts;
     }
 
     // Mapas antigos guardaram nomes com acentos em código ("L&uacute;pus"), copiados
@@ -15414,14 +15442,23 @@ ${cleanText}
         overlay.className = 'app-dialog-overlay concept-map-overlay';
         const conceptCount = allIds.length;
         overlay.innerHTML = `<div class="app-dialog concept-map-dialog" role="dialog" aria-modal="true" aria-labelledby="conceptMapTitle">
-          <div class="concept-map-head">
+          <div class="concept-map-head" data-map-part>
             <div class="concept-map-kicker">${kicker ? escapeHtml(kicker) : `Mapa da aula · Conceito por conceito${round > 1 ? ` · rodada ${round}` : ''}`}</div>
             <h3 class="app-dialog-title" id="conceptMapTitle">${escapeHtml(decodeConceptText(map.theme) || 'Conceitos da aula')}</h3>
-            <p class="concept-map-lead">${lead || `A IA leu a aula inteira e encontrou <b>${conceptCount} conceitos em ${map.blocks.length} blocos</b>. Desmarque o que não quer estudar. Os marcados como <span class="concept-tag is-cited">só citado</span> geram questões só com o que a aula diz deles.${mapPoints.length ? ` No fim da lista estão <b>${mapPoints.length} pontos da aula que não cabem no quadro</b> (porquês, números, casos e pegadinhas).` : ''}${extraFor.length ? ' Os conceitos que você errou ganham uma questão a mais.' : ''}${round > 1 && progress?.recognized?.length ? ' O que você já acertou sobe de degrau: em vez de repetir a pergunta, vem um caso curto.' : ''}`}</p>
+            <p class="concept-map-lead">${lead || `A IA leu a aula inteira e encontrou <b>${conceptCount} conceitos em ${map.blocks.length} blocos</b>. Desmarque o bloco que não quer estudar ou abra o quadro para escolher conceito por conceito.${extraFor.length ? ' Os conceitos que você errou ganham uma questão a mais.' : ''}${round > 1 && progress?.recognized?.length ? ' O que você já acertou vem agora como caso curto.' : ''}`}</p>
           </div>
-          <div class="concept-map-blocks">
-            ${map.blocks.map(block => `<section class="concept-block${block.dimensions.length >= 4 ? ' is-wide' : ''}">
-              <h4>${escapeHtml(decodeConceptText(block.name))} <span class="concept-tag">${block.concepts.length}</span></h4>
+          <div class="concept-map-blocks is-folded" data-map-part>
+            ${map.blocks.map(block => `<section class="concept-block concept-fold" data-block="${escapeHtml(block.id)}">
+              <div class="concept-fold-row">
+                <input type="checkbox" data-block-check="${escapeHtml(block.id)}" aria-label="Estudar o bloco ${escapeHtml(decodeConceptText(block.name))}">
+                <div class="concept-fold-main">
+                  <b class="concept-fold-name">${escapeHtml(decodeConceptText(block.name))}</b>
+                  <span class="concept-fold-names">${block.concepts.map(concept => escapeHtml(decodeConceptText(concept.name))).join(' · ')}</span>
+                </div>
+                <span class="concept-fold-meta" data-block-meta></span>
+                <button type="button" class="btn-outline-action concept-fold-toggle" data-block-toggle aria-expanded="false">Ver quadro</button>
+              </div>
+              <div class="concept-fold-body" hidden>
               <div class="concept-table" role="table" style="--concept-dims:${block.dimensions.length}">
                 <div class="concept-row is-head" role="row"><span></span><span>Conceito</span>${block.dimensions.map(dimension => `<span>${escapeHtml(dimension)}</span>`).join('')}</div>
                 ${block.concepts.map(concept => `<label class="concept-row" role="row" data-concept-row="${escapeHtml(concept.id)}">
@@ -15431,33 +15468,126 @@ ${cleanText}
                 </label>`).join('')}
               </div>
               ${differences ? `<div class="concept-diff-slot" data-diff-slot="${escapeHtml(block.id)}"></div>` : ''}
+              </div>
             </section>`).join('')}
             ${mapPoints.length ? `<section class="concept-block concept-points-block">
-              <h4>Além do quadro <span class="concept-tag">${mapPoints.length}</span></h4>
-              <p class="concept-points-lead">O que a aula ensina e não cabe numa célula. Cada ponto marcado vira uma questão.</p>
-              <div class="concept-points-list">
-                ${mapPoints.map(point => `<label class="concept-point-row" data-point-row="${escapeHtml(point.id)}" data-point-concept="${escapeHtml(conceptNameById.has(point.conceptId) ? point.conceptId : '')}">
+              <div class="concept-points-bar">
+                <label class="concept-points-all">
+                  <input type="checkbox" data-points-all>
+                  <span><b data-points-count></b> sobre o que não cabe no quadro<small>porquês, números, casos e pegadinhas da aula</small></span>
+                </label>
+                <button type="button" class="btn-outline-action" data-points-toggle aria-expanded="false">Ver os pontos</button>
+              </div>
+              <div class="concept-points-list" hidden>
+                ${mapPoints.map(point => `<label class="concept-point-row" data-point-row="${escapeHtml(point.id)}" data-point-concept="${escapeHtml(conceptNameById.has(point.conceptId) ? point.conceptId : '')}" title="${escapeHtml(decodeConceptText(point.statement))}">
                   <input type="checkbox" data-point-id="${escapeHtml(point.id)}" ${pointOff.has(point.id) ? '' : 'checked'}>
-                  <span class="concept-point-body">
-                    <span class="concept-point-title">${escapeHtml(decodeConceptText(point.title))} <span class="concept-tag is-diff">${escapeHtml(CONCEPT_POINT_LABELS[point.type] || 'ponto')}</span>${conceptNameById.has(point.conceptId) ? ` <span class="concept-tag">${escapeHtml(decodeConceptText(conceptNameById.get(point.conceptId)))}</span>` : ''}${progress?.pointsAsked?.includes(point.id) && !progress?.pointsBad?.includes(point.id) ? ' <span class="concept-tag is-ok">já no deck</span>' : ''}</span>
-                    <span class="concept-point-text">${escapeHtml(decodeConceptText(point.statement))}</span>
-                  </span>
+                  <span class="concept-point-title">${escapeHtml(decodeConceptText(point.title))}</span>
+                  <span class="concept-tag is-diff">${escapeHtml(CONCEPT_POINT_LABELS[point.type] || 'ponto')}</span>
                 </label>`).join('')}
               </div>
             </section>` : ''}
           </div>
-          <div class="concept-map-foot">
-            <div class="concept-map-count">
-              <span>Questões por conceito</span>
-              <span class="concept-stepper"><button type="button" data-step="-1" aria-label="Menos">−</button><b data-per>${per}</b><button type="button" data-step="1" aria-label="Mais">+</button></span>
-              <span data-summary></span>
-            </div>
+          <div class="concept-map-foot" data-map-part>
+            <div class="concept-map-count"><span data-summary></span></div>
             <div class="app-dialog-actions">
               <button type="button" class="app-dialog-button app-dialog-cancel" data-cancel>Voltar</button>
-              <button type="button" class="app-dialog-button app-dialog-confirm" data-confirm></button>
+              <button type="button" class="app-dialog-button app-dialog-confirm" data-confirm>Escolher quantas questões</button>
+            </div>
+          </div>
+          <div class="concept-qty" data-qty hidden>
+            <div class="concept-map-head">
+              <div class="concept-map-kicker">Quantas questões?</div>
+              <h3 class="app-dialog-title">Quanto você quer estudar agora?</h3>
+            </div>
+            <div class="concept-qty-options" data-qty-options role="radiogroup" aria-label="Quantidade de questões"></div>
+            <div class="concept-qty-depth">
+              <span>Questões por conceito</span>
+              <span class="concept-qty-seg" role="group" aria-label="Questões por conceito">${[1, 2, 3, 4].map(value => `<button type="button" data-per-choice="${value}">${value}</button>`).join('')}</span>
+              <small>O app sugere 2: uma em cada sentido.</small>
+            </div>
+            <div class="concept-map-foot">
+              <div class="concept-map-count"><span data-qty-note></span></div>
+              <div class="app-dialog-actions">
+                <button type="button" class="app-dialog-button app-dialog-cancel" data-qty-back>Voltar ao mapa</button>
+                <button type="button" class="app-dialog-button app-dialog-confirm" data-qty-confirm></button>
+              </div>
             </div>
           </div>
         </div>`;
+        const blockOfConcept = new Map(map.blocks.flatMap(block => block.concepts.map(concept => [concept.id, block.id])));
+        const LOOSE = '__alem_do_quadro__';
+        const blockName = new Map(map.blocks.map(block => [block.id, decodeConceptText(block.name)]).concat([[LOOSE, 'os pontos além do quadro']]));
+        const planOptions = () => ({ round, progress, pointsOff: [...pointOff] });
+        const questionWord = count => `${count} ${count === 1 ? 'questão' : 'questões'}`;
+        // ~39 s por lote de 8 questões, medido em aula real.
+        const minutesFor = count => Math.max(1, Math.round(count * 5 / 60));
+        let qtyOptions = [];
+        let qtyPicked = 0;
+        // Opções da tela de quantidade: a sugerida (1ª parte) e as somas das partes.
+        const buildQtyOptions = () => {
+          const diffBlocks = currentDifferences();
+          const full = conceptPlanSummary(map, [...chosen], per, extraFor, diffBlocks, planOptions());
+          const perBlock = new Map();
+          full.plan.forEach(entry => {
+            const blockId = blockOfConcept.get(entry.conceptId);
+            if (blockId) perBlock.set(blockId, (perBlock.get(blockId) || 0) + 1);
+          });
+          if (differences) buildConceptDifferenceSuggestions(map, [...chosen], round).forEach(suggestion => {
+            if (diffBlocks.includes(suggestion.blockId)) perBlock.set(suggestion.blockId, (perBlock.get(suggestion.blockId) || 0) + suggestion.entries.length);
+          });
+          // Os pontos que não são de nenhum conceito contam como um bloco no fim.
+          const inBlocks = [...perBlock.values()].reduce((sum, count) => sum + count, 0);
+          const parts = conceptPlanParts(map.blocks.map(block => ({
+            id: block.id,
+            questions: perBlock.get(block.id) || 0,
+            done: Boolean(deckCounts) && block.concepts.some(concept => chosen.has(concept.id) && deckCounts.get(concept.id))
+          })).concat([{ id: LOOSE, questions: full.total - inBlocks, done: true }]));
+          const taken = [];
+          return parts.map((part, index) => {
+            taken.push(...part.blockIds);
+            const last = index === parts.length - 1;
+            const blockIds = [...taken];
+            const selectedNow = [...chosen].filter(id => blockIds.includes(blockOfConcept.get(id)));
+            const diffNow = diffBlocks ? diffBlocks.filter(id => blockIds.includes(id)) : null;
+            const loose = blockIds.includes(LOOSE);
+            const total = last ? full.total : conceptPlanSummary(map, selectedNow, per, extraFor, diffNow, { ...planOptions(), loosePoints: loose ? 'all' : 'selected' }).total;
+            return { index, last, parts: parts.length, blockIds, newBlocks: part.blockIds, selected: last ? [...chosen] : selectedNow, differences: last ? diffBlocks : diffNow, loose: last || loose, total, fullTotal: full.total };
+          }).filter(option => option.total > 0);
+        };
+        const renderQty = () => {
+          qtyOptions = buildQtyOptions();
+          qtyPicked = Math.min(qtyPicked, Math.max(0, qtyOptions.length - 1));
+          const names = ids => ids.map(id => escapeHtml(blockName.get(id) || '')).filter(Boolean).join(', ');
+          overlay.querySelector('[data-qty-options]').innerHTML = qtyOptions.map((option, index) => {
+            const whole = option.last;
+            const title = index === 0 ? '✨ Sugerido pelo app' : whole ? 'Tudo de uma vez' : `Partes 1 a ${index + 1}`;
+            const detail = option.parts === 1
+              ? 'Tudo o que está marcado cabe numa sessão só.'
+              : index === 0
+              ? `Parte 1 de ${option.parts}: ${names(option.newBlocks)}. O resto fica guardado para depois.`
+              : whole
+              ? `Tudo o que está marcado no mapa, em ${option.parts} partes seguidas.`
+              : `Soma também: ${names(option.newBlocks)}.`;
+            return `<label class="concept-qty-option${index === 0 ? ' is-suggested' : ''}${index === qtyPicked ? ' is-picked' : ''}">
+              <input type="radio" name="conceptQty" value="${index}" ${index === qtyPicked ? 'checked' : ''}>
+              <span class="concept-qty-body"><span class="concept-qty-title">${title}</span><span class="concept-qty-detail">${detail}</span></span>
+              <span class="concept-qty-number"><b>${option.total}</b><small>${option.total === 1 ? 'questão' : 'questões'} · ~${minutesFor(option.total)} min</small></span>
+            </label>`;
+          }).join('') || '<p class="concept-map-lead">Nenhuma questão para gerar com o que está marcado.</p>';
+          overlay.querySelectorAll('[data-per-choice]').forEach(button => button.classList.toggle('is-on', Number(button.dataset.perChoice) === per));
+          const picked = qtyOptions[qtyPicked];
+          const qtyConfirm = overlay.querySelector('[data-qty-confirm]');
+          qtyConfirm.textContent = picked ? `Gerar ${questionWord(picked.total)}` : 'Gerar';
+          qtyConfirm.disabled = !picked;
+          overlay.querySelector('[data-qty-note]').textContent = picked && !picked.last ? `Ficam ${questionWord(picked.fullTotal - picked.total)} para depois.` : '';
+        };
+        const showQty = open => {
+          overlay.querySelectorAll('[data-map-part]').forEach(part => { part.hidden = open; });
+          overlay.querySelector('[data-qty]').hidden = !open;
+          if (open) { qtyPicked = 0; renderQty(); overlay.querySelector('[data-qty-confirm]').focus({ preventScroll: true }); } else confirm.focus({ preventScroll: true });
+          const dialog = overlay.querySelector('.concept-map-dialog');
+          if (dialog) dialog.scrollTop = 0;
+        };
         const summaryEl = overlay.querySelector('[data-summary]');
         const confirm = overlay.querySelector('[data-confirm]');
         const currentDifferences = () => differences
@@ -15485,10 +15615,32 @@ ${cleanText}
             row.classList.toggle('is-off', conceptOff || pointOff.has(row.dataset.pointRow));
             row.querySelector('input').disabled = conceptOff;
           });
-          summaryEl.innerHTML = `${summary.concepts} conceitos${summary.points ? ` + <b class="concept-diff-count">${summary.points} ${summary.points === 1 ? 'ponto' : 'pontos'} da aula</b>` : ''}${summary.contrasts ? ` + ${summary.contrasts} de contraste` : ''}${summary.differences ? ` + <b class="concept-diff-count">${summary.differences} de diferença</b>` : ''} = <b>${summary.total} questões</b>`;
-          confirm.textContent = `Gerar ${summary.total} questões`;
+          const pointsAll = overlay.querySelector('[data-points-all]');
+          if (pointsAll) {
+            pointsAll.checked = summary.points > 0;
+            overlay.querySelector('[data-points-count]').textContent = summary.points ? `+ ${summary.points} ${summary.points === 1 ? 'questão' : 'questões'}` : 'Nenhuma questão';
+            pointsAll.closest('.concept-points-block').classList.toggle('is-off', summary.points === 0);
+          }
+          summaryEl.innerHTML = `${summary.concepts} ${summary.concepts === 1 ? 'conceito' : 'conceitos'}${summary.points ? ` + ${summary.points} além do quadro` : ''}${summary.contrasts ? ` + ${summary.contrasts} de contraste` : ''}${summary.differences ? ` + <b class="concept-diff-count">${summary.differences} de diferença</b>` : ''} = <b>${summary.total} questões no total</b>`;
           confirm.disabled = summary.total === 0;
-          overlay.querySelector('[data-per]').textContent = per;
+          const perBlock = new Map();
+          summary.plan.forEach(entry => {
+            const blockId = blockOfConcept.get(entry.conceptId);
+            if (blockId) perBlock.set(blockId, (perBlock.get(blockId) || 0) + 1);
+          });
+          const activeDiffs = new Map(differences ? buildConceptDifferenceSuggestions(map, [...chosen], round).filter(suggestion => !diffOff.has(suggestion.blockId)).map(suggestion => [suggestion.blockId, suggestion.entries.length]) : []);
+          map.blocks.forEach(block => {
+            const section = overlay.querySelector(`[data-block="${CSS.escape(block.id)}"]`);
+            if (!section) return;
+            const on = block.concepts.filter(concept => chosen.has(concept.id)).length;
+            const check = section.querySelector('[data-block-check]');
+            check.checked = on > 0;
+            check.indeterminate = on > 0 && on < block.concepts.length;
+            section.classList.toggle('is-off', on === 0);
+            const questions = (perBlock.get(block.id) || 0) + (activeDiffs.get(block.id) || 0);
+            const inDeck = deckCounts ? block.concepts.reduce((sum, concept) => sum + (deckCounts.get(concept.id) || 0), 0) : 0;
+            section.querySelector('[data-block-meta]').innerHTML = `<span>${on === block.concepts.length ? `${on} ${on === 1 ? 'conceito' : 'conceitos'}` : `${on} de ${block.concepts.length} conceitos`}${activeDiffs.has(block.id) ? ' · ⚖️ diferença' : ''}${inDeck ? ` · já tem ${inDeck}` : ''}</span><b>${questions ? `${questions} ${questions === 1 ? 'questão' : 'questões'}` : 'fora'}</b>`;
+          });
           overlay.querySelectorAll('[data-concept-row]').forEach(row => row.classList.toggle('is-off', !chosen.has(row.dataset.conceptRow)));
         };
         const finish = value => {
@@ -15500,7 +15652,7 @@ ${cleanText}
         const onKey = event => {
           if (event.key !== 'Escape') return;
           event.preventDefault();
-          if (overlay.querySelector('.concept-note-pop:not([hidden])')) hideNotePop(); else finish(null);
+          if (overlay.querySelector('.concept-note-pop:not([hidden])')) hideNotePop(); else if (!overlay.querySelector('[data-qty]').hidden) showQty(false); else finish(null);
         };
         overlay.addEventListener('change', event => {
           const diffBlock = event.target?.dataset?.diffBlock;
@@ -15510,9 +15662,32 @@ ${cleanText}
             refresh();
             return;
           }
+          // Uma caixa só liga ou desliga todos os pontos da aula.
+          if (event.target?.dataset?.pointsAll !== undefined) {
+            pointOff.clear();
+            if (!event.target.checked) mapPoints.forEach(point => pointOff.add(point.id));
+            overlay.querySelectorAll('[data-point-id]').forEach(input => { input.checked = event.target.checked; });
+            refresh();
+            return;
+          }
           const pointId = event.target?.dataset?.pointId;
           if (pointId) {
             if (event.target.checked) pointOff.delete(pointId); else pointOff.add(pointId);
+            refresh();
+            return;
+          }
+          if (event.target?.name === 'conceptQty') {
+            qtyPicked = Number(event.target.value) || 0;
+            renderQty();
+            return;
+          }
+          // A caixa do bloco liga ou desliga todos os conceitos dele.
+          const blockCheck = event.target?.dataset?.blockCheck;
+          if (blockCheck) {
+            const block = map.blocks.find(entry => entry.id === blockCheck);
+            (block?.concepts || []).forEach(concept => { if (event.target.checked) chosen.add(concept.id); else chosen.delete(concept.id); });
+            overlay.querySelectorAll(`[data-block="${CSS.escape(blockCheck)}"] [data-concept-id]`).forEach(input => { input.checked = event.target.checked; });
+            renderDifferenceSlots();
             refresh();
             return;
           }
@@ -15522,17 +15697,38 @@ ${cleanText}
           renderDifferenceSlots();
           refresh();
         });
-        overlay.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => {
-          per = Math.max(1, Math.min(4, per + Number(button.dataset.step)));
-          refresh();
+        overlay.querySelectorAll('[data-block-toggle]').forEach(button => button.addEventListener('click', () => {
+          const body = button.closest('[data-block]').querySelector('.concept-fold-body');
+          body.hidden = !body.hidden;
+          button.setAttribute('aria-expanded', String(!body.hidden));
+          button.textContent = body.hidden ? 'Ver quadro' : 'Esconder';
         }));
+        overlay.querySelectorAll('[data-per-choice]').forEach(button => button.addEventListener('click', () => {
+          per = Number(button.dataset.perChoice) || 2;
+          refresh();
+          renderQty();
+        }));
+        overlay.querySelector('[data-qty-back]').addEventListener('click', () => showQty(false));
+        overlay.querySelector('[data-qty-confirm]').addEventListener('click', () => {
+          const picked = qtyOptions[qtyPicked];
+          if (!picked) return;
+          // selected = o que vai ser gerado agora; selectedAll = o que está marcado no mapa.
+          finish({ selected: picked.selected, selectedAll: [...chosen], perConcept: per, pointsOff: [...pointOff], loose: picked.loose, ...(differences ? { differences: picked.differences || [] } : {}) });
+        });
+        overlay.querySelector('[data-points-toggle]')?.addEventListener('click', event => {
+          const list = overlay.querySelector('.concept-points-list');
+          list.hidden = !list.hidden;
+          event.currentTarget.setAttribute('aria-expanded', String(!list.hidden));
+          event.currentTarget.textContent = list.hidden ? 'Ver os pontos' : 'Esconder';
+        });
         overlay.querySelector('[data-cancel]').addEventListener('click', () => finish(null));
-        confirm.addEventListener('click', () => finish({ selected: [...chosen], perConcept: per, pointsOff: [...pointOff], ...(differences ? { differences: currentDifferences() } : {}) }));
+        confirm.addEventListener('click', () => showQty(true));
         document.addEventListener('keydown', onKey, true);
         document.body.appendChild(overlay);
         renderDifferenceSlots();
         refresh();
-        confirm.focus();
+        // Sem rolar: no celular o foco no botão abria a tela já no fim do mapa.
+        confirm.focus({ preventScroll: true });
       });
     }
 
@@ -15733,14 +15929,15 @@ ${cleanText}
     }
 
     // Nova rodada: questões novas sobre os mesmos conceitos, com mais peso para os errados.
-    async function startConceptNewRound(mapId, retryIds, { external = false } = {}) {
+    async function startConceptNewRound(mapId, retryIds, { external = false, nextPart = false } = {}) {
       const record = loadConceptMaps()[mapId];
       if (!record) {
         showToast('O mapa desta aula ainda não chegou neste aparelho. Gere de novo pelo modo Conceito por conceito.');
         return;
       }
       // Tutor: se nenhum ponto rende mais hoje, gerar mais é o excesso que não ensina.
-      if (!(Array.isArray(retryIds) && retryIds.length)) {
+      // A próxima parte da aula é conteúdo que ainda não foi estudado: não é excesso.
+      if (!nextPart && !(Array.isArray(retryIds) && retryIds.length)) {
         const tutorSummary = conceptTutorSummary(mapId);
         if (tutorSummary?.upToDate) {
           const back = tutorSummary.nextDue ? MedTutorMastery.formatDay(tutorSummary.nextDue, new Date()) : 'amanhã';
@@ -15856,6 +16053,7 @@ ${cleanText}
           <div class="app-dialog-actions">
             <button type="button" class="app-dialog-button app-dialog-cancel" data-close>Fechar</button>
             ${report.missing.length ? `<button type="button" class="app-dialog-button ${noText.length ? 'app-dialog-cancel' : 'app-dialog-confirm'}" data-retry>Tentar de novo os ${report.missing.length} que faltaram</button>` : ''}
+            ${report.pendingConcepts ? `<button type="button" class="app-dialog-button ${report.missing.length ? 'app-dialog-cancel' : 'app-dialog-confirm'}" data-next-part>Gerar a próxima parte (${report.pendingConcepts} conceitos esperando)</button>` : ''}
             ${noText.length ? `<button type="button" class="app-dialog-button app-dialog-confirm" data-external>🔬 Buscar em artigos científicos (${noText.length})</button>` : ''}
           </div>
         </div>
@@ -15866,6 +16064,12 @@ ${cleanText}
       overlay.querySelector('[data-retry]')?.addEventListener('click', () => {
         close();
         startConceptNewRound(mapId, report.missing.map(entry => entry.id));
+      });
+      // Abre o mapa de novo: os blocos que já têm questão vão para o fim e a
+      // sugestão passa a ser a parte seguinte.
+      overlay.querySelector('[data-next-part]')?.addEventListener('click', () => {
+        close();
+        startConceptNewRound(mapId, null, { nextPart: true });
       });
       overlay.querySelector('[data-external]')?.addEventListener('click', async () => {
         close();
@@ -16023,7 +16227,7 @@ ${cleanText}
       const style = conceptStyleConfig(config);
       record = retryIds.length || mistakeIds.length || config.conceptAutoSelect
         ? { ...record, round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() }
-        : { ...record, selected: choice.selected, perConcept: choice.perConcept, ...(Array.isArray(choice.pointsOff) ? { pointsOff: choice.pointsOff } : {}), round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() };
+        : { ...record, selected: choice.selectedAll || choice.selected, perConcept: choice.perConcept, ...(Array.isArray(choice.pointsOff) ? { pointsOff: choice.pointsOff } : {}), round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() };
       saveConceptMapRecord(record);
 
       // Questões de diferença escolhidas no mapa: montadas pelo código, sem IA.
@@ -16035,7 +16239,7 @@ ${cleanText}
       const narrowRound = Boolean(retryIds.length || mistakeIds.length);
       const plan = withoutCoveredContrasts(buildConceptStudyPlan(record.map, {
         selected: choice.selected, perConcept: choice.perConcept, round, extraFor,
-        progress: conceptProgress, pointsOff: record.pointsOff || [], loosePoints: narrowRound ? 'selected' : 'all'
+        progress: conceptProgress, pointsOff: record.pointsOff || [], loosePoints: narrowRound || choice.loose === false ? 'selected' : 'all'
       }), differenceSuggestions);
       const { batches, levels } = splitConceptBatchesByStyle(plan, style);
       const accepted = [];
@@ -16090,7 +16294,9 @@ ${cleanText}
       } finally {
         setStudyGenerationProgress({ done: true });
       }
-      config.__conceptReport = { mapId: record.id, external: config.conceptExternalEvidence === true, ...buildConceptGenerationReport(record.map, [...new Set([...choice.selected, ...plan.filter(entry => entry.direction === 'ponto').map(entry => entry.conceptId)])], accepted, candidates), planned: plan.length, delivered: plan.length - conceptPlanMissingLines(plan, accepted).length, differences: differenceItems.items.length, differencesDropped: differenceItems.dropped };
+      // Geração por partes: quantos conceitos marcados ainda esperam a vez.
+      const pendingConcepts = !record.partial && Array.isArray(choice.selectedAll) ? choice.selectedAll.filter(id => !choice.selected.includes(id)).length : 0;
+      config.__conceptReport = { mapId: record.id, pendingConcepts, external: config.conceptExternalEvidence === true, ...buildConceptGenerationReport(record.map, [...new Set([...choice.selected, ...plan.filter(entry => entry.direction === 'ponto').map(entry => entry.conceptId)])], accepted, candidates), planned: plan.length, delivered: plan.length - conceptPlanMissingLines(plan, accepted).length, differences: differenceItems.items.length, differencesDropped: differenceItems.dropped };
       return accepted;
     }
 
