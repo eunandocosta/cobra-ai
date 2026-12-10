@@ -15787,20 +15787,40 @@ ${cleanText}
       });
       return keys;
     }
+    // Modo prova: a prova mais próxima da disciplina desta aula, tirada do
+    // Planejamento de prova. Só vale de hoje até a data marcada.
+    function conceptTutorExamDay(record, now = new Date()) {
+      try {
+        if (typeof MedTutorMastery === 'undefined' || typeof examStudyPlans === 'undefined' || !Array.isArray(examStudyPlans)) return '';
+        const norm = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const subject = norm(record?.subjectName);
+        const lesson = norm(record?.materialName);
+        const today = MedTutorMastery.dayKey(now);
+        const days = examStudyPlans
+          .filter(plan => /^\d{4}-\d{2}-\d{2}/.test(String(plan?.examDate || '')) && String(plan.examDate).slice(0, 10) >= today)
+          .filter(plan => (subject && norm(plan.subject) === subject)
+            || (lesson && (plan.tasks || []).some(task => norm(task?.materialName || task?.material || task?.title) === lesson)))
+          .map(plan => String(plan.examDate).slice(0, 10))
+          .sort();
+        return days[0] || '';
+      } catch (error) {
+        return '';
+      }
+    }
     function conceptTutorSummary(mapId, now = new Date()) {
       if (typeof MedTutorMastery === 'undefined') return null;
       const record = loadConceptMaps()[mapId];
       if (!record) return null;
       const keys = conceptTutorKeys(record);
       if (!keys.length) return null;
-      return MedTutorMastery.summarize(record.tutor || {}, keys, now);
+      return MedTutorMastery.summarize(record.tutor || {}, keys, now, { examDay: conceptTutorExamDay(record, now) });
     }
     // Fila da nova rodada: o que espera, o que volta hoje e o degrau de cada ponto.
     function conceptTutorQueue(record, now = new Date()) {
       if (typeof MedTutorMastery === 'undefined' || !record?.tutor) return null;
       const keys = conceptTutorKeys(record);
       if (!keys.length) return null;
-      const queue = MedTutorMastery.roundQueue(record.tutor, keys, now);
+      const queue = MedTutorMastery.roundQueue(record.tutor, keys, now, { examDay: conceptTutorExamDay(record, now) });
       return queue.wait.length || queue.review.length ? queue : null;
     }
     // Uma resposta que vale (não é treino) atualiza o ponto e avisa o que mudou.
@@ -15815,7 +15835,7 @@ ${cleanText}
         const step = Number(item.conceptStep) || 1;
         const maxStep = isPoint ? step : Math.max(3, conceptTutorTopSteps(record.id).get(key) || 0);
         const result = MedTutorMastery.applyAnswer(tutor[key], {
-          correct: Boolean(isCorrect), step, maxStep, questionId: item.id, at: new Date(),
+          correct: Boolean(isCorrect), step, maxStep, questionId: item.id, at: new Date(), examDay: conceptTutorExamDay(record),
           // Os pontos da aula têm uma questão só: fecham com 1 acerto.
           ...(isPoint ? { runNeeded: 1 } : {})
         });
@@ -15830,7 +15850,7 @@ ${cleanText}
     function announceConceptTutorChange(item, result) {
       if (!result?.change || typeof showToast !== 'function') return;
       const name = decodeConceptText(item.conceptName || 'Este ponto');
-      const back = result.point.due ? MedTutorMastery.formatDay(result.point.due, new Date()) : 'amanhã';
+      const back = result.point.due ? MedTutorMastery.formatBack(result.point.due, result.point.dueAt && result.point.due === MedTutorMastery.dayKey(new Date()) ? result.point.dueAt : '', new Date()) : 'amanhã';
       const stepName = MedTutorMastery.STEP_NAMES[result.point.step] || '';
       const text = {
         climbed: `⬆️ ${name}: degrau "${stepName}" fechado. Ele volta ${back}.`,
@@ -15838,7 +15858,7 @@ ${cleanText}
         mastered: `🏆 ${name} dominado. Agora só volta para manutenção, ${back}.`,
         dropped: `🔁 ${name} volta ${back}, um degrau abaixo, para firmar a base.`,
         lost: `🔁 ${name} saiu de dominado e volta ${back} para firmar de novo.`,
-        capped: `✅ ${name} já rendeu o que dava hoje. Mais acertos nele agora valem pouco: ele volta ${back === 'hoje' ? 'amanhã' : back}.`
+        capped: `✅ ${name} já rendeu o que dava hoje. Mais acertos nele agora valem pouco: ele volta ${back === 'hoje' || back.startsWith('às') ? 'amanhã' : back}.`
       }[result.change];
       if (text) showToast(text);
     }
@@ -15852,11 +15872,14 @@ ${cleanText}
         summary.counts.rising + summary.counts.seen ? `<b>${summary.counts.rising + summary.counts.seen}</b> em subida` : '',
         summary.counts.todo ? `<b>${summary.counts.todo}</b> por ver` : ''
       ].filter(Boolean).join(' · ');
-      const back = summary.nextDue ? MedTutorMastery.formatDay(summary.nextDue, new Date()) : '';
+      const back = summary.nextDue ? MedTutorMastery.formatBack(summary.nextDue, summary.nextDueAt, new Date()) : '';
+      const exam = summary.exam?.active
+        ? `<span class="concept-tutor-exam" title="Com a prova perto, as voltas encurtam. Com a prova em até 2 dias, o ponto volta 30 minutos depois e fica firme com acerto em questão nova depois desse intervalo.">⏱️ Modo prova: ${summary.exam.daysLeft === 0 ? 'a prova é hoje' : summary.exam.daysLeft === 1 ? 'a prova é amanhã' : `faltam ${summary.exam.daysLeft} dias`}</span>`
+        : '';
       const today = summary.upToDate
         ? `Aula em dia${back ? `: volte ${back}` : ''}.`
         : `Hoje ainda ${summary.dueKeys.length === 1 ? 'rende <b>1</b> ponto' : `rendem <b>${summary.dueKeys.length}</b> pontos`}.`;
-      return `<div class="concept-tutor-line${summary.upToDate ? ' is-up-to-date' : ''}" title="Cada ponto sobe de degrau com 2 acertos seguidos em questões diferentes, volta em 1, 3, 7, 16 e 35 dias e fica dominado com acerto no degrau mais alto em 3 dias, o último depois de 7 dias."><span>🎓 Tutor: ${parts} de ${summary.total} pontos.</span><span>${today}</span></div>`;
+      return `<div class="concept-tutor-line${summary.upToDate ? ' is-up-to-date' : ''}" title="Cada ponto sobe de degrau com 2 acertos seguidos em questões diferentes, volta em 1, 3, 7, 16 e 35 dias e fica dominado com acerto no degrau mais alto em 3 dias, o último depois de 7 dias."><span>🎓 Tutor: ${parts} de ${summary.total} pontos.</span>${exam}<span>${today}</span></div>`;
     }
 
     // Conceitos com erro (Caderno de Erros) de um mapa: ganham questão extra na nova rodada.
@@ -15958,7 +15981,7 @@ ${cleanText}
       if (!nextPart && !(Array.isArray(retryIds) && retryIds.length)) {
         const tutorSummary = conceptTutorSummary(mapId);
         if (tutorSummary?.upToDate) {
-          const back = tutorSummary.nextDue ? MedTutorMastery.formatDay(tutorSummary.nextDue, new Date()) : 'amanhã';
+          const back = tutorSummary.nextDue ? MedTutorMastery.formatBack(tutorSummary.nextDue, tutorSummary.nextDueAt, new Date()) : 'amanhã';
           const goOn = await appConfirm(`Esta aula está em dia. Todos os pontos que você estudou já têm volta marcada, e a próxima é ${back}. O que fixa agora é acertar de novo depois do intervalo: mais questões hoje rendem pouco.`, { title: 'Aula em dia', confirmLabel: 'Gerar mesmo assim', cancelLabel: 'Voltar depois' });
           if (!goOn) return;
           ignoreTutor = true;
@@ -16233,7 +16256,7 @@ ${cleanText}
       if (tutorQueue) {
         conceptProgress.tutor = tutorQueue;
         if (tutorQueue.wait.length && typeof showToast === 'function') {
-          const back = tutorQueue.nextDue ? MedTutorMastery.formatDay(tutorQueue.nextDue, new Date()) : 'amanhã';
+          const back = tutorQueue.nextDue ? MedTutorMastery.formatBack(tutorQueue.nextDue, tutorQueue.nextDueAt, new Date()) : 'amanhã';
           const n = tutorQueue.wait.length;
           showToast(`🎓 Tutor: ${n === 1 ? '1 ponto ficou' : `${n} pontos ficaram`} fora desta rodada porque só ${n === 1 ? 'rende' : 'rendem'} depois do intervalo (a próxima volta é ${back}).`);
         }
