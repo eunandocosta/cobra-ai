@@ -234,6 +234,18 @@ class QuizzesController {
     }
   }
 
+  // "Essa questão ajudou?" numa questão do banco.
+  async rateBankQuestion(req, res) {
+    try {
+      const uid = req.authenticatedUser?.uid || '';
+      const helpful = typeof req.body?.helpful === 'boolean' ? req.body.helpful : null;
+      return res.json(await catalogService.getQuestionBank().rate(uid, String(req.body?.bankId || ''), { helpful, reason: String(req.body?.reason || '') }));
+    } catch (error) {
+      console.warn('[Banco] Avaliação não registrada:', String(error?.message || error).slice(0, 200));
+      return res.json({ rated: false });
+    }
+  }
+
   async requireBankAdmin(req) {
     const uid = req.authenticatedUser?.uid || '';
     const profile = uid ? await getFirebaseFirestore().collection('users').doc(uid).get() : null;

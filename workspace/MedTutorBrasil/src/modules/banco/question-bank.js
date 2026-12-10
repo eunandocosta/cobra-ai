@@ -25,7 +25,11 @@ const { anchorsMatch, lessonIndex, words, STOPWORDS } = require('./anchors');
 const { planAsMap, cosine } = require('./concept-catalog');
 
 const BANK = 'banco_questoes_global';
-const QUOTA = 8;
+// Regra do Fernando (2026-12-10): toda questão única vem para o banco (é do app);
+// só a repetida (gêmea) fica apenas com o aluno. Sem cota por assunto: o teto
+// abaixo só garante que a comparação de gêmeas veja todas as da chave.
+const QUOTA = 300;
+const KEY_READ_LIMIT = 300;
 const CANDIDATE_SHARE = 5;
 const TESTED_MIN_STUDENTS = 5;
 const TESTED_MIN_RATE = 0.2;
@@ -39,6 +43,9 @@ const MAX_ITEM_JSON = 20000;
 const FLAG_REASONS = ['duas_respostas', 'contestada'];
 const KEPT_FLAGS_TO_HIDE = 3; // questão que você manteve só sai de novo com 3 avisos novos
 const PANEL_LIMIT = 80;
+// "Essa questão ajudou?": motivos do 👎; 3 alunos dizendo "resposta errada" tiram da fila.
+const RATING_REASONS = ['confusa', 'resposta_errada', 'facil_demais', 'fora_da_aula'];
+const WRONG_ANSWER_TO_HIDE = 3;
 const NEGATION = /\b(nao|exceto|incorreta|incorreto|falsa|falso|errada|errado)\b/;
 
 // Campos que dependem do aluno ou da aula dele: nunca vão para o banco.
@@ -160,7 +167,7 @@ function createQuestionBank(deps = {}) {
     const db = getDb();
     const [seen, ...snapshots] = await Promise.all([
       loadSeen(uid),
-      ...distinct.map(key => db.collection(BANK).where('key', '==', key).limit(60).get())
+      ...distinct.map(key => db.collection(BANK).where('key', '==', key).limit(KEY_READ_LIMIT).get())
     ]);
     const docsByKey = new Map(distinct.map((key, i) => [key, snapshots[i].docs.map(doc => ({ id: doc.id, ...doc.data() }))]));
     const lesson = lessonIndex(materialText);
@@ -297,6 +304,51 @@ function createQuestionBank(deps = {}) {
   }
 
   /**
+   * "Essa questão ajudou?" Cada aluno avalia uma vez por questão (pode trocar o
+   * motivo depois). 3 alunos com "resposta errada" tiram a questão da fila até
+   * você decidir no painel, como um aviso.
+   */
+  async function rate(uid, bankId, { helpful = null, reason = '' } = {}) {
+    if (!uid || !/^[A-Za-z0-9]{10,40}$/.test(String(bankId || '')) || typeof helpful !== 'boolean') return { rated: false };
+    const why = !helpful && RATING_REASONS.includes(reason) ? reason : '';
+    const db = getDb();
+    const ref = db.collection(BANK).doc(String(bankId));
+    const voter = hashUid(uid);
+    return db.runTransaction(async tx => {
+      const snapshot = await tx.get(ref);
+      if (!snapshot.exists) return { rated: false };
+      const data = snapshot.data() || {};
+      const ratings = data.ratings && typeof data.ratings === 'object' ? data.ratings : {};
+      const before = Object.prototype.hasOwnProperty.call(ratings, voter) ? String(ratings[voter]) : null;
+      const after = helpful ? 'sim' : (why || 'nao');
+      if (before === after) return { rated: false };
+      if (!before && Object.keys(ratings).length >= MAX_VOTERS) return { rated: false };
+      const count = (value, field) => (Number(data[field]) || 0) + value;
+      const update = { [`ratings.${voter}`]: after };
+      const wasHelpful = before === 'sim';
+      if (before === null) {
+        update[helpful ? 'helpful' : 'notHelpful'] = count(1, helpful ? 'helpful' : 'notHelpful');
+      } else if (wasHelpful !== helpful) {
+        update.helpful = count(helpful ? 1 : -1, 'helpful');
+        update.notHelpful = count(helpful ? -1 : 1, 'notHelpful');
+      }
+      const reasons = { ...(data.ratingReasons || {}) };
+      if (before && before !== 'sim' && before !== 'nao') reasons[before] = Math.max(0, (Number(reasons[before]) || 0) - 1);
+      if (why) reasons[why] = (Number(reasons[why]) || 0) + 1;
+      update.ratingReasons = reasons;
+      const wrong = Number(reasons.resposta_errada) || 0;
+      const sinceKept = wrong - (Number(data.keptAtWrong) || 0);
+      if (why === 'resposta_errada' && ['testada', 'candidata'].includes(data.status) && sinceKept >= WRONG_ANSWER_TO_HIDE) {
+        update.status = 'aviso';
+        update.statusBefore = data.status;
+        update.flaggedAt = new Date(now()).toISOString();
+      }
+      tx.update(ref, update);
+      return { rated: true, status: update.status || data.status };
+    });
+  }
+
+  /**
    * Aviso de problema vindo do app (duas respostas confirmadas pela checagem ou
    * pelo Tutor, ou flashcard contestado com razão). A questão sai da fila de
    * todos na hora e espera a sua decisão no painel. Cada aluno avisa uma vez.
@@ -339,7 +391,7 @@ function createQuestionBank(deps = {}) {
       const at = new Date(now()).toISOString();
       const update = action === 'retirar'
         ? { status: 'retirada', decidedAt: at }
-        : { status: (Number(data.students) || 0) >= TESTED_MIN_STUDENTS ? 'testada' : 'candidata', adminKept: true, keptAtFlags: Number(data.flagCount) || 0, decidedAt: at };
+        : { status: (Number(data.students) || 0) >= TESTED_MIN_STUDENTS ? 'testada' : 'candidata', adminKept: true, keptAtFlags: Number(data.flagCount) || 0, keptAtWrong: Number(data.ratingReasons?.resposta_errada) || 0, decidedAt: at };
       tx.update(ref, update);
       return { status: update.status };
     });
@@ -352,16 +404,28 @@ function createQuestionBank(deps = {}) {
     const lists = await Promise.all(statuses.map(status => db.collection(BANK).where('status', '==', status).limit(status === 'aviso' || status === 'revisar' ? PANEL_LIMIT : 1000).get()));
     const counts = {};
     let students = 0;
+    let helpful = 0;
+    let notHelpful = 0;
     statuses.forEach((status, i) => {
       counts[status] = lists[i].docs.length;
-      lists[i].docs.forEach(doc => { students += Number(doc.data().students) || 0; });
+      lists[i].docs.forEach(doc => {
+        const data = doc.data();
+        students += Number(data.students) || 0;
+        helpful += Number(data.helpful) || 0;
+        notHelpful += Number(data.notHelpful) || 0;
+      });
     });
     const row = doc => panelRow(doc.id, doc.data());
     const waiting = [...lists[3].docs.map(row), ...lists[2].docs.map(row)];
-    return { counts, answers: students, waiting, limit: PANEL_LIMIT };
+    // Na fila, mas mal avaliadas: 3+ "não ajudou" e menos da metade de "ajudou".
+    const leastHelpful = [...lists[0].docs, ...lists[1].docs].map(row)
+      .filter(entry => entry.notHelpful >= 3 && entry.helpful < entry.notHelpful)
+      .sort((a, b) => (a.helpful / (a.helpful + a.notHelpful)) - (b.helpful / (b.helpful + b.notHelpful)))
+      .slice(0, 20);
+    return { counts, answers: students, helpful, notHelpful, waiting, leastHelpful, limit: PANEL_LIMIT };
   }
 
-  return { eligible, prepare, assignIds, storeGenerated, recordAnswer, loadSeen, flag, decide, panel };
+  return { eligible, prepare, assignIds, storeGenerated, recordAnswer, loadSeen, flag, decide, panel, rate };
 }
 
 function storedOptions(itemJson) {
@@ -399,9 +463,12 @@ function panelRow(id, data = {}) {
     rate: students ? Math.round(((Number(data.correct) || 0) / students) * 100) : null,
     flagCount: Number(data.flagCount) || 0,
     flagReasons: data.flagReasons && typeof data.flagReasons === 'object' ? data.flagReasons : {},
+    helpful: Number(data.helpful) || 0,
+    notHelpful: Number(data.notHelpful) || 0,
+    ratingReasons: data.ratingReasons && typeof data.ratingReasons === 'object' ? data.ratingReasons : {},
     adminKept: data.adminKept === true,
     createdAt: data.createdAt || ''
   };
 }
 
-module.exports = { createQuestionBank, bankKey, isTwin, bankRecord, hashUid, overlap, choiceIndex, panelRow, BANK, QUOTA, PERSONAL_FIELDS, FLAG_REASONS };
+module.exports = { RATING_REASONS, createQuestionBank, bankKey, isTwin, bankRecord, hashUid, overlap, choiceIndex, panelRow, BANK, QUOTA, PERSONAL_FIELDS, FLAG_REASONS };

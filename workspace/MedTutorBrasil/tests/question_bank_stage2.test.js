@@ -151,15 +151,15 @@ const fieldsFor = entry => ({ conceptMapId: 'cmap_meu', conceptId: entry.concept
   assert.strictEqual(bankKey('', {}), '', 'sem conceito do catálogo, sem chave');
   assert.notStrictEqual(bankKey('c', { direction: 'aplicar', step: 3 }, 'padrao'), bankKey('c', { direction: 'aplicar', step: 3 }, 'enare'), 'ENARE e padrão não se misturam');
 
-  // Cota: com 8 grupos na chave, a nova não fica no banco.
+  // Sem cota por assunto: toda única é guardada.
   const quotaDb = memoryDb();
   const quotaBank = createQuestionBank({ getDb: () => quotaDb, catalog: fakeCatalog, log: { warn() {} } });
   prep = await quotaBank.prepare(base, 'uidQ', plan, { materialText: lesson, fieldsFor });
   const many = Array.from({ length: 10 }, (_, i) => question(`Pergunta diferente número ${i} sobre ${['tema', 'assunto', 'ideia', 'ponto', 'fato', 'dado', 'achado', 'sinal', 'traço', 'aspecto'][i]} da IgA ${'x'.repeat(i)}`, `Resposta ${i}`, { conceptId: 'b1c1' }));
   quotaBank.assignIds(many);
   stats = await quotaBank.storeGenerated(many, prep.context);
-  assert.strictEqual(stats.stored, 8, 'cota de 8 por chave');
-  assert.strictEqual(stats.full, 2, 'as outras ficam só com o aluno');
+  assert.strictEqual(stats.stored, 10, 'sem cota: toda questão única vem para o banco (regra do Fernando)');
+  assert.strictEqual(stats.full, 0, 'nenhuma única fica de fora');
 
   // ---------- Serviço: o aluno recebe sempre uma questão por linha ----------
   const service = require('../src/modules/quizzes/quizzes.service');
