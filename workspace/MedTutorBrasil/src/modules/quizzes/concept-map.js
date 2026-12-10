@@ -53,7 +53,7 @@ const mapSchema = {
         type: SchemaType.OBJECT,
         properties: {
           nome: { type: SchemaType.STRING },
-          natureza: { type: SchemaType.STRING, format: 'enum', enum: ['clinico', 'estrutural'], description: 'clinico = os conceitos do bloco são doenças, síndromes, lesões ou achados que aparecem num paciente ou num exame; estrutural = são camadas, células, moléculas, estruturas, mecanismos ou classificações teóricas.' },
+          natureza: { type: SchemaType.STRING, format: 'enum', enum: ['clinico', 'achado', 'estrutural'], description: 'clinico = os conceitos do bloco são doenças ou síndromes, cada um um diagnóstico que se dá a um paciente; achado = são sinais, sintomas, tipos de lesão, fases ou estágios de um processo (não são diagnósticos); estrutural = são camadas, células, moléculas, estruturas, mecanismos ou classificações teóricas.' },
           dimensoes: { type: SchemaType.ARRAY, description: '2 a 4 perguntas MÉDICAS que a aula responde para os conceitos do bloco (colunas). Sempre que a aula ligar causa e consequência, inclua uma coluna de causa (ex.: "Mecanismo imune") e uma de consequência (ex.: "Lesão ou exemplo na pele"). Nunca use colunas como "ideia-chave" ou "observação".', items: { type: SchemaType.STRING } },
           conceitos: { type: SchemaType.ARRAY, description: '2 ou mais conceitos do mesmo nível. Se a aula classifica em tipos, cada tipo é um conceito, mesmo os só citados.', items: conceptSchema }
         },
@@ -309,7 +309,7 @@ ${text.slice(0, MAX_MAP_MATERIAL_CHARS)}
 
 // ---------- Plano de questões (usado pelo servidor para montar o prompt) ----------
 
-const BLOCK_KINDS = ['clinico', 'estrutural'];
+const BLOCK_KINDS = ['clinico', 'achado', 'estrutural'];
 const PLAN_DIRECTIONS = ['causa_para_efeito', 'efeito_para_causa', 'contraste', 'ponto', 'aplicar'];
 
 // Degrau do conceito: 1 reconhecer, 2 explicar, 3 aplicar, 4 diferenciar.
@@ -386,6 +386,10 @@ function sanitizePlanEntry(entry = {}) {
     answer: clean(entry.answer, 200),
     criterion: clean(entry.criterion, 300),
     findings: (Array.isArray(entry.findings) ? entry.findings : []).map(value => clean(value, 300)).filter(Boolean).slice(0, 4),
+    // Caso exigente: o conceito parecido e o que a aula diz dele, para o caso
+    // trazer um dado que lembra o parecido e outro que decide.
+    rivalName: clean(entry.rivalName, 90),
+    rivalFindings: (Array.isArray(entry.rivalFindings) ? entry.rivalFindings : []).map(value => clean(value, 300)).filter(Boolean).slice(0, 3),
     step: planStep(entry.step, direction === 'aplicar' ? 3 : direction === 'contraste' ? 4 : 1),
     distractors: (Array.isArray(entry.distractors) ? entry.distractors : []).map(value => clean(value, 200)).filter(Boolean).slice(0, 6)
   };
@@ -396,6 +400,9 @@ function describePlanEntry(entry, index) {
   const others = entry.distractors.length ? ` Distratores: ${entry.distractors.join(' | ')}.` : '';
   if (entry.direction === 'ponto') {
     return `${index + 1}. [${entry.pointId}, ponto] Ponto da aula${entry.conceptName && entry.conceptId !== entry.pointId ? ` sobre "${entry.conceptName}"` : ''}: "${entry.statement}" ${POINT_ASK[entry.pointType] || POINT_ASK.definicao} O enunciado não copia a frase do ponto nem entrega a resposta; a correta é a parte do ponto que responde à pergunta, e as 3 erradas você escreve do mesmo tipo e tamanho.`;
+  }
+  if (entry.direction === 'aplicar' && entry.rivalName && entry.findings.length >= 2) {
+    return `${index + 1}. [${entry.conceptId}, aplicar] Escreva um caso de 3 a 4 frases (paciente com idade, queixa, tempo de evolução e exame) de "${entry.conceptName}", sem escrever o nome dele. O que a aula dá para ele: ${entry.findings.join('; ')}. O conceito parecido é "${entry.rivalName}"${entry.rivalFindings.length ? ` (${entry.rivalFindings.join('; ')})` : ''}${entry.criterion ? `; o que separa os dois: ${entry.criterion}` : ''}. Regras do caso: (1) descreva os achados como o médico os encontra no paciente, com outras palavras, sem copiar as frases do quadro; (2) inclua UM dado objetivo que só "${entry.conceptName}" tem segundo a aula e que exclui "${entry.rivalName}"; (3) nada no caso pode ser achado exclusivo de "${entry.rivalName}"; (4) não escreva no caso o mecanismo, a causa nem a definição do conceito. A pergunta final é neutra ("Qual é o diagnóstico mais provável?" ou "De qual se trata?"): não repita nela nenhum achado, mecanismo ou adjetivo que entregue a resposta, e não use nenhuma palavra do nome da resposta. Resposta: ${entry.answer}.${others} As alternativas são só os nomes (a resposta e os distratores, com "${entry.rivalName}" entre eles), curtos, sem descrição. Na explicação, diga qual dado decidiu e por que ele exclui "${entry.rivalName}".`;
   }
   if (entry.direction === 'aplicar') {
     return `${index + 1}. [${entry.conceptId}, aplicar] Escreva uma situação curta (2 a 3 frases) em que o aluno reconhece "${entry.conceptName}" pelos achados que a aula dá para ele${entry.findings.length ? ` (${entry.findings.join('; ')})` : ''}, sem escrever o nome dele: um paciente ou resultado de exame quando ele for doença, síndrome ou achado clínico; um experimento ou observação de laboratório quando for molécula, célula, estrutura ou mecanismo (não force "um paciente" onde não cabe). Descreva os achados com outras palavras, sem copiar as frases do quadro e sem usar nenhuma palavra do nome da resposta (nem o epônimo, nem o gene ou a molécula que leva o nome dela), e pergunte de qual se trata, sem escrever "no grupo" e sem adjetivo que entregue a resposta. Resposta: ${entry.answer}.${others} As alternativas são só os nomes (a resposta e os distratores), curtos, sem descrição.`;
@@ -485,6 +492,7 @@ module.exports = {
   PLAN_DIRECTIONS,
   POINT_TYPES,
   sanitizePlanEntry,
+  describePlanEntry,
   buildConceptPlanInstructions,
   isFilledValue,
   MAX_MAP_MATERIAL_CHARS
