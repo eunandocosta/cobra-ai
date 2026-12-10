@@ -69,11 +69,26 @@ function setup(config) {
   const obj = { base: 2, mul: s.watch.wrap(function (n) { return this.base * n; }, 'mul') };
   assert.strictEqual(obj.mul(21), 42);
 
-  // Ligado depois do app, só no aparelho, e o app guarda a comparação de nomes.
+  // Não vai para os alunos: fora da página e do cache; o app só baixa o arquivo
+  // no aparelho em que a chave foi ligada à mão.
   const index = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
-  assert(index.indexOf('/app.min.js?v=') < index.indexOf('/memory-watch.js?v='), 'o vigia carrega depois do app');
   const sw = fs.readFileSync(path.join(__dirname, '..', 'web', 'service-worker.js'), 'utf8');
-  assert(sw.includes('/memory-watch.js?v='));
+  assert(!index.includes('memory-watch') && !sw.includes('memory-watch'), 'o vigia não é carregado para todos');
+  const appSource = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  const loaderStart = appSource.indexOf('function loadMemoryWatchIfEnabled()');
+  const loaderBody = appSource.slice(loaderStart, appSource.indexOf('\n    }\n', loaderStart) + 7);
+  const runLoader = flag => {
+    const loaded = [];
+    const fn = new Function('localStorage', 'loadExternalScriptOnce', 'window', `${loaderBody}; return loadMemoryWatchIfEnabled();`);
+    const result = fn({ getItem: key => (key === 'medtutor_memory_watch_on' ? flag : null) }, src => loaded.push(src), {});
+    return { result, loaded };
+  };
+  assert.deepStrictEqual(runLoader(null), { result: false, loaded: [] }, 'sem a chave, nada é baixado');
+  assert.deepStrictEqual(runLoader('0'), { result: false, loaded: [] });
+  const on = runLoader('1');
+  assert(on.result === true && on.loaded.length === 1 && on.loaded[0].startsWith('/memory-watch.js?v='), 'com a chave, baixa o vigia');
+  const blocked = new Function('localStorage', 'loadExternalScriptOnce', `${loaderBody}; return loadMemoryWatchIfEnabled();`)({ getItem() { throw new Error('bloqueado'); } }, () => { throw new Error('não devia baixar'); });
+  assert.strictEqual(blocked, false, 'armazenamento bloqueado não derruba o app');
   const source = fs.readFileSync(path.join(__dirname, '..', 'web', 'memory-watch.js'), 'utf8');
   assert(!/firestore|fetch\(|XMLHttpRequest|sendBeacon/i.test(source.replace(/\/\/.*$/gm, '')), 'o vigia não envia nada para fora');
   assert.strictEqual(STORAGE_KEY, 'medtutor_memory_watch_v1');

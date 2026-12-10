@@ -24,7 +24,6 @@ const APP_SHELL = [
   '/gamification-frames.js?v=20261210-badges-v1',
   '/announcement-prompt.js?v=20261005-consent-prompt-v1',
   '/app.min.js?v=20261210-vigia-memoria-v1',
-  '/memory-watch.js?v=20261210-vigia-memoria-v1',
   '/manifest.webmanifest',
   '/icons/medtutor-icon-v2.svg?v=20261209-favicon-v1',
   '/icons/medtutor-icon-180.png?v=20261209-favicon-v1',
