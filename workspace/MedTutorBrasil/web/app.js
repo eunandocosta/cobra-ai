@@ -4483,6 +4483,7 @@ function quizModelBadgeHtml(item) {
         this.render({ transitionFromState: previousState });
         if (!result.duplicate && typeof MedTutorTurma !== 'undefined') MedTutorTurma.recordAward(normalized, result.award);
         if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp, { anchor, instant });
+        if (!result.duplicate && typeof showNewSeloBadges === 'function') showNewSeloBadges(previousState.selos, this.state.selos, anchor);
         return result;
       },
 
@@ -5403,7 +5404,13 @@ function quizModelBadgeHtml(item) {
       document.getElementById('frameUnlockHeader').textContent = gift
         ? `Você recebeu ${frames.length} ${frames.length === 1 ? 'moldura' : 'molduras'}!`
         : (frames.length === 1 ? 'Você ganhou uma nova moldura!' : `Você ganhou ${frames.length} novas molduras!`);
-      document.getElementById('frameUnlockAvatar').innerHTML = frameOptionMarkup(hero.id, hero.colors, initials, false);
+      // O badge da moldura chega junto (mesmo marco).
+      const heroBadge = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog.frameBadgeSpec?.(hero) : null;
+      document.getElementById('frameUnlockAvatar').innerHTML = frameOptionMarkup(hero.id, hero.colors, initials, false) +
+        (heroBadge ? `<span class="frame-unlock-badge" title="Badge desta moldura">${MedTutorFrameCatalog.badgeSvg(heroBadge, { size: 58, label: `Badge ${hero.title}` })}</span>` : '');
+      const withBadges = frames.filter(frame => typeof MedTutorFrameCatalog !== 'undefined' && MedTutorFrameCatalog.frameBadgeSpec?.(frame)).length;
+      if (heroBadge && !gift && frames.length === 1) document.getElementById('frameUnlockHeader').textContent = 'Você ganhou uma nova moldura e o badge dela!';
+      else if (withBadges && !gift) document.getElementById('frameUnlockHeader').textContent = `Você ganhou ${frames.length} novas molduras e ${withBadges === 1 ? '1 badge' : `${withBadges} badges`}!`;
       document.getElementById('frameUnlockTitle').textContent = hero.title;
       document.getElementById('frameUnlockReason').textContent = gift
         ? 'Contamos as questões, revisões e dias de estudo que você fez antes das molduras existirem.'
@@ -5526,6 +5533,52 @@ function quizModelBadgeHtml(item) {
         gamificationNeonEligibilitySeen = neonUnlocked;
       }
       renderGamificationFrameCarousel(initials);
+      if (document.getElementById('gamificationModal')?.classList.contains('active')) renderGamificationBadgeShowcase(counts);
+    }
+    // Vitrine do Perfil: os 3 badges mais altos, de coleções diferentes.
+    function gamificationTopBadges(counts, limit = 3) {
+      const catalog = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog : null;
+      if (!catalog?.badgeSvg) return [];
+      const items = [];
+      gamificationSeloCollections().forEach(({ selo, reached }) => {
+        if (reached > 0) items.push({ group: `selo:${selo.key}`, title: selo.title, tier: catalog.BADGE_TIERS[reached - 1][0], score: reached / selo.mins.length + reached * 0.01, spec: catalog.seloBadgeSpec(selo.key, reached - 1) });
+      });
+      const definitions = getGamificationFrameDefinitions();
+      const groups = new Map();
+      definitions.forEach(frame => {
+        const spec = catalog.frameBadgeSpec(frame);
+        if (!spec) return;
+        const group = frame.family === 'momentos' ? `momentos:${frame.moment}` : (frame.family || 'louros');
+        const entry = groups.get(group) || { list: [], best: null };
+        entry.list.push(frame);
+        if (gamificationFrameRequirement(frame.id, counts, MedTutorGamification.state.totalStudySeconds).unlocked) entry.best = { frame, spec, index: entry.list.length };
+        groups.set(group, entry);
+      });
+      groups.forEach((entry, group) => {
+        if (!entry.best) return;
+        const { frame, spec, index } = entry.best;
+        const title = frame.family === 'momentos' ? (catalog.MOMENT_TITLES?.[frame.moment] || frame.title) : String(frame.title).split(' · ')[0];
+        const tier = frame.family === 'momentos' ? (catalog.BADGE_TIERS[(Number(frame.tier) || 1) - 1]?.[0] || '') : String(frame.title).split(' · ').slice(1).join(' · ');
+        items.push({ group, title, tier, score: index / entry.list.length + index * 0.01, spec });
+      });
+      return items.sort((a, b) => b.score - a.score).slice(0, limit);
+    }
+    function renderGamificationBadgeShowcase(counts) {
+      const profileView = document.getElementById('gamificationProfileView');
+      const catalog = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog : null;
+      if (!profileView || !catalog?.badgeSvg) return;
+      let box = document.getElementById('gamificationBadgeShowcase');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'gamificationBadgeShowcase';
+        box.className = 'badge-showcase';
+        profileView.appendChild(box);
+      }
+      const top = gamificationTopBadges(counts);
+      box.innerHTML = `<div class="badge-showcase-top"><strong>Vitrine de badges</strong><button type="button" onclick="setGamificationModalView('collection')">Ver coleção</button></div>` +
+        (top.length
+          ? `<div class="badge-showcase-row">${top.map(item => `<div class="badge-showcase-item">${catalog.badgeSvg(item.spec, { size: 68, label: `${item.title} ${item.tier}` })}<b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.tier)}</small></div>`).join('')}</div>`
+          : '<p class="badge-showcase-empty">Seus badges aparecem aqui. Cada moldura liberada traz o badge dela, e os selos do acerto têm os seus.</p>');
     }
     function renderGamificationFrameCarousel(initials = getGamificationProfileInfo().initials) {
       const container = document.getElementById('gamificationFrameCarousel');
@@ -5585,13 +5638,13 @@ function quizModelBadgeHtml(item) {
       return `<span class="frame-option-progress" aria-hidden="true"><i style="width:${Math.round(have / goal * 100)}%"></i></span><span class="frame-option-progress-text">${text}</span>`;
     }
     // Topo da Coleção: o avatar com a moldura equipada e quantas já foram liberadas.
-    function renderGamificationEquippedCard(frame, initials, unlocked, total) {
+    function renderGamificationEquippedCard(frame, initials, unlocked, total, badges = null) {
       const host = document.getElementById('gamificationCollectionEquipped');
       if (!host) return;
       const avatar = frame
         ? frameOptionMarkup(frame.id, frame.colors, initials, true)
         : `<div class="frame-option-avatar"><span class="profile-frame-initials">${initials}</span></div>`;
-      host.innerHTML = `${avatar}<div class="frame-equipped-copy"><span class="frame-equipped-eyebrow">${frame ? 'Equipada' : 'Sem moldura'}</span><strong>${escapeHtml(frame ? frame.title : 'Escolha uma moldura liberada')}</strong><span>Toque em outra liberada para trocar. ${unlocked} de ${total} liberadas.</span></div>`;
+      host.innerHTML = `${avatar}<div class="frame-equipped-copy"><span class="frame-equipped-eyebrow">${frame ? 'Equipada' : 'Sem moldura'}</span><strong>${escapeHtml(frame ? frame.title : 'Escolha uma moldura liberada')}</strong><span>Toque em outra liberada para trocar. ${unlocked} de ${total} molduras${badges ? ` · ${badges.have} de ${badges.total} badges` : ''}.</span></div>`;
     }
     var gamificationFrameFamilyFilter = 'all';
     function renderGamificationCollection() {
@@ -5612,12 +5665,19 @@ function quizModelBadgeHtml(item) {
         if (states.get(frame.id).unlocked) stats.unlocked += 1;
         familyStats.set(family, stats);
       });
-      if (gamificationFrameFamilyFilter !== 'all' && !familyStats.has(gamificationFrameFamilyFilter)) gamificationFrameFamilyFilter = 'all';
+      // Badges (2026-12-09): cada moldura tem o seu (mesmo marco); os selos do acerto são coleções só de badges.
+      const catalog = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog : null;
+      const selos = gamificationSeloCollections();
+      const seloStats = selos.reduce((sum, item) => ({ unlocked: sum.unlocked + item.reached, total: sum.total + item.selo.mins.length }), { unlocked: 0, total: 0 });
+      const badgeFrames = definitions.filter(frame => catalog?.frameBadgeSpec?.(frame));
+      const badgeTotals = { have: seloStats.unlocked + badgeFrames.filter(frame => states.get(frame.id).unlocked).length, total: seloStats.total + badgeFrames.length };
+      if (gamificationFrameFamilyFilter !== 'all' && gamificationFrameFamilyFilter !== 'selos' && !familyStats.has(gamificationFrameFamilyFilter)) gamificationFrameFamilyFilter = 'all';
       const totalUnlocked = Array.from(familyStats.values()).reduce((sum, stats) => sum + stats.unlocked, 0);
       const tabs = document.getElementById('gamificationFrameTabs');
       if (tabs) {
         const chip = (id, title, stats) => `<button type="button" class="gamification-frame-tab${gamificationFrameFamilyFilter === id ? ' active' : ''}" data-family="${escapeHtml(id)}" aria-pressed="${gamificationFrameFamilyFilter === id ? 'true' : 'false'}">${escapeHtml(title)} <small>${stats.unlocked}/${stats.total}</small></button>`;
         tabs.innerHTML = chip('all', 'Todas', { unlocked: totalUnlocked, total: definitions.length }) +
+          (selos.length ? chip('selos', 'Selos do acerto', seloStats) : '') +
           Array.from(familyStats.entries()).map(([id, stats]) => chip(id, (familyTitles[id] || id).replace(/^Louros acadêmicos e Pulso Neon$/, 'Louros e Neon').split(' · ')[0], stats)).join('');
         tabs.querySelectorAll('.gamification-frame-tab').forEach(button => button.addEventListener('click', () => {
           gamificationFrameFamilyFilter = button.dataset.family;
@@ -5625,19 +5685,40 @@ function quizModelBadgeHtml(item) {
         }));
       }
       let lastFamily = null;
-      grid.innerHTML = definitions.filter(frame => gamificationFrameFamilyFilter === 'all' || (frame.family || 'louros') === gamificationFrameFamilyFilter).map(frame => {
+      // Momentos especiais: uma coleção por momento (Surpresa, Revanche...).
+      const momentStats = new Map();
+      definitions.forEach(frame => {
+        if (frame.family !== 'momentos') return;
+        const stats = momentStats.get(frame.moment) || { unlocked: 0, total: 0 };
+        stats.total += 1;
+        if (states.get(frame.id).unlocked) stats.unlocked += 1;
+        momentStats.set(frame.moment, stats);
+      });
+      const familyHeading = (title, stats, note = '') => `<h4 class="gamification-frame-family"><span>${escapeHtml(title)}${note ? ` <small class="gamification-frame-family-note">${escapeHtml(note)}</small>` : ''}</span><span class="gamification-frame-family-count">${stats.unlocked}/${stats.total}</span><span class="gamification-frame-family-bar" role="progressbar" aria-label="Itens desbloqueados nesta coleção" aria-valuemin="0" aria-valuemax="${stats.total}" aria-valuenow="${stats.unlocked}"><i style="width:${Math.round(stats.unlocked / Math.max(1, stats.total) * 100)}%"></i></span></h4>`;
+      const selosHtml = (gamificationFrameFamilyFilter === 'all' || gamificationFrameFamilyFilter === 'selos') ? selos.map(item => {
+        const { selo, have, reached } = item;
+        return familyHeading(selo.title, { unlocked: reached, total: selo.mins.length }, `Só badges · ${have.toLocaleString('pt-BR')}`) + selo.mins.map((min, index) => {
+          const unlocked = index < reached;
+          const tierName = catalog.BADGE_TIERS[index][0];
+          const rule = `${selo.verb.replace('{n}', min.toLocaleString('pt-BR'))}. Você tem ${have.toLocaleString('pt-BR')}.`;
+          return `<div class="gamification-frame-option gamification-badge-option${unlocked ? '' : ' is-locked'}" role="img" aria-label="${escapeHtml(`Badge ${selo.title} ${tierName}${unlocked ? ', conquistado' : `, bloqueado. ${rule}`}`)}" tabindex="0">${catalog.badgeSvg(catalog.seloBadgeSpec(selo.key, index), { locked: !unlocked, size: 64 })}<span class="frame-option-name">${escapeHtml(tierName)} · ${min.toLocaleString('pt-BR')}</span>${unlocked ? '' : frameOptionProgressMarkup({ have, goal: min })}<span class="gamification-frame-tooltip" role="tooltip">${escapeHtml(rule)}</span></div>`;
+        }).join('');
+      }).join('') : '';
+      grid.innerHTML = selosHtml + (gamificationFrameFamilyFilter === 'selos' ? '' : definitions.filter(frame => gamificationFrameFamilyFilter === 'all' || (frame.family || 'louros') === gamificationFrameFamilyFilter).map(frame => {
         const family = frame.family || 'louros';
-        const stats = familyStats.get(family);
-        const percent = Math.round(stats.unlocked / stats.total * 100);
-        const heading = family !== lastFamily ? `<h4 class="gamification-frame-family"><span>${escapeHtml(familyTitles[family] || '')}</span><span class="gamification-frame-family-count">${stats.unlocked}/${stats.total}</span><span class="gamification-frame-family-bar" role="progressbar" aria-label="Molduras desbloqueadas nesta família" aria-valuemin="0" aria-valuemax="${stats.total}" aria-valuenow="${stats.unlocked}"><i style="width:${percent}%"></i></span></h4>` : '';
-        lastFamily = family;
+        const group = family === 'momentos' ? `momentos:${frame.moment}` : family;
+        const stats = family === 'momentos' ? momentStats.get(frame.moment) : familyStats.get(family);
+        const title = family === 'momentos' ? (catalog?.MOMENT_TITLES?.[frame.moment] || familyTitles[family] || '') : (familyTitles[family] || '');
+        const heading = group !== lastFamily ? familyHeading(title, stats, family === 'laco' ? 'Só molduras' : '') : '';
+        lastFamily = group;
+        const badgeSpec = catalog?.frameBadgeSpec?.(frame);
         const state = states.get(frame.id);
         const selected = state.unlocked && equipped === frame.id;
         const accessible = state.unlocked ? `Selecionar moldura ${frame.title}${selected ? ', equipada' : ''}` : `Moldura bloqueada. ${state.requirement}`;
         // Bloqueada: cinza, parada, com cadeado e quanto falta (sem o "BLOQUEADO" vermelho).
-        return `${heading}<button type="button" class="gamification-frame-option${selected ? ' is-selected' : ''}${state.unlocked ? '' : ' is-locked'}" data-frame-id="${frame.id}" aria-label="${escapeHtml(accessible)}" aria-disabled="${state.unlocked ? 'false' : 'true'}" aria-pressed="${selected ? 'true' : 'false'}">${selected ? '<span class="frame-option-equipped">Equipada</span>' : ''}${frameOptionMarkup(frame.id, frame.colors, initials, true, { animate: state.unlocked }).replace(/<\/div>$/, state.unlocked ? '</div>' : '<span class="frame-option-lockbadge" aria-hidden="true"><span class="material-symbols-outlined">lock</span></span></div>')}<span class="frame-option-name" title="${escapeHtml(frame.title)}">${escapeHtml(String(frame.title).split(' · ').pop())}</span>${state.unlocked ? '' : frameOptionProgressMarkup(state)}<span class="gamification-frame-tooltip" role="tooltip">${state.requirement}</span></button>`;
-      }).join('');
-      renderGamificationEquippedCard(definitions.find(frame => frame.id === equipped && states.get(frame.id)?.unlocked), initials, totalUnlocked, definitions.length);
+        return `${heading}<button type="button" class="gamification-frame-option${selected ? ' is-selected' : ''}${state.unlocked ? '' : ' is-locked'}" data-frame-id="${frame.id}" aria-label="${escapeHtml(accessible)}" aria-disabled="${state.unlocked ? 'false' : 'true'}" aria-pressed="${selected ? 'true' : 'false'}">${selected ? '<span class="frame-option-equipped">Equipada</span>' : ''}${frameOptionMarkup(frame.id, frame.colors, initials, true, { animate: state.unlocked }).replace(/<\/div>$/, state.unlocked ? '</div>' : '<span class="frame-option-lockbadge" aria-hidden="true"><span class="material-symbols-outlined">lock</span></span></div>')}${badgeSpec ? `<span class="frame-option-badge" title="Badge desta moldura">${catalog.badgeSvg(badgeSpec, { locked: !state.unlocked, size: 34 })}</span>` : ''}<span class="frame-option-name" title="${escapeHtml(frame.title)}">${escapeHtml(String(frame.title).split(' · ').pop())}</span>${state.unlocked ? '' : frameOptionProgressMarkup(state)}<span class="gamification-frame-tooltip" role="tooltip">${state.requirement}</span></button>`;
+      }).join(''));
+      renderGamificationEquippedCard(definitions.find(frame => frame.id === equipped && states.get(frame.id)?.unlocked), initials, totalUnlocked, definitions.length, badgeTotals);
       grid.querySelectorAll('.gamification-frame-option').forEach(button => {
         const showLater = () => {
           clearTimeout(gamificationTooltipTimer);
@@ -5650,6 +5731,11 @@ function quizModelBadgeHtml(item) {
         button.addEventListener('blur', hide);
         button.addEventListener('click', () => {
           hide();
+          if (button.classList.contains('gamification-badge-option')) {
+            button.classList.add('tooltip-visible');
+            setTimeout(() => button.classList.remove('tooltip-visible'), 3000);
+            return;
+          }
           const frame = definitions.find(item => item.id === button.dataset.frameId);
           if (!frame) return;
           if (button.getAttribute('aria-disabled') === 'true') {
@@ -5660,6 +5746,13 @@ function quizModelBadgeHtml(item) {
           selectGamificationFrame(frame);
         });
       });
+    }
+    // Selos do acerto: contagem do estado da gamificação (nuvem).
+    function gamificationSeloCollections() {
+      const catalog = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog : null;
+      if (!catalog?.SELOS) return [];
+      const counts = MedTutorGamification?.state?.selos || {};
+      return catalog.SELOS.map(selo => catalog.seloState(selo.key, counts[selo.key])).filter(Boolean);
     }
     function setGamificationModalView(view) {
       const profile = document.getElementById('gamificationProfileView');
@@ -5713,6 +5806,7 @@ function quizModelBadgeHtml(item) {
       setGamificationModalView('profile');
       modal.classList.add('active');
       modal.setAttribute('aria-hidden', 'false');
+      renderGamificationBadgeShowcase(gamificationFrameCountsCache);
     }
 
     // Atalho das Configurações e da busca: abre o Perfil direto na Coleção de molduras.
@@ -7276,6 +7370,15 @@ function quizModelBadgeHtml(item) {
     }
     function chooseCorrectCelebration(award) {
       try {
+        // O selo já vem decidido na regra (conta para a coleção do selo): só a frase varia aqui.
+        if (award && Object.prototype.hasOwnProperty.call(award, 'celebration')) {
+          const pick = award.celebration ? { ...award.celebration } : null;
+          const phrases = MedTutorGamificationRules.CELEBRATION_STAMP_PHRASES || [];
+          if (pick?.effect === 'stamp' && pick.phrase === correctCelebration.lastPhrase && phrases.length > 1) {
+            pick.phrase = phrases[(phrases.indexOf(pick.phrase) + 1) % phrases.length];
+          }
+          return pick;
+        }
         let pick = MedTutorGamificationRules.pickCorrectCelebration(award);
         if (pick?.effect === 'stamp' && pick.phrase === correctCelebration.lastPhrase) pick = MedTutorGamificationRules.pickCorrectCelebration(award);
         return pick || null;
@@ -7410,6 +7513,45 @@ function quizModelBadgeHtml(item) {
         root.innerHTML = '';
       }, duration);
       return true;
+    }
+    // "Novo badge" de um selo do acerto: sai depois do selo, no mesmo lugar
+    // (Quiz: ponta direita da alternativa; flashcard: acima da barra de resposta).
+    function showNewSeloBadges(before, after, anchor) {
+      const catalog = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog : null;
+      if (!catalog?.crossedSeloBadges) return;
+      const crossed = catalog.crossedSeloBadges(before || {}, after || {});
+      if (!crossed.length) return;
+      if (typeof MedTutorGamificationPreferences !== 'undefined' && !MedTutorGamificationPreferences.enabled('alerts')) return;
+      const best = crossed[crossed.length - 1];
+      const selo = catalog.SELOS.find(item => item.key === best.key);
+      setTimeout(() => showBadgeToast(catalog.badgeSvg(catalog.seloBadgeSpec(best.key, best.tier), { size: 44 }), selo.title, catalog.BADGE_TIERS[best.tier][0], anchor), 1500);
+    }
+    function showBadgeToast(svg, title, tierName, anchor) {
+      document.querySelectorAll('.badge-toast').forEach(el => el.remove());
+      const toast = document.createElement('div');
+      toast.className = 'badge-toast';
+      toast.setAttribute('role', 'status');
+      toast.innerHTML = `${svg}<div><em>Novo badge · ${escapeHtml(tierName)}</em><strong>${escapeHtml(title)}</strong></div>`;
+      document.body.appendChild(toast);
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const w = toast.offsetWidth, h = toast.offsetHeight;
+      const visible = el => el?.isConnected && el.getClientRects().length > 0;
+      const option = anchor?.closest?.('.quiz-box') && visible(anchor) ? anchor : null;
+      const dock = anchor?.closest?.('#fcAnswerDock, #flashcardBox') ? document.getElementById('fcAnswerDock') : null;
+      let left = (vw - w) / 2, top = vh - h - 110;
+      if (option) {
+        const r = option.getBoundingClientRect();
+        left = Math.min(vw - w - 8, r.right - w - 12);
+        top = r.top + (r.height - h) / 2;
+      } else if (visible(dock)) {
+        const r = dock.getBoundingClientRect();
+        left = r.left + (r.width - w) / 2;
+        top = r.top - h - 40;
+      }
+      toast.style.left = `${Math.round(Math.max(8, left))}px`;
+      toast.style.top = `${Math.round(Math.max(8, Math.min(vh - h - 8, top)))}px`;
+      setTimeout(() => toast.classList.add('is-out'), 3200);
+      setTimeout(() => toast.remove(), 3600);
     }
     function showAnswerHit(anchor, award) {
       if (document.getElementById('goalFireOverlay')) return false;

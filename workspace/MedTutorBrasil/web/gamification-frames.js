@@ -704,8 +704,107 @@
       return '';
     }
 
+    lux.SYM = SYM;
     return lux;
   })();
+
+  // --- Badges (Fernando, 2026-12-09) -----------------------------------------
+  // Toda coleção junta molduras e badges. Cada moldura tem o seu badge, com o
+  // mesmo marco e as mesmas cores (chega junto com ela). Os selos do acerto são
+  // coleções só de badges; os Laços das campanhas ficam só com molduras.
+  // Formas: moeda serrilhada (selos), hexágono (momentos), escudo (molduras).
+  const BADGE_TIERS = [
+    ['Bronze', ['#cd7f32', '#ffd8b0', '#4a2a10']], ['Prata', ['#c0c8d2', '#ffffff', '#3b4450']],
+    ['Ouro', ['#ffc83d', '#fff4cc', '#6b4b00']], ['Esmeralda', ['#34d399', '#d1fae5', '#064e3b']],
+    ['Diamante', ['#7fe7ff', '#ffffff', '#0b4a63']], ['Prisma', ['#c4b5fd', '#ffffff', '#3b1c6b']]
+  ];
+  const SELO_COMMON_MINS = [50, 100, 250, 500, 1000, 2000];
+  const SELO_RARE_MINS = [10, 25, 50, 100, 250, 500];
+  const SELOS = [
+    { key: 'aprovado', title: 'Aprovado', icon: { sym: 'check' }, mins: SELO_COMMON_MINS, verb: 'Acerte {n} questões com comemoração' },
+    { key: 'brilhante', title: 'Acerto brilhante', icon: { sym: 'star' }, mins: SELO_RARE_MINS, verb: 'Tire {n} acertos brilhantes (raros)' },
+    { key: 'borda', title: 'Três seguidas', icon: { sym: 'bolt' }, mins: SELO_COMMON_MINS, verb: 'Acenda a borda (3 seguidas) {n} vezes' },
+    { key: 'mandou', title: 'Mandou bem!', icon: { emoji: '🙌' }, mins: SELO_RARE_MINS, verb: 'Faça o personagem comemorar {n} vezes (5, 15, 25 seguidas)' },
+    { key: 'fogos', title: 'Fogos', icon: { emoji: '🎆' }, mins: SELO_RARE_MINS, verb: 'Solte os fogos {n} vezes (10, 20, 30 seguidas)' },
+    { key: 'erro', title: 'Erro vencido', icon: { sym: 'shield' }, mins: SELO_COMMON_MINS, verb: 'Vença {n} erros do Caderno' },
+    { key: 'triplo', title: '×3 do dia', icon: { text: '×3' }, mins: SELO_RARE_MINS, verb: 'Ganhe o ×3 do dia {n} vezes (10º, 20º... acerto do dia)' },
+    { key: 'sessao', title: 'Meta da sessão', icon: { emoji: '🎉' }, mins: SELO_RARE_MINS, verb: 'Cumpra a meta da sessão {n} vezes' }
+  ];
+  let badgeUid = 0;
+  const badgePolar = (r, d) => [60 + r * Math.cos((d - 90) * Math.PI / 180), 60 + r * Math.sin((d - 90) * Math.PI / 180)];
+  const badgePoly = (n, r, rot = 0) => 'M' + Array.from({ length: n }, (_, i) => badgePolar(r, i * 360 / n + rot).map(f2).join(' ')).join(' L') + 'Z';
+  const badgeScallop = (r, n, depth) => Array.from({ length: n * 2 + 1 }, (_, i) => { const [x, y] = badgePolar(i % 2 ? r - depth : r, i * 360 / (n * 2)); return `${i ? 'L' : 'M'}${f2(x)} ${f2(y)}`; }).join('') + 'Z';
+  const badgeShield = k => `M${f2(60 - 40 * k)} ${f2(60 - 44 * k)} H${f2(60 + 40 * k)} V${f2(60 + 2 * k)} C${f2(60 + 40 * k)} ${f2(60 + 30 * k)} ${f2(60 + 18 * k)} ${f2(60 + 44 * k)} 60 ${f2(60 + 52 * k)} C${f2(60 - 18 * k)} ${f2(60 + 44 * k)} ${f2(60 - 40 * k)} ${f2(60 + 30 * k)} ${f2(60 - 40 * k)} ${f2(60 + 2 * k)}Z`;
+  function badgeIcon(icon, color) {
+    // O zero-width antes do emoji impede o conversor de ícones de trocar o emoji.
+    if (icon.emoji) return `<text x="60" y="74" text-anchor="middle" font-size="38" font-family="'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif">&#8203;${icon.emoji}</text>`;
+    if (icon.text) return `<text x="60" y="${icon.text.length > 2 ? 69 : 71}" text-anchor="middle" font-family="Sora, Inter, Arial, sans-serif" font-weight="800" font-size="${icon.text.length > 2 ? 24 : 30}" fill="${color}">${escapeXml(icon.text)}</text>`;
+    const draw = metalFrameSvg.SYM[icon.sym] || metalFrameSvg.SYM.check;
+    const art = icon.sym === 'flame' ? draw(color, 1, '#ffd27a') : icon.sym === 'shield' ? draw(color, 1, '#7a1f1f') : draw(color, 1);
+    return `<g transform="translate(60 58) scale(1.3)">${art}</g>`;
+  }
+  function escapeXml(value) { return String(value).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
+  // spec: { shape: 'coin'|'hex'|'shield', icon, colors: [principal, claro, escuro], pips }
+  function badgeSvg(spec, { locked = false, size = 56, label = '' } = {}) {
+    const id = `bdg${++badgeUid}`;
+    const [main, light, deep] = locked ? ['#c7ccd4', '#eef1f5', '#6b7380'] : spec.colors;
+    const shape = spec.shape || 'coin';
+    const outer = shape === 'hex' ? badgePoly(6, 54, 30) : shape === 'shield' ? badgeShield(1.05) : badgeScallop(55, 18, 4);
+    const inner = shape === 'hex' ? badgePoly(6, 43, 30) : shape === 'shield' ? badgeShield(0.82) : 'M60 18 A42 42 0 1 1 59.99 18Z';
+    const pips = locked ? 0 : Math.max(0, Math.min(5, Number(spec.pips) || 0));
+    const stars = Array.from({ length: pips }, (_, i) => { const x = 60 + (i - (pips - 1) / 2) * 11; return `<path d="M${f2(x)} 97 l2.4 4.6 5 .7 -3.6 3.5 .9 5 -4.7 -2.4 -4.7 2.4 .9 -5 -3.6 -3.5 5 -.7Z" fill="${light}" stroke="${deep}" stroke-width=".8"/>`; }).join('');
+    return `<svg class="badge-svg${locked ? ' is-locked' : ''}" data-material-converted="1" viewBox="0 0 120 120" width="${size}" height="${size}" ${label ? `role="img" aria-label="${escapeXml(label)}"` : 'aria-hidden="true"'}>` +
+      `<defs><linearGradient id="${id}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${light}"/><stop offset=".35" stop-color="${main}"/><stop offset=".6" stop-color="${deep}"/><stop offset=".8" stop-color="${main}"/><stop offset="1" stop-color="${light}"/></linearGradient>` +
+      `<radialGradient id="${id}d" cx=".5" cy=".35" r=".7"><stop offset="0" stop-color="${locked ? '#eef1f5' : main}" stop-opacity=".55"/><stop offset="1" stop-color="${locked ? '#dfe3e9' : deep}"/></radialGradient>` +
+      `<linearGradient id="${id}s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>` +
+      `<clipPath id="${id}c"><path d="${outer}"/></clipPath></defs>` +
+      `<path d="${outer}" fill="url(#${id}m)" stroke="${deep}" stroke-width="1.5"/><path d="${inner}" fill="url(#${id}d)" stroke="${light}" stroke-opacity=".7" stroke-width="1.5"/>` +
+      badgeIcon(spec.icon || {}, locked ? '#9aa2ae' : light) + stars +
+      (locked
+        ? '<g transform="translate(86 86)"><circle r="13" fill="#fff" stroke="#c7ccd4"/><rect x="-6" y="-2" width="12" height="9" rx="2" fill="#7b8494"/><path d="M-3.5 -2 V-5 A3.5 3.5 0 0 1 3.5 -5 V-2" fill="none" stroke="#7b8494" stroke-width="2"/></g>'
+        : `<g clip-path="url(#${id}c)"><rect class="badge-shine" x="-60" y="-10" width="40" height="140" fill="url(#${id}s)" transform="rotate(20 60 60)"/></g>`) +
+      '</svg>';
+  }
+  // Badge da moldura: mesmas cores e símbolo da família. Laços não têm badge.
+  function frameBadgeSpec(definition) {
+    if (!definition || definition.family === 'laco') return null;
+    const family = definition.family || 'louros';
+    const colors = family === 'louros' && definition.type === 'laurel' ? [definition.colors[1], definition.colors[2], definition.colors[0]] : definition.colors;
+    if (!Array.isArray(colors) || colors.length < 3) return null;
+    if (family === 'momentos') return { shape: 'hex', colors, icon: { sym: definition.sym }, pips: Math.min(5, Number(definition.tier) || 0) };
+    const tier = Number(String(definition.id).match(/-(\d+)$/)?.[1]) || 0;
+    const icon = family === 'louros' ? (definition.type === 'laurel' ? { text: `${definition.period}º` } : { sym: 'ecg' })
+      : family === 'anual' ? { text: String(definition.year || '').slice(2) || '★' }
+        : family === 'asclepio' ? { sym: 'rod' }
+          : family === 'conquistas' ? { sym: CONQUEST_SYMBOLS[definition.id] || 'check' }
+            : family === 'maratonista' ? { sym: 'hourglass' }
+              : { sym: 'check' };
+    const pips = family === 'asclepio' ? ((tier - 1) % 4) + 1 : family === 'anual' ? Math.min(5, Number(definition.tier) || 0) : (family === 'maratonista' || family === 'curadoria') ? tier : 0;
+    return { shape: 'shield', colors, icon, pips };
+  }
+  // Selos: em que degrau cada um está, e quais degraus um acerto acabou de cruzar.
+  function seloState(key, count) {
+    const selo = SELOS.find(item => item.key === key);
+    if (!selo) return null;
+    const have = Math.max(0, Math.floor(Number(count) || 0));
+    const reached = selo.mins.filter(min => have >= min).length;
+    return { selo, have, reached, next: selo.mins[reached] || 0 };
+  }
+  function seloBadgeSpec(key, tierIndex) {
+    const selo = SELOS.find(item => item.key === key);
+    if (!selo) return null;
+    const index = Math.max(0, Math.min(BADGE_TIERS.length - 1, tierIndex));
+    return { shape: 'coin', colors: BADGE_TIERS[index][1], icon: selo.icon, pips: Math.min(5, index + 1) };
+  }
+  function crossedSeloBadges(before, after) {
+    const out = [];
+    SELOS.forEach(selo => {
+      const from = Math.max(0, Number(before && before[selo.key]) || 0);
+      const to = Math.max(0, Number(after && after[selo.key]) || 0);
+      selo.mins.forEach((min, index) => { if (from < min && to >= min) out.push({ key: selo.key, tier: index, min }); });
+    });
+    return out;
+  }
 
   // --- Progresso e regras ---------------------------------------------------
 
@@ -1008,6 +1107,7 @@
     getDefinitions, getDefinition, isCatalogFrame, buildSvg, buildLegacySvg, laurelWreath,
     RETROACTIVE_YEAR,
     createProgress, normalizeProgress, recordActiveDay, recordQuizAnswer, longestStreak, backfillProgress,
-    evaluate, collectNewUnlocks, metricsFromProgress
+    evaluate, collectNewUnlocks, metricsFromProgress,
+    BADGE_TIERS, SELOS, MOMENT_TITLES: Object.fromEntries(MOMENTS.map(item => [item[0], item[1]])), badgeSvg, frameBadgeSpec, seloState, seloBadgeSpec, crossedSeloBadges
   };
 });
