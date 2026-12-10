@@ -193,6 +193,23 @@ let many = sp.point;
 for (let i = 0; i < 4; i++) many = M.applyAnswer(many, { correct: true, step: 1, maxStep: 1, questionId: `m${i}`, at: atTime(1, 12, i), runNeeded: 1, examDay: '2026-12-02' }).point;
 assert.strictEqual(many.today, 5, 'na reta final o teto do dia sobe de 3 para 6');
 
+// Lembrar sem pista: firme e dominado pedem um acerto no flashcard.
+const nf = (point, day, extra = {}) => M.applyAnswer(point, { correct: true, step: 1, maxStep: 1, questionId: `n${day}${Math.random()}`, at: at(day), runNeeded: 1, needFree: true, ...extra });
+let f1 = nf(null, 1);
+let f2 = nf(f1.point, 2);
+assert.strictEqual([f2.point.firm, f2.change, f2.point.firmReady].join('|'), 'false|needfree|true', 'sem acerto sem pista o ponto fica pronto, mas não firme');
+assert.strictEqual(M.summarize({ 'c:a': f2.point }, [{ key: 'c:a', maxStep: 1 }], at(2)).needFree, 1);
+const f3 = nf(f2.point, 2, { free: true });
+assert.strictEqual([f3.point.firm, f3.change].join('|'), 'true|firm', 'o primeiro acerto sem pista entrega o firme');
+const fEarly = nf(nf(null, 1, { free: true }).point, 2);
+assert.strictEqual(fEarly.change, 'firm', 'quem já lembrou sem pista antes fica firme direto');
+let fc = f2.point;
+for (let i = 0; i < 3; i++) fc = nf(fc, 2).point;
+assert.strictEqual(nf(fc, 2, { free: true }).change, 'firm', 'o acerto sem pista vale mesmo depois do teto do dia');
+const missFree = point => M.applyAnswer(point, { correct: false, step: 1, maxStep: 1, at: at(3), needFree: true }).point;
+const fMiss = M.applyAnswer(missFree(missFree(f2.point)), { correct: true, step: 1, maxStep: 1, questionId: 'z', at: at(3), runNeeded: 1, needFree: true, free: true });
+assert.strictEqual(fMiss.point.firm, false, 'dois erros seguidos desfazem o "pronto": o sem pista sozinho não deixa firme');
+
 // O plano da rodada segue a fila.
 const planCtx = { conceptSeededOrder: (n) => Array.from({ length: n }, (_, i) => i) };
 vm.createContext(planCtx);

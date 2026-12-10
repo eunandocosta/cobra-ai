@@ -67,6 +67,26 @@
     return exam && exam.sprint ? EXAM_SPRINT_DAILY_CAP : DAILY_CORRECT_CAP;
   }
 
+  // Lembrar sem pista: com event.needFree, firme e dominado só são dados depois
+  // de pelo menos um acerto sem alternativas na frente (flashcard). Enquanto ele
+  // não vem, o ponto fica "pronto" e o primeiro acerto sem pista entrega o estado.
+  function settleFree(point, today, needFree) {
+    if (needFree && !(point.free > 0)) return '';
+    let change = '';
+    if (point.firmReady && !point.firm) { point.firm = true; change = 'firm'; }
+    if (point.masterReady && !point.mastered) {
+      point.mastered = true;
+      point.firm = true;
+      point.due = addDays(today, MAINTENANCE_DAYS[0]);
+      point.dueAt = '';
+      point.level = 1;
+      change = 'mastered';
+    }
+    point.firmReady = false;
+    point.masterReady = false;
+    return change;
+  }
+
   function emptyPoint() {
     return { step: 0, runs: {}, lastQ: '', misses: 0, day: '', today: 0, days: [], level: 0, due: '', topDay: '', firm: false, mastered: false, attempts: 0, correct: 0, updatedAt: '' };
   }
@@ -122,20 +142,25 @@
         change = point.mastered ? 'lost' : before > point.step ? 'dropped' : '';
         point.mastered = false;
         point.firm = false;
+        point.firmReady = false;
+        point.masterReady = false;
       }
       return { point, change };
     }
 
     point.misses = 0;
+    const needFree = event.needFree === true;
+    // Acerto sem pista vale como prova de lembrança mesmo acima do teto do dia.
+    if (event.free) point.free = (Number(point.free) || 0) + 1;
     // Teto do dia: acerto a mais no mesmo dia vale pouco, então não conta.
-    if (point.today >= cap) return { point, change: 'capped' };
+    if (point.today >= cap) return { point, change: settleFree(point, today, needFree) || 'capped' };
     // A mesma questão repetida no mesmo dia treina a lembrança daquela frase: só
     // conta uma vez. Em outro dia ela vale, porque aí já é lembrar depois de um intervalo.
     const repeated = Boolean(questionId) && questionId === point.lastQ && point.lastQDay === today;
     point.correct += 1;
     point.today += 1;
     if (!point.days.includes(today)) point.days = point.days.concat(today).slice(-6);
-    if (repeated) return { point, change: '' };
+    if (repeated) return { point, change: settleFree(point, today, needFree) };
     point.lastQ = questionId;
     point.lastQDay = today;
     point.runs[step] = (point.runs[step] || 0) + 1;
@@ -168,20 +193,15 @@
     // Firme: degrau mais alto e acerto em questão nova depois de uma noite.
     // Na reta final (prova em até 2 dias) vale o acerto 30 min depois, sem esperar a noite.
     const sprintGapDone = exam.sprint && point.topAt && nowMs - new Date(point.topAt).getTime() >= EXAM_SPRINT_GAP_MINUTES * 60000;
-    if (atTop && !point.firm && point.topDay && (today > point.topDay || sprintGapDone)) {
-      point.firm = true;
-      change = 'firm';
-    }
+    if (atTop && !point.firm && point.topDay && (today > point.topDay || sprintGapDone)) point.firmReady = true;
     // Dominado: degrau mais alto, 3 dias diferentes, o último 7 dias ou mais depois do anterior.
     if (atTop && !point.mastered && point.days.length >= MASTERY_DISTINCT_DAYS
-      && previousDay && daysBetween(previousDay, today) >= MASTERY_LAST_GAP_DAYS) {
-      point.mastered = true;
-      point.firm = true;
-      point.due = addDays(today, MAINTENANCE_DAYS[0]);
-      point.dueAt = '';
-      point.level = 1;
-      change = 'mastered';
-    }
+      && previousDay && daysBetween(previousDay, today) >= MASTERY_LAST_GAP_DAYS) point.masterReady = true;
+    const waitingFree = (point.firmReady && !point.firm) || (point.masterReady && !point.mastered);
+    const settled = settleFree(point, today, needFree);
+    if (settled) change = settled;
+    // Tudo certo para firme ou dominado, falta só lembrar sem pista.
+    else if (waitingFree && !change) change = 'needfree';
     if (!change && point.today >= cap) change = 'capped';
     return { point, change };
   }
@@ -221,6 +241,7 @@
   function summarize(points, keys, now, options) {
     const exam = examInfo(options && options.examDay, now);
     let nextDueAt = '';
+    let needFree = 0;
     const counts = { todo: 0, seen: 0, rising: 0, firm: 0, mastered: 0 };
     const dueKeys = [];
     let nextDue = '';
@@ -229,6 +250,7 @@
       const point = points ? points[entry.key] : null;
       counts[pointStatus(point)] += 1;
       if (point && point.attempts) started += 1;
+      if (point && ((point.firmReady && !point.firm) || (point.masterReady && !point.mastered))) needFree += 1;
       if (isDueToday(point, now, options)) dueKeys.push(entry.key);
       else {
         const back = pointBack(point, now, options);
@@ -241,6 +263,8 @@
       total,
       started,
       counts,
+      // Pontos prontos para firme ou dominado que só esperam um acerto sem pista.
+      needFree,
       dueKeys,
       nextDue,
       // Hora da volta mais próxima, quando ela é ainda hoje (reta final).
