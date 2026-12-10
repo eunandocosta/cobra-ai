@@ -14327,3 +14327,70 @@ html.fc-focus #flashcardDeck > .xp-combo-strip .xp-combo-gain{margin-right:4px}
 @keyframes badgeToastOut{to{opacity:0;transform:translateY(-8px)}}
 @media (prefers-reduced-motion:reduce){.badge-svg .badge-shine{animation:none}.badge-toast,.badge-toast.is-out{animation:none}}
 .frame-unlock-badge{position:absolute;right:-14px;bottom:-10px;z-index:3;line-height:0}
+
+/* Carteirinha do estudante (Perfil e visão do colega), modelo A, 2026-12-10 */
+.idcard { position: relative; overflow: hidden; border-radius: 20px; background: var(--bg-card); border: 1px solid var(--border); box-shadow: 0 14px 34px rgba(15, 23, 42, .14); text-align: left; }
+.idcard::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.28) 45%, rgba(180,220,255,.14) 50%, transparent 62%); mix-blend-mode: screen; }
+.idcard-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 16px; background: linear-gradient(100deg, #0b2a9e, #1d4ed8 60%, #3b82f6); color: #fff; }
+.idcard-top b { font: 800 13px Sora, Inter, sans-serif; letter-spacing: .02em; }
+.idcard-top span { font: 700 10px Inter, sans-serif; letter-spacing: .1em; text-transform: uppercase; opacity: .88; }
+.idcard-mid { display: flex; gap: 14px; align-items: center; padding: 16px 16px 10px; }
+.idcard-avatar { position: relative; flex: 0 0 auto; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
+.idcard-avatar .gamification-profile-avatar { width: 120px; height: 120px; flex-basis: 120px; }
+.idcard-avatar .gamification-profile-avatar .profile-frame-initials { width: 76px; height: 76px; font-size: 28px; }
+.idcard-avatar .gamification-profile-avatar:has(.pf-metal) .profile-frame-initials { width: 54%; height: 54%; font-size: 24px; }
+.idcard-avatar .has-pixel-avatar img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.idcard-pen { position: absolute; right: 4px; top: 4px; z-index: 3; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: #1d4ed8; color: #fff; font-size: 15px; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+.idcard-info { min-width: 0; flex: 1; }
+.idcard-name { display: block; margin: 0 0 6px; color: var(--text-primary); font: 800 19px/1.15 Sora, Inter, sans-serif; overflow-wrap: anywhere; }
+.idcard-kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0; font-size: 12.5px; }
+.idcard-kv dt { color: var(--text-muted); font-weight: 600; }
+.idcard-kv dd { margin: 0; color: var(--text-primary); font-weight: 700; overflow-wrap: anywhere; }
+.idcard-level { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 4px 10px; border-radius: 999px; background: rgba(29, 78, 216, .1); color: #1d4ed8; font: 800 12px Inter, sans-serif; }
+:root[data-theme="dark"] .idcard-level { background: rgba(96, 165, 250, .16); color: #93c5fd; }
+.idcard-badges { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 100%; margin: 0; padding: 10px 12px 12px; border: 0; border-top: 1px dashed var(--border); background: none; color: inherit; font: inherit; cursor: pointer; }
+.idcard.is-readonly .idcard-badges { cursor: default; }
+.idcard-pen--badges { top: 8px; right: 8px; width: 22px; height: 22px; font-size: 13px; }
+.idcard-medal { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; line-height: 1.15; }
+.idcard-medal b { color: var(--text-primary); font-size: 11.5px; }
+.idcard-medal small { color: var(--text-muted); font-size: 10.5px; }
+.idcard-medal.is-empty i { width: 52px; height: 52px; margin: 2px; border: 2px dashed var(--border); border-radius: 50%; }
+.idcard-medal.is-empty b { color: var(--text-muted); }
+.idcard-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.idcard-actions button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-surface); color: var(--text-primary); font: 700 13px Inter, sans-serif; cursor: pointer; }
+.idcard-actions button:hover { border-color: #1d4ed8; }
+.idcard-actions .material-symbol-font { font-size: 18px; color: #1d4ed8; }
+:root[data-theme="dark"] .idcard-actions .material-symbol-font { color: #93c5fd; }
+.idcard-note { display: block; margin-top: 8px; color: var(--text-muted); font-size: 12px; text-align: center; }
+#gamificationProfileView > .idcard { margin-top: 4px; }
+@media (max-width: 480px) {
+  .idcard-mid { gap: 10px; padding: 14px 12px 8px; }
+  .idcard-avatar .gamification-profile-avatar { width: 96px; height: 96px; flex-basis: 96px; }
+  .idcard-avatar .gamification-profile-avatar .profile-frame-initials { width: 60px; height: 60px; font-size: 22px; }
+  .idcard-name { font-size: 17px; }
+}
+/* Escolher as 3 medalhas */
+.idcard-overlay.active { display: flex; }
+.idcard-sheet .idcard-slot small, .idcard-sheet .idcard-pick-item small { font-size: 10.5px !important; }
+.idcard-slots { display: flex; justify-content: center; gap: 10px; margin: 6px 0 12px; }
+.idcard-slot { position: relative; width: 92px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 16px 4px 6px; border: 2px solid var(--border); border-radius: 14px; background: var(--bg-surface); color: var(--text-muted); font: 600 11px/1.15 Inter, sans-serif; text-align: center; cursor: pointer; }
+.idcard-slot.is-filled { border-color: #1d4ed8; background: rgba(29, 78, 216, .06); color: var(--text-primary); }
+.idcard-slot:disabled { cursor: default; }
+.idcard-slot em { position: absolute; top: 3px; left: 8px; font-style: normal; font-weight: 800; color: #1d4ed8; }
+.idcard-slot i { width: 48px; height: 48px; margin: 2px; border: 2px dashed var(--border); border-radius: 50%; }
+.idcard-slot small, .idcard-pick-item small { color: var(--text-muted); font-size: 10px; }
+.idcard-pick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 6px 2px 2px; }
+.idcard-pick-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-surface); color: var(--text-primary); font: 600 10.5px/1.15 Inter, sans-serif; text-align: center; cursor: pointer; }
+.idcard-pick-item.is-on { border: 2px solid #1d4ed8; background: rgba(29, 78, 216, .07); }
+.idcard-pick-num { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #1d4ed8; color: #fff; font: 800 12px Inter, sans-serif; }
+.idcard-pick-empty { grid-column: 1 / -1; margin: 12px 0; color: var(--text-muted); text-align: center; }
+.idcard-sheet-actions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 480px) { .idcard-pick { grid-template-columns: repeat(4, 1fr); } .idcard-slot { width: 84px; } }
+/* Carteirinha do colega (só ver) */
+.idcard-viewer { align-items: center; justify-content: center; }
+.idcard-viewer-box { width: min(440px, 94vw); display: flex; flex-direction: column; gap: 10px; }
+.idcard-viewer-close { align-self: flex-end; display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border: 0; border-radius: 999px; background: rgba(255,255,255,.92); color: #0f172a; font: 700 13px Inter, sans-serif; cursor: pointer; }
+.idcard-viewer-msg { margin: 0; padding: 24px; border-radius: 16px; background: var(--bg-card); color: var(--text-primary); text-align: center; }
+/* Turma: nomes viram botões que abrem a carteirinha */
+.turma-hero-legend .turma-legend-person { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted rgba(221,230,250,.5); text-underline-offset: 3px; }
+:root[data-theme="dark"] .idcard::after { background: linear-gradient(115deg, transparent 38%, rgba(255,255,255,.06) 48%, transparent 58%); }

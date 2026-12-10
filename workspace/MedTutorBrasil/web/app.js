@@ -5497,6 +5497,12 @@ function quizModelBadgeHtml(item) {
       const initialsEl = document.getElementById('gamificationProfileInitials');
       if (nameEl) nameEl.textContent = name;
       if (courseEl) courseEl.textContent = course;
+      const { profile } = getGamificationProfileInfo();
+      const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+      setText('idCardFaculdade', String(profile.faculdade || '').trim() || '—');
+      setText('idCardPeriodo', idCardPeriodLabel(profile.periodo_atual));
+      setText('idCardQuestoes', idCardQuestionCount().toLocaleString('pt-BR'));
+      setText('idCardLevel', `★ Nível ${MedTutorGamificationRules.getLevel(MedTutorGamification.state).level}`);
       if (initialsEl) initialsEl.textContent = initials;
       const equipped = readEquippedGamificationFrame();
       const counts = gamificationFrameCountsCache || (gamificationFrameCountsCache = getGamificationFrameCounts());
@@ -5510,7 +5516,7 @@ function quizModelBadgeHtml(item) {
       applyGamificationAvatarFrame(avatar, frame?.id || '', colors, initials);
       renderTopbarAvatarFrame(frame, initials);
       const frameLabel = document.getElementById('gamificationEquippedFrame');
-      if (frameLabel) frameLabel.textContent = frame?.title || 'Escolha uma moldura na coleção';
+      if (frameLabel) frameLabel.textContent = frame ? `Moldura: ${frame.title}` : 'Sem moldura. Toque em Moldura para escolher uma.';
       const level = MedTutorGamificationRules.getLevel(MedTutorGamification.state);
       const levelEl = document.getElementById('gamificationProfileLevel');
       if (levelEl) levelEl.textContent = `Nível ${level.level}`;
@@ -5535,51 +5541,295 @@ function quizModelBadgeHtml(item) {
       renderGamificationFrameCarousel(initials);
       if (document.getElementById('gamificationModal')?.classList.contains('active')) renderGamificationBadgeShowcase(counts);
     }
-    // Vitrine do Perfil: os 3 badges mais altos, de coleções diferentes.
-    function gamificationTopBadges(counts, limit = 3) {
+    // Badges por id estável. O id guardado na nuvem nunca traz desenho nem
+    // texto: tudo é refeito daqui, pelo catálogo.
+    //   selo:<chave>:<degrau 0-5>   frame:<id da moldura>
+    function gamificationBadgeGroupOf(frame) {
+      return frame.family === 'momentos' ? `momentos:${frame.moment}` : (frame.family || 'louros');
+    }
+    function gamificationFrameBadgeLabels(frame, catalog) {
+      const title = frame.family === 'momentos' ? (catalog.MOMENT_TITLES?.[frame.moment] || frame.title) : String(frame.title).split(' · ')[0];
+      const tier = frame.family === 'momentos' ? (catalog.BADGE_TIERS[(Number(frame.tier) || 1) - 1]?.[0] || '') : String(frame.title).split(' · ').slice(1).join(' · ');
+      return { title, tier };
+    }
+    function gamificationBadgeFromId(id) {
+      const catalog = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog : null;
+      if (!catalog?.badgeSvg || typeof id !== 'string') return null;
+      const seloMatch = id.match(/^selo:([a-z]+):([0-5])$/);
+      if (seloMatch) {
+        const selo = catalog.SELOS.find(item => item.key === seloMatch[1]);
+        const tierIndex = Number(seloMatch[2]);
+        if (!selo || tierIndex >= selo.mins.length) return null;
+        return { id, group: `selo:${selo.key}`, title: selo.title, tier: catalog.BADGE_TIERS[tierIndex][0], spec: catalog.seloBadgeSpec(selo.key, tierIndex), seloKey: selo.key, tierIndex };
+      }
+      const frameMatch = id.match(/^frame:([\w-]{1,80})$/);
+      if (!frameMatch) return null;
+      const frame = getGamificationFrameDefinitions().find(item => item.id === frameMatch[1]);
+      const spec = frame && catalog.frameBadgeSpec(frame);
+      if (!spec) return null;
+      return { id, group: gamificationBadgeGroupOf(frame), frameId: frame.id, ...gamificationFrameBadgeLabels(frame, catalog), spec };
+    }
+    // Todos os badges já ganhos, na ordem da Coleção (selos, depois molduras).
+    function gamificationUnlockedBadges(counts) {
       const catalog = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog : null;
       if (!catalog?.badgeSvg) return [];
       const items = [];
       gamificationSeloCollections().forEach(({ selo, reached }) => {
-        if (reached > 0) items.push({ group: `selo:${selo.key}`, title: selo.title, tier: catalog.BADGE_TIERS[reached - 1][0], score: reached / selo.mins.length + reached * 0.01, spec: catalog.seloBadgeSpec(selo.key, reached - 1) });
+        for (let i = reached - 1; i >= 0; i -= 1) {
+          const entry = gamificationBadgeFromId(`selo:${selo.key}:${i}`);
+          if (entry) items.push({ ...entry, score: (i + 1) / selo.mins.length + (i + 1) * 0.01 });
+        }
       });
-      const definitions = getGamificationFrameDefinitions();
       const groups = new Map();
-      definitions.forEach(frame => {
-        const spec = catalog.frameBadgeSpec(frame);
-        if (!spec) return;
-        const group = frame.family === 'momentos' ? `momentos:${frame.moment}` : (frame.family || 'louros');
-        const entry = groups.get(group) || { list: [], best: null };
-        entry.list.push(frame);
-        if (gamificationFrameRequirement(frame.id, counts, MedTutorGamification.state.totalStudySeconds).unlocked) entry.best = { frame, spec, index: entry.list.length };
-        groups.set(group, entry);
+      getGamificationFrameDefinitions().forEach(frame => {
+        if (!catalog.frameBadgeSpec(frame)) return;
+        const group = gamificationBadgeGroupOf(frame);
+        const list = groups.get(group) || [];
+        list.push(frame);
+        groups.set(group, list);
       });
-      groups.forEach((entry, group) => {
-        if (!entry.best) return;
-        const { frame, spec, index } = entry.best;
-        const title = frame.family === 'momentos' ? (catalog.MOMENT_TITLES?.[frame.moment] || frame.title) : String(frame.title).split(' · ')[0];
-        const tier = frame.family === 'momentos' ? (catalog.BADGE_TIERS[(Number(frame.tier) || 1) - 1]?.[0] || '') : String(frame.title).split(' · ').slice(1).join(' · ');
-        items.push({ group, title, tier, score: index / entry.list.length + index * 0.01, spec });
+      groups.forEach(list => {
+        const unlocked = [];
+        list.forEach((frame, index) => {
+          if (!gamificationFrameRequirement(frame.id, counts, MedTutorGamification.state.totalStudySeconds).unlocked) return;
+          const entry = gamificationBadgeFromId(`frame:${frame.id}`);
+          if (entry) unlocked.push({ ...entry, score: (index + 1) / list.length + (index + 1) * 0.01 });
+        });
+        items.push(...unlocked.reverse());
       });
-      return items.sort((a, b) => b.score - a.score).slice(0, limit);
+      return items;
+    }
+    // Sem escolha: os 3 badges mais altos, de coleções diferentes.
+    function gamificationTopBadges(counts, limit = 3, unlocked = gamificationUnlockedBadges(counts)) {
+      const best = new Map();
+      unlocked.forEach(item => { if (!best.has(item.group) || best.get(item.group).score < item.score) best.set(item.group, item); });
+      return [...best.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+    }
+    const ID_CARD_SLOTS = 3;
+    function idCardLocalKey() {
+      return `medtutor_idcard_badges_v1_${MedTutorAuthService?.currentUser?.uid || 'local'}`;
+    }
+    // Ids escolhidos pela pessoa (nuvem primeiro), ou null quando ela nunca escolheu.
+    function readIdCardChosenIds() {
+      const cloud = MedTutorAuthService?.userProfile?.carteirinha;
+      if (cloud && cloud.escolhidas === true && Array.isArray(cloud.badges)) return cloud.badges.filter(id => typeof id === 'string').slice(0, ID_CARD_SLOTS);
+      try {
+        const local = JSON.parse(localStorage.getItem(idCardLocalKey()) || 'null');
+        if (Array.isArray(local)) return local.filter(id => typeof id === 'string').slice(0, ID_CARD_SLOTS);
+      } catch (error) {}
+      return null;
+    }
+    // As 3 medalhas que a carteirinha mostra: as escolhidas (só se ainda forem
+    // da pessoa) ou, sem escolha, as 3 mais altas.
+    function idCardShownBadges(counts) {
+      const unlocked = gamificationUnlockedBadges(counts);
+      const chosen = readIdCardChosenIds();
+      if (chosen) {
+        const have = new Map(unlocked.map(item => [item.id, item]));
+        return { chosen: true, list: chosen.map(id => have.get(id)).filter(Boolean) };
+      }
+      return { chosen: false, list: gamificationTopBadges(counts, ID_CARD_SLOTS, unlocked) };
+    }
+    function idCardBadgeRowHtml(list, { editable = false } = {}) {
+      const catalog = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog : null;
+      if (!catalog?.badgeSvg) return '';
+      const cells = [];
+      for (let i = 0; i < ID_CARD_SLOTS; i += 1) {
+        const item = list[i];
+        if (item) cells.push(`<span class="idcard-medal">${catalog.badgeSvg(item.spec, { size: 56, label: `${item.title} ${item.tier}` })}<b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.tier)}</small></span>`);
+        else cells.push(`<span class="idcard-medal is-empty"><i aria-hidden="true"></i><b>${editable ? 'Escolher' : '—'}</b><small>&nbsp;</small></span>`);
+      }
+      return cells.join('');
     }
     function renderGamificationBadgeShowcase(counts) {
-      const profileView = document.getElementById('gamificationProfileView');
-      const catalog = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog : null;
-      if (!profileView || !catalog?.badgeSvg) return;
-      let box = document.getElementById('gamificationBadgeShowcase');
-      if (!box) {
-        box = document.createElement('div');
-        box.id = 'gamificationBadgeShowcase';
-        box.className = 'badge-showcase';
-        profileView.appendChild(box);
-      }
-      const top = gamificationTopBadges(counts);
-      box.innerHTML = `<div class="badge-showcase-top"><strong>Vitrine de badges</strong><button type="button" onclick="setGamificationModalView('collection')">Ver coleção</button></div>` +
-        (top.length
-          ? `<div class="badge-showcase-row">${top.map(item => `<div class="badge-showcase-item">${catalog.badgeSvg(item.spec, { size: 68, label: `${item.title} ${item.tier}` })}<b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.tier)}</small></div>`).join('')}</div>`
-          : '<p class="badge-showcase-empty">Seus badges aparecem aqui. Cada moldura liberada traz o badge dela, e os selos do acerto têm os seus.</p>');
+      const box = document.getElementById('gamificationBadgeShowcase');
+      if (!box) return;
+      const shown = idCardShownBadges(counts);
+      box.innerHTML = idCardBadgeRowHtml(shown.list, { editable: true }) + '<span class="idcard-pen idcard-pen--badges material-symbol-font" aria-hidden="true">edit</span>';
+      box.title = shown.chosen ? 'Trocar as medalhas' : 'Escolher as medalhas (hoje: as 3 mais altas)';
+      scheduleIdCardPublicSync();
     }
+    function idCardPeriodLabel(value) {
+      const text = String(value || '').trim();
+      if (!text) return '—';
+      return /^\d{1,2}$/.test(text) ? `${text}º período` : text;
+    }
+    function idCardQuestionCount() {
+      try { return Math.max(0, Number(getFrameCatalogMetrics(readFrameCatalogProgress()).answered) || 0); } catch (error) { return 0; }
+    }
+
+    // ---- Escolher as 3 medalhas ----
+    let idCardPickerSelection = [];
+    let idCardPickerItems = [];
+    function openIdCardBadgePicker() {
+      const modal = document.getElementById('idCardPickerModal');
+      if (!modal) return;
+      const counts = gamificationFrameCountsCache || (gamificationFrameCountsCache = getGamificationFrameCounts());
+      idCardPickerItems = gamificationUnlockedBadges(counts);
+      idCardPickerSelection = idCardShownBadges(counts).list.map(item => item.id);
+      renderIdCardBadgePicker();
+      modal.classList.add('active');
+      modal.setAttribute('aria-hidden', 'false');
+    }
+    function closeIdCardBadgePicker() {
+      const modal = document.getElementById('idCardPickerModal');
+      if (!modal) return;
+      modal.classList.remove('active');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+    function renderIdCardBadgePicker() {
+      const catalog = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog : null;
+      const slots = document.getElementById('idCardPickerSlots');
+      const grid = document.getElementById('idCardPickerGrid');
+      if (!slots || !grid || !catalog?.badgeSvg) return;
+      const byId = new Map(idCardPickerItems.map(item => [item.id, item]));
+      slots.innerHTML = Array.from({ length: ID_CARD_SLOTS }, (_, i) => {
+        const item = byId.get(idCardPickerSelection[i]);
+        return `<button type="button" class="idcard-slot${item ? ' is-filled' : ''}" data-idcard-slot="${i}" ${item ? '' : 'disabled'} aria-label="${i + 1}º lugar${item ? `: ${escapeHtml(item.title)} ${escapeHtml(item.tier)}. Toque para tirar` : ' vazio'}"><em>${i + 1}º</em>${item ? catalog.badgeSvg(item.spec, { size: 52 }) + `<b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.tier)}</small>` : '<i aria-hidden="true"></i><b>Vazio</b><small>&nbsp;</small>'}</button>`;
+      }).join('');
+      grid.innerHTML = idCardPickerItems.length
+        ? idCardPickerItems.map(item => {
+          const pos = idCardPickerSelection.indexOf(item.id);
+          return `<button type="button" class="idcard-pick-item${pos >= 0 ? ' is-on' : ''}" data-idcard-badge="${escapeHtml(item.id)}" aria-pressed="${pos >= 0}" title="${escapeHtml(`${item.title} · ${item.tier}`)}">${catalog.badgeSvg(item.spec, { size: 52, label: `${item.title} ${item.tier}` })}<b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.tier)}</small>${pos >= 0 ? `<span class="idcard-pick-num">${pos + 1}</span>` : ''}</button>`;
+        }).join('')
+        : '<p class="idcard-pick-empty">Você ainda não tem badges. Cada moldura liberada traz o badge dela, e os selos do acerto têm os seus.</p>';
+      if (!grid.dataset.bound) {
+        grid.dataset.bound = '1';
+        grid.addEventListener('click', event => {
+          const button = event.target.closest('[data-idcard-badge]');
+          if (!button) return;
+          const id = button.dataset.idcardBadge;
+          const pos = idCardPickerSelection.indexOf(id);
+          if (pos >= 0) idCardPickerSelection.splice(pos, 1);
+          else if (idCardPickerSelection.length < ID_CARD_SLOTS) idCardPickerSelection.push(id);
+          else idCardPickerSelection[ID_CARD_SLOTS - 1] = id;
+          renderIdCardBadgePicker();
+        });
+        slots.addEventListener('click', event => {
+          const slot = event.target.closest('[data-idcard-slot]');
+          if (!slot) return;
+          idCardPickerSelection.splice(Number(slot.dataset.idcardSlot), 1);
+          renderIdCardBadgePicker();
+        });
+      }
+    }
+    async function saveIdCardBadgePicker() {
+      const ids = idCardPickerSelection.filter(id => gamificationBadgeFromId(id)).slice(0, ID_CARD_SLOTS);
+      // Sem nenhuma escolhida, a carteirinha volta a mostrar as 3 mais altas.
+      try {
+        if (ids.length) localStorage.setItem(idCardLocalKey(), JSON.stringify(ids));
+        else localStorage.removeItem(idCardLocalKey());
+      } catch (error) {}
+      const profile = MedTutorAuthService?.userProfile;
+      if (profile) profile.carteirinha = { ...(profile.carteirinha || {}), badges: ids, escolhidas: ids.length > 0 };
+      closeIdCardBadgePicker();
+      renderGamificationBadgeShowcase(gamificationFrameCountsCache || getGamificationFrameCounts());
+      await syncIdCardPublic(true);
+    }
+
+    // ---- Cópia pública: o que o colega vê ----
+    // Nome, faculdade, período, moldura e personagem já estão no perfil
+    // (users/{uid}); aqui vão só as medalhas, as questões feitas e o nível.
+    let idCardSyncTimer = null;
+    let idCardLastSynced = '';
+    function scheduleIdCardPublicSync() {
+      clearTimeout(idCardSyncTimer);
+      idCardSyncTimer = setTimeout(() => { syncIdCardPublic(false).catch(() => {}); }, 1500);
+    }
+    async function syncIdCardPublic(force) {
+      const uid = MedTutorAuthService?.currentUser?.uid;
+      if (!uid || !MedTutorFirebaseService?.hasAuthenticatedCloudSession?.(uid)) return false;
+      const counts = gamificationFrameCountsCache || (gamificationFrameCountsCache = getGamificationFrameCounts());
+      const shown = idCardShownBadges(counts);
+      const snapshot = {
+        badges: shown.list.map(item => item.id),
+        escolhidas: shown.chosen,
+        questoes: idCardQuestionCount(),
+        nivel: MedTutorGamificationRules.getLevel(MedTutorGamification.state).level
+      };
+      const key = JSON.stringify(snapshot);
+      const saved = MedTutorAuthService.userProfile?.carteirinha;
+      const savedKey = saved ? JSON.stringify({ badges: saved.badges || [], escolhidas: !!saved.escolhidas, questoes: saved.questoes || 0, nivel: saved.nivel || 0 }) : '';
+      if (!force && (key === idCardLastSynced || key === savedKey)) return false;
+      idCardLastSynced = key;
+      const carteirinha = { ...snapshot, updatedAt: Date.now() };
+      try {
+        await firestoreDb.collection('users').doc(uid).set({ carteirinha }, { merge: true });
+        if (MedTutorAuthService.userProfile) MedTutorAuthService.userProfile.carteirinha = carteirinha;
+        return true;
+      } catch (error) {
+        idCardLastSynced = '';
+        console.warn('[Carteirinha] Não consegui salvar na nuvem:', error);
+        return false;
+      }
+    }
+
+    function openIdCardAvatarEditor() {
+      if (!window.MedTutorAvatar?.openEditor) return;
+      // O editor fica abaixo das janelas (z-index): fecha o Perfil antes.
+      closeGamificationModal();
+      window.MedTutorAvatar.openEditor();
+    }
+
+    // ---- Carteirinha de outra pessoa (só ver) ----
+    async function idCardFaceDataUrl(avatarString) {
+      const A = window.MedTutorAvatar;
+      if (!A?.parse || !avatarString) return '';
+      try {
+        await A.load();
+        const canvas = A.render(A.parse(String(avatarString)), null, { x: 12, y: 10, w: 40, h: 40 });
+        return canvas.toDataURL('image/png');
+      } catch (error) { return ''; }
+    }
+    async function idCardViewerHtml(data) {
+      const name = String(data.nome || 'Estudante').trim() || 'Estudante';
+      const names = name.split(/\s+/).filter(Boolean);
+      const initials = (names.length > 1 ? `${names[0][0]}${names[names.length - 1][0]}` : (names[0] || 'MD').slice(0, 2)).toUpperCase();
+      const frame = getGamificationFrameDefinitions().find(item => item.id === String(data.moldura_perfil || '')) || null;
+      const colors = frame?.colors || ['var(--neon)', '#b2ffd2', '#07552d'];
+      const face = await idCardFaceDataUrl(data.avatar);
+      const faceHtml = face ? `<img class="mt-avatar-canvas" src="${face}" alt="">` : escapeHtml(initials);
+      const avatar = `<div class="gamification-profile-avatar" data-frame="${escapeHtml(frame?.id || 'none')}" style="--frame-main:${escapeHtml(colors[0])};--frame-light:${escapeHtml(colors[1])};--frame-deep:${escapeHtml(colors[2])}">${frame ? buildGamificationFrameSvg(frame.id) : ''}<span class="profile-frame-initials${face ? ' has-pixel-avatar' : ''}">${faceHtml}</span></div>`;
+      const card = data.carteirinha || {};
+      const level = Number(card.nivel) || MedTutorGamificationRules.getLevel(MedTutorGamificationRules.normalizeState(data.gamification)).level;
+      const questoes = Math.max(0, Number(card.questoes) || 0);
+      const badges = (Array.isArray(card.badges) ? card.badges : []).slice(0, ID_CARD_SLOTS).map(id => gamificationBadgeFromId(id)).filter(Boolean);
+      return `<article class="idcard is-readonly" aria-label="Carteirinha de ${escapeHtml(name)}">
+        <header class="idcard-top"><b>MedTutor Brasil</b><span>Carteira do estudante</span></header>
+        <div class="idcard-mid">
+          <div class="idcard-avatar">${avatar}</div>
+          <div class="idcard-info">
+            <strong class="idcard-name">${escapeHtml(name)}</strong>
+            <dl class="idcard-kv"><dt>Faculdade</dt><dd>${escapeHtml(data.faculdade || '—')}</dd><dt>Período</dt><dd>${escapeHtml(idCardPeriodLabel(data.periodo_atual))}</dd><dt>Questões</dt><dd>${questoes.toLocaleString('pt-BR')}</dd></dl>
+            <span class="idcard-level">★ Nível ${level}</span>
+          </div>
+        </div>
+        <div class="idcard-badges">${idCardBadgeRowHtml(badges)}</div>
+      </article>`;
+    }
+    async function openIdCardFor(uid) {
+      const modal = document.getElementById('idCardViewerModal');
+      const body = document.getElementById('idCardViewerBody');
+      if (!modal || !body || !uid) return;
+      body.innerHTML = '<p class="idcard-viewer-msg">Abrindo a carteirinha…</p>';
+      modal.classList.add('active');
+      modal.setAttribute('aria-hidden', 'false');
+      try {
+        if (!firestoreDb) throw new Error('sem nuvem');
+        const snapshot = await firestoreDb.collection('users').doc(String(uid)).get();
+        if (!snapshot.exists) throw new Error('perfil não encontrado');
+        body.innerHTML = await idCardViewerHtml(snapshot.data() || {});
+      } catch (error) {
+        body.innerHTML = '<p class="idcard-viewer-msg">Não consegui abrir essa carteirinha agora. Verifique a conexão e tente de novo.</p>';
+      }
+    }
+    function closeIdCardViewer() {
+      const modal = document.getElementById('idCardViewerModal');
+      if (!modal) return;
+      modal.classList.remove('active');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+    Object.assign(window, { openIdCardBadgePicker, closeIdCardBadgePicker, saveIdCardBadgePicker, openIdCardAvatarEditor, openIdCardFor, closeIdCardViewer });
     function renderGamificationFrameCarousel(initials = getGamificationProfileInfo().initials) {
       const container = document.getElementById('gamificationFrameCarousel');
       if (!container) return;
@@ -7860,7 +8110,8 @@ function quizModelBadgeHtml(item) {
         const pct = value => Math.min(100, (value / s.goal) * 100);
         const people = s.people.map((p, i) => ({ ...p, color: p.me ? '#FFD54A' : turmaColor(i + (i >= 1 ? 1 : 0)) }));
         const bar = people.map(p => `<i style="width:${pct(p.xp)}%;background:${p.color}"></i>`).join('');
-        const legend = people.map(p => `<span class="${p.me ? 'is-me' : ''}"><b style="background:${p.color}"></b>${escapeHtml(p.name)} ${p.xp}</span>`).join('');
+        // Tocar no nome abre a carteirinha da pessoa (a sua abre o Perfil).
+        const legend = people.map(p => `<button type="button" class="turma-legend-person${p.me ? ' is-me' : ''}" data-idcard-uid="${escapeHtml(p.uid || '')}" data-idcard-me="${p.me ? '1' : ''}" title="Ver carteirinha"><b style="background:${p.color}"></b>${escapeHtml(p.name)} ${p.xp}</button>`).join('');
         const position = s.people.length < 2
           ? 'Só você nesta tag por enquanto. Convide amigos pelo botão Amigos para somar.'
           : s.myRank === 1 ? `Você está em <b>1º</b> no grupo.` : `Você está em <b>${s.myRank}º</b> no grupo. Faltam <b>${s.gapToAbove} XP</b> para subir.`;
@@ -7881,6 +8132,12 @@ function quizModelBadgeHtml(item) {
           const tagBtn = event.target.closest('[data-turma-tag]');
           if (tagBtn) { MedTutorTurma.selectedTag = tagBtn.dataset.turmaTag; renderTurmaChallengeCard(); return; }
           if (event.target.closest('[data-turma-open-tags]')) { openTurmaTagSheet(); return; }
+          const person = event.target.closest('[data-idcard-uid]');
+          if (person) {
+            if (person.dataset.idcardMe) openGamificationModal();
+            else if (person.dataset.idcardUid) openIdCardFor(person.dataset.idcardUid);
+            return;
+          }
           const study = event.target.closest('[data-turma-study]');
           if (study) studyTurmaTag(study.dataset.turmaStudy);
         });
