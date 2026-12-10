@@ -174,6 +174,8 @@
     if (typeof syncQuizCarouselFinish === 'function') { try { syncQuizCarouselFinish(); } catch (error) {} }
     if (!session.goalReachedAt && goalProgress(session, session.goal).reached) {
       session.goalReachedAt = now;
+      // Coleção do selo "Meta da sessão" (contagem na nuvem, um por sessão).
+      try { window.MedTutorGamification?.award?.({ eventId: `session-goal:${session.startedAt}`, kind: 'session-goal' }, { quiet: true })?.catch?.(() => null); } catch (error) { /* sem gamificação, sem contagem */ }
       // Espera a comemoração do acerto e a explicação aparecerem.
       setTimeout(() => showGoalChip(modeOf(source)), 1400);
     }
