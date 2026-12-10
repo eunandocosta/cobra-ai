@@ -17,9 +17,12 @@ function extract(name) {
 }
 const store = {};
 const localStorage = { getItem: key => (key in store ? store[key] : null), setItem: (key, value) => { store[key] = String(value); } };
-const api = new Function('localStorage', `const CLOUD_DELTA_OVERLAP_MS = 60 * 60 * 1000;
-  ${['getCloudSyncMarks', 'saveCloudSyncMarks', 'latestCloudUpdateMark', 'cloudDeltaStart'].map(extract).join('\n')}
-  return { getCloudSyncMarks, saveCloudSyncMarks, latestCloudUpdateMark, cloudDeltaStart };`)(localStorage);
+const fakeFirebase = { firestore: { FieldValue: { serverTimestamp: () => ({ __serverTime: true }) } } };
+const names = ['getCloudSyncMarks', 'saveCloudSyncMarks', 'latestCloudUpdateMark', 'cloudDeltaStart', 'cloudServerStampField', 'takeCloudServerStamp', 'nextCloudServerMark', 'mergeCloudSnapshots'];
+const build = firebase => new Function('localStorage', 'firebase', `const CLOUD_DELTA_OVERLAP_MS = 60 * 60 * 1000; const CLOUD_SERVER_OVERLAP_MS = 5 * 60 * 1000;
+  ${names.map(extract).join('\n')}
+  return { ${names.join(', ')} };`)(localStorage, firebase);
+const api = build(fakeFirebase);
 assert(/const CLOUD_DELTA_OVERLAP_MS = 60 \* 60 \* 1000;/.test(app), 'folga de uma hora');
 
 const now = Date.parse('2026-12-10T18:00:00.000Z');
@@ -43,14 +46,42 @@ assert.deepStrictEqual(api.getCloudSyncMarks('u2'), {});
 store.medtutor_firestore_sync_marks_v1_u3 = '[1,2';
 assert.deepStrictEqual(api.getCloudSyncMarks('u3'), {});
 
-// 6. Na leitura: só com cópia validada, e a grade e os chats seguem inteiros.
+// 6. Na leitura: só com cópia validada; a grade segue inteira e os chats só
+// entram na leitura parcial depois de uma leitura inteira já com marcas.
 assert(/const hasValidatedLocalCopy = !!localRevision && chatsCacheHydrated && \(materialsCacheHydrated \|\| hasLocalMaterialsCache\);/.test(app));
-assert(/readCollection\('materiais_estudo', materialsDeltaStart\)/.test(app) && /readCollection\('banco_questoes', questionsDeltaStart\)/.test(app));
+assert(/readCollection\('materiais_estudo', materialsDeltaStart, syncMarks\.materiaisServidor\)/.test(app) && /readCollection\('banco_questoes', questionsDeltaStart, syncMarks\.questoesServidor\)/.test(app));
 assert(app.includes("collection('grade_curricular').get()") && app.includes("collection('historico_chats').get()"));
-assert(/deltaStart \? collectionRef\.where\('atualizadoEm', '>', deltaStart\) : collectionRef\)\.get\(\)/.test(app));
+assert(/\? cloudDeltaStart\(syncMarks\.chats\) : '';/.test(app), 'chats sem marca são lidos inteiros');
+assert(/collectionRef\.where\('atualizadoEm', '>', deltaStart\)\.get\(\)/.test(app) && /collectionRef\.where\('sincronizadoEm', '>', new Date\(Number\(serverMarkMs\) - CLOUD_SERVER_OVERLAP_MS\)\)\.get\(\)/.test(app), 'busca pelas duas datas');
 // 7. As marcas só são gravadas depois da união, logo antes da revisão local.
 const marksAt = app.indexOf('saveCloudSyncMarks(uid, {');
 const revisionAt = app.indexOf("localStorage.setItem(revisionKey, remoteRevision || 'legacy-v1')");
 const chatsSavedAt = app.indexOf("await MedTutorLocalDB.set('chats', uid, chatSessions);");
-assert(marksAt > chatsSavedAt && marksAt < revisionAt && revisionAt - marksAt < 900, 'marcas gravadas no fim da leitura');
+assert(marksAt > chatsSavedAt && marksAt < revisionAt && revisionAt - marksAt < 1800, 'marcas gravadas no fim da leitura');
+
+// 8. Toda gravação de questão, aula e chat leva a hora do servidor.
+assert.deepStrictEqual(api.cloudServerStampField(), { sincronizadoEm: { __serverTime: true } });
+assert.deepStrictEqual(build(undefined).cloudServerStampField(), {}, 'sem Firebase não quebra');
+assert(app.split('...cloudServerStampField()').length - 1 >= 11, 'carimbo nos envios');
+assert(/data: \{ \.\.\.payload, atualizadoEm: new Date\(\)\.toISOString\(\), \.\.\.cloudServerStampField\(\) \}/.test(app), 'questões');
+assert(/atualizadoEm: session\.updatedAt \|\| new Date\(\)\.toISOString\(\), \.\.\.cloudServerStampField\(\)/.test(app), 'chats');
+// 9. O carimbo recebido sai do documento (não vai para a cópia do aparelho) e vira milissegundos.
+const received = { id: 'q1', sincronizadoEm: { toMillis: () => 1765390000000 } };
+assert.strictEqual(api.takeCloudServerStamp(received), 1765390000000);
+assert(!('sincronizadoEm' in received));
+assert.strictEqual(api.takeCloudServerStamp({ sincronizadoEm: { seconds: 10, nanoseconds: 5e8 } }), 10500);
+assert.strictEqual(api.takeCloudServerStamp({ sincronizadoEm: null }), 0);
+assert.strictEqual(api.takeCloudServerStamp({ id: 'antigo' }), 0);
+// 10. Marca do servidor: a maior recebida; na primeira vez, uma hora antes da leitura.
+assert.strictEqual(api.nextCloudServerMark([5, 9, 0], 7, 100), 9);
+assert.strictEqual(api.nextCloudServerMark([], 7, 100), 7);
+assert.strictEqual(api.nextCloudServerMark([0, 0], 0, now), now - 3600000);
+// 11. As duas buscas juntas não repetem documento.
+const merged = api.mergeCloudSnapshots([{ docs: [{ id: 'a', n: 1 }, { id: 'b' }] }, { docs: [{ id: 'a', n: 2 }, { id: 'c' }] }, null]);
+assert.deepStrictEqual(merged.docs.map(doc => doc.id), ['a', 'b', 'c']);
+assert.strictEqual(merged.size, 3); assert.strictEqual(merged.empty, false);
+assert.strictEqual(api.mergeCloudSnapshots([{ docs: [] }]).empty, true);
+// 12. Na leitura parcial o registro das conversas que não vieram é mantido.
+assert(/const priorChatRegistry = chatsDeltaStart \? getFirestoreSyncRegistry\(uid, 'chats'\) : \{\};\s+const remoteChatRegistry = \{ \.\.\.priorChatRegistry \};/.test(app));
+assert(/if \(!cloudSession && priorChatRegistry\[id\]\) \{[\s\S]{0,200}mergedChats\.set\(id, localSession\);\s+return;/.test(app));
 console.log('cloud_delta_read: ok');
