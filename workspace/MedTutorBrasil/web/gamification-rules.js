@@ -233,6 +233,15 @@
     const raw = value && typeof value === 'object' ? value : {};
     return Object.fromEntries(SELO_KEYS.map(key => [key, Math.max(0, Math.floor(Number(raw[key]) || 0))]));
   }
+  // Coleções do domínio (Fernando, 2026-12-10): contagem na nuvem, juntada pelo maior valor.
+  // O app decide pela questão e pelo tutor por ponto quais contam (event.domainUp).
+  const DOMAIN_KEYS = ['dominio', 'memoria', 'inesquecivel', 'sempista', 'porque', 'casonovo', 'olhoclinico', 'voltaporcima', 'aulaemdia', 'palpite'];
+  // Contam mesmo com erro: arriscar o primeiro palpite e deixar a aula em dia.
+  const DOMAIN_ANY_OUTCOME = ['palpite', 'aulaemdia'];
+  function normalizeDomain(value) {
+    const raw = value && typeof value === 'object' ? value : {};
+    return Object.fromEntries(DOMAIN_KEYS.map(key => [key, Math.max(0, Math.floor(Number(raw[key]) || 0))]));
+  }
   // Sorteio do selo preso ao evento: o mesmo acerto dá o mesmo selo em qualquer aparelho.
   function seededRandom(seed) {
     let h = 2166136261;
@@ -479,6 +488,7 @@
       chefaoDone: [],
       moments: normalizeMoments(null),
       selos: normalizeSelos(null),
+      domain: normalizeDomain(null),
       recentEventIds: [],
       dailyDecks: {},
       goalDays: [],
@@ -593,6 +603,7 @@
       lembraAnswers: Math.max(0, Math.floor(Number(state.lembraAnswers) || 0)),
       moments: normalizeMoments(state.moments),
       selos: normalizeSelos(state.selos),
+      domain: normalizeDomain(state.domain),
       clinicalStreak: Math.max(0, Math.floor(Number(state.clinicalStreak) || 0)),
       conceptsDone: normalizeDoneKeys(state.conceptsDone),
       chefaoDone: normalizeDoneKeys(state.chefaoDone),
@@ -805,6 +816,7 @@
       lembraAnswers: newer.lembraAnswers,
       moments: Object.fromEntries(MOMENT_KEYS.map(key => [key, Math.max(a.moments[key], b.moments[key])])),
       selos: Object.fromEntries(SELO_KEYS.map(key => [key, Math.max(a.selos[key], b.selos[key])])),
+      domain: Object.fromEntries(DOMAIN_KEYS.map(key => [key, Math.max(a.domain[key], b.domain[key])])),
       clinicalStreak: newer.clinicalStreak,
       conceptsDone: [...a.conceptsDone, ...b.conceptsDone],
       chefaoDone: [...a.chefaoDone, ...b.chefaoDone],
@@ -845,6 +857,7 @@
       || (l.wish?.at || 0) > (r.wish?.at || 0)
       || MOMENT_KEYS.some(key => l.moments[key] > r.moments[key])
       || SELO_KEYS.some(key => l.selos[key] > r.selos[key])
+      || DOMAIN_KEYS.some(key => l.domain[key] > r.domain[key])
       || (l.missions.day > r.missions.day)
       || (l.missions.day === r.missions.day && (l.missions.paid.some(id => !r.missions.paid.includes(id)) || Object.keys(l.missions.counts).some(key => l.missions.counts[key] > r.missions.counts[key])));
   }
@@ -1098,6 +1111,14 @@
       if (state.lembraAnswers >= LEMBRA_EVERY_ANSWERS) { lembraDue = true; state.lembraAnswers = 0; }
     }
     const lembraWon = event.lembra === true && isMomentKind && !isIncorrect && !isFast;
+    // Coleções do domínio: acerto que vale (não rápido demais); palpite e aula em dia contam sempre.
+    const domainUp = isMomentLike && !isFast && !isWriting && Array.isArray(event.domainUp)
+      ? [...new Set(event.domainUp.map(String))].filter(key => DOMAIN_KEYS.includes(key) && (!isIncorrect || DOMAIN_ANY_OUTCOME.includes(key)))
+      : [];
+    if (domainUp.length) {
+      state.domain = normalizeDomain(state.domain);
+      domainUp.forEach(key => { state.domain[key] += 1; });
+    }
     const quizCorrect = isMomentKind && !isIncorrect && !isFast && !isWriting;
     const chefaoKey = String(event.chefaoKey || '').slice(0, 160);
     const chefaoWon = quizCorrect && event.chefao === true && !!chefaoKey && !state.chefaoDone.includes(chefaoKey);
@@ -1203,6 +1224,8 @@
         revancheWon: event.kind === 'mistake-won' && event.revanche === true,
         lembraDue,
         lembraWon,
+        domainUp,
+        domain: normalizeDomain(state.domain),
         chefaoWon,
         goldenWon,
         diagnosticoWon,
@@ -1273,6 +1296,8 @@
     MOMENT_KEYS,
     SELO_KEYS,
     normalizeSelos,
+    DOMAIN_KEYS,
+    normalizeDomain,
     seededRandom,
     selosForCelebration,
     LEMBRA_EVERY_ANSWERS,
