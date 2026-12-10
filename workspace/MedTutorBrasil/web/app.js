@@ -16433,6 +16433,62 @@ ${cleanText}
       if (tutor?.upToDateNow) up.push('aulaemdia');
       return [...new Set(up)];
     }
+    // Exemplo resolvido (estudo "Do zero ao domínio"): depois de 2 erros seguidos
+    // no mesmo ponto, mais uma questão não ajuda; ajuda ver a resposta montada.
+    // Sai do próprio mapa da aula, sem IA.
+    function buildConceptWorkedExample(record, item) {
+      const map = record?.map;
+      if (!map?.blocks || !item) return null;
+      let block = null;
+      let concept = null;
+      map.blocks.forEach(candidate => (candidate.concepts || []).forEach(entry => {
+        if (!concept && String(entry.id) === String(item.conceptId)) { block = candidate; concept = entry; }
+      }));
+      const points = Array.isArray(map.points) ? map.points : [];
+      const ownPoint = item.conceptPointId ? points.find(point => String(point.id) === String(item.conceptPointId)) : null;
+      if (!concept && !ownPoint) return null;
+      const rows = concept ? (block.dimensions || []).map((dimension, column) => ({ label: dimension, value: String(concept.values?.[column] || '').trim() })).filter(row => row.value) : [];
+      const statements = (ownPoint ? [ownPoint] : points.filter(point => concept && String(point.conceptId) === String(concept.id)).slice(0, 3))
+        .map(point => String(point.statement || '').trim()).filter(Boolean);
+      // O irmão com quem a aula diz que ele se confunde, e o que separa os dois.
+      const byId = new Map(map.blocks.flatMap(candidate => (candidate.concepts || []).map(entry => [String(entry.id), entry])));
+      const pair = concept ? (map.confusions || []).find(entry => String(entry.a) === String(concept.id) || String(entry.b) === String(concept.id)) : null;
+      const other = pair ? byId.get(String(String(pair.a) === String(concept.id) ? pair.b : pair.a)) : null;
+      if (!rows.length && !statements.length) return null;
+      return {
+        name: concept?.name || ownPoint?.title || item.conceptName || '',
+        blockName: block?.name || '',
+        rows,
+        statements,
+        contrast: other ? { name: other.name, criterion: String(pair.criterion || '').trim() } : null
+      };
+    }
+    function openConceptWorkedExample(example) {
+      if (!example || typeof document === 'undefined') return;
+      const overlay = document.createElement('div');
+      overlay.className = 'app-dialog-overlay concept-map-overlay';
+      const text = value => escapeHtml(decodeConceptText(value));
+      const steps = [
+        ...example.rows.map(row => `<li><span>${text(row.label)}</span><strong>${text(row.value)}</strong></li>`),
+        ...example.statements.map(statement => `<li><span>O que a aula diz</span><strong>${text(statement)}</strong></li>`),
+        ...(example.contrast ? [`<li><span>Não confunda com ${text(example.contrast.name)}</span><strong>${example.contrast.criterion ? text(example.contrast.criterion) : `Compare os dois no quadro da aula antes de tentar de novo.`}</strong></li>`] : [])
+      ];
+      overlay.innerHTML = `<div class="app-dialog concept-map-dialog concept-worked-dialog" role="dialog" aria-modal="true" aria-labelledby="conceptWorkedTitle">
+        <div class="concept-map-head">
+          <div class="concept-map-kicker">Tutor · exemplo resolvido${example.blockName ? ` · ${text(example.blockName)}` : ''}</div>
+          <h3 class="app-dialog-title" id="conceptWorkedTitle">${text(example.name)}, passo a passo</h3>
+          <p class="concept-map-lead">Dois erros seguidos no mesmo ponto. Antes de tentar de novo, veja a resposta montada. Não é para decorar a lista: siga a ordem.</p>
+        </div>
+        <ol class="concept-worked-steps">${steps.join('')}</ol>
+        <p class="concept-worked-ask">✍️ Agora feche os olhos e diga com as suas palavras o que é ${text(example.name)}. Se travar, releia um passo e tente outra vez.</p>
+        <div class="app-dialog-actions"><button type="button" class="app-dialog-button app-dialog-confirm" data-close>Entendi</button></div>
+      </div>`;
+      const close = () => { document.removeEventListener('keydown', onKey, true); overlay.remove(); };
+      const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+      overlay.querySelector('[data-close]').addEventListener('click', close);
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(overlay);
+    }
     function announceConceptTutorChange(item, result) {
       if (!result?.change || typeof showToast !== 'function') return;
       const name = decodeConceptText(item.conceptName || 'Este ponto');
@@ -16447,6 +16503,13 @@ ${cleanText}
         needfree: `✍️ ${name} está quase lá: falta lembrar sem pista. Responda este ponto no flashcard, sem as alternativas na frente, para ele ficar firme.`,
         capped: `✅ ${name} já rendeu o que dava hoje. Mais acertos nele agora valem pouco: ele volta ${back === 'hoje' || back.startsWith('às') ? 'amanhã' : back}.`
       }[result.change];
+      // Dois erros seguidos: oferece o exemplo resolvido, sem interromper a sessão.
+      if (['dropped', 'lost', 'stuck'].includes(result.change)) {
+        const example = buildConceptWorkedExample(loadConceptMaps()[item.conceptMapId], item);
+        const message = text || `🧩 ${name}: dois erros seguidos. Antes de mais uma questão, veja a resposta montada passo a passo.`;
+        if (example) { showToast(message, { durationMs: 12000, action: { label: 'Ver exemplo resolvido', onClick: () => openConceptWorkedExample(example) } }); return; }
+        if (!text) return;
+      }
       if (text) showToast(text);
     }
     // Linha do tutor na barra de cobertura.

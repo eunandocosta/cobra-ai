@@ -139,7 +139,8 @@
         point.dueAt = '';
         if (exam.sprint) { point.due = today; point.dueAt = new Date(nowMs + EXAM_SPRINT_GAP_MINUTES * 60000).toISOString(); }
         point.misses = 0;
-        change = point.mastered ? 'lost' : before > point.step ? 'dropped' : '';
+        // 'stuck': errou duas seguidas num degrau que ainda não tinha fechado.
+        change = point.mastered ? 'lost' : before > point.step ? 'dropped' : 'stuck';
         point.mastered = false;
         point.firm = false;
         point.firmReady = false;
