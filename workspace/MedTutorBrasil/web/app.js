@@ -1658,6 +1658,107 @@ function quizModelBadgeHtml(item) {
       return hasNestedArray(parsed) ? undefined : parsed;
     }
 
+    // Documento da questão como vai para a nuvem. Fica em uma função só para o
+    // envio e a leitura compararem exatamente o mesmo formato.
+    function buildQuestionCloudPayload(q, docId) {
+      const payload = {
+        id: docId,
+        pergunta: q.question || '',
+        resposta_correta: q.answer || q.referenceAnswer || q.reference_answer || '',
+        distratores: q.options || q.quizOptions || [],
+        disciplina: q.subject || '',
+        materia: q.topic || q.subject || '',
+        nome_material: q.slideName || q.materialName || '',
+        doenca: q.disease || q.doenca || '',
+        foco_aprendizagem: q.learningFocus || '',
+        nivel_dificuldade: q.difficultyLevel || '',
+        titulo_flashcard: q.flashcardTitle || q.flashcard?.title || '',
+        dominio_cognitivo: q.cognitiveDomain || '',
+        modelo_gerador: q.generatorModel || q.generatorEngine || '',
+        requer_imagem: !!q.requer_imagem,
+        srs: q.srs || null,
+        quizStats: q.quizStats || null,
+        isRedundant: !!q.isRedundant,
+        redundancyScore: q.redundancyScore || 0,
+        origem_pergunta: q.sourceQuestionOrigin || q.origem_pergunta || '',
+        eixo_aprendizagem: q.learningAxis || q.eixo_aprendizagem || '',
+        inspiracao_material: !!(q.materialInspired || q.inspiracao_material || q.sourceQuestionOrigin || q.origem_pergunta),
+        modo_geracao: q.generationMode || q.modo_geracao || 'sections',
+        ...(q.sourceMaterialId ? { sourceMaterialId: q.sourceMaterialId } : {}),
+        ...(q.sourceType ? { sourceType: q.sourceType } : {}),
+        ...(q.sourceRange ? { sourceRange: q.sourceRange } : {})
+      };
+      // Imagem e explicação também precisam voltar em outro aparelho;
+      // antes só a marcação requer_imagem subia e a figura sumia.
+      const richFields = {
+        medicalImage: questionImageForCloud(q.medicalImage || (Array.isArray(q.medicalImages) ? q.medicalImages[0] : null)),
+        pagina_origem_pdf: Number(q.pagina_origem_pdf) || undefined,
+        imageOrigin: typeof q.imageOrigin === 'string' && q.imageOrigin ? q.imageOrigin : undefined,
+        explanation: firestoreSafeValue(q.explanation, 8000),
+        justificativa: firestoreSafeValue(q.justificativa, 8000),
+        tripartite: firestoreSafeValue(q.tripartite, 12000),
+        flashcard: firestoreSafeValue(q.flashcard, 8000),
+        correctIndex: Number.isInteger(q.correctIndex) ? q.correctIndex : undefined,
+        gabarito: typeof q.gabarito === 'string' && q.gabarito ? q.gabarito.slice(0, 20) : undefined,
+        correctAnswerText: firestoreSafeValue(q.correctAnswerText, 4000),
+        evidence: firestoreSafeValue(q.evidence, 6000),
+        keyIdea: typeof q.keyIdea === 'string' && q.keyIdea ? q.keyIdea.slice(0, 400) : undefined,
+        externalEvidence: q.externalEvidence === true ? true : undefined,
+        conceptMapId: typeof q.conceptMapId === 'string' && q.conceptMapId ? q.conceptMapId.slice(0, 80) : undefined,
+        conceptId: typeof q.conceptId === 'string' && q.conceptId ? q.conceptId.slice(0, 40) : undefined,
+        conceptName: typeof q.conceptName === 'string' && q.conceptName ? q.conceptName.slice(0, 120) : undefined,
+        conceptBlock: typeof q.conceptBlock === 'string' && q.conceptBlock ? q.conceptBlock.slice(0, 160) : undefined,
+        conceptDirection: typeof q.conceptDirection === 'string' && q.conceptDirection ? q.conceptDirection.slice(0, 40) : undefined,
+        // Degrau e o que foi cobrado: a nova rodada avança a partir disso (fica na nuvem).
+        conceptStep: [1, 2, 3, 4].includes(q.conceptStep) ? q.conceptStep : undefined,
+        conceptPointId: typeof q.conceptPointId === 'string' && q.conceptPointId ? q.conceptPointId.slice(0, 40) : undefined,
+        conceptPointType: typeof q.conceptPointType === 'string' && q.conceptPointType ? q.conceptPointType.slice(0, 20) : undefined,
+        conceptDimension: typeof q.conceptDimension === 'string' && q.conceptDimension ? q.conceptDimension.slice(0, 80) : undefined,
+        conceptComparison: q.conceptComparison && typeof q.conceptComparison === 'object' ? firestoreSafeValue(q.conceptComparison, 6000) : undefined,
+        complement: firestoreSafeValue(q.complement, 3000),
+        writtenAnswers: Array.isArray(q.writtenAnswers) && q.writtenAnswers.length ? firestoreSafeValue(q.writtenAnswers.slice(-5), 9000) : undefined
+      };
+      Object.entries(richFields).forEach(([key, value]) => { if (value !== undefined) payload[key] = value; });
+      if (typeof q.userNote === 'string') {
+        payload.userNote = q.userNote.slice(0, 2000);
+        if (q.userNoteUpdatedAt) payload.userNoteUpdatedAt = String(q.userNoteUpdatedAt);
+      }
+      return payload;
+    }
+
+    function stableCloudValueText(value) {
+      if (Array.isArray(value)) return `[${value.map(stableCloudValueText).join(',')}]`;
+      if (value && typeof value === 'object') {
+        return `{${Object.keys(value).filter(key => value[key] !== undefined).sort()
+          .map(key => `${JSON.stringify(key)}:${stableCloudValueText(value[key])}`).join(',')}}`;
+      }
+      return JSON.stringify(value === undefined ? null : value);
+    }
+
+    // Depois de uma leitura completa, anota como já sincronizadas as questões
+    // cuja cópia deste aparelho é igual ao documento da nuvem. Sem isso o
+    // aparelho reenviava tudo o que tinha acabado de receber, marcava a nuvem
+    // como alterada e os outros aparelhos baixavam as coleções inteiras de novo.
+    // Só anota o que é igual campo a campo: o que difere continua sendo enviado.
+    function registerCloudQuestionsAsSynced(uid, cloudDocsById, questions) {
+      if (!uid || !(cloudDocsById instanceof Map) || !Array.isArray(questions)) return 0;
+      const registry = getFirestoreSyncRegistry(uid, 'questoes');
+      let registered = 0;
+      questions.forEach(question => {
+        const docId = question?.id;
+        const cloudDoc = docId ? cloudDocsById.get(docId) : null;
+        if (!cloudDoc) return;
+        let payload;
+        try { payload = buildQuestionCloudPayload(question, docId); } catch (error) { return; }
+        const same = Object.keys(payload).every(key => stableCloudValueText(payload[key]) === stableCloudValueText(cloudDoc[key]));
+        if (!same) return;
+        const fingerprint = firestoreFingerprint(payload);
+        if (registry[docId] !== fingerprint) { registry[docId] = fingerprint; registered++; }
+      });
+      if (registered > 0) saveFirestoreSyncRegistry(uid, 'questoes', registry);
+      return registered;
+    }
+
     function questionImageForCloud(image) {
       if (!image || !/^https?:\/\//i.test(image.imageUrl || '')) return undefined;
       return firestoreSafeValue({
@@ -3292,68 +3393,7 @@ function quizModelBadgeHtml(item) {
               q.id = docId;
               currentIds.add(docId);
               const docRef = colRef.doc(docId);
-              const payload = {
-                id: docId,
-                pergunta: q.question || '',
-                resposta_correta: q.answer || q.referenceAnswer || q.reference_answer || '',
-                distratores: q.options || q.quizOptions || [],
-                disciplina: q.subject || '',
-                materia: q.topic || q.subject || '',
-                nome_material: q.slideName || q.materialName || '',
-                doenca: q.disease || '',
-                foco_aprendizagem: q.learningFocus || '',
-                nivel_dificuldade: q.difficultyLevel || '',
-                titulo_flashcard: q.flashcardTitle || q.flashcard?.title || '',
-                dominio_cognitivo: q.cognitiveDomain || '',
-                modelo_gerador: q.generatorModel || q.generatorEngine || '',
-                requer_imagem: !!q.requer_imagem,
-                srs: q.srs || null,
-                quizStats: q.quizStats || null,
-                isRedundant: !!q.isRedundant,
-                redundancyScore: q.redundancyScore || 0,
-                origem_pergunta: q.sourceQuestionOrigin || q.origem_pergunta || '',
-                eixo_aprendizagem: q.learningAxis || q.eixo_aprendizagem || '',
-                inspiracao_material: !!(q.materialInspired || q.inspiracao_material || q.sourceQuestionOrigin || q.origem_pergunta),
-                modo_geracao: q.generationMode || q.modo_geracao || 'sections',
-                ...(q.sourceMaterialId ? { sourceMaterialId: q.sourceMaterialId } : {}),
-                ...(q.sourceType ? { sourceType: q.sourceType } : {}),
-                ...(q.sourceRange ? { sourceRange: q.sourceRange } : {})
-              };
-              // Imagem e explicação também precisam voltar em outro aparelho;
-              // antes só a marcação requer_imagem subia e a figura sumia.
-              const richFields = {
-                medicalImage: questionImageForCloud(q.medicalImage || (Array.isArray(q.medicalImages) ? q.medicalImages[0] : null)),
-                pagina_origem_pdf: Number(q.pagina_origem_pdf) || undefined,
-                imageOrigin: typeof q.imageOrigin === 'string' && q.imageOrigin ? q.imageOrigin : undefined,
-                explanation: firestoreSafeValue(q.explanation, 8000),
-                justificativa: firestoreSafeValue(q.justificativa, 8000),
-                tripartite: firestoreSafeValue(q.tripartite, 12000),
-                flashcard: firestoreSafeValue(q.flashcard, 8000),
-                correctIndex: Number.isInteger(q.correctIndex) ? q.correctIndex : undefined,
-                gabarito: typeof q.gabarito === 'string' && q.gabarito ? q.gabarito.slice(0, 20) : undefined,
-                correctAnswerText: firestoreSafeValue(q.correctAnswerText, 4000),
-                evidence: firestoreSafeValue(q.evidence, 6000),
-                keyIdea: typeof q.keyIdea === 'string' && q.keyIdea ? q.keyIdea.slice(0, 400) : undefined,
-                externalEvidence: q.externalEvidence === true ? true : undefined,
-                conceptMapId: typeof q.conceptMapId === 'string' && q.conceptMapId ? q.conceptMapId.slice(0, 80) : undefined,
-                conceptId: typeof q.conceptId === 'string' && q.conceptId ? q.conceptId.slice(0, 40) : undefined,
-                conceptName: typeof q.conceptName === 'string' && q.conceptName ? q.conceptName.slice(0, 120) : undefined,
-                conceptBlock: typeof q.conceptBlock === 'string' && q.conceptBlock ? q.conceptBlock.slice(0, 160) : undefined,
-                conceptDirection: typeof q.conceptDirection === 'string' && q.conceptDirection ? q.conceptDirection.slice(0, 40) : undefined,
-                // Degrau e o que foi cobrado: a nova rodada avança a partir disso (fica na nuvem).
-                conceptStep: [1, 2, 3, 4].includes(q.conceptStep) ? q.conceptStep : undefined,
-                conceptPointId: typeof q.conceptPointId === 'string' && q.conceptPointId ? q.conceptPointId.slice(0, 40) : undefined,
-                conceptPointType: typeof q.conceptPointType === 'string' && q.conceptPointType ? q.conceptPointType.slice(0, 20) : undefined,
-                conceptDimension: typeof q.conceptDimension === 'string' && q.conceptDimension ? q.conceptDimension.slice(0, 80) : undefined,
-                conceptComparison: q.conceptComparison && typeof q.conceptComparison === 'object' ? firestoreSafeValue(q.conceptComparison, 6000) : undefined,
-                complement: firestoreSafeValue(q.complement, 3000),
-                writtenAnswers: Array.isArray(q.writtenAnswers) && q.writtenAnswers.length ? firestoreSafeValue(q.writtenAnswers.slice(-5), 9000) : undefined
-              };
-              Object.entries(richFields).forEach(([key, value]) => { if (value !== undefined) payload[key] = value; });
-              if (typeof q.userNote === 'string') {
-                payload.userNote = q.userNote.slice(0, 2000);
-                if (q.userNoteUpdatedAt) payload.userNoteUpdatedAt = String(q.userNoteUpdatedAt);
-              }
+              const payload = buildQuestionCloudPayload(q, docId);
               const fingerprint = firestoreFingerprint(payload);
               if (registry[docId] === fingerprint) return;
               operations.push({ type: 'set', ref: docRef, data: { ...payload, atualizadoEm: new Date().toISOString() } });
@@ -3822,9 +3862,11 @@ function quizModelBadgeHtml(item) {
 
             if (!qSnap.empty) {
               const cloudQ = [];
+              const cloudQuestionDocsById = new Map();
               for (let index = 0; index < qSnap.docs.length; index += 1) {
                 const d = qSnap.docs[index];
                 const q = d.data();
+                cloudQuestionDocsById.set(q.id || d.id, q);
                 const learningFocus = q.learningFocus || q.foco_aprendizagem || '';
                 const difficultyLevel = q.difficultyLevel || q.nivel_dificuldade || (learningFocus === 'material_base'
                   ? 'iniciante'
@@ -3864,6 +3906,12 @@ function quizModelBadgeHtml(item) {
                 sharedQuestionsBank = [...localById.values()];
                 repairMisalignedAnswerKeys(sharedQuestionsBank);
                 await MedTutorLocalDB.set('questions', uid, sharedQuestionsBank);
+                try {
+                  const registered = registerCloudQuestionsAsSynced(uid, cloudQuestionDocsById, sharedQuestionsBank);
+                  if (registered) console.info(`[Firestore] ${registered} questão(ões) recebida(s) da nuvem anotada(s) como já sincronizada(s).`);
+                } catch (registryError) {
+                  console.warn('[Firestore] Não foi possível anotar as questões recebidas:', registryError);
+                }
               } else {
                 // O snapshot chegou com sucesso e está vazio: é uma exclusão
                 // legítima, não uma falha de rede, portanto sincroniza o vazio.
