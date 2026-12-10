@@ -879,7 +879,7 @@ function buildQuestionsSchema(alternativesCount = 4) {
       sentido: {
         type: SchemaType.STRING,
         format: "enum",
-        enum: ["causa_para_efeito", "efeito_para_causa", "contraste", "ponto", "aplicar"],
+        enum: ["causa_para_efeito", "efeito_para_causa", "contraste", "ponto", "aplicar", "caso_dado"],
         description: "Só no modo conceito por conceito: o sentido indicado no plano."
       },
       titulo_flashcard: {
