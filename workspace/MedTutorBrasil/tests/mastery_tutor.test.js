@@ -267,6 +267,25 @@ assert.strictEqual(worked.contrast.name, 'IgM', 'e o irmão com quem ele se conf
 assert.strictEqual(JSON.parse(vm.runInContext('JSON.stringify(buildConceptWorkedExample({ map }, { conceptId: "c2", conceptPointId: "pt2" }))', planCtx)).statements.join(), 'y', 'questão de ponto mostra o ponto dela');
 assert.strictEqual(vm.runInContext('buildConceptWorkedExample({ map }, { conceptId: "nada" })', planCtx), null);
 
+// Painel do admin: só conta, separa a sondagem e os casos fora da curva, sem identificar aluno.
+{
+  const answersStore = require('../src/modules/quizzes/tutor-answers.store.js');
+  const ev = (extra = {}) => ({ at: '2026-12-10T12:00:00.000Z', mapId: 'cmap_teste', key: 'c:c1', name: 'IgG', subject: 'Imunologia', questionId: 'q1', step: 1, correct: true, model: 'luna', free: false, change: '', direction: 'aplicar', ...extra });
+  const many = Array.from({ length: 24 }, (_, i) => ev({ questionId: `m${i}` }));
+  const summary = answersStore.buildSummary([
+    { uid: 'u1', events: [ev(), ev({ correct: false, change: 'stuck' }), ev({ correct: false }), ev({ correct: false }), ev({ correct: false }), ev({ direction: 'sondagem', correct: false }), ev({ at: '2026-01-01T00:00:00.000Z' })] },
+    { uid: 'u2', events: many }
+  ], { since: '2026-12-01' });
+  assert.strictEqual(summary.totals.answers, 29, 'a sondagem e o que é mais antigo que o período ficam fora da conta principal');
+  assert.strictEqual(summary.probe.answers, 1);
+  assert.strictEqual(summary.totals.students, 2);
+  assert.strictEqual(summary.hardestPoints[0].students, 2);
+  assert.strictEqual(summary.stumblePoints[0].stumbles, 1);
+  assert.strictEqual(summary.suspectQuestions[0].accuracy, 20, 'questão com 1 acerto em 5 do mesmo aluno aparece como suspeita');
+  assert(summary.outliers.length === 1 && /^Aluno [0-9a-f]{6}$/.test(summary.outliers[0].student) && !JSON.stringify(summary).includes('u2'), 'caso fora da curva aparece sem o id do aluno');
+  assert(summary.sampleNote.includes('Amostra pequena'));
+}
+
 // Servidor: dois aparelhos, por ponto vale o mexido por último.
 const serverStore = require('../src/modules/quizzes/concept-maps.store.js');
 assert.deepStrictEqual(serverStore.mergeTutorPoints({ 'c:a': { step: 1, updatedAt: '2026-12-01' } }, { 'c:a': { step: 2, updatedAt: '2026-12-02' }, 'c:b': { step: 1, updatedAt: '2026-12-01' } }), { 'c:a': { step: 2, updatedAt: '2026-12-02' }, 'c:b': { step: 1, updatedAt: '2026-12-01' } });
