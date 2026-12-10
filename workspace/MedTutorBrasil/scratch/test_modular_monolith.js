@@ -264,7 +264,7 @@ console.log('[PASS] Recarregar preserva a rota solicitada e aguarda confirmaçã
 const chatSaveMethod = appSource.match(/async saveChatSessions\(sessionsArray\)[\s\S]*?(?=\/\/ Upload de imagem)/)?.[0] || '';
 assert(chatSaveMethod.includes('MedTutorAuthService.accessGranted === true'), 'a sincronização de chats deve aguardar a liberação do cupom');
 assert(chatSaveMethod.includes("collection('historico_chats')") && chatSaveMethod.includes('markCloudDataRevision(uid)'), 'alterações de chats devem ser salvas e sinalizadas para outros dispositivos');
-assert(appSource.includes("collection('historico_chats').get()") && appSource.includes('getChatsCacheHydratedKey(uid)'), 'o histórico remoto deve ser importado inclusive em instalações antigas sem cache de chats');
+assert(appSource.includes("readCollection('historico_chats', chatsDeltaStart, syncMarks.chatsServidor)") && appSource.includes('getChatsCacheHydratedKey(uid)'), 'o histórico remoto deve ser importado inclusive em instalações antigas sem cache de chats');
 assert(appSource.includes("classList.toggle('chat-view-active', tabId === 'chat')") && styleSource.includes('.view-content.chat-view-active'), 'a aba de chat deve ocupar toda a área de conteúdo disponível');
 assert(styleSource.includes('border-radius: 0 !important') && webIndexMarkup.includes('20261129-erro-422-v1'), 'o chat deve ser full-bleed e os estilos devem invalidar a versão anterior em cache');
 assert(styleSource.includes('chat-flow {\n    max-width: 1440px;') && webIndexMarkup.includes('20261129-erro-422-v1'), 'o fluxo do chat deve usar mais largura em telas grandes e invalidar o CSS anterior');
