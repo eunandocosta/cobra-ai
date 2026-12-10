@@ -231,6 +231,31 @@ assert.strictEqual(queued.filter(line => line.conceptId === 'c3').map(line => li
 const plainJson = vm.runInContext(`JSON.stringify(buildConceptStudyPlan(map, { perConcept: 2, round: 2, progress: { pointsAsked: ['pt1', 'pt2'] } }))`, planCtx);
 assert.strictEqual(JSON.parse(plainJson).filter(line => line.direction !== 'contraste').length, 6, 'sem a fila o plano continua como antes');
 
+// Sondagem antes de gerar: uma questão por bloco, pelo quadro; quem acerta pula "reconhecer".
+vm.runInContext(['buildConceptProbeQuestions', 'applyConceptProbeResults'].map(extract).join('\n') + '\nvar CONCEPT_PROBE_MAX = 12;', planCtx);
+planCtx.MedTutorMastery = M;
+planCtx.map2 = { blocks: [planCtx.map.blocks[0], { name: 'Outro', dimensions: ['Local'], concepts: [{ id: 'd1', name: 'X', values: ['pele'] }, { id: 'd2', name: 'Y', values: ['rim'] }] }, { name: 'Sem par', dimensions: ['Cor'], concepts: [{ id: 'e1', name: 'Z', values: ['azul'] }] }] };
+const probes = JSON.parse(vm.runInContext('JSON.stringify(buildConceptProbeQuestions(map2, null, {}, 1))', planCtx));
+assert.strictEqual(probes.length, 2, 'uma questão por bloco; bloco sem alternativa para comparar fica de fora');
+assert(probes[0].options.includes(probes[0].answer) && probes[0].options.length === 3 && new Set(probes[0].options).size === 3, 'as alternativas são as células dos irmãos, sem repetir');
+assert.strictEqual(JSON.parse(vm.runInContext('JSON.stringify(buildConceptProbeQuestions(map2, null, { "c:c2": { attempts: 1 } }, 1))', planCtx)).length, 1, 'bloco que o aluno já começou não é sondado');
+planCtx.probes = probes;
+planCtx.answers = { [probes[0].id]: true, [probes[1].id]: false };
+const outcome = JSON.parse(vm.runInContext('JSON.stringify(applyConceptProbeResults({ tutor: {} }, probes, answers, new Date("2026-12-01T12:00:00")))', planCtx));
+assert.strictEqual(outcome.probed.join(','), probes[0].conceptId);
+assert.strictEqual(outcome.probedEasy.length, 2, 'os irmãos do bloco acertado ganham uma questão a menos');
+assert.strictEqual(outcome.tutor[`c:${probes[0].conceptId}`].step, 1, 'acerto na sondagem fecha reconhecer');
+assert.strictEqual(M.isDueToday(outcome.tutor[`c:${probes[0].conceptId}`], at(1)), true, 'e o ponto continua rendendo hoje');
+assert.strictEqual(Object.keys(outcome.tutor).length, 1, 'erro na sondagem não mexe no Tutor');
+planCtx.outcome = outcome;
+const sizes = JSON.parse(vm.runInContext(`JSON.stringify([
+  buildConceptStudyPlan(map, { perConcept: 2, round: 1, progress: {} }).length,
+  buildConceptStudyPlan(map, { perConcept: 2, round: 1, progress: { tutor: { probed: outcome.probed, probedEasy: outcome.probedEasy } } }).length,
+  buildConceptStudyPlan(map, { perConcept: 2, round: 1, progress: { tutor: { probed: outcome.probed, probedEasy: outcome.probedEasy } } }).filter(line => line.conceptId === outcome.probed[0] && line.direction !== 'ponto' && line.direction !== 'contraste').map(line => line.direction)
+])`, planCtx));
+assert.strictEqual(sizes[0] - sizes[1], 3, 'a rodada sai menor: 1 a menos para quem acertou e para cada irmão');
+assert.strictEqual(sizes[2].join(','), 'aplicar', 'quem acertou a sondagem recebe direto o caso');
+
 // Servidor: dois aparelhos, por ponto vale o mexido por último.
 const serverStore = require('../src/modules/quizzes/concept-maps.store.js');
 assert.deepStrictEqual(serverStore.mergeTutorPoints({ 'c:a': { step: 1, updatedAt: '2026-12-01' } }, { 'c:a': { step: 2, updatedAt: '2026-12-02' }, 'c:b': { step: 1, updatedAt: '2026-12-01' } }), { 'c:a': { step: 2, updatedAt: '2026-12-02' }, 'c:b': { step: 1, updatedAt: '2026-12-01' } });

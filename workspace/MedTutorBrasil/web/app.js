@@ -15172,7 +15172,11 @@ ${cleanText}
       const tutor = progress?.tutor || null;
       const tutorWait = new Set(tutor?.wait || []);
       const tutorReview = new Set(tutor?.review || []);
-      const tutorClosed = id => Number(tutor?.steps?.[`c:${id}`]) || 0;
+      // Sondagem: quem acertou a questão de sondagem pula "reconhecer" e vai
+      // direto para o caso; os outros conceitos do bloco ganham uma a menos.
+      const probed = new Set(tutor?.probed || []);
+      const probedEasy = new Set(tutor?.probedEasy || []);
+      const tutorClosed = id => Math.max(Number(tutor?.steps?.[`c:${id}`]) || 0, probed.has(id) ? 1 : 0);
       const pointIsDue = point => !off.has(point.id) && !tutorWait.has(`p:${point.id}`)
         && (!pointsAsked.has(point.id) || pointsBad.has(point.id) || tutorReview.has(`p:${point.id}`));
       const allPoints = Array.isArray(map?.points) ? map.points : [];
@@ -15208,7 +15212,8 @@ ${cleanText}
             const order = seeded.filter(column => !isAsked(column)).concat(seeded.filter(isAsked));
             const wanted = Math.max(1, Math.min(4, perConcept + (extraFor.includes(concept.id) ? 1 : 0)));
             // Conceito que já fechou "aplicar" e voltou para revisão: uma questão nova basta.
-            const count = closed >= 3 ? 1 : smallBlock ? Math.min(wanted, columns.length) : wanted;
+            const afterProbe = probed.has(concept.id) ? 1 : probedEasy.has(concept.id) ? Math.max(1, wanted - 1) : wanted;
+            const count = closed >= 3 ? 1 : smallBlock ? Math.min(afterProbe, columns.length) : afterProbe;
             const others = block.concepts.filter(other => other.id !== concept.id);
             const siblingNames = (peers.length > 1 ? peers : others).filter(other => other.id !== concept.id).map(other => other.name);
             let recognition = 0;
@@ -16128,6 +16133,125 @@ ${cleanText}
       if (!keys.length) return null;
       return MedTutorMastery.summarize(record.tutor || {}, keys, now, { examDay: conceptTutorExamDay(record, now) });
     }
+    // Sondagem antes de gerar (Fernando, 2026-12-10, opção B). Uma questão curta
+    // por bloco, montada pelo código com o próprio quadro, sem IA. Errar não
+    // conta. O que o aluno já sabe corta a geração.
+    var CONCEPT_PROBE_MAX = 12;
+    function buildConceptProbeQuestions(map, selected, tutorPoints = {}, seed = 1) {
+      const on = Array.isArray(selected) && selected.length ? new Set(selected.map(String)) : null;
+      const questions = [];
+      (map?.blocks || []).forEach((block, blockIndex) => {
+        const concepts = (block.concepts || []).filter(concept => !on || on.has(String(concept.id)));
+        // Só blocos em que o aluno ainda não respondeu nada.
+        if (!concepts.length || concepts.some(concept => Number(tutorPoints?.[`c:${concept.id}`]?.attempts) > 0)) return;
+        const order = conceptSeededOrder(concepts.length, seed * 31 + blockIndex + 1).map(position => concepts[position]);
+        for (const concept of order) {
+          // A coluna com mais respostas diferentes dá as melhores alternativas.
+          let best = null;
+          (block.dimensions || []).forEach((dimension, column) => {
+            const answer = String(concept.values?.[column] || '').trim();
+            if (!answer) return;
+            const others = [...new Set((block.concepts || []).filter(other => other.id !== concept.id)
+              .map(other => String(other.values?.[column] || '').trim()).filter(value => value && value !== answer))];
+            if (others.length && (!best || others.length > best.others.length)) best = { dimension, answer, others };
+          });
+          if (!best) continue;
+          const options = [best.answer, ...best.others.slice(0, 3)];
+          const shuffled = conceptSeededOrder(options.length, seed * 53 + blockIndex + 7).map(position => options[position]);
+          questions.push({
+            id: `probe:${concept.id}`, conceptId: concept.id, conceptName: concept.name, blockName: block.name, blockIndex,
+            dimension: best.dimension, answer: best.answer, options: shuffled,
+            siblingIds: concepts.filter(other => other.id !== concept.id).map(other => other.id)
+          });
+          break;
+        }
+      });
+      return questions.slice(0, CONCEPT_PROBE_MAX);
+    }
+    // O que a sondagem muda: quem acertou fecha "reconhecer" no Tutor; os irmãos
+    // de bloco ganham uma questão de reconhecimento a menos. Erro e "não sei" não mexem em nada.
+    function applyConceptProbeResults(record, questions, answers, now = new Date()) {
+      const known = questions.filter(question => answers[question.id] === true);
+      const probed = known.map(question => question.conceptId);
+      const probedEasy = [...new Set(known.flatMap(question => question.siblingIds))].filter(id => !probed.includes(id));
+      const tutor = { ...(record.tutor && typeof record.tutor === 'object' ? record.tutor : {}) };
+      const today = MedTutorMastery.dayKey(now);
+      known.forEach(question => {
+        const key = `c:${question.conceptId}`;
+        if (Number(tutor[key]?.attempts) > 0) return;
+        // Sem volta marcada: o caso para aplicar ainda rende hoje.
+        tutor[key] = { ...MedTutorMastery.emptyPoint(), step: 1, attempts: 1, correct: 1, day: today, days: [today], probe: true, updatedAt: now.toISOString() };
+      });
+      return { probed, probedEasy, tutor, known: known.length, total: questions.length };
+    }
+    function openConceptProbe(questions, { estimate = null } = {}) {
+      return new Promise(resolve => {
+        if (typeof document === 'undefined' || !questions.length) { resolve(null); return; }
+        const answers = {};
+        let index = 0;
+        let locked = false;
+        const overlay = document.createElement('div');
+        overlay.className = 'app-dialog-overlay concept-map-overlay';
+        const finish = value => { document.removeEventListener('keydown', onKey, true); overlay.remove(); resolve(value); };
+        const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); finish(Object.keys(answers).length ? answers : null); } };
+        const bar = () => `<div class="concept-probe-bar" role="img" aria-label="Questão ${Math.min(index + 1, questions.length)} de ${questions.length}">${questions.map((question, position) => `<i class="${answers[question.id] === true ? 'is-ok' : position < index ? 'is-done' : ''}"></i>`).join('')}</div>`;
+        const renderQuestion = () => {
+          const question = questions[index];
+          locked = false;
+          overlay.innerHTML = `<div class="app-dialog concept-map-dialog concept-probe-dialog" role="dialog" aria-modal="true" aria-labelledby="conceptProbeTitle">
+            <div class="concept-map-head">
+              <div class="concept-map-kicker">Conceito por conceito · antes de começar</div>
+              <h3 class="app-dialog-title" id="conceptProbeTitle">Sondagem: ${questions.length} ${questions.length === 1 ? 'questão rápida' : 'questões rápidas'}</h3>
+              <p class="concept-map-lead">O Tutor quer saber de onde você parte. Errar aqui não conta, e quem tenta antes de estudar guarda melhor depois.</p>
+            </div>
+            ${bar()}
+            <div class="concept-probe-question"><span class="concept-probe-block">${escapeHtml(decodeConceptText(question.blockName || ''))}</span><strong>${escapeHtml(decodeConceptText(question.conceptName))}: ${escapeHtml(decodeConceptText(question.dimension)).toLowerCase()}?</strong></div>
+            <div class="concept-probe-options">${question.options.map((option, position) => `<button type="button" class="concept-probe-option" data-option="${position}"><b>${'ABCD'[position]}</b><span>${escapeHtml(decodeConceptText(option))}</span></button>`).join('')}</div>
+            <div class="app-dialog-actions">
+              <button type="button" class="app-dialog-button app-dialog-cancel" data-skip-all>Pular a sondagem</button>
+              <button type="button" class="app-dialog-button app-dialog-cancel" data-unknown>Não sei</button>
+            </div>
+          </div>`;
+          const next = () => { index++; if (index < questions.length) renderQuestion(); else renderResult(); };
+          overlay.querySelectorAll('[data-option]').forEach(button => button.addEventListener('click', () => {
+            if (locked) return;
+            locked = true;
+            const picked = question.options[Number(button.dataset.option)];
+            answers[question.id] = picked === question.answer;
+            overlay.querySelectorAll('[data-option]').forEach(other => {
+              other.disabled = true;
+              if (question.options[Number(other.dataset.option)] === question.answer) other.classList.add('is-ok');
+            });
+            if (!answers[question.id]) button.classList.add('is-picked');
+            setTimeout(next, answers[question.id] ? 600 : 1500);
+          }));
+          overlay.querySelector('[data-unknown]').addEventListener('click', () => { if (locked) return; answers[question.id] = null; next(); });
+          overlay.querySelector('[data-skip-all]').addEventListener('click', () => finish(Object.keys(answers).length ? answers : null));
+        };
+        const renderResult = () => {
+          const known = questions.filter(question => answers[question.id] === true).length;
+          const numbers = typeof estimate === 'function' ? estimate(answers) : null;
+          const saved = numbers ? Math.max(0, numbers.before - numbers.after) : 0;
+          overlay.innerHTML = `<div class="app-dialog concept-map-dialog concept-probe-dialog" role="dialog" aria-modal="true" aria-labelledby="conceptProbeTitle">
+            <div class="concept-map-head">
+              <div class="concept-map-kicker">Sondagem · resultado</div>
+              <h3 class="app-dialog-title" id="conceptProbeTitle">${known ? `Você já sabe ${known} de ${questions.length} blocos` : 'Tudo novo: a aula começa do zero'}</h3>
+            </div>
+            ${bar()}
+            <div class="concept-probe-stats"><div><b>${known}</b>já sabia</div><div><b>${questions.length - known}</b>${questions.length - known === 1 ? 'começa do zero' : 'começam do zero'}</div>${numbers ? `<div><b>${saved ? `−${saved}` : '0'}</b>questões a menos</div>` : ''}</div>
+            <p class="concept-map-lead">${known
+              ? `No que você já sabe, o Tutor pula "reconhecer" e vai direto para os casos.${numbers && saved ? ` A rodada sai com ${numbers.after} questões em vez de ${numbers.before}.` : ''}`
+              : 'Nenhum problema: o que você tentou agora fica mais fácil de guardar quando a resposta aparecer.'} Os erros da sondagem não vão para o Caderno de Erros.</p>
+            <div class="app-dialog-actions"><button type="button" class="app-dialog-button app-dialog-confirm" data-go>${numbers ? `Gerar as ${numbers.after} questões` : 'Gerar as questões'}</button></div>
+          </div>`;
+          overlay.querySelector('[data-go]').addEventListener('click', () => finish(answers));
+        };
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(overlay);
+        renderQuestion();
+      });
+    }
+
     // Fila da nova rodada: o que espera, o que volta hoje e o degrau de cada ponto.
     function conceptTutorQueue(record, now = new Date()) {
       if (typeof MedTutorMastery === 'undefined' || !record?.tutor) return null;
@@ -16721,6 +16845,38 @@ ${cleanText}
         ? { ...record, round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() }
         : { ...record, selected: choice.selectedAll || choice.selected, perConcept: choice.perConcept, ...(Array.isArray(choice.pointsOff) ? { pointsOff: choice.pointsOff } : {}), round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() };
       saveConceptMapRecord(record);
+
+      // Sondagem antes de gerar: só nos blocos em que o aluno ainda não respondeu nada.
+      if (!retryIds.length && !mistakeIds.length && !config.conceptPrebuiltMap && !config.conceptAutoSelect && !config.conceptIgnoreTutor && typeof MedTutorMastery !== 'undefined') {
+        const probeQuestions = buildConceptProbeQuestions(record.map, choice.selected, record.tutor || {}, round);
+        if (probeQuestions.length >= 2) {
+          const planSize = extra => buildConceptStudyPlan(record.map, {
+            selected: choice.selected, perConcept: choice.perConcept, round, extraFor,
+            progress: { ...conceptProgress, tutor: { ...(conceptProgress.tutor || {}), ...extra } }, pointsOff: record.pointsOff || [], loosePoints: choice.loose === false ? 'selected' : 'all'
+          }).length;
+          const probeAnswers = await openConceptProbe(probeQuestions, {
+            estimate: answers => {
+              const outcome = applyConceptProbeResults(record, probeQuestions, answers);
+              return { before: planSize({}), after: planSize({ probed: outcome.probed, probedEasy: outcome.probedEasy }) };
+            }
+          });
+          if (probeAnswers) {
+            const outcome = applyConceptProbeResults(record, probeQuestions, probeAnswers);
+            conceptProgress.tutor = { ...(conceptProgress.tutor || {}), probed: outcome.probed, probedEasy: outcome.probedEasy };
+            if (outcome.known) {
+              record = { ...record, tutor: outcome.tutor, updatedAt: new Date().toISOString() };
+              saveConceptMapRecord(record);
+            }
+            // O palpite também entra no registro de respostas, certo ou errado.
+            probeQuestions.filter(question => question.id in probeAnswers).forEach(question => {
+              const key = `c:${question.conceptId}`;
+              logConceptTutorAnswer({ id: question.id, conceptName: question.conceptName, conceptDirection: 'sondagem' }, record, key,
+                { correct: probeAnswers[question.id] === true, step: 1, maxStep: 3, free: false },
+                { point: record.tutor?.[key] || MedTutorMastery.emptyPoint(), change: '' });
+            });
+          }
+        }
+      }
 
       // Questões de diferença escolhidas no mapa: montadas pelo código, sem IA.
       const differenceSuggestions = Array.isArray(choice.differences)
