@@ -40,12 +40,12 @@ assert.strictEqual(rules.applyEvent(r.state, { eventId: 'session-goal:1', kind: 
 assert.deepStrictEqual(rules.mergeStates({ selos: { aprovado: 5 } }, { selos: { aprovado: 3, borda: 2 } }).selos.aprovado, 5);
 assert.ok(rules.hasProgressBeyond({ selos: { borda: 2 } }, { selos: { borda: 1 } }));
 
-// Catálogo: cada moldura tem badge com as mesmas cores, menos os Laços.
+// Catálogo (regra de 2026-12-10): toda moldura tem badge, no estilo dela (Laços inclusive).
 const defs = catalog.getDefinitions();
 defs.forEach(def => {
   const spec = catalog.frameBadgeSpec(def);
-  if (def.family === 'laco') assert.strictEqual(spec, null);
-  else { assert.ok(spec, def.id); assert.deepStrictEqual(spec.colors, def.colors); }
+  assert.ok(spec, def.id); assert.deepStrictEqual(spec.colors, def.colors);
+  assert.ok(catalog.badgeSvg(spec).includes('badge-themed'), `badge no estilo da moldura: ${def.id}`);
 });
 assert.strictEqual(catalog.SELOS.length, 8);
 catalog.SELOS.forEach(selo => assert.strictEqual(selo.mins.length, catalog.BADGE_TIERS.length));
@@ -55,8 +55,30 @@ assert.ok(catalog.badgeSvg(catalog.seloBadgeSpec('aprovado', 0), { locked: true 
 
 // App: Coleção com selos, badge em cada moldura, vitrine e aviso.
 const app = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8');
-['gamificationSeloCollections', "chip('selos', 'Selos do acerto'", 'frame-option-badge', 'renderGamificationBadgeShowcase', "typeof showNewSeloBadges === 'function') showNewSeloBadges(previousState.selos, this.state.selos, anchor)", "Object.prototype.hasOwnProperty.call(award, 'celebration')", 'frame-unlock-badge'].forEach(snippet => assert.ok(app.includes(snippet), snippet));
+['gamificationSeloCollections', "subGroupOf", 'frame-option-badge', 'renderGamificationBadgeShowcase', "typeof showNewSeloBadges === 'function') showNewSeloBadges(previousState.selos, this.state.selos, anchor)", "Object.prototype.hasOwnProperty.call(award, 'celebration')", 'frame-unlock-badge'].forEach(snippet => assert.ok(app.includes(snippet), snippet));
 const summary = fs.readFileSync(path.join(__dirname, '../web/session-summary.js'), 'utf8');
 assert.ok(summary.includes("kind: 'session-goal'"));
 assert.ok(fs.readFileSync(path.join(__dirname, '../web/material-icons.js'), 'utf8').includes('.badge-svg'));
 console.log('badges ok');
+
+// Coleções do domínio e selos com moldura (2026-12-10).
+{
+  let st = rules.createInitialState();
+  let r = rules.applyEvent(st, { eventId: '2026-12-10:quiz:d1', kind: 'quiz', questionId: 'd1', outcome: 'correct', domainUp: ['porque', 'memoria', 'palpite', 'xx'] }, Date.parse('2026-12-10T12:00:00Z'));
+  assert.deepStrictEqual(r.award.domainUp, ['porque', 'memoria', 'palpite']);
+  r = rules.applyEvent(r.state, { eventId: '2026-12-10:quiz:d2', kind: 'quiz', questionId: 'd2', outcome: 'incorrect', domainUp: ['porque', 'palpite'] }, Date.parse('2026-12-10T12:01:00Z'));
+  assert.deepStrictEqual(r.award.domainUp, ['palpite'], 'no erro só o primeiro palpite conta');
+  r = rules.applyEvent(r.state, { eventId: '2026-12-10:quiz:d3', kind: 'quiz', questionId: 'd3', outcome: 'correct', fast: true, domainUp: ['porque'] }, Date.parse('2026-12-10T12:02:00Z'));
+  assert.deepStrictEqual(r.award.domainUp, [], 'resposta rápida demais não conta');
+  assert.strictEqual(rules.mergeStates({ domain: { porque: 4 } }, { domain: { porque: 2, memoria: 1 } }).domain.porque, 4);
+  assert.ok(rules.hasProgressBeyond({ domain: { memoria: 2 } }, { domain: { memoria: 1 } }));
+  const ids = catalog.getDefinitions().map(d => d.id);
+  ['selo-aprovado-1', 'dominio-memoria-6', 'dominio-palpite-1', 'ecg-6'].forEach(id => assert.ok(ids.includes(id), id));
+  assert.ok(catalog.evaluate(catalog.getDefinition('dominio-porque-1'), { domain: { porque: 10 } }).unlocked);
+  assert.ok(!catalog.evaluate(catalog.getDefinition('selo-aprovado-1'), { selos: { aprovado: 49 } }).unlocked);
+  assert.ok(catalog.buildSvg('selo-aprovado-1').includes('pf-front'), 'selo da base por cima da foto');
+  assert.ok(catalog.buildSvg('momento-revanche-1').includes('🥊'), 'Revanche com luvas em emoji');
+  const app2 = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8');
+  ['function domainUpForAnswer', 'event.domainUp = domainUp', 'gamificationEvent.domainUp = domainUp', 'flashcardWrittenOk.add', 'domain: { ...(MedTutorGamification.state.domain'].forEach(snippet => assert.ok(app2.includes(snippet), snippet));
+}
+console.log('badges dominio ok');

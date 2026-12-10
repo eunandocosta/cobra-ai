@@ -14,7 +14,7 @@ assert.ok(start > 0 && end > start, 'bloco da carteirinha no app.js');
 const frames = [
   { id: 'curadoria-1', family: 'curadoria', title: 'Curadoria · Bronze', colors: ['#cd7f32', '#ffd8b0', '#4a2a10'] },
   { id: 'curadoria-2', family: 'curadoria', title: 'Curadoria · Prata', colors: ['#c0c8d2', '#ffffff', '#3b4450'] },
-  { id: 'laco-1', family: 'laco', title: 'Laço', colors: ['#f00', '#faa', '#300'] }
+  { id: 'laco-1', family: 'laco', title: 'Laço', colors: ['#f00', '#faa', '#300'], year: 2026, month: 10 }
 ];
 const unlockedFrames = new Set(['curadoria-1', 'curadoria-2', 'laco-1']);
 const store = {};
@@ -46,18 +46,18 @@ const api = Object.fromEntries(Object.entries(raw).map(([k, fn]) => [k, (...a) =
   // Ids estáveis: tudo é refeito pelo catálogo; id estranho não vira nada.
   assert.strictEqual(api.gamificationBadgeFromId('selo:aprovado:1').tier, 'Prata');
   assert.strictEqual(api.gamificationBadgeFromId('frame:curadoria-2').title, 'Curadoria');
-  assert.strictEqual(api.gamificationBadgeFromId('frame:laco-1'), null, 'laço não tem badge');
+  assert.ok(api.gamificationBadgeFromId('frame:laco-1'), 'laço tem badge (regra de 2026-12-10)');
   assert.strictEqual(api.gamificationBadgeFromId('selo:aprovado:9'), null);
   assert.strictEqual(api.gamificationBadgeFromId('frame:<img src=x>'), null);
   assert.strictEqual(api.gamificationBadgeFromId({}), null);
 
-  // Ganhos: Aprovado com 120 tem Bronze e Prata; Curadoria 1 e 2.
+  // Ganhos: Aprovado com 120 tem Bronze e Prata; Curadoria 1 e 2; o Laço também tem badge.
   const ids = api.gamificationUnlockedBadges({}).map(i => i.id);
-  assert.deepStrictEqual(ids, ['selo:aprovado:1', 'selo:aprovado:0', 'frame:curadoria-2', 'frame:curadoria-1']);
+  assert.deepStrictEqual(ids, ['selo:aprovado:1', 'selo:aprovado:0', 'frame:curadoria-2', 'frame:curadoria-1', 'frame:laco-1']);
   // Sem escolha: as mais altas, uma por coleção.
   let shown = api.idCardShownBadges({});
   assert.strictEqual(shown.chosen, false);
-  assert.deepStrictEqual(shown.list.map(i => i.id).sort(), ['frame:curadoria-2', 'selo:aprovado:1']);
+  assert.deepStrictEqual(shown.list.map(i => i.id).sort(), ['frame:curadoria-2', 'frame:laco-1', 'selo:aprovado:1']);
 
   // Escolhidas na nuvem valem antes do aparelho; badge que não é mais da pessoa some.
   store.medtutor_idcard_badges_v1_u1 = JSON.stringify(['selo:aprovado:0']);
