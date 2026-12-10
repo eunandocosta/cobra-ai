@@ -15355,7 +15355,12 @@ ${cleanText}
     // Bloco clínico (doença, lesão, achado num paciente) ou estrutural (camada,
     // célula, molécula). Vem do mapa; mapa antigo, sem a marca, é lido pelas colunas.
     function conceptBlockKind(block) {
-      if (block?.kind === 'clinico' || block?.kind === 'estrutural') return block.kind;
+      if (block?.kind === 'estrutural') return block.kind;
+      // Sinais, tipos de lesão, fases e estágios não são diagnósticos: sem caso, como os estruturais.
+      // O nome do bloco vale mesmo quando o mapa marcou "clínico".
+      if (block?.kind === 'achado') return 'estrutural';
+      if (/^(fases?|est[aá]gios?|etapas?|sinais|sinal|sintomas?|achados?|semiologia|les[oõ]es elementares)\b/.test(String(block?.name || '').trim().toLowerCase())) return 'estrutural';
+      if (block?.kind === 'clinico') return block.kind;
       const text = `${block?.name || ''} ${(block?.dimensions || []).join(' ')}`.toLowerCase();
       if (/cl[ií]nic|sintoma|sinal|sinais|manifesta|les[aã]o|les[oõ]es|tratamento|diagn[oó]stic|paciente|conduta|complica|doen[cç]a|s[ií]ndrome|infec[cç]|agente|quadro|evolu[cç][aã]o|fator(es)? de risco|transmiss/.test(text)) return 'clinico';
       if (/camada|estrutura|c[eé]lula|fun[cç][aã]o|fun[cç][oõ]es|localiza[cç][aã]o|composi[cç][aã]o|histolog|anatom|mol[eé]cula|receptor|tecido|gl[aâ]ndula|componente|embrion/.test(text)) return 'estrutural';

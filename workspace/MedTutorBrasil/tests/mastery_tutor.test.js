@@ -392,4 +392,20 @@ const nowTop = M.applyAnswer(oldTop, { correct: true, step: 1, maxStep: 1, quest
 assert.strictEqual(nowTop.topDay, M.dayKey ? M.dayKey(at(2)) : nowTop.topDay, 'ponto que já estava no degrau passa a contar o topo novo');
 assert(nowTop.topDay, 'topo marcado');
 
+// Sinais e fases não são diagnóstico: sem caso. Caso de doença leva o conceito parecido.
+assert.strictEqual(vm.runInContext(`conceptBlockKind({ kind: 'achado', name: 'Leito da ferida', dimensions: ['Conduta'] })`, planCtx), 'estrutural');
+assert.strictEqual(vm.runInContext(`conceptBlockKind({ name: 'Fases do reparo', dimensions: ['Quadro clínico'] })`, planCtx), 'estrutural');
+assert(cmapServer.mapSchema.properties.blocos.items.properties.natureza.enum.includes('achado'));
+planCtx.kindMap.confusions = [{ a: 'd1', b: 'd3', criterion: 'borda nítida x mal definida' }];
+const rivalPlan = JSON.parse(vm.runInContext(`JSON.stringify(buildConceptStudyPlan(kindMap, { perConcept: 1, round: 2, selected: ['d1', 'd2'], progress: { tutor: { wait: [], review: [], steps: { 'c:d1': 1, 'c:d2': 1 } } } }))`, planCtx)).filter(entry => entry.direction === 'aplicar');
+assert.strictEqual(rivalPlan[0].rivalName, 'Celulite', 'o parecido vem das confusões do mapa');
+assert.strictEqual(rivalPlan[0].criterion, 'borda nítida x mal definida');
+assert(rivalPlan[0].distractors.includes('Celulite') && rivalPlan[0].rivalFindings.length >= 1);
+assert(rivalPlan[1].rivalName && rivalPlan[1].distractors.includes(rivalPlan[1].rivalName), 'sem confusão no mapa, o parecido é um irmão do bloco');
+const cleanRival = cmapServer.sanitizePlanEntry(rivalPlan[0]);
+assert.strictEqual(cleanRival.rivalName, 'Celulite');
+const rivalText = cmapServer.describePlanEntry(cleanRival, 0);
+assert(/exclui "Celulite"/.test(rivalText) && /pergunta final é neutra/.test(rivalText));
+assert(!/exclui/.test(cmapServer.describePlanEntry(cmapServer.sanitizePlanEntry({ ...rivalPlan[0], rivalName: '' }), 0)), 'sem parecido, o caso segue a regra antiga');
+
 console.log('mastery_tutor ok');
