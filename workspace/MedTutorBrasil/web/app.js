@@ -1944,6 +1944,58 @@ function quizModelBadgeHtml(item) {
       return list.filter(material => !isMaterialTombstoned(tombstones, material));
     }
 
+    // Lápides de questões excluídas. Ficam no aparelho e no perfil da nuvem
+    // (campo questoes_excluidas: { id: data }), para que a exclusão feita num
+    // aparelho tire a questão também da cópia guardada nos outros.
+    const QUESTION_TOMBSTONE_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+    const QUESTION_TOMBSTONE_MAX = 2000;
+
+    function pruneQuestionTombstones(tombstones, nowMs) {
+      const cutoff = (Number(nowMs) || Date.now()) - QUESTION_TOMBSTONE_MAX_AGE_MS;
+      const entries = [];
+      Object.entries(tombstones && typeof tombstones === 'object' ? tombstones : {}).forEach(([id, at]) => {
+        const time = Date.parse(at);
+        if (id && Number.isFinite(time) && time >= cutoff) entries.push([id, new Date(time).toISOString(), time]);
+      });
+      entries.sort((a, b) => b[2] - a[2]);
+      const kept = {};
+      entries.slice(0, QUESTION_TOMBSTONE_MAX).forEach(([id, at]) => { kept[id] = at; });
+      return kept;
+    }
+
+    function getQuestionTombstones(uid) {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(`medtutor_questoes_excluidas_${uid}`) || '{}');
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch (error) { return {}; }
+    }
+
+    function saveQuestionTombstones(uid, tombstones) {
+      const kept = pruneQuestionTombstones(tombstones);
+      try { localStorage.setItem(`medtutor_questoes_excluidas_${uid}`, JSON.stringify(kept)); } catch (error) {}
+      return kept;
+    }
+
+    // Decide o que o aparelho faz com as lápides. A questão sai do banco, a não
+    // ser que tenha sido gravada na nuvem DEPOIS da exclusão (foi recriada ou
+    // respondida em outro aparelho): nesse caso ela fica e a lápide cai.
+    function applyQuestionTombstones(bank, tombstones) {
+      const list = Array.isArray(bank) ? bank : [];
+      const removedIds = [];
+      const revivedIds = [];
+      if (!tombstones || typeof tombstones !== 'object') return { bank: list, removedIds, revivedIds };
+      const kept = list.filter(question => {
+        const id = question && question.id;
+        if (!id || !Object.prototype.hasOwnProperty.call(tombstones, id)) return true;
+        const deletedAt = Date.parse(tombstones[id]);
+        const savedAt = Date.parse(question.atualizadoEm);
+        if (Number.isFinite(savedAt) && Number.isFinite(deletedAt) && savedAt > deletedAt) { revivedIds.push(id); return true; }
+        removedIds.push(id);
+        return false;
+      });
+      return { bank: removedIds.length ? kept : list, removedIds, revivedIds };
+    }
+
     function mergeChatMessageHistory(localMessages, cloudMessages) {
       const byId = new Map();
       [...(Array.isArray(localMessages) ? localMessages : []), ...(Array.isArray(cloudMessages) ? cloudMessages : [])]
@@ -3730,6 +3782,9 @@ function quizModelBadgeHtml(item) {
             let removedCount = 0;
             const currentIds = new Set();
             const operations = [];
+            const questionTombstones = getQuestionTombstones(uid);
+            const tombstonePatch = {};
+            const tombstoneNow = new Date().toISOString();
             questionsArray.forEach(q => {
               const docId = q.id || ('q_' + Math.random().toString(36).substring(2, 9));
               q.id = docId;
@@ -3739,15 +3794,28 @@ function quizModelBadgeHtml(item) {
               const fingerprint = firestoreFingerprint(payload);
               if (registry[docId] === fingerprint) return;
               operations.push({ type: 'set', ref: docRef, data: { ...payload, atualizadoEm: new Date().toISOString(), ...cloudServerStampField() } });
+              // Questão que este aparelho sabia excluída e voltou ao banco: a lápide cai.
+              if (Object.prototype.hasOwnProperty.call(questionTombstones, docId)) {
+                delete questionTombstones[docId];
+                tombstonePatch[docId] = firebase.firestore.FieldValue.delete();
+              }
               registry[docId] = fingerprint;
               changedCount++;
             });
             if (!deviceCopyUnknown) Object.keys(registry).forEach(docId => {
               if (currentIds.has(docId)) return;
               operations.push({ type: 'delete', ref: colRef.doc(docId) });
+              // Lápide: os outros aparelhos tiram a questão da cópia deles.
+              questionTombstones[docId] = tombstoneNow;
+              tombstonePatch[docId] = tombstoneNow;
               delete registry[docId];
               removedCount++;
             });
+            if (Object.keys(tombstonePatch).length) {
+              // A lápide vai antes da exclusão: se a exclusão falhar no meio, nada volta.
+              saveQuestionTombstones(uid, questionTombstones);
+              await firestoreDb.collection('users').doc(uid).set({ questoes_excluidas: tombstonePatch }, { merge: true });
+            }
             for (let start = 0; start < operations.length; start += 400) {
               const batch = firestoreDb.batch();
               operations.slice(start, start + 400).forEach(operation => {
@@ -4325,6 +4393,37 @@ function quizModelBadgeHtml(item) {
                 if (!questionsDeltaStart) questionsDeviceCopyUnknown[uid] = false;
                 await MedTutorLocalDB.set('questions', uid, sharedQuestionsBank);
               }
+            }
+
+            // Questões excluídas em outro aparelho saem desta cópia. A lista da
+            // nuvem é a que vale; lápides vencidas são limpas do perfil.
+            try {
+              const rawQuestionTombstones = userDoc.data()?.questoes_excluidas;
+              const allQuestionTombstones = pruneQuestionTombstones(rawQuestionTombstones);
+              const tombstoneResult = applyQuestionTombstones(sharedQuestionsBank, allQuestionTombstones);
+              const tombstonePatch = {};
+              Object.keys(rawQuestionTombstones && typeof rawQuestionTombstones === 'object' ? rawQuestionTombstones : {}).forEach(id => {
+                if (!allQuestionTombstones[id]) tombstonePatch[id] = firebase.firestore.FieldValue.delete();
+              });
+              tombstoneResult.revivedIds.forEach(id => {
+                delete allQuestionTombstones[id];
+                tombstonePatch[id] = firebase.firestore.FieldValue.delete();
+              });
+              saveQuestionTombstones(uid, allQuestionTombstones);
+              if (tombstoneResult.removedIds.length) {
+                sharedQuestionsBank = tombstoneResult.bank;
+                const questionRegistry = getFirestoreSyncRegistry(uid, 'questoes');
+                tombstoneResult.removedIds.forEach(id => { delete questionRegistry[id]; });
+                saveFirestoreSyncRegistry(uid, 'questoes', questionRegistry);
+                await MedTutorLocalDB.set('questions', uid, sharedQuestionsBank);
+                console.info(`[Firestore] ${tombstoneResult.removedIds.length} questão(ões) excluída(s) em outro aparelho removida(s) desta cópia local.`);
+              }
+              if (Object.keys(tombstonePatch).length) {
+                firestoreDb.collection('users').doc(uid).set({ questoes_excluidas: tombstonePatch }, { merge: true })
+                  .catch(error => console.warn('[Firestore] Lápides de questões não enviadas:', error));
+              }
+            } catch (tombstoneError) {
+              console.warn('[Firestore] Não foi possível aplicar as exclusões de questões de outros aparelhos:', tombstoneError);
             }
 
             // O histórico também é dado multi-dispositivo: carregue-o quando a
