@@ -386,6 +386,10 @@ function sanitizePlanEntry(entry = {}) {
     answer: clean(entry.answer, 200),
     criterion: clean(entry.criterion, 300),
     findings: (Array.isArray(entry.findings) ? entry.findings : []).map(value => clean(value, 300)).filter(Boolean).slice(0, 4),
+    // Caso exigente: o conceito parecido e o que a aula diz dele, para o caso
+    // trazer um dado que lembra o parecido e outro que decide.
+    rivalName: clean(entry.rivalName, 90),
+    rivalFindings: (Array.isArray(entry.rivalFindings) ? entry.rivalFindings : []).map(value => clean(value, 300)).filter(Boolean).slice(0, 3),
     step: planStep(entry.step, direction === 'aplicar' ? 3 : direction === 'contraste' ? 4 : 1),
     distractors: (Array.isArray(entry.distractors) ? entry.distractors : []).map(value => clean(value, 200)).filter(Boolean).slice(0, 6)
   };
@@ -396,6 +400,9 @@ function describePlanEntry(entry, index) {
   const others = entry.distractors.length ? ` Distratores: ${entry.distractors.join(' | ')}.` : '';
   if (entry.direction === 'ponto') {
     return `${index + 1}. [${entry.pointId}, ponto] Ponto da aula${entry.conceptName && entry.conceptId !== entry.pointId ? ` sobre "${entry.conceptName}"` : ''}: "${entry.statement}" ${POINT_ASK[entry.pointType] || POINT_ASK.definicao} O enunciado não copia a frase do ponto nem entrega a resposta; a correta é a parte do ponto que responde à pergunta, e as 3 erradas você escreve do mesmo tipo e tamanho.`;
+  }
+  if (entry.direction === 'aplicar' && entry.rivalName && entry.findings.length >= 2) {
+    return `${index + 1}. [${entry.conceptId}, aplicar] Escreva um caso de 3 a 4 frases (paciente com idade, queixa, tempo de evolução e exame) de "${entry.conceptName}", sem escrever o nome dele. O que a aula dá para ele: ${entry.findings.join('; ')}. O conceito parecido é "${entry.rivalName}"${entry.rivalFindings.length ? ` (${entry.rivalFindings.join('; ')})` : ''}${entry.criterion ? `; o que separa os dois: ${entry.criterion}` : ''}. Regras do caso: (1) use no máximo 2 achados da lista, descritos como o médico os encontra no paciente, com outras palavras; (2) não use o termo clássico que entrega a resposta sozinho (o sinal com nome próprio, o agente, o gene, a palavra do livro); (3) comece por um dado que os dois conceitos têm em comum, de modo que "${entry.rivalName}" pareça possível; (4) inclua UM dado objetivo que só "${entry.conceptName}" tem segundo a aula e que exclui "${entry.rivalName}": é ele que decide, e sem ele o caso está errado; (5) nada no caso pode ser achado exclusivo de "${entry.rivalName}". Pergunte qual é o diagnóstico ou de qual se trata, sem adjetivo que entregue a resposta e sem nenhuma palavra do nome da resposta. Resposta: ${entry.answer}.${others} As alternativas são só os nomes (a resposta e os distratores, com "${entry.rivalName}" entre eles), curtos, sem descrição. Na explicação, diga qual dado decidiu e por que ele exclui "${entry.rivalName}".`;
   }
   if (entry.direction === 'aplicar') {
     return `${index + 1}. [${entry.conceptId}, aplicar] Escreva uma situação curta (2 a 3 frases) em que o aluno reconhece "${entry.conceptName}" pelos achados que a aula dá para ele${entry.findings.length ? ` (${entry.findings.join('; ')})` : ''}, sem escrever o nome dele: um paciente ou resultado de exame quando ele for doença, síndrome ou achado clínico; um experimento ou observação de laboratório quando for molécula, célula, estrutura ou mecanismo (não force "um paciente" onde não cabe). Descreva os achados com outras palavras, sem copiar as frases do quadro e sem usar nenhuma palavra do nome da resposta (nem o epônimo, nem o gene ou a molécula que leva o nome dela), e pergunte de qual se trata, sem escrever "no grupo" e sem adjetivo que entregue a resposta. Resposta: ${entry.answer}.${others} As alternativas são só os nomes (a resposta e os distratores), curtos, sem descrição.`;

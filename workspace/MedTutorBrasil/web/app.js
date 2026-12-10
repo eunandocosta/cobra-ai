@@ -15434,6 +15434,7 @@ ${cleanText}
         // Conceito estrutural não ganha "caso" (saía definição reescrita): depois de
         // reconhecer, quem aprofunda são os pontos da aula sobre ele (o porquê).
         const structural = conceptBlockKind(block) === 'estrutural';
+        const clinical = conceptBlockKind(block) === 'clinico';
         concepts.forEach((concept, conceptIndex) => {
           const columns = block.dimensions.map((_, column) => column).filter(column => usable[column] && concept.values[column]);
           const closed = tutorClosed(concept.id);
@@ -15452,10 +15453,22 @@ ${cleanText}
             let recognition = 0;
             for (let n = 0; n < count; n++) {
               if (n === 0 && !structural && (closed >= 1 || (recognized.has(concept.id) && !applied.has(concept.id) && !extraFor.includes(concept.id)))) {
+                // Caso exigente (só em bloco clínico): o caso lembra o conceito parecido e
+                // traz um dado que decide. O parecido vem das confusões do mapa ou é o irmão ao lado.
+                const pair = clinical ? (map?.confusions || []).find(entry => entry.a === concept.id || entry.b === concept.id) : null;
+                const rivalId = pair ? (pair.a === concept.id ? pair.b : pair.a) : '';
+                const rival = clinical ? (others.find(other => other.id === rivalId) || others[conceptIndex % Math.max(1, others.length)] || null) : null;
+                const distractorNames = padNames(siblingNames, block, concept.name);
                 plan.push({
                   conceptId: concept.id, conceptName: concept.name, blockName: block.name, direction: 'aplicar', step: 3,
                   findings: columns.map(column => `${block.dimensions[column]}: ${concept.values[column]}`).slice(0, 4),
-                  answer: concept.name, distractors: padNames(siblingNames, block, concept.name)
+                  answer: concept.name,
+                  distractors: rival && !distractorNames.includes(rival.name) ? [rival.name].concat(distractorNames).slice(0, 3) : distractorNames,
+                  ...(rival ? {
+                    rivalName: rival.name,
+                    rivalFindings: columns.filter(column => rival.values[column]).map(column => `${block.dimensions[column]}: ${rival.values[column]}`).slice(0, 3),
+                    criterion: pair && rival.id === rivalId ? (pair.criterion || '') : ''
+                  } : {})
                 });
                 continue;
               }
