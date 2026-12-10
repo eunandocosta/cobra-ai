@@ -151,7 +151,8 @@ const { hasLengthCue, balanceAlternativeLengths } = require('../src/modules/quiz
   console.log('  [PASS] Roteiro de simulação: sem cabeçalho administrativo e sem dado do paciente simulado');
 
   // 12. Revisão pela IA: só descarta pelos motivos listados; falha na chamada mantém tudo.
-  const { reviewGeneratedQuestions } = require('../src/modules/quizzes/question-review');
+  const reviewModule = require('../src/modules/quizzes/question-review');
+  const reviewGeneratedQuestions = reviewModule.reviewGeneratedQuestions.real || reviewModule.reviewGeneratedQuestions;
   const reviewInput = [
     { pergunta: 'Qual é a disciplina associada ao roteiro de anamnese?', alternativas: ['a', 'b', 'c', 'd'], gabarito: 'A' },
     { pergunta: 'Por que a dor visceral da cólica biliar é percebida no epigástrio?', alternativas: ['a', 'b', 'c', 'd'], gabarito: 'B' },
@@ -183,9 +184,27 @@ const { hasLengthCue, balanceAlternativeLengths } = require('../src/modules/quiz
   assert.deepStrictEqual(explained.dropped.map(entry => entry.reason), ['mais_de_uma_correta', 'mais_de_uma_correta'], 'motivo com explicação ou maiúscula ainda descarta; código no meio da frase não');
   const { buildReviewPrompt } = require('../src/modules/quizzes/question-review');
   assert(buildReviewPrompt([{ indice: 0, pergunta: 'Q', alternativas: ['a', 'b'], gabarito: 'A' }]).includes('teste da troca'), 'revisão faz o teste da troca');
-  const failOpen = await reviewGeneratedQuestions(reviewInput, { genAI: {}, modelOptions: {}, generateWithFallback: async () => { throw new Error('429'); } });
-  assert.strictEqual(failOpen.kept.length, 4, 'falha na revisão mantém as questões');
-  console.log('  [PASS] Revisão pela IA descarta só pelos motivos listados e não bloqueia se falhar');
+  // Falha fechada (10/12/2026): sem revisão, as revisáveis não são entregues; a autoral segue.
+  const failClosed = await reviewGeneratedQuestions(reviewInput, { genAI: {}, modelOptions: {}, shouldReview: question => question.origem_pergunta !== 'reaproveitada_da_fonte', generateWithFallback: async () => { throw new Error('429'); } });
+  assert.deepStrictEqual(failClosed.kept.map(q => q.gabarito), ['D'], 'falha na revisão não entrega as revisáveis');
+  assert(failClosed.dropped.every(entry => entry.reason === 'nao_revisada'));
+  // Flash-Lite devolve a lista solta: os descartes valem.
+  const bareReview = await reviewGeneratedQuestions(reviewInput.slice(0, 3), { genAI: {}, modelOptions: {}, generateWithFallback: async () => ({ modelName: 'gemini-3.5-flash-lite', result: { response: { text: () => '[ { "indice": 0, "veredito": "descartar", "motivo": "alternativas_fora_da_pergunta" }, { "indice": 1, "veredito": "manter" }, { "indice": 2, "veredito": "manter" } ]' } } }) });
+  assert.deepStrictEqual(bareReview.dropped.map(entry => entry.reason), ['alternativas_fora_da_pergunta'], 'lista solta do Flash-Lite é lida');
+  // Resposta sem vereditos legíveis: tenta o próximo modelo da cadeia, avisando quem já foi.
+  const excludes = [];
+  const retried = await reviewGeneratedQuestions(reviewInput.slice(0, 3), { genAI: {}, modelOptions: {}, generateWithFallback: async (ai, options, prompt, { exclude }) => {
+    excludes.push([...exclude]);
+    return exclude.length
+      ? { modelName: 'gpt-6-luna', result: { response: { text: () => JSON.stringify({ revisoes: [{ indice: 1, veredito: 'descartar', motivo: 'gabarito_errado' }] }) } } }
+      : { modelName: 'claude-haiku-5-5', result: { response: { text: () => 'não sei' } } };
+  } });
+  assert.deepStrictEqual(excludes, [[], ['claude-haiku-5-5']]);
+  assert.deepStrictEqual(retried.dropped.map(entry => entry.reason), ['gabarito_errado']);
+  const nobody = await reviewGeneratedQuestions(reviewInput.slice(0, 3), { genAI: {}, modelOptions: {}, generateWithFallback: async (ai, o, p, { exclude }) => ({ modelName: ['claude-haiku-5-5', 'gpt-6-luna', 'gemini-3.5-flash-lite'][exclude.length], result: { response: { text: () => '{}' } } }) });
+  assert.strictEqual(nobody.kept.length, 0, 'nenhum modelo revisou: nada sai');
+  assert(buildReviewPrompt([{ indice: 0, pergunta: 'Q', alternativas: ['a', 'b'], gabarito: 'A' }]).includes('lâmina basal'), 'exemplo do caso inverso no prompt');
+  console.log('  [PASS] Revisão pela IA descarta só pelos motivos listados e falha fechada');
 
   // 13. Estilo ENARE: a revisão também descarta caso decorativo e avançado sem decisão,
   // mas esses motivos não esvaziam o lote (voltam se descartariam tudo).

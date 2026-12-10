@@ -4,7 +4,9 @@
 // padrões conhecidos ("qual a disciplina", "no caso 2"); a revisão pega o que
 // nenhuma regra prevê: pergunta que não ensina medicina, resposta que não decorre
 // do enunciado, mais de uma alternativa defensável. Só descarta; nunca reescreve.
-// Se a chamada falhar, as questões seguem como estão.
+// Falha fechada: se nenhum modelo da cadeia devolver vereditos que dê para ler, as
+// questões não são entregues (motivo nao_revisada). Antes elas seguiam sem revisão,
+// e foi assim que passou a "lâmina basal" com gabarito de outro tipo (10/12/2026).
 
 const REVIEW_REASONS = {
   sobre_material: 'pergunta sobre o documento, a aula, a disciplina, o curso ou o exercício',
@@ -14,8 +16,11 @@ const REVIEW_REASONS = {
   gabarito_errado: 'a alternativa marcada como correta está errada',
   enunciado_incompleto: 'o enunciado não diz de que doença, estrutura ou situação fala',
   resposta_no_enunciado: 'o enunciado entrega a resposta: a alternativa correta repete ou parafraseia palavras do próprio enunciado',
-  alternativas_fora_da_pergunta: 'as alternativas não são todas do tipo que a pergunta pede (ex.: pergunta "qual camada" e as alternativas são funções; pergunta "qual estrutura" e só a correta é estrutura, as outras são funções), de modo que a resposta sai por eliminação'
+  alternativas_fora_da_pergunta: 'as alternativas não são todas do tipo que a pergunta pede (ex.: pergunta "qual camada" e as alternativas são funções; pergunta "qual estrutura" e só a correta é estrutura, as outras são funções; ou o inverso: pergunta "qual camada", as erradas são camadas e a correta é uma função), de modo que a resposta sai por eliminação ou não responde à pergunta'
 };
+
+// Não é motivo que o modelo escolhe: marca a questão que ficou sem revisão.
+const NOT_REVIEWED = 'nao_revisada';
 
 // Estilo ENARE/ENAMED: o caso clínico tem de ser necessário e o avançado tem de
 // pedir uma decisão. São motivos "brandos": se descartariam o lote inteiro, as
@@ -37,8 +42,8 @@ ${Object.entries(reviewReasonsFor(clinicalCaseStyle)).map(([code, text]) => `- $
 
 Na dúvida, mantenha. Uma questão simples, mas correta e sobre medicina, deve ser mantida.
 Exceção: faça sempre o teste da troca. Leia o enunciado com cada alternativa errada no lugar da resposta; se a frase continuar verdadeira para alguma delas, descarte com mais_de_uma_correta e escreva em "tambem_cabe" qual alternativa também cabe. Exemplo que deve ser DESCARTADO: "Qual doença dermatológica de interesse em saúde pública é associada a protocolos e diretrizes de tratamento no SUS?" com A) Melanoma B) Hanseníase C) Psoríase D) Dermatite de contato (hanseníase e psoríase também têm protocolo no SUS). Exemplo que deve ser MANTIDO: "Qual doença dermatológica é de notificação compulsória?" com as mesmas alternativas (só a hanseníase é).
-Exceção: confira sempre se as 4 alternativas são do mesmo tipo (todas estruturas, todas funções, todas camadas, todas doenças...). Se a correta é a única do tipo pedido, descarte com alternativas_fora_da_pergunta, mesmo que o resto da questão esteja bom.
-Exemplos que devem ser DESCARTADOS: "Qual é a disciplina associada ao roteiro de anamnese?" (sobre_material); "Qual é a profissão da paciente Maria Helena?" (dado_de_paciente); "Para onde o paciente relata que a dor irradia?" (dado_de_paciente); "Na recepção sensorial da pele, qual mecanismo ou estrutura executa essa função?" com A) Ajusta parâmetros térmicos B) Terminações nervosas e receptores C) Atua contra agentes externos D) Atividade glandular (alternativas_fora_da_pergunta: só B é estrutura).
+Exceção: confira sempre se as 4 alternativas são do mesmo tipo (todas estruturas, todas funções, todas camadas, todas doenças...). Se a correta é a única do tipo pedido, ou se a correta é a única de OUTRO tipo (não responde ao que a pergunta pede), descarte com alternativas_fora_da_pergunta, mesmo que o resto da questão esteja bom.
+Exemplos que devem ser DESCARTADOS: "Qual é a disciplina associada ao roteiro de anamnese?" (sobre_material); "Qual é a profissão da paciente Maria Helena?" (dado_de_paciente); "Para onde o paciente relata que a dor irradia?" (dado_de_paciente); "Na recepção sensorial da pele, qual mecanismo ou estrutura executa essa função?" com A) Ajusta parâmetros térmicos B) Terminações nervosas e receptores C) Atua contra agentes externos D) Atividade glandular (alternativas_fora_da_pergunta: só B é estrutura); "Na membrana basal cutânea, qual é a camada correspondente à lâmina basal?" com A) Camada mais profunda voltada ao conjuntivo B) Camada intermediária C) Filtro molecular e suporte do epitélio D) Camada adjacente à membrana celular, correta C (alternativas_fora_da_pergunta: a pergunta pede camada e a correta é uma função).
 Exemplos que devem ser MANTIDOS: "Um paciente descreve a dor torácica como 'em aperto'. Qual atributo semiológico essa descrição caracteriza?"; "Por que a dor visceral da cólica biliar é percebida no epigástrio?".
 
 QUESTÕES:
@@ -59,11 +64,18 @@ function reviewReasonCode(raw, reasons) {
 
 function parseReview(text) {
   const raw = String(text || '').replace(/```json|```/g, '').trim();
+  let parsed;
   try {
-    return JSON.parse(raw);
+    parsed = JSON.parse(raw);
   } catch (error) {
-    return JSON.parse(raw.replace(/,\s*([}\]])/g, '$1'));
+    parsed = JSON.parse(raw.replace(/,\s*([}\]])/g, '$1'));
   }
+  // O Flash-Lite às vezes devolve a lista solta ([{...}]) em vez de {"revisoes":[...]}.
+  // Antes isso era lido como "nenhum veredito" e o lote passava inteiro sem revisão.
+  if (Array.isArray(parsed)) return parsed;
+  if (Array.isArray(parsed?.revisoes)) return parsed.revisoes;
+  const list = parsed && typeof parsed === 'object' ? Object.values(parsed).find(value => Array.isArray(value)) : null;
+  return Array.isArray(list) ? list : [];
 }
 
 /**
@@ -85,14 +97,37 @@ async function reviewGeneratedQuestions(questions, deps) {
     .filter(item => item.pergunta && shouldReview(list[item.indice]));
   if (!items.length || !genAI || !generateWithFallback) return { kept: list, dropped: [] };
 
-  let verdicts;
-  try {
-    const generated = await generateWithFallback(genAI, modelOptions, buildReviewPrompt(items, { clinicalCaseStyle }));
-    const parsed = parseReview(generated.result.response.text());
-    verdicts = Array.isArray(parsed?.revisoes) ? parsed.revisoes : [];
-  } catch (error) {
-    console.warn('[Quiz Engine] Revisão das questões pela IA indisponível; questões seguem como estão.', error?.message || error);
-    return { kept: list, dropped: [] };
+  // Resposta sem vereditos legíveis: tenta o próximo modelo da cadeia (quem chama pode
+  // receber a lista de modelos a evitar). Sem nenhum, as questões revisáveis não saem.
+  const prompt = buildReviewPrompt(items, { clinicalCaseStyle });
+  const tried = [];
+  let verdicts = [];
+  for (let attempt = 0; attempt < 3 && !verdicts.length; attempt += 1) {
+    let generated;
+    try {
+      generated = await generateWithFallback(genAI, modelOptions, prompt, { exclude: [...tried] });
+    } catch (error) {
+      console.warn('[Quiz Engine] Revisão das questões pela IA indisponível.', error?.message || error);
+      break;
+    }
+    if (generated?.modelName) {
+      if (tried.includes(generated.modelName)) break;
+      tried.push(generated.modelName);
+    }
+    try {
+      verdicts = parseReview(generated.result.response.text()).filter(verdict => items.some(item => item.indice === Number(verdict?.indice)));
+    } catch (error) {
+      verdicts = [];
+    }
+    if (!verdicts.length) console.warn(`[Quiz Engine] Revisão pela IA sem vereditos legíveis (${generated?.modelName || 'modelo'}).`);
+    if (!generated?.modelName) break;
+  }
+  if (!verdicts.length) {
+    console.warn('[Quiz Engine] Revisão pela IA não pôde ser feita; as questões revisáveis não serão entregues.');
+    const reviewable = new Set(items.map(item => item.indice));
+    const kept = list.filter((question, index) => !reviewable.has(index));
+    const dropped = list.map((question, index) => ({ question, index })).filter(entry => reviewable.has(entry.index)).map(entry => ({ question: entry.question, reason: NOT_REVIEWED }));
+    return { kept, dropped };
   }
 
   const dropReasons = new Map();
@@ -122,4 +157,4 @@ async function reviewGeneratedQuestions(questions, deps) {
   return { kept, dropped };
 }
 
-module.exports = { reviewReasonCode, REVIEW_REASONS, CLINICAL_CASE_REVIEW_REASONS, buildReviewPrompt, reviewGeneratedQuestions };
+module.exports = { NOT_REVIEWED, parseReview, reviewReasonCode, REVIEW_REASONS, CLINICAL_CASE_REVIEW_REASONS, buildReviewPrompt, reviewGeneratedQuestions };

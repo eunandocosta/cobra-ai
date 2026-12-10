@@ -24278,12 +24278,18 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       return getFilteredQuestions({ includeAmbiguous: true });
     }
 
+    // v2 (10/12/2026): a conferência passou a barrar também "nenhuma alternativa responde"
+    // (ex.: pergunta pede a camada e o gabarito é uma função). As aprovadas antes disso
+    // são conferidas de novo uma vez.
+    const AMBIGUITY_CHECK_VERSION = 2;
+
     function ambiguityPending(list = ambiguityScope()) {
-      return list.filter(item => !item?.ambiguity && ambiguityPayload(item));
+      return list.filter(item => (!item?.ambiguity
+        || (item.ambiguity.status === 'ok' && (Number(item.ambiguity.v) || 1) < AMBIGUITY_CHECK_VERSION)) && ambiguityPayload(item));
     }
 
     function markAmbiguity(item, status, extra = {}) {
-      item.ambiguity = { status, at: new Date().toISOString(), ...extra };
+      item.ambiguity = { status, at: new Date().toISOString(), v: AMBIGUITY_CHECK_VERSION, ...extra };
       if (status === 'hidden' && item.bankId && typeof reportBankFlag === 'function') reportBankFlag(item, 'duas_respostas');
     }
 
@@ -24323,7 +24329,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
           if (!result || !result.checked) return;
           changed = true;
           if (result.verdict && result.verdict !== 'ok') {
+            const wasInNotebook = typeof isInMistakeNotebook === 'function' && isInMistakeNotebook(item);
+            const wrongAt = String(item.errorNotebook?.wrongAt || item.errorNotebook?.since || 'erro');
             markAmbiguity(item, 'hidden', { verdict: result.verdict, alsoFits: Array.isArray(result.alsoFits) ? result.alsoFits.slice(0, 4) : [], by: 'ia' });
+            // Questão com defeito: o erro do aluno nela sai do Caderno, em silêncio.
+            if (wasInNotebook) annulNotebookMiss(item, wrongAt);
             hidden += 1;
           } else {
             markAmbiguity(item, 'ok');
@@ -24339,20 +24349,25 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     // Ao abrir uma disciplina ou aula, confere em silêncio um punhado das que faltam.
     // Questão confirmada como ambígua depois que o aluno errou (Tutor + conferência cega):
     // o erro é anulado (Caderno de Erros, sequência e Virada) e a questão sai de cena.
-    function annulAmbiguousMistake(item) {
-      if (!item?.id || isAmbiguityHidden(item)) return false;
-      const wasInNotebook = typeof isInMistakeNotebook === 'function' && isInMistakeNotebook(item);
-      const wrongAt = String(item.errorNotebook?.wrongAt || item.errorNotebook?.since || 'erro');
-      markAmbiguity(item, 'hidden', { verdict: 'duas_respostas', alsoFits: [], by: 'tutor' });
-      if (wasInNotebook) item.errorNotebook = Object.assign({}, item.errorNotebook || {}, { active: false, resolvedAt: new Date().toISOString(), annulled: true });
-      saveSharedQuestionsBank();
-      if (wasInNotebook && typeof MedTutorGamification !== 'undefined') {
+    // Tira do Caderno de Erros o erro numa questão com defeito e desfaz o efeito na sequência.
+    function annulNotebookMiss(item, wrongAt) {
+      item.errorNotebook = Object.assign({}, item.errorNotebook || {}, { active: false, resolvedAt: new Date().toISOString(), annulled: true });
+      if (typeof MedTutorGamification !== 'undefined') {
         MedTutorGamification.award({ eventId: makeGamificationEventId('annul-miss', `${item.id}@${wrongAt}`), kind: 'annul-miss', questionId: String(item.id) }, { quiet: true })
           .then(() => { if (typeof renderQuizComboStrip === 'function') renderQuizComboStrip(); })
           .catch(error => console.warn('[Estudo] Não consegui desfazer o erro na sequência.', error));
       }
       if (typeof refreshMistakeNotebookViews === 'function') refreshMistakeNotebookViews(item);
       if (typeof updateMistakeNotebookCount === 'function') updateMistakeNotebookCount();
+    }
+
+    function annulAmbiguousMistake(item) {
+      if (!item?.id || isAmbiguityHidden(item)) return false;
+      const wasInNotebook = typeof isInMistakeNotebook === 'function' && isInMistakeNotebook(item);
+      const wrongAt = String(item.errorNotebook?.wrongAt || item.errorNotebook?.since || 'erro');
+      markAmbiguity(item, 'hidden', { verdict: 'duas_respostas', alsoFits: [], by: 'tutor' });
+      if (wasInNotebook) annulNotebookMiss(item, wrongAt);
+      saveSharedQuestionsBank();
       showToast(wasInNotebook ? '⚖️ Erro anulado: esta questão tinha duas respostas possíveis. Ela não aparece mais.' : '⚖️ Esta questão tinha duas respostas possíveis e não aparece mais.');
       return true;
     }
