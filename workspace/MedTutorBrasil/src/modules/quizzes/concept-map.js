@@ -11,6 +11,26 @@ const { SchemaType } = require('@google/generative-ai');
 const MAX_MAP_MATERIAL_CHARS = 60000;
 const MAX_BLOCKS = 12;
 const MAX_CONCEPTS_PER_BLOCK = 8;
+// Pontos da aula que não cabem numa célula do quadro (medição de 2026-12-10:
+// só 15% do que a aula ensina estava inteiro no quadro; porquês, números,
+// condutas e pegadinhas ficavam de fora).
+const MAX_POINTS = 36;
+const POINT_TYPES = ['porque', 'sequencia', 'numero', 'aplicacao', 'conduta', 'pegadinha', 'definicao'];
+
+const pointsSchema = {
+  type: SchemaType.ARRAY,
+  description: 'O que a aula ensina e NÃO cabe numa célula do quadro: de 25 a 35 pontos, percorrendo a aula inteira. Cada ponto é uma afirmação completa e cobrável em prova.',
+  items: {
+    type: SchemaType.OBJECT,
+    properties: {
+      titulo: { type: SchemaType.STRING, description: 'Assunto do ponto em 2 a 6 palavras, sem entregar a resposta (ex.: "Meia-vida da IgG").' },
+      tipo: { type: SchemaType.STRING, format: 'enum', enum: POINT_TYPES, description: 'porque = mecanismo, causa → efeito; sequencia = etapas em ordem; numero = valor, tempo, dose ou corte; aplicacao = reconhecer num paciente ou interpretar exame; conduta = o que fazer; pegadinha = exceção ou confusão comum; definicao = conceito importante sem irmãos no quadro.' },
+      conceito: { type: SchemaType.STRING, description: 'Nome exato do conceito do quadro de que o ponto trata; "nenhum" quando não é sobre um conceito do quadro.' },
+      afirmacao: { type: SchemaType.STRING, description: 'Frase completa com o fato inteiro, até 40 palavras (ex.: "A IgG tem meia-vida de 21 a 28 dias porque o FcRn a resgata da degradação no endossomo").' }
+    },
+    required: ['titulo', 'tipo', 'conceito', 'afirmacao']
+  }
+};
 
 const conceptSchema = {
   type: SchemaType.OBJECT,
@@ -137,6 +157,37 @@ function normalizeConceptMap(raw = {}) {
   return { theme: clean(raw.tema, 140), blocks, confusions };
 }
 
+/**
+ * Pontos da aula fora do quadro: liga cada um ao conceito do quadro (quando
+ * houver), tira repetidos e os que só repetem uma célula.
+ */
+function normalizePoints(rawPoints, blocks = []) {
+  const allConcepts = blocks.flatMap(block => block.concepts.map(concept => ({ ...concept, blockName: block.name })));
+  // Só o nome exato: "Hiper-IgM" não pode cair em "IgM".
+  const findConcept = name => {
+    const key = normalizeKey(name);
+    return key ? allConcepts.find(concept => normalizeKey(concept.name) === key) || null : null;
+  };
+  const cellKeys = new Set(allConcepts.flatMap(concept => concept.values.map(normalizeKey)).filter(Boolean));
+  const seen = new Set();
+  const points = [];
+  (Array.isArray(rawPoints) ? rawPoints : []).forEach(raw => {
+    const statement = clean(raw?.afirmacao, 400);
+    const key = normalizeKey(statement);
+    if (statement.length < 25 || seen.has(key) || cellKeys.has(key) || points.length >= MAX_POINTS) return;
+    seen.add(key);
+    const concept = findConcept(raw?.conceito);
+    points.push({
+      id: `p${points.length + 1}`,
+      title: clean(raw?.titulo, 70) || statement.split(/\s+/).slice(0, 5).join(' '),
+      type: POINT_TYPES.includes(raw?.tipo) ? raw.tipo : 'definicao',
+      statement,
+      conceptId: concept ? concept.id : ''
+    });
+  });
+  return points;
+}
+
 // Buscar com IA: o aluno pediu só alguns temas. O mapa cobre só os conceitos
 // deles, e não a aula inteira (uma aula de microbiologia virava 55 conceitos
 // e 61 questões com "1 por conceito").
@@ -152,6 +203,11 @@ const topicMapSchema = {
     blocos: { ...mapSchema.properties.blocos, description: 'Cada bloco é uma tabela comparativa de conceitos IRMÃOS que pertencem aos temas pedidos pelo aluno. Nada fora desses temas.' }
   }
 };
+
+// Os pontos saem numa segunda leitura, com o quadro pronto ao lado: pedidos na
+// mesma chamada do quadro, o quadro encolhia (57 → 24 células no teste) e vinham
+// só 9 a 12 pontos.
+const POINTS_INSTRUCTIONS = `Em "pontos", liste o que a aula ensina e NÃO cabe numa célula do quadro, de 25 a 35 pontos. Percorra a aula seção por seção, do começo ao fim, e de cada seção tire os pontos que o quadro não traz: o porquê de um fenômeno (porque), etapas em ordem (sequencia), números, tempos e valores de corte (numero), como reconhecer num paciente ou interpretar um exame (aplicacao), o que fazer (conduta), exceções e confusões comuns (pegadinha) e conceitos importantes que não têm irmãos (definicao). Cada afirmacao é uma frase completa, com o fato inteiro, que daria uma questão de prova. Não repita o que já está numa célula. Em "conceito", escolha o conceito do quadro de que o ponto trata, ou "nenhum".`;
 
 function cleanTopics(topics) {
   return (Array.isArray(topics) ? topics : []).map(topic => clean(topic, 200)).filter(Boolean).slice(0, MAX_TOPICS_IN_MAP);
@@ -199,14 +255,100 @@ async function buildConceptMap(materialText, deps = {}, options = {}) {
     error.code = 'CONCEPT-MAP-EMPTY';
     throw error;
   }
+  // Mapa da aula inteira: segunda leitura para o que não cabe no quadro. Se
+  // falhar, o mapa segue sem "points" e o app pede os pontos na rodada seguinte.
+  if (!topics.length && options.points !== false) {
+    try {
+      map.points = await buildConceptPoints(text, map, deps);
+    } catch (error) {
+      console.warn('[Conceitos] Pontos da aula indisponíveis:', String(error?.message || error).slice(0, 200));
+    }
+  }
   return map;
+}
+
+// Mapas guardados antes dos pontos: lê a aula de novo só para listar os pontos,
+// sem mexer no quadro (os ids dos conceitos seguram a cobertura do aluno).
+async function buildConceptPoints(materialText, map = {}, deps = {}) {
+  const text = decodeHtmlEntities(materialText).trim();
+  const blocks = Array.isArray(map?.blocks) ? map.blocks : [];
+  if (text.length < 200 || !blocks.length) return [];
+  const table = blocks.map(block => `BLOCO ${clean(block.name, 120)} | colunas: ${(block.dimensions || []).map(dimension => clean(dimension, 80)).join(' ; ')}\n${(block.concepts || []).map(concept => `- ${clean(concept.name, 90)}: ${(concept.values || []).map(value => clean(value, 200) || '—').join(' | ')}`).join('\n')}`).join('\n\n');
+  const { genAI, generateWithFallback } = deps;
+  // "conceito" vira lista fechada com os nomes do quadro: em texto livre a IA o
+  // deixava vazio em todos os pontos.
+  const names = [...new Set(blocks.flatMap(block => (block.concepts || []).map(concept => clean(concept.name, 90))).filter(Boolean))];
+  const schema = {
+    ...pointsSchema,
+    items: {
+      ...pointsSchema.items,
+      properties: {
+        ...pointsSchema.items.properties,
+        conceito: { type: SchemaType.STRING, format: 'enum', enum: [...names, 'nenhum'], description: 'O conceito do quadro de que o ponto trata (o principal, se citar mais de um); "nenhum" quando o ponto não é sobre um conceito do quadro.' }
+      }
+    }
+  };
+  const generated = await generateWithFallback(genAI, {
+    generationConfig: { temperature: 0.2, topP: 0.8, responseMimeType: 'application/json', responseSchema: { type: SchemaType.OBJECT, properties: { pontos: schema }, required: ['pontos'] } }
+  }, `Abaixo estão o QUADRO de conceitos já montado para uma aula e o texto da AULA. ${POINTS_INSTRUCTIONS}
+Use só o que está na aula. Ignore capa, sumário, numeração de slides, nomes de professores e títulos de seção.
+
+--- QUADRO ---
+${table}
+--- FIM DO QUADRO ---
+
+--- AULA ---
+${text.slice(0, MAX_MAP_MATERIAL_CHARS)}
+--- FIM ---`);
+  const normalizedBlocks = blocks.map(block => ({ ...block, concepts: (block.concepts || []).map(concept => ({ ...concept, values: Array.isArray(concept.values) ? concept.values : [] })) }));
+  return normalizePoints(JSON.parse(generated.result.response.text()).pontos, normalizedBlocks);
 }
 
 // ---------- Plano de questões (usado pelo servidor para montar o prompt) ----------
 
+const PLAN_DIRECTIONS = ['causa_para_efeito', 'efeito_para_causa', 'contraste', 'ponto', 'aplicar'];
+
+// Degrau do conceito: 1 reconhecer, 2 explicar, 3 aplicar, 4 diferenciar.
+function planStep(value, fallback) {
+  const step = Number(value);
+  return [1, 2, 3, 4].includes(step) ? step : fallback;
+}
+
+// Nível mostrado ao aluno: vem do que a questão exige, não só do sentido.
+function planEntryLevel(entry = {}) {
+  if (entry.direction === 'causa_para_efeito') return 'iniciante';
+  if (entry.direction === 'aplicar') return 'avancado';
+  if (entry.direction === 'ponto') return ['aplicacao', 'conduta'].includes(entry.pointType) ? 'avancado' : 'intermediario';
+  return 'intermediario';
+}
+
+const POINT_ASK = {
+  porque: 'Pergunte o PORQUÊ ("Por que…", "O que explica…"). A correta é o mecanismo; os distratores são mecanismos plausíveis e errados.',
+  sequencia: 'Pergunte qual etapa vem antes ou depois de outra, ou qual é a ordem correta; os distratores são outras etapas ou ordens trocadas. Se o ponto não descreve etapas em ordem, pergunte o fato principal dele.',
+  numero: 'Pergunte o número ou valor, com a unidade. Os distratores são valores plausíveis na mesma unidade.',
+  aplicacao: 'Escreva um caso curto (2 a 3 frases: paciente ou resultado de exame) e pergunte o que ele indica, sem nomear no caso o que é a resposta.',
+  conduta: 'Descreva a situação em 1 a 2 frases e pergunte o que fazer. Os distratores são condutas plausíveis e erradas nessa situação.',
+  pegadinha: 'Pergunte de modo que só acerte quem conhece a exceção; um dos distratores é a ideia errada comum.',
+  definicao: 'Pergunte o que é, para que serve ou o que o caracteriza. Os distratores são do mesmo tipo da correta.'
+};
+
 function sanitizePlanEntry(entry = {}) {
-  const direction = ['causa_para_efeito', 'efeito_para_causa', 'contraste'].includes(entry.direction) ? entry.direction : '';
+  const direction = PLAN_DIRECTIONS.includes(entry.direction) ? entry.direction : '';
   if (!direction) return null;
+  if (direction === 'ponto') {
+    const point = {
+      conceptId: clean(entry.conceptId, 40),
+      conceptName: clean(entry.conceptName, 90),
+      blockName: clean(entry.blockName, 120),
+      direction,
+      pointId: clean(entry.pointId, 40),
+      pointType: POINT_TYPES.includes(entry.pointType) ? entry.pointType : 'definicao',
+      statement: clean(entry.statement, 400),
+      step: planStep(entry.step, 2),
+      distractors: []
+    };
+    return point.pointId && point.conceptId && point.statement.length >= 25 ? point : null;
+  }
   const result = {
     conceptId: clean(entry.conceptId, 40),
     conceptName: clean(entry.conceptName, 90),
@@ -217,6 +359,8 @@ function sanitizePlanEntry(entry = {}) {
     askDimension: clean(entry.askDimension, 80),
     answer: clean(entry.answer, 200),
     criterion: clean(entry.criterion, 300),
+    findings: (Array.isArray(entry.findings) ? entry.findings : []).map(value => clean(value, 300)).filter(Boolean).slice(0, 4),
+    step: planStep(entry.step, direction === 'aplicar' ? 3 : direction === 'contraste' ? 4 : 1),
     distractors: (Array.isArray(entry.distractors) ? entry.distractors : []).map(value => clean(value, 200)).filter(Boolean).slice(0, 6)
   };
   return result.conceptId && result.answer ? result : null;
@@ -224,6 +368,12 @@ function sanitizePlanEntry(entry = {}) {
 
 function describePlanEntry(entry, index) {
   const others = entry.distractors.length ? ` Distratores: ${entry.distractors.join(' | ')}.` : '';
+  if (entry.direction === 'ponto') {
+    return `${index + 1}. [${entry.pointId}, ponto] Ponto da aula${entry.conceptName && entry.conceptId !== entry.pointId ? ` sobre "${entry.conceptName}"` : ''}: "${entry.statement}" ${POINT_ASK[entry.pointType] || POINT_ASK.definicao} O enunciado não copia a frase do ponto nem entrega a resposta; a correta é a parte do ponto que responde à pergunta, e as 3 erradas você escreve do mesmo tipo e tamanho.`;
+  }
+  if (entry.direction === 'aplicar') {
+    return `${index + 1}. [${entry.conceptId}, aplicar] Escreva uma situação curta (2 a 3 frases) em que o aluno reconhece "${entry.conceptName}" pelos achados que a aula dá para ele${entry.findings.length ? ` (${entry.findings.join('; ')})` : ''}, sem escrever o nome dele: um paciente ou resultado de exame quando ele for doença, síndrome ou achado clínico; um experimento ou observação de laboratório quando for molécula, célula, estrutura ou mecanismo (não force "um paciente" onde não cabe). Descreva os achados com outras palavras, sem copiar as frases do quadro e sem usar nenhuma palavra do nome da resposta (nem o epônimo, nem o gene ou a molécula que leva o nome dela), e pergunte de qual se trata, sem escrever "no grupo" e sem adjetivo que entregue a resposta. Resposta: ${entry.answer}.${others} As alternativas são só os nomes (a resposta e os distratores), curtos, sem descrição.`;
+  }
   if (entry.direction === 'causa_para_efeito') {
     return `${index + 1}. [${entry.conceptId}, causa_para_efeito] Nomeie "${entry.conceptName}" e pergunte "${entry.askDimension}", só sobre o tipo de coisa que a resposta é (se a coluna diz "X ou Y", pergunte só o que a resposta for). Resposta: ${entry.answer}.${others}`;
   }
@@ -256,7 +406,9 @@ function buildConceptPlanInstructions(plan, theme = '', { style = 'bloom', alter
 Crie exatamente uma questão para cada linha do plano, na mesma ordem. Preencha conceito_id com o id entre colchetes e sentido com o sentido indicado.
 ${plan.map(describePlanEntry).join('\n')}
 REGRAS DO MODO:
-- Os distratores são os outros conceitos do mesmo grupo (ou os valores deles na mesma coluna): o aluno precisa separar um do outro. Use as alternativas indicadas quando forem do mesmo tipo da resposta; complete até ${n} com itens do mesmo tipo citados na aula.
+- Nas linhas com "Distratores", eles são os outros conceitos do mesmo grupo (ou os valores deles na mesma coluna): o aluno precisa separar um do outro. Use as alternativas indicadas quando forem do mesmo tipo da resposta; complete até ${n} com itens do mesmo tipo citados na aula.
+- Nunca invente nome de conceito, doença, célula ou estrutura que a aula não cita (ex.: "Anticorpos Pentaméricos Secretores" num grupo que só tem "ligados à membrana" e "secretados"). Quando as alternativas são nomes, use os indicados na linha e, se faltar, outro nome real da aula.
+- Nas linhas [ponto] a questão cobra o ponto indicado, do jeito pedido na linha (porquê, número, caso curto, conduta). A resposta e a explicação usam só o que a aula diz.
 - As ${n} alternativas são do mesmo tipo da resposta: se a resposta é uma estrutura, todas são estruturas; se é uma função, todas são funções. Troque o distrator indicado que for de outro tipo (ex.: resposta "terminações nervosas" e distrator "ajusta parâmetros térmicos" → troque por "glândulas sudoríparas"). Se só a correta for do tipo pedido, a questão se responde por eliminação.
 - O enunciado traz um dado concreto da aula sobre o conceito (ex.: "Na pele, qual estrutura capta tato, pressão, dor e temperatura?"), não só o nome do conceito seguido de "qual mecanismo ou estrutura executa essa função".
 - Escreva como pergunta natural de prova, nomeando o tema (ex.: "Na hipersensibilidade…"). Nunca escreva "qual conceito do bloco", "segundo a aula" nem "não informado".
@@ -274,13 +426,17 @@ function matchPlanEntry(question = {}, plan = [], used = new Set()) {
   const id = String(question.conceito_id || '').trim();
   const direction = String(question.sentido || '').trim();
   const free = plan.map((entry, index) => ({ entry, index })).filter(({ index }) => !used.has(index));
-  const byId = free.find(({ entry }) => entry.conceptId === id && (!direction || entry.direction === direction))
-    || free.find(({ entry }) => entry.conceptId === id);
+  // Nas linhas de ponto, o id entre colchetes é o do ponto.
+  const lineId = entry => entry.pointId || entry.conceptId;
+  const byId = free.find(({ entry }) => lineId(entry) === id && (!direction || entry.direction === direction))
+    || free.find(({ entry }) => lineId(entry) === id)
+    || free.find(({ entry }) => entry.conceptId === id && entry.direction === direction);
   if (byId) return byId;
   const answer = normalizeAnswer(question.texto_resposta_correta || question.answer || '');
   if (!answer) return null;
-  return free.find(({ entry }) => normalizeAnswer(entry.answer) === answer)
-    || free.find(({ entry }) => {
+  const withAnswer = free.filter(({ entry }) => entry.answer);
+  return withAnswer.find(({ entry }) => normalizeAnswer(entry.answer) === answer)
+    || withAnswer.find(({ entry }) => {
       const expected = normalizeAnswer(entry.answer);
       return expected.length >= 4 && (answer.includes(expected) || expected.includes(answer));
     }) || null;
@@ -295,6 +451,11 @@ module.exports = {
   mapSchema,
   normalizeConceptMap,
   buildConceptMap,
+  buildConceptPoints,
+  normalizePoints,
+  planEntryLevel,
+  PLAN_DIRECTIONS,
+  POINT_TYPES,
   sanitizePlanEntry,
   buildConceptPlanInstructions,
   isFilledValue,
