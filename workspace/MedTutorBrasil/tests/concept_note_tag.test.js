@@ -15,5 +15,6 @@ console.log('concept_note_tag ok');
 assert(app.includes('function bindConceptNotePop(root)') && app.includes('data-note-pop='), 'o selo abre a descrição num balão (toque no celular)');
 assert(app.includes("badge: 'já está em outra aula'"), 'o selo fica curto');
 assert(/repeat\(var\(--concept-dims,3\)/.test(css) && !/\.concept-row\{[^}]*auto-fit/.test(css), 'colunas do quadro sem auto-fit (nada cai na faixa do checkbox)');
-assert(app.includes("block.dimensions.length >= 4 ? ' is-wide' : ''") && /\.concept-block\.is-wide\{grid-column:1\/-1\}/.test(css), 'bloco com 4+ colunas ocupa a largura toda');
+// Desde o mapa recolhido (2026-12-10) todo bloco ocupa a largura toda, um por linha.
+assert(app.includes('class="concept-map-blocks is-folded"') && /\.concept-map-blocks\.is-folded\{display:flex;flex-direction:column/.test(css), 'todo bloco ocupa a largura toda');
 console.log('concept_note_pop ok');
