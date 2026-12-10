@@ -335,7 +335,7 @@ function deliveredStepAndLevel(fields = {}, questionText = '', level = '') {
     || (fields.conceptDirection === 'ponto' && ['aplicacao', 'conduta'].includes(fields.conceptPointType));
   if (!isCaseLine || looksLikeCase(questionText)) return { step: fields.conceptStep, level };
   return {
-    step: fields.conceptDirection === 'aplicar' ? 1 : 2,
+    step: fields.conceptDirection === 'ponto' ? 2 : 1,
     level: level === 'avancado' ? 'intermediario' : level
   };
 }

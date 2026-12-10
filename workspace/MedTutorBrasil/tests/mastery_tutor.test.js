@@ -215,7 +215,7 @@ assert.strictEqual(fMiss.point.firm, false, 'dois erros seguidos desfazem o "pro
 // O plano da rodada segue a fila.
 const planCtx = { conceptSeededOrder: (n) => Array.from({ length: n }, (_, i) => i) };
 vm.createContext(planCtx);
-vm.runInContext(kindHelpers + extract('buildConceptStudyPlan'), planCtx);
+vm.runInContext(kindHelpers + extract('conceptTwoStepColumn') + '\n' + extract('buildConceptStudyPlan'), planCtx);
 planCtx.map = {
   blocks: [{ kind: 'clinico', name: 'Bloco', dimensions: ['Cadeia', 'Função'], concepts: [
     { id: 'c1', name: 'IgG', values: ['gama', 'opsoniza'] },
@@ -229,7 +229,7 @@ const planJson = vm.runInContext(`JSON.stringify(buildConceptStudyPlan(map, { pe
 const queued = JSON.parse(planJson);
 assert(!queued.some(line => line.conceptId === 'c1'), 'conceito e ponto com volta para depois não ganham questão hoje');
 assert.strictEqual(queued.filter(line => line.conceptId === 'c2').map(line => line.direction).join(','), 'aplicar,efeito_para_causa,ponto', 'quem fechou reconhecer ganha caso para aplicar; ponto que volta hoje ganha questão inédita');
-assert.strictEqual(queued.filter(line => line.conceptId === 'c3').map(line => line.direction).join(','), 'aplicar,contraste', 'quem já fechou aplicar volta com uma questão nova só');
+assert.strictEqual(queued.filter(line => line.conceptId === 'c3').map(line => line.direction).join(','), 'caso_dado,contraste', 'quem já fechou aplicar volta com uma questão nova só, agora em dois passos');
 const plainJson = vm.runInContext(`JSON.stringify(buildConceptStudyPlan(map, { perConcept: 2, round: 2, progress: { pointsAsked: ['pt1', 'pt2'] } }))`, planCtx);
 assert.strictEqual(JSON.parse(plainJson).filter(line => line.direction !== 'contraste').length, 6, 'sem a fila o plano continua como antes');
 
@@ -407,5 +407,35 @@ assert.strictEqual(cleanRival.rivalName, 'Celulite');
 const rivalText = cmapServer.describePlanEntry(cleanRival, 0);
 assert(/exclui "Celulite"/.test(rivalText) && /pergunta final é neutra/.test(rivalText));
 assert(!/exclui/.test(cmapServer.describePlanEntry(cmapServer.sanitizePlanEntry({ ...rivalPlan[0], rivalName: '' }), 0)), 'sem parecido, o caso segue a regra antiga');
+
+// Caso em dois passos: doença com "aplicar" fechado ganha caso sem o nome e pergunta sobre um dado do quadro.
+planCtx.twoMap = { blocks: [{ id: 't1', name: 'Piodermites', kind: 'clinico', dimensions: ['Agente', 'Lesão', 'Tratamento'], concepts: [
+  { id: 'e1', name: 'Erisipela', values: ['estreptococo', 'placa de borda nítida', 'penicilina'] },
+  { id: 'e2', name: 'Impetigo', values: ['estafilococo', 'crosta melicérica', 'mupirocina'] },
+  { id: 'e3', name: 'Celulite', values: ['misto', 'borda mal definida', 'cefalexina'] }] }], points: [], confusions: [] };
+const twoPlan = JSON.parse(vm.runInContext(`JSON.stringify(buildConceptStudyPlan(twoMap, { perConcept: 2, round: 3, progress: { tutor: { wait: [], review: ['c:e1'], steps: { 'c:e1': 3, 'c:e2': 1 } } } }))`, planCtx));
+const twoLine = twoPlan.find(entry => entry.conceptId === 'e1');
+assert.strictEqual(twoLine.direction, 'caso_dado');
+assert.strictEqual(twoLine.askDimension, 'Tratamento', 'conduta e tratamento vêm primeiro');
+assert.strictEqual(twoLine.answer, 'penicilina');
+assert.deepStrictEqual(twoLine.distractors, ['mupirocina', 'cefalexina']);
+assert(twoLine.findings.length === 1 && /Lesão/.test(twoLine.findings[0]) && !twoLine.findings.join(' ').includes('penicilina'), 'o caso recebe só o que se vê no paciente, sem o dado perguntado e sem o agente');
+assert.strictEqual(twoPlan.filter(entry => entry.conceptId === 'e1').length, 1);
+assert.strictEqual(twoPlan.find(entry => entry.conceptId === 'e2').direction, 'aplicar', 'quem só reconheceu segue para o caso de diagnóstico');
+const twoAsked = JSON.parse(vm.runInContext(`JSON.stringify(buildConceptStudyPlan(twoMap, { perConcept: 1, round: 3, selected: ['e1'], progress: { cellsAsked: ['e1|Tratamento'], tutor: { wait: [], review: [], steps: { 'c:e1': 3 } } } }))`, planCtx));
+assert.notStrictEqual(twoAsked[0].askDimension, 'Tratamento', 'dado já perguntado dá lugar a outro');
+const twoClean = cmapServer.sanitizePlanEntry(twoLine);
+assert.strictEqual(twoClean.direction, 'caso_dado');
+assert.strictEqual(twoClean.step, 3);
+assert(/dois passos/.test(cmapServer.describePlanEntry(twoClean, 0)) && /Tratamento/.test(cmapServer.describePlanEntry(twoClean, 0)));
+assert.strictEqual(cmapServer.planEntryLevel(twoClean), 'avancado');
+assert.deepStrictEqual(cmapServer.deliveredStepAndLevel({ conceptDirection: 'caso_dado', conceptStep: 3 }, direct, 'avancado'), { step: 1, level: 'intermediario' });
+// Trava: caso que já traz o dado perguntado não é entregue.
+const leak = require('../src/modules/quizzes/answer-leak.guard');
+const leaky = { sentido: 'caso_dado', pergunta: 'Uma mulher de 32 anos tem sinusites e diarreia crônica. Na dosagem, a IgG está acentuadamente reduzida, e a IgA e a IgM também estão em queda. Qual é o perfil laboratorial típico?', alternativas: ['Queda acentuada de IgG associada à queda de IgA e/ou IgM', 'Queda isolada de IgA com IgG e IgM preservadas', 'Ausência de células B circulantes', 'IgM elevada com ausência de IgG'], gabarito: 'A' };
+assert.strictEqual(leak.caseStatesAskedAnswer(leaky), true);
+assert.strictEqual(leak.caseStatesAskedAnswer({ ...leaky, sentido: 'aplicar' }), false, 'a trava só vale para o caso em dois passos');
+assert.strictEqual(leak.caseStatesAskedAnswer({ sentido: 'caso_dado', pergunta: 'Um homem de 25 anos tem infecções de repetição, IgM elevada e IgG, IgA e IgE muito reduzidas. Qual é a causa molecular mais provável?', alternativas: ['Mutação na tirosina quinase de Bruton', 'Ausência ou mutação do ligante de CD40 ou de enzimas de troca de classe'], gabarito: 'B' }), false);
+assert(/' · caso em 2 passos'/.test(app));
 
 console.log('mastery_tutor ok');

@@ -77,4 +77,19 @@ function onlyDistractorsAreAbsolute(question) {
   return absolute >= 2 && absolute >= wrong.length - 1;
 }
 
-module.exports = { correctAnswerEchoesStem, onlyDistractorsAreAbsolute, hasAbsolute, contentWords };
+// Caso em dois passos: o caso descreve o paciente e a pergunta pede um dado que
+// depende do diagnóstico. Se o caso já traz esse dado ("IgG reduzida, IgA e IgM
+// em queda... qual o perfil laboratorial?"), não há segundo passo. Aqui basta
+// a maior parte das palavras da correta estar no enunciado, mesmo que as
+// erradas repitam algumas (todas falam das mesmas imunoglobulinas).
+function caseStatesAskedAnswer(question) {
+  if (String(question?.sentido || '') !== 'caso_dado') return false;
+  const options = Array.isArray(question?.alternativas) ? question.alternativas.map(String) : [];
+  const correctIndex = ['A', 'B', 'C', 'D', 'E'].indexOf(String(question?.gabarito || '').toUpperCase());
+  const correct = correctIndex >= 0 ? options[correctIndex] : String(question?.texto_resposta_correta || '');
+  const stemWords = new Set(contentWords(question?.pergunta).map(stem));
+  const answer = overlapRatio(correct, stemWords);
+  return answer.words >= 3 && answer.ratio >= 0.6;
+}
+
+module.exports = { caseStatesAskedAnswer, correctAnswerEchoesStem, onlyDistractorsAreAbsolute, hasAbsolute, contentWords };
