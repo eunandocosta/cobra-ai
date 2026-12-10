@@ -119,3 +119,74 @@ console.log('  [PASS] Faixa de meta cumprida com confetes e aplausos');
   assert.ok(summaryJs.includes('throwFireworks(level)') && summaryJs.includes('playLevelSounds(level)'), 'cada degrau tem a sua comemoração');
   console.log('  [PASS] Supermeta e hipermeta');
 }
+
+// 9. A sessão não zera ao recarregar nem ao trocar de aparelho (2026-12-10).
+{
+  const L = require('../web/session-summary.js');
+  const R = require('../web/gamification-rules.js');
+  const vm = require('vm');
+  const sess = L.createSession(1000);
+  for (let i = 0; i < 12; i++) L.recordAnswer(sess, { id: `q${i}`, mode: i % 3 ? 'quiz' : 'fc', correct: i % 4 !== 0, topic: 'Pele', subject: 'Derma' }, 2000 + i * 30000);
+  sess.goal = { type: 'questions', target: 10, auto: true }; sess.goalReachedAt = 300000; sess.goalLevel = 1; sess.startXp = 50;
+  const snap = L.toSnapshot(sess);
+  assert.ok(snap.e.every(item => !Array.isArray(item)), 'cada resposta é um mapa (Firestore não aceita lista dentro de lista)');
+  const back = L.fromSnapshot(JSON.parse(JSON.stringify(R.normalizeStudySession(snap))));
+  assert.deepStrictEqual(L.summarize(back, 'quiz'), L.summarize(sess, 'quiz'), 'o placar volta igual');
+  assert.deepStrictEqual([back.goalLevel, back.goalReachedAt, back.startXp, back.activeMs, back.startedAt], [1, 300000, 50, sess.activeMs, 1000]);
+
+  const now = sess.lastAt + 60000;
+  const boot = L.createSession(now); boot.lastAt = 0;
+  assert.ok(L.adoptSession(boot, snap, now), 'aba nova (recarregou) pega a sessão guardada');
+  assert.strictEqual(L.adoptSession(boot, snap, sess.lastAt + L.SESSION_IDLE_MS + 1), null, 'mais de 60 min parada: começa outra');
+  assert.strictEqual(L.adoptSession(sess, snap, now), null, 'a da aba não é trocada por uma igual');
+  // Mesma sessão, outro aparelho respondeu depois: junta as respostas.
+  const other = L.fromSnapshot(snap);
+  L.recordAnswer(other, { id: 'x1', mode: 'quiz', correct: true }, sess.lastAt + 5000);
+  const mine = L.fromSnapshot(snap);
+  L.recordAnswer(mine, { id: 'y1', mode: 'quiz', correct: true }, sess.lastAt + 3000);
+  const joined = L.adoptSession(mine, L.toSnapshot(other), sess.lastAt + 6000);
+  assert.ok(joined.entries.has('quiz:x1') && joined.entries.has('quiz:y1'), 'respostas dos dois aparelhos');
+
+  // Regras da nuvem: a sessão mais nova vence a junção, e o aparelho à frente sobe.
+  const older = R.normalizeState({ studySession: snap });
+  const newer = R.normalizeState({ studySession: L.toSnapshot(other) });
+  assert.strictEqual(R.mergeStates(older, newer).studySession.lastAt, other.lastAt);
+  assert.strictEqual(R.mergeStates(newer, older).studySession.lastAt, other.lastAt);
+  assert.ok(R.hasProgressBeyond(newer, older) && !R.hasProgressBeyond(older, newer));
+  assert.strictEqual(R.normalizeState({}).studySession, null);
+
+  // Simula a aba recarregando: mesmo localStorage, script carregado de novo.
+  const store = new Map([['medtutor_session_goal_v1', JSON.stringify({ type: 'questions', questions: 10 })]]);
+  const commits = [];
+  const el = () => ({ setAttribute() {}, addEventListener() {}, appendChild() {}, remove() {}, classList: { add() {} }, querySelector: () => null, insertAdjacentElement() {}, style: {} });
+  const boot2 = () => {
+    const ctx = {
+      console, Date, JSON, Math, Map, Set, Number, String, Boolean, Array, Object, Promise,
+      setTimeout: (fn, ms) => (ms === 0 ? (fn(), 0) : 1), clearTimeout() {},
+      localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) },
+      document: { getElementById: () => null, createElement: el, addEventListener() {}, body: el(), activeElement: null, visibilityState: 'visible' },
+      addEventListener() {},
+      MedTutorGamification: { uid: 'u1', state: { totalXp: 0 }, award: () => Promise.resolve() },
+      MedTutorFirebaseService: { commitStudySession: (uid, s) => { commits.push([uid, s.e.length]); return Promise.resolve(true); } }
+    };
+    ctx.window = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'web', 'session-summary.js'), 'utf8'), ctx);
+    return ctx.StudySessionSummary;
+  };
+  let tab = boot2();
+  for (let i = 0; i < 9; i++) tab.record({ id: `r${i}` }, true, 'quiz');
+  assert.strictEqual(tab.current('quiz').answered, 9);
+  tab = boot2(); // atualização do app recarregou a página
+  tab.record({ id: 'r9' }, true, 'quiz');
+  tab.record({ id: 'r10' }, true, 'quiz');
+  assert.strictEqual(tab.current('quiz').answered, 11, 'recarregar não zera a sessão');
+  assert.ok(commits.some(([uid, n]) => uid === 'u1' && n === 10), 'ao cumprir a meta a sessão vai já para a nuvem');
+  tab.reset();
+  tab = boot2();
+  assert.strictEqual(tab.hasAnswers('quiz'), false, 'sessão encerrada no resumo não volta ao recarregar');
+  assert.ok(summaryJs.includes('Sessão desde ${clockLabel(session.startedAt)}') && summaryJs.includes('Nesta sessão (desde ${clockLabel(session.startedAt)}):'), 'o aviso e o Hoje mostram desde quando a sessão conta');
+  assert.ok(app.includes("transaction.update(profileRef, { 'gamification.studySession': local })"), 'a nuvem grava só o campo da sessão');
+  assert.strictEqual(L.clockLabel(new Date(2026, 11, 10, 19, 5).getTime()), '19h05');
+  console.log('  [PASS] Sessão guardada no aparelho e na nuvem; início visível');
+}

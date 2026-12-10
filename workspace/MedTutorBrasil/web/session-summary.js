@@ -23,6 +23,7 @@
     { level: 2, key: 'super', name: 'Supermeta', mult: 2 },
     { level: 3, key: 'hiper', name: 'Hipermeta', mult: 8 }
   ];
+  const MAX_SAVED_ENTRIES = 400;
   const modeOf = source => (source === 'flashcard' || source === 'fc' ? 'fc' : 'quiz');
 
   // ===== Lógica pura (testada em node) =====
@@ -126,6 +127,66 @@
     return { type: goal.type, target: goal.target, value, reached: value >= goal.target, answered, activeMinutes, text, level, levels, next, remaining, nextText };
   }
 
+  // ----- Sessão guardada (aparelho + nuvem), 2026-12-10 -----
+  // Antes a sessão vivia só na aba: atualizar o app ou recarregar zerava a
+  // contagem. Agora vira um retrato curto (cada resposta é um mapa; o
+  // Firestore não aceita lista dentro de lista) e volta ao abrir de novo.
+  function toSnapshot(session) {
+    return {
+      startedAt: session.startedAt,
+      lastAt: session.lastAt,
+      lastAnswerAt: session.lastAnswerAt || 0,
+      activeMs: session.activeMs || 0,
+      startXp: session.startXp == null ? null : session.startXp,
+      goal: session.goal ? { type: session.goal.type, target: session.goal.target, auto: Boolean(session.goal.auto) } : null,
+      goalReachedAt: session.goalReachedAt || 0,
+      goalLevel: session.goalLevel || 0,
+      autoQuiz: session.autoShownAt?.quiz || 0,
+      autoFc: session.autoShownAt?.fc || 0,
+      e: [...session.entries.values()].slice(-MAX_SAVED_ENTRIES).map(entry => ({ m: entry.mode === 'fc' ? 'f' : 'q', i: entry.id, a: entry.first ? 1 : 0, z: entry.last ? 1 : 0, n: entry.tries, t: entry.topic.slice(0, 80), s: entry.subject.slice(0, 40) }))
+    };
+  }
+  function fromSnapshot(snapshot) {
+    const raw = snapshot && typeof snapshot === 'object' ? snapshot : {};
+    const lastAt = Number(raw.lastAt) || 0;
+    const session = createSession(Number(raw.startedAt) || lastAt);
+    session.lastAt = lastAt;
+    session.lastAnswerAt = Number(raw.lastAnswerAt) || 0;
+    session.activeMs = Number(raw.activeMs) || 0;
+    session.startXp = raw.startXp == null ? null : Number(raw.startXp) || 0;
+    const goal = raw.goal && ['questions', 'time'].includes(raw.goal.type) && Number(raw.goal.target) > 0 ? raw.goal : null;
+    session.goal = goal ? { type: goal.type, target: Number(goal.target), auto: Boolean(goal.auto) } : null;
+    session.goalReachedAt = Number(raw.goalReachedAt) || 0;
+    session.goalLevel = Number(raw.goalLevel) || 0;
+    session.autoShownAt = { quiz: Number(raw.autoQuiz) || 0, fc: Number(raw.autoFc) || 0 };
+    (Array.isArray(raw.e) ? raw.e : []).forEach(item => {
+      if (!item || item.i == null || item.i === '') return;
+      const mode = item.m === 'f' ? 'fc' : 'quiz';
+      session.entries.set(`${mode}:${item.i}`, { id: String(item.i), mode, first: Boolean(item.a), last: Boolean(item.z), tries: Math.max(1, Number(item.n) || 1), topic: String(item.t || ''), subject: String(item.s || '') });
+    });
+    return session;
+  }
+  // Sessão guardada que deve substituir a da aba: só se é mais nova e não
+  // passou de 60 min parada. Mesma sessão (outro aparelho respondeu depois):
+  // junta as respostas dos dois. Devolve null quando a da aba fica.
+  function adoptSession(current, snapshot, now = Date.now()) {
+    const lastAt = Number(snapshot?.lastAt) || 0;
+    if (!lastAt || lastAt <= (current?.lastAt || 0) || now - lastAt > SESSION_IDLE_MS) return null;
+    const next = fromSnapshot(snapshot);
+    if (current && current.entries.size && current.startedAt === next.startedAt) {
+      current.entries.forEach((entry, key) => { if (!next.entries.has(key)) next.entries.set(key, entry); });
+      next.activeMs = Math.max(next.activeMs, current.activeMs || 0);
+      next.goalLevel = Math.max(next.goalLevel, current.goalLevel || 0);
+      next.goalReachedAt = next.goalReachedAt || current.goalReachedAt || 0;
+    }
+    return next;
+  }
+  // "19h32": hora em que a sessão começou, no fuso do aparelho.
+  function clockLabel(ts) {
+    const date = new Date(Number(ts) || 0);
+    return `${date.getHours()}h${String(date.getMinutes()).padStart(2, '0')}`;
+  }
+
   function headline(summary, goalReached = false) {
     const level = goalReached === true ? 1 : Number(goalReached) || 0;
     if (level >= 2 && summary.answered) return `${GOAL_LEVELS[level - 1].name} da sessão cumprida${summary.wrong === 0 ? ' sem erros' : ''}`;
@@ -134,7 +195,7 @@
     return summary.wrong === 0 ? 'Sessão concluída sem erros' : 'Sessão concluída';
   }
 
-  const api = { createSession, recordAnswer, summarize, headline, normalizeGoal, suggestGoal, resolveGoal, goalProgress, goalLabel, goalLevels, goalUnit, formatMinutes,
+  const api = { createSession, recordAnswer, summarize, headline, toSnapshot, fromSnapshot, adoptSession, clockLabel, normalizeGoal, suggestGoal, resolveGoal, goalProgress, goalLabel, goalLevels, goalUnit, formatMinutes,
     GOAL_LEVELS, SESSION_IDLE_MS, MAX_TOPICS, ACTIVE_GAP_MS, GOAL_QUESTION_OPTIONS, GOAL_MINUTE_OPTIONS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (!root || typeof root.document === 'undefined') return;
@@ -143,7 +204,10 @@
   const doc = root.document;
   const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const icon = name => `<span class="material-symbol-font" aria-hidden="true">${name}</span>`;
+  // A sessão da aba começa "vazia e velha" (lastAt 0): a guardada, se ainda
+  // vale, toma o lugar dela ao abrir.
   let session = createSession();
+  session.lastAt = 0;
   let openMode = '';
   let lastFocus = null;
 
@@ -166,7 +230,55 @@
       return { dailyGoal: status.goal, dailyDone: status.done };
     } catch (error) { return {}; }
   }
-  function progress() { return goalProgress(session, session.goal || resolveGoal(readGoalPreference(), dailyInfo())); }
+  // Guarda no aparelho na hora e na nuvem alguns segundos depois (ou já,
+  // quando um degrau da meta é cumprido e ao sair da aba).
+  const LOCAL_SESSION_KEY = 'medtutor_study_session_v1';
+  const CLOUD_DEBOUNCE_MS = 8000;
+  let cloudTimer = 0;
+  function gamification() { return typeof MedTutorGamification !== 'undefined' ? MedTutorGamification : null; }
+  function userId() { const uid = gamification()?.uid; return uid && uid !== 'local' ? String(uid) : ''; }
+  function persist({ cloudNow = false } = {}) {
+    const snapshot = toSnapshot(session);
+    const uid = userId();
+    try { root.localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify({ uid, ...snapshot })); } catch (error) { /* sem armazenamento */ }
+    try { const g = gamification(); if (g?.state && uid) g.state.studySession = snapshot; } catch (error) { /* sem gamificação */ }
+    if (!uid) return;
+    if (cloudTimer) clearTimeout(cloudTimer);
+    cloudTimer = setTimeout(pushCloud, cloudNow ? 0 : CLOUD_DEBOUNCE_MS);
+  }
+  function pushCloud() {
+    if (cloudTimer) clearTimeout(cloudTimer);
+    cloudTimer = 0;
+    const uid = userId();
+    if (!uid || !session.lastAt) return;
+    try {
+      if (typeof MedTutorFirebaseService === 'undefined') return;
+      MedTutorFirebaseService.commitStudySession?.(uid, toSnapshot(session))?.catch?.(() => false);
+    } catch (error) { /* tenta de novo na próxima resposta */ }
+  }
+  function flushCloud() { if (cloudTimer) pushCloud(); }
+  // Traz a sessão guardada (deste aparelho ou da nuvem) se for mais nova.
+  // A tela chama isto com frequência: no máximo uma leitura a cada 2 s,
+  // menos ao responder (force).
+  let lastRestoreAt = 0;
+  function restore(now = Date.now(), { force = false } = {}) {
+    const uid = userId();
+    if (!uid) return false;
+    if (!force && now - lastRestoreAt < 2000) return false;
+    lastRestoreAt = now;
+    const candidates = [];
+    try {
+      const local = JSON.parse(root.localStorage.getItem(LOCAL_SESSION_KEY) || 'null');
+      if (local && local.uid === uid) candidates.push(local);
+    } catch (error) { /* sem armazenamento */ }
+    try { const cloud = gamification()?.state?.studySession; if (cloud) candidates.push(cloud); } catch (error) { /* sem gamificação */ }
+    const newest = candidates.sort((a, b) => (Number(b.lastAt) || 0) - (Number(a.lastAt) || 0))[0];
+    const adopted = newest ? adoptSession(session, newest, now) : null;
+    if (!adopted) return false;
+    session = adopted;
+    return true;
+  }
+  function progress() { restore(); return goalProgress(session, session.goal || resolveGoal(readGoalPreference(), dailyInfo())); }
   function bank() { return typeof sharedQuestionsBank !== 'undefined' && Array.isArray(sharedQuestionsBank) ? sharedQuestionsBank : []; }
   function totalXp() {
     try { return typeof MedTutorGamification !== 'undefined' ? Math.max(0, Number(MedTutorGamification.state?.totalXp) || 0) : 0; } catch (error) { return 0; }
@@ -186,7 +298,9 @@
   function record(question, correct, source) {
     if (!question?.id) return;
     const now = Date.now();
+    restore(now, { force: true });
     if (now - session.lastAt > SESSION_IDLE_MS) { session = createSession(now); hideGoalChip(); }
+    if (!session.entries.size) session.startedAt = now;
     if (session.startXp == null) session.startXp = totalXp();
     // A meta vale como estava quando a sessão começou (a sugerida não muda no meio).
     if (!session.goal) { session.goal = resolveGoal(readGoalPreference(), dailyInfo()); preloadApplause(); }
@@ -198,13 +312,17 @@
       // Coleção do selo "Meta da sessão" (contagem na nuvem, um por sessão).
       try { window.MedTutorGamification?.award?.({ eventId: `session-goal:${session.startedAt}`, kind: 'session-goal' }, { quiet: true })?.catch?.(() => null); } catch (error) { /* sem gamificação, sem contagem */ }
     }
-    if (state.level > (session.goalLevel || 0)) {
+    const levelUp = state.level > (session.goalLevel || 0);
+    if (levelUp) {
       session.goalLevel = state.level;
       // Espera a comemoração do acerto e a explicação aparecerem.
       setTimeout(() => showGoalChip(modeOf(source), state.level), 1400);
     }
+    persist({ cloudNow: levelUp });
   }
-  function reset() { session = createSession(); hideGoalChip(); }
+  // Encerrar no resumo (Refazer, Voltar para Hoje) guarda a sessão nova e
+  // vazia: ao recarregar, a anterior não volta.
+  function reset() { session = createSession(); hideGoalChip(); persist({ cloudNow: true }); }
 
   // Meta cumprida: uma faixa atravessa a tela com confetes e aplausos por uns
   // 3 segundos (não bloqueia o toque) e depois fica só o aviso do topo com
@@ -294,7 +412,7 @@
     chip.className = `session-goal-chip session-goal-banner ${fx.cls}`.trim();
     chip.setAttribute('role', 'status');
     const chipTitle = level >= 2 ? `${GOAL_LEVELS[level - 1].name} cumprida` : 'Meta da sessão cumprida';
-    chip.innerHTML = `${icon(level >= 3 ? 'emoji_events' : level >= 2 ? 'rocket_launch' : 'celebration')}<span><strong>${esc(chipTitle)}</strong><small>${esc(levelLine(level))}</small></span>
+    chip.innerHTML = `${icon(level >= 3 ? 'emoji_events' : level >= 2 ? 'rocket_launch' : 'celebration')}<span><strong>${esc(chipTitle)}</strong><small>${esc(`Sessão desde ${clockLabel(session.startedAt)} · ${levelLine(level)}`)}</small></span>
       <button type="button" class="session-goal-chip-open" data-goal-chip="open">Ver resumo</button>
       <button type="button" class="session-goal-chip-close" data-goal-chip="close" aria-label="Continuar estudando">${icon('close')}</button>`;
     chip.addEventListener('click', event => {
@@ -349,6 +467,7 @@
   function renderHomeCard() {
     const goalCard = doc.getElementById('homeGoalCard');
     if (!goalCard) return;
+    restore();
     hideGoalChip();
     let card = doc.getElementById('sessionGoalCard');
     if (!card) {
@@ -370,6 +489,7 @@
           const state = goalProgress(session, session.goal);
           session.goalReachedAt = state.reached ? Date.now() : 0;
           session.goalLevel = state.level;
+          persist();
         }
         renderHomeCard();
       });
@@ -387,8 +507,9 @@
         ? GOAL_MINUTE_OPTIONS.map(value => `<button type="button" class="pm-chip${preference.minutes === value ? ' sel' : ''}" data-goal-minutes="${value}" aria-pressed="${preference.minutes === value}">${formatMinutes(value)}</button>`).join('')
         : '';
     const live = goalProgress(session, active);
+    const since = `Nesta sessão (desde ${clockLabel(session.startedAt)}):`;
     const status = session.entries.size
-      ? (live.level ? `Nesta sessão: ${GOAL_LEVELS[live.level - 1].name} cumprida. ${live.nextText}.`.replace('Hipermeta cumprida. Hipermeta cumprida.', 'Hipermeta cumprida.') : `Nesta sessão: ${live.text}`)
+      ? (live.level ? `${since} ${GOAL_LEVELS[live.level - 1].name} cumprida. ${live.nextText}.`.replace('Hipermeta cumprida. Hipermeta cumprida.', 'Hipermeta cumprida.') : `${since} ${live.text}`)
       : `Sessão cumprida com ${goalLabel(active)}`;
     const note = preference.type === 'auto'
       ? `O app sugere o que falta para a meta do dia, em sessões de 10 a 20 questões. Agora: ${suggested.target} questões.`
@@ -402,7 +523,7 @@
       <p class="pm-home-note">${esc(note)} Ao cumprir, o app avisa e mostra o resumo da sessão. Dá para continuar estudando depois.</p>`;
   }
   function current(mode) { return summarize(session, mode, { isAnnulled }); }
-  function hasAnswers(mode) { return current(mode).answered > 0; }
+  function hasAnswers(mode) { restore(); return current(mode).answered > 0; }
 
   function render(mode) {
     const summary = current(mode);
@@ -414,7 +535,7 @@
     const goalReached = Boolean(session.goalReachedAt) || goalState.reached;
     const goalLevel = Math.max(session.goalLevel || 0, goalState.level || 0, goalReached ? 1 : 0);
     const goalLine = goalState.text
-      ? `<p class="session-end-goal${goalReached ? ' is-done' : ''}">${icon('flag')}<span>${goalLevel ? `Nesta sessão: ${esc(goalUnit(goalState, goalState.value))}` : `Meta da sessão: ${esc(goalState.text)}`}${goalState.type !== 'time' && goalState.activeMinutes ? ` · ${esc(formatMinutes(goalState.activeMinutes))} de estudo ativo` : ''}</span></p>${levelPills(goalState)}`
+      ? `<p class="session-end-goal${goalReached ? ' is-done' : ''}">${icon('flag')}<span>${goalLevel ? `Nesta sessão (desde ${esc(clockLabel(session.startedAt))}): ${esc(goalUnit(goalState, goalState.value))}` : `Meta da sessão: ${esc(goalState.text)}`}${goalState.type !== 'time' && goalState.activeMinutes ? ` · ${esc(formatMinutes(goalState.activeMinutes))} de estudo ativo` : ''}</span></p>${levelPills(goalState)}`
       : '';
     const topicRows = summary.topics.slice(0, MAX_TOPICS).map(topic => `
       <li class="session-end-topic">
@@ -538,6 +659,10 @@
     setTimeout(() => { if (!doc.getElementById('sessionEndOverlay')) open(wanted); }, 350);
     return true;
   }
+
+  // Sair da aba (ou o app recarregar para atualizar) leva a sessão para a nuvem já.
+  root.addEventListener?.('pagehide', flushCloud);
+  doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'hidden') flushCloud(); });
 
   root.StudySessionSummary = { ...api, record, reset, open, autoOpen, close, hasAnswers, current, renderHomeCard, goalStatus: progress };
   try { renderHomeCard(); } catch (error) { /* o Hoje ainda não foi desenhado */ }
