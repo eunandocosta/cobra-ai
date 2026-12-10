@@ -755,9 +755,48 @@ html:root[data-theme] .challenges-subnav-btn .material-symbol-font.icon { font-s
 .concept-map-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--mt-line);padding-top:14px}
 .concept-map-count{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--mt-ink-2)}
 .concept-map-count b{color:var(--mt-ink)}
-.concept-stepper{display:inline-flex;align-items:center;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);height:38px}
-.concept-stepper button{width:38px;height:36px;border:0;background:transparent;color:var(--mt-brand);font-size:18px;cursor:pointer}
-.concept-stepper b{min-width:26px;text-align:center}
+/* Mapa enxuto: cada bloco é uma linha; o quadro só abre em "Ver quadro".
+   Com 43 conceitos a tela tinha 1.438 palavras e 15 telas de rolagem no celular. */
+.concept-map-blocks.is-folded{display:flex;flex-direction:column;gap:8px}
+.concept-fold{padding:10px 12px}
+.concept-fold.is-off{opacity:.55}
+.concept-fold-row{display:grid;grid-template-columns:22px minmax(0,1fr) auto auto;gap:12px;align-items:center}
+.concept-fold-row>input{width:18px;height:18px;accent-color:var(--mt-brand);margin:0}
+.concept-fold-main{min-width:0;display:flex;flex-direction:column;gap:2px}
+.concept-fold-name{font-family:var(--mt-font-display);font-size:14px;color:var(--mt-ink)}
+.concept-fold-names{font-size:12.5px;color:var(--mt-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.concept-fold-meta{display:flex;gap:10px;align-items:baseline;font-size:12.5px;color:var(--mt-ink-2);white-space:nowrap}
+.concept-fold-meta b{color:var(--mt-ink)}
+.concept-fold-toggle{white-space:nowrap}
+.concept-fold-body{margin-top:10px;border-top:1px solid var(--mt-line);padding-top:4px}
+.concept-fold-body[hidden],.concept-qty[hidden],.concept-map-dialog [data-map-part][hidden]{display:none}
+/* Tela "Quantas questões?": a sugestão do app em destaque e as outras somas. */
+.concept-qty{display:flex;flex-direction:column;gap:14px}
+.concept-qty-options{display:flex;flex-direction:column;gap:8px}
+.concept-qty-option{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--mt-line);border-radius:var(--mt-radius-lg);background:var(--mt-surface-2);cursor:pointer}
+.concept-qty-option input{width:18px;height:18px;accent-color:var(--mt-brand);margin:0}
+.concept-qty-option.is-picked{border-color:var(--mt-brand);box-shadow:0 0 0 1px var(--mt-brand) inset}
+.concept-qty-option.is-suggested{padding:16px 14px}
+.concept-qty-body{min-width:0;display:flex;flex-direction:column;gap:2px}
+.concept-qty-title{font-family:var(--mt-font-display);font-weight:600;font-size:14px;color:var(--mt-ink)}
+.concept-qty-option.is-suggested .concept-qty-title{color:var(--mt-brand);font-size:15px}
+.concept-qty-detail{font-size:12.5px;line-height:1.45;color:var(--mt-ink-2)}
+.concept-qty-number{display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
+.concept-qty-number b{font-family:var(--mt-font-display);font-size:22px;line-height:1.1;color:var(--mt-ink)}
+.concept-qty-option.is-suggested .concept-qty-number b{font-size:28px}
+.concept-qty-number small{font-size:11.5px;color:var(--mt-ink-2)}
+.concept-qty-depth{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--mt-ink-2)}
+.concept-qty-seg{display:inline-flex;border:1px solid var(--mt-line);border-radius:var(--mt-radius-md);overflow:hidden}
+.concept-qty-seg button{min-width:40px;height:36px;border:0;border-left:1px solid var(--mt-line);background:transparent;color:var(--mt-ink);font:inherit;font-weight:600;cursor:pointer}
+.concept-qty-seg button:first-child{border-left:0}
+.concept-qty-seg button.is-on{background:var(--mt-brand);color:var(--mt-surface)}
+@media (max-width:720px){
+  .concept-fold-row{grid-template-columns:22px minmax(0,1fr) auto;row-gap:6px}
+  .concept-fold-meta{grid-column:2;grid-row:2}
+  .concept-fold-toggle{grid-column:3;grid-row:1 / span 2;padding-inline:10px}
+  .concept-qty-option{grid-template-columns:22px minmax(0,1fr)}
+  .concept-qty-number{grid-column:2;flex-direction:row;align-items:baseline;gap:8px}
+}
 @media (max-width:720px){
   .concept-map-blocks{grid-template-columns:1fr}
   .concept-table{overflow-x:visible}
