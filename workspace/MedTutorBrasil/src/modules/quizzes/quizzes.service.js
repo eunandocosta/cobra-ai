@@ -4,7 +4,7 @@ const { runWithAiLimit } = require('../../shared/ai-limiter');
 const { GENERAL_FLASH_MODELS, IMAGE_FLASH_MODELS, generateContentWithFallback, modelChain, usableModels } = require('../../shared/gemini-model-fallback');
 const { generatePremiumClinicalCase } = require('./clinical-case-premium');
 const { buildExamplesBlock } = require('./clinical-case-examples');
-const { reviewGeneratedQuestions } = require('./question-review');
+const questionReview = require('./question-review');
 const ambiguityCheck = require('./ambiguity-check');
 const flashcardOpenQuestion = require('./flashcard-open-question');
 const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('./visual-reference.guard');
@@ -656,7 +656,10 @@ function describeRejectionReason(reason) {
   const value = String(reason || '');
   if (value.startsWith('evidence:')) return 'resposta não sustentada por um trecho literal do conteúdo';
   if (value === 'ai_ambiguity:nao_conferida') return 'recusada: a conferência de duas respostas não pôde ser feita';
-  if (value.startsWith('ai_ambiguity:')) return value === 'ai_ambiguity:gabarito_duvidoso' ? 'recusada: o gabarito não se sustenta sem a aula' : 'recusada: mais de uma alternativa responde ao enunciado';
+  if (value === 'ai_ambiguity:gabarito_duvidoso') return 'recusada: o gabarito não se sustenta sem a aula';
+  if (value === 'ai_ambiguity:nenhuma_responde') return 'recusada: nenhuma alternativa responde ao que a pergunta pede';
+  if (value.startsWith('ai_ambiguity:')) return 'recusada: mais de uma alternativa responde ao enunciado';
+  if (value === 'ai_review:nao_revisada') return 'recusada: a revisão não pôde ser feita';
   if (value.startsWith('ai_review:')) return `recusada na revisão: ${value.slice('ai_review:'.length).replace(/_/g, ' ')}`;
   return REJECTION_REASON_TEXT[value] || 'não passou na validação';
 }
@@ -2045,10 +2048,15 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
       });
       // Revisão pela IA do que passou nas regras (questões autorais do professor
       // ficam de fora). Só descarta, e só pelos motivos listados.
-      const review = await reviewGeneratedQuestions(questoesNormalizadas, {
+      const review = await questionReview.reviewGeneratedQuestions(questoesNormalizadas, {
         genAI,
         modelOptions: { generationConfig: { temperature: 0, responseMimeType: 'application/json' } },
-        generateWithFallback: (ai, options, reviewPrompt) => generateContentWithFallback(ai, options, reviewPrompt, modelChain('questions'), (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload))),
+        // { exclude }: modelos que já responderam sem vereditos legíveis; vai o próximo da cadeia.
+        generateWithFallback: (ai, options, reviewPrompt, { exclude = [] } = {}) => {
+          const models = usableModels(modelChain('questions')).filter(name => !exclude.includes(name));
+          if (!models.length) return Promise.reject(new Error('Nenhum outro modelo para revisar.'));
+          return generateContentWithFallback(ai, options, reviewPrompt, models, (model, requestPayload) => runWithAiLimit(() => model.generateContent(requestPayload)));
+        },
         shouldReview: question => question?.origem_pergunta !== 'reaproveitada_da_fonte',
         clinicalCaseStyle: examStyle !== 'bloom'
       });

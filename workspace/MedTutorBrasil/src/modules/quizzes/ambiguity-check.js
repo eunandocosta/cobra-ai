@@ -19,7 +19,10 @@ const VERDICTS = Object.freeze({
   twoAnswers: 'duas_respostas',
   // O modelo não aceitou o gabarito e apontou outra alternativa; só vale com a
   // confirmação de um segundo modelo, porque é aqui que um modelo sozinho mais erra.
-  doubtfulKey: 'gabarito_duvidoso'
+  doubtfulKey: 'gabarito_duvidoso',
+  // Nenhuma alternativa responde ao enunciado (ex.: pergunta "qual camada" com o
+  // gabarito sendo uma função). Mesma confirmação do gabarito recusado.
+  noAnswer: 'nenhuma_responde'
 });
 
 function normalizeQuestion(question = {}, index = 0) {
@@ -46,12 +49,21 @@ ${batch.map((item, position) => `[${position}] ${item.pergunta}\n    ${item.alte
 Retorne JSON: {"questoes":[{"indice":0,"satisfazem":["A","D"]}]}  (em "satisfazem", as letras de todas as alternativas que satisfazem o enunciado)`;
 }
 
+// O Flash-Lite às vezes devolve a lista solta ([{...}]) em vez de {"questoes":[...]}.
+// Antes isso virava "nenhum veredito" sem aviso; agora os dois formatos valem.
+function entriesOf(parsed, key) {
+  if (Array.isArray(parsed)) return parsed;
+  if (Array.isArray(parsed?.[key])) return parsed[key];
+  const list = parsed && typeof parsed === 'object' ? Object.values(parsed).find(value => Array.isArray(value)) : null;
+  return Array.isArray(list) ? list : [];
+}
+
 function parseBlindReply(text, batch) {
   const raw = String(text || '').replace(/```json|```/g, '').trim();
   let parsed;
   try { parsed = JSON.parse(raw); } catch (error) { parsed = JSON.parse(raw.replace(/,\s*([}\]])/g, '$1')); }
   const byPosition = new Map();
-  for (const entry of Array.isArray(parsed?.questoes) ? parsed.questoes : []) {
+  for (const entry of entriesOf(parsed, 'questoes')) {
     const item = batch[Number(entry?.indice)];
     if (!item || byPosition.has(item.indice)) continue;
     const valid = LETTERS.slice(0, item.alternativas.length);
@@ -126,13 +138,14 @@ async function checkAmbiguity(questions, deps = {}) {
     if (!missing.length) break;
     await ask(missing, model);
   }
-  // Com um juiz só, gabarito recusado pede a confirmação de outro modelo (é onde um
-  // modelo sozinho mais erra). Só as recusadas vão, então o custo quase não muda.
+  // Com um juiz só, gabarito recusado (outra letra ou nenhuma) pede a confirmação de
+  // outro modelo (é onde um modelo sozinho mais erra). Só as recusadas vão, então o
+  // custo quase não muda. Na geração (strict), recusa sem confirmação = não conferida.
   if (required === 1) {
     for (const model of models) {
       const doubtful = checkable.filter(item => {
         const judged = verdicts.get(item.indice);
-        return judged.length === 1 && judged[0].length && !judged[0].includes(item.gabarito) && !judgedBy.get(item.indice).includes(model);
+        return judged.length === 1 && !judged[0].includes(item.gabarito) && !judgedBy.get(item.indice).includes(model);
       });
       if (doubtful.length) await ask(doubtful, model);
     }
@@ -167,9 +180,13 @@ async function checkAmbiguity(questions, deps = {}) {
     if (twoAnswers.length) {
       result.verdict = VERDICTS.twoAnswers;
       result.alsoFits = twoAnswers;
-    } else if (refusing.length && refusing.flat().length && ((strict && required >= 2) || (refusing.length >= 2 && refusing.length === judged.length))) {
-      result.verdict = VERDICTS.doubtfulKey;
-      result.alsoFits = [...new Set(refusing.flat())].sort();
+    } else if (refusing.length && ((strict && required >= 2) || (refusing.length >= 2 && refusing.length === judged.length))) {
+      const pointed = [...new Set(refusing.flat())].sort();
+      result.verdict = pointed.length ? VERDICTS.doubtfulKey : VERDICTS.noAnswer;
+      result.alsoFits = pointed;
+    } else if (strict && required === 1 && judged.length === 1 && refusing.length === 1) {
+      // Só um modelo recusou e nenhum outro pôde confirmar: na geração não passa.
+      result.checked = false;
     }
   }
   const flagged = results.filter(result => result.verdict !== VERDICTS.ok);

@@ -42,7 +42,7 @@ assert.deepStrictEqual([r.award.annulled, r.state.virada.step, r.state.combo], [
 // App: só anula com os dois testes de acordo, tira do Caderno e esconde a questão.
 const app = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.js'), 'utf8');
 assert(app.includes('if (data.troca?.defensavel && data.troca?.confirmada) annulAmbiguousMistake(state.item);'), 'anula só com a confirmação cega');
-const fn = app.slice(app.indexOf('    function annulAmbiguousMistake(item) {'), app.indexOf('    function scheduleAmbiguityAutoCheck() {'));
+const fn = app.slice(app.indexOf('    function annulNotebookMiss(item, wrongAt) {'), app.indexOf('    function scheduleAmbiguityAutoCheck() {'));
 assert(fn.includes("markAmbiguity(item, 'hidden', { verdict: 'duas_respostas', alsoFits: [], by: 'tutor' })"), 'a questão sai de cena');
 assert(fn.includes('active: false') && fn.includes('annulled: true'), 'sai do Caderno de Erros');
 assert(fn.includes("kind: 'annul-miss'") && fn.includes('isAmbiguityHidden(item)) return false'), 'desfaz a sequência uma vez só');

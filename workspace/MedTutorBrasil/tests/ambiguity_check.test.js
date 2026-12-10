@@ -57,9 +57,33 @@ const duracao = { id: 'q3', pergunta: 'Qual componente semiológico indica o tem
   assert.strictEqual(oneKept.results[0].verdict, 'ok', 'com um juiz, gabarito recusado sem confirmação mantém');
   const alone = await ambiguity.checkAmbiguity([duracao], { genAI: {}, models: ['gpt-6-luna'], generateWith: async () => reply({ questoes: [{ indice: 0, satisfazem: ['B'] }] }) });
   assert.deepStrictEqual([alone.results[0].verdict, alone.results[0].checked], ['ok', true], 'com um só modelo disponível, ele sozinho não derruba pelo gabarito');
-  // Nenhuma alternativa satisfaz: sem outra resposta apontada, mantém.
+  // Nenhuma alternativa satisfaz, com um modelo só e fora da geração: sem confirmação, mantém.
   const none = await ambiguity.checkAmbiguity([impetigo], { genAI: {}, models: ['gpt-6-luna'], generateWith: async () => reply({ questoes: [{ indice: 0, satisfazem: [] }] }) });
   assert.strictEqual(none.results[0].verdict, 'ok');
+  // Lâmina basal (10/12/2026): pergunta pede a camada e o gabarito é função. Os modelos
+  // dizem que nenhuma responde; confirmado por um segundo, a questão sai.
+  const laminaBasal = { id: 'lb', pergunta: 'Na estrutura microscópica da membrana basal cutânea, qual é a localização ou camada correspondente à lâmina basal?', alternativas: ['Camada mais profunda voltada ao tecido conjuntivo', 'Camada intermediária da membrana basal', 'Filtro molecular e suporte do epitélio', 'Camada adjacente à membrana celular'], gabarito: 'C' };
+  const noneCalls = [];
+  const noneBoth = await ambiguity.checkAmbiguity([laminaBasal], { genAI: {}, strict: true, models: ['gpt-6-luna', 'claude-haiku-5-5'],
+    generateWith: async (g, o, t, models) => { noneCalls.push(models[0]); return reply({ questoes: [{ indice: 0, satisfazem: [] }] }); } });
+  assert.deepStrictEqual(noneCalls, ['gpt-6-luna', 'claude-haiku-5-5'], 'lista vazia também vai à confirmação');
+  assert.deepStrictEqual([noneBoth.results[0].verdict, noneBoth.results[0].checked], ['nenhuma_responde', true]);
+  const savedNone = await ambiguity.checkAmbiguity([laminaBasal], { genAI: {}, models: ['gpt-6-luna', 'claude-haiku-5-5'], generateWith: async () => reply({ questoes: [{ indice: 0, satisfazem: [] }] }) });
+  assert.strictEqual(savedNone.results[0].verdict, 'nenhuma_responde', 'nas salvas também, com os dois de acordo');
+  // Um recusa, o outro aceita: mantém.
+  const noneSplit = await ambiguity.checkAmbiguity([laminaBasal], { genAI: {}, strict: true, models: ['gpt-6-luna', 'claude-haiku-5-5'],
+    generateWith: async (g, o, t, models) => reply({ questoes: [{ indice: 0, satisfazem: models[0] === 'gpt-6-luna' ? [] : ['C'] }] }) });
+  assert.deepStrictEqual([noneSplit.results[0].verdict, noneSplit.results[0].checked], ['ok', true]);
+  // Na geração, recusa de um modelo só sem ninguém para confirmar: não conferida (não sai).
+  const noneAlone = await ambiguity.checkAmbiguity([laminaBasal], { genAI: {}, strict: true, models: ['gpt-6-luna', 'claude-haiku-5-5'],
+    generateWith: async (g, o, t, models) => { if (models[0] !== 'gpt-6-luna') throw new Error('HTTP 503'); return reply({ questoes: [{ indice: 0, satisfazem: [] }] }); } });
+  assert.deepStrictEqual([noneAlone.results[0].verdict, noneAlone.results[0].checked], ['ok', false]);
+  const keyAlone = await ambiguity.checkAmbiguity([duracao], { genAI: {}, strict: true, models: ['gpt-6-luna'], generateWith: async () => reply({ questoes: [{ indice: 0, satisfazem: ['B'] }] }) });
+  assert.strictEqual(keyAlone.results[0].checked, false, 'gabarito recusado sem confirmação não passa na geração');
+  // Flash-Lite devolve a lista solta, sem {"questoes": ...}: vale do mesmo jeito.
+  const bare = await ambiguity.checkAmbiguity([laminaBasal], { genAI: {}, models: ['gemini-3.5-flash-lite'], generateWith: async () => reply('[ { "indice": 0, "satisfazem": [ "A", "C" ] } ]') });
+  assert.deepStrictEqual([bare.results[0].verdict, bare.results[0].checked], ['duas_respostas', true], 'lista solta é lida');
+  console.log('  [PASS] Nenhuma alternativa responde: confirmada por dois modelos, a questão sai');
   // Segunda barreira por sorteio: das que o juiz aprovou, uma fração vai a outro modelo.
   const draws = [0.1, 0.9, 0.1];
   const seen = [];
@@ -134,7 +158,13 @@ const duracao = { id: 'q3', pergunta: 'Qual componente semiológico indica o tem
   assert(app.includes("&& (includeAmbiguous || !isAmbiguityHidden(item))"), 'questão separada sai das filas de estudo');
   assert(app.includes("isQuizCapableQuestion(question) && question?.ambiguity?.status !== 'hidden'"), 'e do simulado');
   assert(app.includes("fetch('/api/quizzes/conferir-ambiguidade'"));
-  assert(app.includes('!item?.ambiguity && ambiguityPayload(item)'), 'já conferida não é conferida de novo');
+  // Já conferida não é conferida de novo, exceto as aprovadas antes da v2 (nenhuma responde).
+  const pendingSrc = app.slice(app.indexOf('    const AMBIGUITY_CHECK_VERSION'), app.indexOf('    function markAmbiguity'));
+  const pendingIds = new Function('ambiguityPayload', `${pendingSrc} return ambiguityPending;`)(() => true)([
+    { id: 'novo' }, { id: 'ok-v1', ambiguity: { status: 'ok' } }, { id: 'ok-v2', ambiguity: { status: 'ok', v: 2 } }, { id: 'oculta', ambiguity: { status: 'hidden' } }, { id: 'restaurada', ambiguity: { status: 'restored' } }
+  ]).map(item => item.id);
+  assert.deepStrictEqual(pendingIds, ['novo', 'ok-v1'], 'só a nova e a aprovada antes da v2 vão à conferência');
+  assert(app.includes("if (wasInNotebook) annulNotebookMiss(item, wrongAt);\n            hidden += 1;"), 'questão barrada sai do Caderno de Erros');
   assert(app.includes('if (!result || !result.checked) return;'), 'sem veredito fica para a próxima');
   assert(app.includes('scheduleAmbiguityAutoCheck();'));
   // Sem botão, sem lista e sem aviso: a questão separada só deixa de aparecer.
