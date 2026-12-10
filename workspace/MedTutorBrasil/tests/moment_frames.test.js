@@ -67,7 +67,7 @@ const css = fs.readFileSync(path.join(web, 'styles.css'), 'utf8');
 assert.ok(css.includes('.qz-session-banner.is-lembra{') && !/is-lembra[^{]*\{[^}]*#(EF4444|DC2626|B91C1C)/i.test(css));
 const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(web, 'service-worker.js'), 'utf8');
-assert.ok(html.includes('/gamification-frames.js?v=20261210-carteirinha-v1') && sw.includes('/gamification-frames.js?v=20261210-carteirinha-v1'));
+assert.ok(html.includes('/gamification-frames.js?v=20261210-colecoes-dominio-v1') && sw.includes('/gamification-frames.js?v=20261210-colecoes-dominio-v1'));
 
 // Sorteio do Lembra: só acertadas há 7+ dias, da disciplina, fora do Caderno e da fila à frente.
 const start = app.indexOf('function pickQuizLembraCandidate');
