@@ -16,11 +16,18 @@
   const GOAL_QUESTION_OPTIONS = [10, 20, 30, 50];
   const GOAL_MINUTE_OPTIONS = [30, 60, 90, 120];
   const GOAL_DEFAULT = { type: 'auto', questions: 20, minutes: 60 };
+  // Três degraus (Fernando, 2026-12-10): meta, supermeta = meta × 2 e
+  // hipermeta = supermeta × 4 (meta × 8). Valem para questões e para tempo ativo.
+  const GOAL_LEVELS = [
+    { level: 1, key: 'meta', name: 'Meta', mult: 1 },
+    { level: 2, key: 'super', name: 'Supermeta', mult: 2 },
+    { level: 3, key: 'hiper', name: 'Hipermeta', mult: 8 }
+  ];
   const modeOf = source => (source === 'flashcard' || source === 'fc' ? 'fc' : 'quiz');
 
   // ===== Lógica pura (testada em node) =====
   function createSession(now = Date.now()) {
-    return { startedAt: now, lastAt: now, startXp: null, entries: new Map(), autoShownAt: { quiz: 0, fc: 0 }, lastAnswerAt: 0, activeMs: 0, goal: null, goalReachedAt: 0 };
+    return { startedAt: now, lastAt: now, startXp: null, entries: new Map(), autoShownAt: { quiz: 0, fc: 0 }, lastAnswerAt: 0, activeMs: 0, goal: null, goalReachedAt: 0, goalLevel: 0 };
   }
 
   // Guarda o primeiro resultado (vale para o placar) e o último (vale para o
@@ -97,25 +104,38 @@
     if (!goal) return '';
     return goal.type === 'time' ? `${formatMinutes(goal.target)} de estudo ativo` : `${goal.target} questões`;
   }
+  function goalUnit(goal, amount) {
+    return goal?.type === 'time' ? formatMinutes(amount) : `${amount} ${Number(amount) === 1 ? 'questão' : 'questões'}`;
+  }
+  function goalLevels(goal) {
+    return goal ? GOAL_LEVELS.map(step => ({ ...step, target: goal.target * step.mult })) : [];
+  }
   function goalProgress(session, goal) {
     const answered = session ? session.entries.size : 0;
     const activeMinutes = Math.floor((session?.activeMs || 0) / 60000);
-    if (!goal) return { type: '', target: 0, value: 0, reached: false, answered, activeMinutes, text: '' };
+    if (!goal) return { type: '', target: 0, value: 0, reached: false, answered, activeMinutes, text: '', level: 0, levels: [], next: null, remaining: 0, nextText: '' };
     const value = goal.type === 'time' ? activeMinutes : answered;
     const text = goal.type === 'time'
       ? `${formatMinutes(Math.min(value, goal.target))} de ${formatMinutes(goal.target)} de estudo ativo`
       : `${Math.min(value, goal.target)} de ${goal.target} questões`;
-    return { type: goal.type, target: goal.target, value, reached: value >= goal.target, answered, activeMinutes, text };
+    const levels = goalLevels(goal).map(step => ({ ...step, reached: value >= step.target }));
+    const level = levels.filter(step => step.reached).length;
+    const next = levels.find(step => !step.reached) || null;
+    const remaining = next ? next.target - value : 0;
+    const nextText = next ? `${next.name} em mais ${goalUnit(goal, remaining)}` : 'Hipermeta cumprida';
+    return { type: goal.type, target: goal.target, value, reached: value >= goal.target, answered, activeMinutes, text, level, levels, next, remaining, nextText };
   }
 
   function headline(summary, goalReached = false) {
+    const level = goalReached === true ? 1 : Number(goalReached) || 0;
+    if (level >= 2 && summary.answered) return `${GOAL_LEVELS[level - 1].name} da sessão cumprida${summary.wrong === 0 ? ' sem erros' : ''}`;
     if (goalReached && summary.answered) return summary.wrong === 0 ? 'Meta da sessão cumprida sem erros' : 'Meta da sessão cumprida';
     if (!summary.answered) return 'Sessão concluída';
     return summary.wrong === 0 ? 'Sessão concluída sem erros' : 'Sessão concluída';
   }
 
-  const api = { createSession, recordAnswer, summarize, headline, normalizeGoal, suggestGoal, resolveGoal, goalProgress, goalLabel, formatMinutes,
-    SESSION_IDLE_MS, MAX_TOPICS, ACTIVE_GAP_MS, GOAL_QUESTION_OPTIONS, GOAL_MINUTE_OPTIONS };
+  const api = { createSession, recordAnswer, summarize, headline, normalizeGoal, suggestGoal, resolveGoal, goalProgress, goalLabel, goalLevels, goalUnit, formatMinutes,
+    GOAL_LEVELS, SESSION_IDLE_MS, MAX_TOPICS, ACTIVE_GAP_MS, GOAL_QUESTION_OPTIONS, GOAL_MINUTE_OPTIONS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (!root || typeof root.document === 'undefined') return;
 
@@ -172,12 +192,16 @@
     if (!session.goal) { session.goal = resolveGoal(readGoalPreference(), dailyInfo()); preloadApplause(); }
     recordAnswer(session, { id: question.id, mode: source, correct, topic: topicOf(question), subject: question.subject || question.disciplina || '' }, now);
     if (typeof syncQuizCarouselFinish === 'function') { try { syncQuizCarouselFinish(); } catch (error) {} }
-    if (!session.goalReachedAt && goalProgress(session, session.goal).reached) {
+    const state = goalProgress(session, session.goal);
+    if (!session.goalReachedAt && state.reached) {
       session.goalReachedAt = now;
       // Coleção do selo "Meta da sessão" (contagem na nuvem, um por sessão).
       try { window.MedTutorGamification?.award?.({ eventId: `session-goal:${session.startedAt}`, kind: 'session-goal' }, { quiet: true })?.catch?.(() => null); } catch (error) { /* sem gamificação, sem contagem */ }
+    }
+    if (state.level > (session.goalLevel || 0)) {
+      session.goalLevel = state.level;
       // Espera a comemoração do acerto e a explicação aparecerem.
-      setTimeout(() => showGoalChip(modeOf(source)), 1400);
+      setTimeout(() => showGoalChip(modeOf(source), state.level), 1400);
     }
   }
   function reset() { session = createSession(); hideGoalChip(); }
@@ -185,26 +209,60 @@
   // Meta cumprida: uma faixa atravessa a tela com confetes e aplausos por uns
   // 3 segundos (não bloqueia o toque) e depois fica só o aviso do topo com
   // "Ver resumo". O som segue a chave de sons do app.
-  const RIBBON_MS = 3200;
-  function throwRibbon() {
+  // Cada degrau comemora mais alto: a meta com a faixa da marca, a supermeta
+  // com faixa dourada e fogos, a hipermeta com a tela acesa, faixa prisma,
+  // fogos dos dois lados e chuva de confete.
+  const LEVEL_FX = {
+    1: { ribbonMs: 3200, confetti: 70, title: 'Meta da sessão cumprida', stamp: '', cls: '' },
+    2: { ribbonMs: 3800, confetti: 130, title: 'Supermeta!', stamp: '×2', cls: 'is-super' },
+    3: { ribbonMs: 5200, confetti: 220, title: 'Hipermeta!', stamp: '×8', cls: 'is-hiper' }
+  };
+  const fxOf = level => LEVEL_FX[Math.min(3, Math.max(1, Number(level) || 1))];
+  function levelLine(level) {
+    const step = GOAL_LEVELS[Math.min(3, Math.max(1, level)) - 1];
+    const amount = (session.goal?.target || 0) * step.mult;
+    const state = goalProgress(session, session.goal);
+    const base = level === 1 ? goalLabel(session.goal) : `${goalUnit(session.goal, amount)} · meta × ${step.mult}`;
+    return state.next ? `${base} · ${state.nextText}` : base;
+  }
+  function throwRibbon(level = 1) {
     doc.getElementById('sessionGoalRibbon')?.remove();
+    const fx = fxOf(level);
     const ribbon = doc.createElement('div');
     ribbon.id = 'sessionGoalRibbon';
-    ribbon.className = 'session-goal-ribbon';
+    ribbon.className = `session-goal-ribbon ${fx.cls}`.trim();
     ribbon.setAttribute('aria-hidden', 'true');
-    ribbon.innerHTML = `<div class="session-goal-ribbon-wrap"><i class="session-goal-ribbon-tail is-left"></i><i class="session-goal-ribbon-tail is-right"></i>
-      <div class="session-goal-ribbon-band"><strong>Meta da sessão cumprida</strong><small>${esc(goalLabel(session.goal))}</small></div></div>`;
+    ribbon.innerHTML = `${level >= 3 ? '<div class="session-goal-glow"></div>' : ''}<div class="session-goal-ribbon-wrap"><i class="session-goal-ribbon-tail is-left"></i><i class="session-goal-ribbon-tail is-right"></i>
+      <div class="session-goal-ribbon-band">${fx.stamp ? `<b class="session-goal-stamp">${fx.stamp}</b>` : ''}<strong>${esc(fx.title)}</strong><small>${esc(levelLine(level))}</small></div></div>`;
     doc.body.appendChild(ribbon);
-    setTimeout(() => ribbon.classList.add('is-leaving'), RIBBON_MS - 400);
-    setTimeout(() => ribbon.remove(), RIBBON_MS);
+    setTimeout(() => ribbon.classList.add('is-leaving'), fx.ribbonMs - 400);
+    setTimeout(() => ribbon.remove(), fx.ribbonMs);
   }
-  const CONFETTI_COUNT = 70;
+  // Fogos (supermeta e hipermeta): estouros em CSS, sem canvas.
+  function throwFireworks(level) {
+    doc.getElementById('sessionGoalFireworks')?.remove();
+    if (level < 2 || root.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const spots = level >= 3 ? [[14, 22, 0], [86, 18, 350], [28, 62, 900], [72, 58, 1300], [50, 14, 1800], [10, 70, 2400], [90, 66, 2800]] : [[18, 24, 200], [82, 20, 700], [50, 12, 1300]];
+    const layer = doc.createElement('div');
+    layer.id = 'sessionGoalFireworks';
+    layer.className = `session-goal-fireworks${level >= 3 ? ' is-hiper' : ''}`;
+    layer.setAttribute('aria-hidden', 'true');
+    layer.innerHTML = spots.map(([x, y, delay], index) => `<span class="fw f${index % 4}" style="left:${x}%;top:${y}%;animation-delay:${delay}ms">${Array.from({ length: 14 }, (_, ray) => `<i style="--a:${Math.round(ray * 360 / 14)}deg;animation-delay:${delay}ms"></i>`).join('')}</span>`).join('');
+    doc.body.appendChild(layer);
+    setTimeout(() => layer.remove(), (level >= 3 ? 4600 : 3000));
+  }
   const CONFETTI_MS = 3600;
   function sounds() { return typeof MedTutorGamificationPreferences !== 'undefined' ? MedTutorGamificationPreferences : null; }
   // O app só toca som já carregado, então o aplauso é carregado quando a sessão começa.
   function preloadApplause() { try { sounds()?.getAudio('sessionGoalApplause')?.load(); } catch (error) { /* som é opcional */ } }
   function playApplause() { try { sounds()?.play('sessionGoalApplause')?.catch?.(() => false); } catch (error) { /* som é opcional */ } }
-  function throwConfetti() {
+  // Supermeta: aplauso + fogos. Hipermeta: aplauso + fogos + prêmio grande.
+  function playLevelSounds(level) {
+    playApplause();
+    const extra = level >= 3 ? ['celFireworks', 'jackpot'] : level >= 2 ? ['celFireworks'] : [];
+    extra.forEach((type, index) => setTimeout(() => { try { sounds()?.play(type)?.catch?.(() => false); } catch (error) { /* som é opcional */ } }, 250 + index * 600));
+  }
+  function throwConfetti(level = 1) {
     doc.getElementById('sessionGoalConfetti')?.remove();
     if (root.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     const layer = doc.createElement('div');
@@ -212,27 +270,31 @@
     layer.className = 'session-goal-confetti';
     layer.setAttribute('aria-hidden', 'true');
     let pieces = '';
-    for (let index = 0; index < CONFETTI_COUNT; index++) {
+    const count = fxOf(level).confetti;
+    layer.className = `session-goal-confetti${level >= 2 ? ' is-gold' : ''}`;
+    for (let index = 0; index < count; index++) {
       const left = Math.round(Math.random() * 1000) / 10;
       const delay = Math.round(Math.random() * 900);
       const fall = 1700 + Math.round(Math.random() * 1500);
       const drift = Math.round((Math.random() - 0.5) * 160);
       const spin = Math.round(360 + Math.random() * 720) * (index % 2 ? 1 : -1);
-      pieces += `<i class="c${index % 5}${index % 3 === 0 ? ' is-round' : ''}" style="left:${left}%;animation-delay:${delay}ms;animation-duration:${fall}ms;--dx:${drift}px;--r:${spin}deg"></i>`;
+      pieces += `<i class="c${index % (level >= 2 ? 7 : 5)}${index % 3 === 0 ? ' is-round' : ''}" style="left:${left}%;animation-delay:${delay}ms;animation-duration:${fall}ms;--dx:${drift}px;--r:${spin}deg"></i>`;
     }
     layer.innerHTML = pieces;
     doc.body.appendChild(layer);
     setTimeout(() => layer.remove(), CONFETTI_MS + 900);
   }
-  function hideGoalChip() { doc.getElementById('sessionGoalChip')?.remove(); doc.getElementById('sessionGoalConfetti')?.remove(); doc.getElementById('sessionGoalRibbon')?.remove(); }
-  function showGoalChip(mode) {
+  function hideGoalChip() { ['sessionGoalChip', 'sessionGoalConfetti', 'sessionGoalRibbon', 'sessionGoalFireworks'].forEach(id => doc.getElementById(id)?.remove()); }
+  function showGoalChip(mode, level = session.goalLevel || 1) {
     if (!session.goalReachedAt || doc.getElementById('sessionEndOverlay')) return;
     hideGoalChip();
+    const fx = fxOf(level);
     const chip = doc.createElement('div');
     chip.id = 'sessionGoalChip';
-    chip.className = 'session-goal-chip session-goal-banner';
+    chip.className = `session-goal-chip session-goal-banner ${fx.cls}`.trim();
     chip.setAttribute('role', 'status');
-    chip.innerHTML = `${icon('celebration')}<span><strong>Meta da sessão cumprida</strong><small>${esc(goalLabel(session.goal))}. Pode continuar se quiser.</small></span>
+    const chipTitle = level >= 2 ? `${GOAL_LEVELS[level - 1].name} cumprida` : 'Meta da sessão cumprida';
+    chip.innerHTML = `${icon(level >= 3 ? 'emoji_events' : level >= 2 ? 'rocket_launch' : 'celebration')}<span><strong>${esc(chipTitle)}</strong><small>${esc(levelLine(level))}</small></span>
       <button type="button" class="session-goal-chip-open" data-goal-chip="open">Ver resumo</button>
       <button type="button" class="session-goal-chip-close" data-goal-chip="close" aria-label="Continuar estudando">${icon('close')}</button>`;
     chip.addEventListener('click', event => {
@@ -240,15 +302,47 @@
       if (action === 'open') open(hasAnswers(mode) ? mode : (mode === 'fc' ? 'quiz' : 'fc'));
       if (action) hideGoalChip();
     });
-    throwRibbon();
-    throwConfetti();
-    playApplause();
+    throwRibbon(level);
+    throwConfetti(level);
+    throwFireworks(level);
+    playLevelSounds(level);
     // O aviso com "Ver resumo" entra quando a faixa sai.
     const reachedAt = session.goalReachedAt;
     setTimeout(() => {
       if (session.goalReachedAt !== reachedAt || doc.getElementById('sessionEndOverlay') || doc.getElementById('sessionGoalChip')) return;
       doc.body.appendChild(chip);
-    }, RIBBON_MS - 300);
+    }, fx.ribbonMs - 300);
+  }
+
+  // Trilha dos três degraus (Hoje): a barra vai até a hipermeta, com um marco
+  // em cada degrau. A meta fica no começo de propósito: a hipermeta é longe.
+  function levelTrack(goal, state) {
+    if (!goal) return '';
+    const top = goal.target * 8;
+    // Trechos com largura fixa na tela (meta 30%, super 55%, hiper 100%) para
+    // os nomes não se encostarem no celular; dentro de cada trecho é proporcional.
+    const stops = [[0, 0], [goal.target, 30], [goal.target * 2, 55], [top, 100]];
+    const at = value => {
+      const v = Math.min(Math.max(0, value), top);
+      for (let i = 1; i < stops.length; i++) {
+        const [v0, p0] = stops[i - 1], [v1, p1] = stops[i];
+        if (v <= v1) return Math.round((p0 + ((v - v0) / (v1 - v0)) * (p1 - p0)) * 10) / 10;
+      }
+      return 100;
+    };
+    const fill = at(state.value);
+    const marks = state.levels.map(step => {
+      return `<li class="sg-mark is-${step.key}${step.reached ? ' is-done' : ''}" style="--at:${at(step.target)}%"><i>${step.reached ? icon('check') : ''}</i><span><b>${esc(step.name)}</b>${esc(goalUnit(goal, step.target))}</span></li>`;
+    }).join('');
+    return `<div class="sg-track" role="img" aria-label="${esc(`Meta ${goalUnit(goal, goal.target)}, supermeta ${goalUnit(goal, goal.target * 2)}, hipermeta ${goalUnit(goal, top)}`)}"><div class="sg-bar"><span style="clip-path:inset(0 ${Math.round((100 - fill) * 10) / 10}% 0 0)"></span></div><ol>${marks}</ol></div>`;
+  }
+  // No resumo: os três degraus em pílulas, com o que falta para o próximo.
+  function levelPills(state) {
+    if (!state.levels.length) return '';
+    return `<ol class="sg-pills">${state.levels.map(step => {
+      const missing = !step.reached && state.next && state.next.key === step.key ? ` · faltam ${esc(goalUnit({ type: state.type }, state.remaining))}` : '';
+      return `<li class="sg-pill is-${step.key}${step.reached ? ' is-done' : ''}">${icon(step.reached ? 'check_circle' : 'flag')}<span><b>${esc(step.name)}</b> ${esc(goalUnit({ type: state.type }, step.target))}${missing}</span></li>`;
+    }).join('')}</ol>`;
   }
 
   // Cartão "Meta da sessão" no Hoje, logo depois da meta do dia.
@@ -273,7 +367,9 @@
         // Vale já para a sessão aberta; o aviso só sai na próxima resposta.
         if (session.entries.size) {
           session.goal = resolveGoal(preference, dailyInfo());
-          session.goalReachedAt = goalProgress(session, session.goal).reached ? Date.now() : 0;
+          const state = goalProgress(session, session.goal);
+          session.goalReachedAt = state.reached ? Date.now() : 0;
+          session.goalLevel = state.level;
         }
         renderHomeCard();
       });
@@ -290,8 +386,9 @@
       : preference.type === 'time'
         ? GOAL_MINUTE_OPTIONS.map(value => `<button type="button" class="pm-chip${preference.minutes === value ? ' sel' : ''}" data-goal-minutes="${value}" aria-pressed="${preference.minutes === value}">${formatMinutes(value)}</button>`).join('')
         : '';
+    const live = goalProgress(session, active);
     const status = session.entries.size
-      ? `Nesta sessão: ${goalProgress(session, active).text}${session.goalReachedAt ? '. Meta cumprida.' : ''}`
+      ? (live.level ? `Nesta sessão: ${GOAL_LEVELS[live.level - 1].name} cumprida. ${live.nextText}.`.replace('Hipermeta cumprida. Hipermeta cumprida.', 'Hipermeta cumprida.') : `Nesta sessão: ${live.text}`)
       : `Sessão cumprida com ${goalLabel(active)}`;
     const note = preference.type === 'auto'
       ? `O app sugere o que falta para a meta do dia, em sessões de 10 a 20 questões. Agora: ${suggested.target} questões.`
@@ -301,6 +398,7 @@
     card.innerHTML = `<header class="pm-home-head"><span class="pm-home-ic" aria-hidden="true">${icon('flag')}</span><span><strong>Meta da sessão</strong><small>${esc(status)}</small></span></header>
       <div class="pm-chips" role="group" aria-label="Como cumprir a sessão">${typeChip('auto', 'Sugerida pelo app')}${typeChip('questions', 'Questões')}${typeChip('time', 'Tempo ativo')}</div>
       ${values ? `<div class="pm-chips" role="group" aria-label="${preference.type === 'time' ? 'Tempo ativo' : 'Quantidade de questões'}">${values}</div>` : ''}
+      ${levelTrack(active, live)}
       <p class="pm-home-note">${esc(note)} Ao cumprir, o app avisa e mostra o resumo da sessão. Dá para continuar estudando depois.</p>`;
   }
   function current(mode) { return summarize(session, mode, { isAnnulled }); }
@@ -314,8 +412,9 @@
     const pending = summary.pendingIds.length;
     const goalState = progress();
     const goalReached = Boolean(session.goalReachedAt) || goalState.reached;
+    const goalLevel = Math.max(session.goalLevel || 0, goalState.level || 0, goalReached ? 1 : 0);
     const goalLine = goalState.text
-      ? `<p class="session-end-goal${goalReached ? ' is-done' : ''}">${icon('flag')}<span>Meta da sessão: ${esc(goalState.text)}${goalState.type !== 'time' && goalState.activeMinutes ? ` · ${esc(formatMinutes(goalState.activeMinutes))} de estudo ativo` : ''}</span></p>`
+      ? `<p class="session-end-goal${goalReached ? ' is-done' : ''}">${icon('flag')}<span>${goalLevel ? `Nesta sessão: ${esc(goalUnit(goalState, goalState.value))}` : `Meta da sessão: ${esc(goalState.text)}`}${goalState.type !== 'time' && goalState.activeMinutes ? ` · ${esc(formatMinutes(goalState.activeMinutes))} de estudo ativo` : ''}</span></p>${levelPills(goalState)}`
       : '';
     const topicRows = summary.topics.slice(0, MAX_TOPICS).map(topic => `
       <li class="session-end-topic">
@@ -337,10 +436,10 @@
       ? `<p class="session-end-hint">${isFc ? 'Abre o Caderno de Erros desta matéria para você reescrever cada resposta.' : 'Abre só as questões que você errou agora, com a reescrita no fim de cada uma.'}</p>`
       : (summary.wrong ? '<p class="session-end-hint">Você já corrigiu todas as erradas desta sessão.</p>' : '');
     return `
-      <div class="session-end-card" role="dialog" aria-modal="true" aria-labelledby="sessionEndTitle">
+      <div class="session-end-card${goalLevel >= 3 ? ' is-hiper' : goalLevel >= 2 ? ' is-super' : ''}" role="dialog" aria-modal="true" aria-labelledby="sessionEndTitle">
         <button type="button" class="session-end-close" data-session-action="close" aria-label="Fechar e continuar estudando">${icon('close')}</button>
         <p class="session-end-eyebrow">${isFc ? 'Flashcards' : 'Quiz'}</p>
-        <h2 id="sessionEndTitle">${esc(headline(summary, goalReached))}</h2>
+        <h2 id="sessionEndTitle">${esc(headline(summary, goalLevel))}</h2>
         ${goalLine}
         <div class="session-end-stats">
           <div class="session-end-stat"><strong>${summary.answered}</strong><span>${noun}</span></div>
