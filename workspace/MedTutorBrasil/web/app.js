@@ -616,6 +616,8 @@ function quizModelBadgeHtml(item) {
         if (isFirstStartup) await this.waitForStartupData(cloudRefresh);
         this.setAuthScreenState('hidden');
         renderActiveTabContent();
+        // Regra do Fernando (2026-12-10): quem ainda não tem personagem cria um antes de estudar.
+        try { window.MedTutorAvatar?.ensureCreated?.(user.uid); } catch (error) {}
         return true;
       },
 

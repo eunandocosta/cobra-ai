@@ -99,3 +99,20 @@ assert(/MedTutorAvatar\.openEditor\(\)[\s\S]{0,200}Meu personagem/.test(index), 
 const css = fs.readFileSync(path.join(webDir, 'avatar', 'avatar.css'), 'utf8');
 assert(!/#[0-9a-fA-F]{3,8}\b|rgba?\(/.test(css), 'editor usa só tokens de cor');
 console.log('  [PASS] Editor ligado ao menu do perfil');
+
+// Personagem obrigatório (Fernando, 2026-12-10): quem não tem cria antes de estudar.
+const D = A.firstRunDecision;
+assert.strictEqual(D({ uid: 'u1', cloud: 'b-a' }), 'cloud', 'tem na nuvem: só traz');
+assert.strictEqual(D({ uid: 'u1', cloud: '', local: 'b-a', owner: 'u1' }), 'upload', 'criou aqui e a nuvem não recebeu: sobe sem pedir de novo');
+assert.strictEqual(D({ uid: 'u1', cloud: '', local: 'b-a', owner: '' }), 'upload', 'cópia antiga sem dono sobe para a conta');
+assert.strictEqual(D({ uid: 'u1', cloud: '', local: 'b-a', owner: 'u2' }), 'create', 'personagem de outra conta no aparelho não vale');
+assert.strictEqual(D({ uid: 'u1', cloud: '', local: '' }), 'create', 'sem personagem em lugar nenhum: abre o editor');
+assert.strictEqual(D({ uid: 'u1', cloudError: true }), 'skip', 'sem rede não trava o app');
+assert.strictEqual(D({ uid: '' }), 'skip');
+const avatarSrc = fs.readFileSync(path.join(webDir, 'avatar', 'avatar.js'), 'utf8');
+assert(/\.set\(\{ avatar: str, avatarUpdatedAt: Date\.now\(\) \}, \{ merge: true \}\)/.test(avatarSrc), 'salva na nuvem com set+merge (update falhava sem documento)');
+assert(/e\.key === 'Escape' && !\(state && state\.required\)/.test(avatarSrc), 'o obrigatório não fecha com Esc');
+assert.deepStrictEqual(A.FREE_TABS, ['b', 's', 'h', 'bd', 'e', 'x', 'o'], 'na primeira vez só as abas com peças livres');
+const appSrc = fs.readFileSync(path.join(webDir, 'app.js'), 'utf8');
+assert(/renderActiveTabContent\(\);\s*\/\/[^\n]*\n\s*try \{ window\.MedTutorAvatar\?\.ensureCreated\?\.\(user\.uid\)/.test(appSrc), 'o app confere o personagem logo depois de liberar o acesso');
+console.log('  [PASS] Personagem obrigatório: nuvem decide, sem rede não trava');

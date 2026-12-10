@@ -318,23 +318,77 @@
 
   // ---------- salvar ----------
   const KEY = 'medtutor_avatar_v1';
-  function getSaved() { try { const s = localStorage.getItem(KEY); return s ? parse(s) : null; } catch (e) { return null; } }
+  // Dono da cópia do aparelho: num aparelho dividido, o personagem de outra conta não vale.
+  const OWNER_KEY = 'medtutor_avatar_owner_v1';
+  function localOwner() { try { return localStorage.getItem(OWNER_KEY) || ''; } catch (e) { return ''; } }
   function currentUid() { try { const u = root.firebase && root.firebase.auth && root.firebase.auth().currentUser; return u ? u.uid : null; } catch (e) { return null; } }
+  function getSaved() {
+    try {
+      const s = localStorage.getItem(KEY); if (!s) return null;
+      const owner = localOwner(), uid = currentUid();
+      if (owner && uid && owner !== uid) return null;
+      return parse(s);
+    } catch (e) { return null; }
+  }
+  function keepLocal(str, uid) {
+    try { localStorage.setItem(KEY, str); if (uid) localStorage.setItem(OWNER_KEY, uid); } catch (e) { /* sem espaço: segue só na nuvem */ }
+  }
+  // Regra do Fernando: o que vale entre aparelhos fica na nuvem. set+merge cria o campo
+  // mesmo se o documento do aluno ainda não existir (update falhava calado).
   function save(fig) {
-    const str = serialize(fig);
-    try { localStorage.setItem(KEY, str); } catch (e) { /* sem espaço: segue só na nuvem */ }
-    const uid = currentUid();
-    if (uid && root.firebase.firestore) root.firebase.firestore().collection('users').doc(uid).update({ avatar: str, avatarUpdatedAt: Date.now() }).catch(() => {});
+    const str = serialize(fig), uid = currentUid();
+    keepLocal(str, uid);
+    let cloud = Promise.resolve(false);
+    if (uid && root.firebase.firestore) {
+      cloud = root.firebase.firestore().collection('users').doc(uid)
+        .set({ avatar: str, avatarUpdatedAt: Date.now() }, { merge: true }).then(() => true).catch(() => false);
+    }
     decorateTopbar();
+    save.lastCloud = cloud;
     return str;
   }
   function pullFromCloud() {
     const uid = currentUid(); if (!uid || !root.firebase.firestore) return Promise.resolve(null);
     return root.firebase.firestore().collection('users').doc(uid).get().then(d => {
       const s = d.exists && d.data().avatar; if (!s) return null;
-      try { localStorage.setItem(KEY, s); } catch (e) { /* ok */ }
+      keepLocal(s, uid);
       decorateTopbar(); return parse(s);
     }).catch(() => null);
+  }
+
+  // ---------- personagem obrigatório (Fernando, 2026-12-10) ----------
+  // Todo aluno sem personagem cria um antes de estudar. Decide pelo que está na nuvem:
+  //  'cloud'  = já tem na nuvem (só traz para o aparelho);
+  //  'upload' = criou neste aparelho e a nuvem não recebeu (sobe, sem pedir de novo);
+  //  'create' = não tem em lugar nenhum (abre o editor obrigatório);
+  //  'skip'   = não deu para ler a nuvem (sem rede): não trava o app, tenta no próximo login.
+  function firstRunDecision(o) {
+    if (!o || !o.uid || o.cloudError) return 'skip';
+    if (o.cloud) return 'cloud';
+    if (o.local && (!o.owner || o.owner === o.uid)) return 'upload';
+    return 'create';
+  }
+  let ensuring = null;
+  function ensureCreated(uid) {
+    uid = uid || currentUid();
+    if (!uid || !root.firebase || !root.firebase.firestore) return Promise.resolve('skip');
+    if (ensuring && ensuring.uid === uid) return ensuring.promise;
+    const promise = root.firebase.firestore().collection('users').doc(uid).get({ source: 'server' })
+      .then(d => ({ cloud: (d.exists && d.data().avatar) || '' }), () => ({ cloudError: true }))
+      .then(r => {
+        let local = ''; try { local = localStorage.getItem(KEY) || ''; } catch (e) { /* ok */ }
+        const decision = firstRunDecision({ uid, cloud: r.cloud, cloudError: r.cloudError, local, owner: localOwner() });
+        if (decision === 'cloud') { keepLocal(r.cloud, uid); decorateTopbar(); }
+        else if (decision === 'upload') save(parse(local));
+        else if (decision === 'create') {
+          try { localStorage.removeItem(KEY); localStorage.removeItem(OWNER_KEY); } catch (e) { /* ok */ }
+          openEditor({ required: true });
+        }
+        return decision;
+      });
+    ensuring = { uid, promise };
+    promise.then(() => { ensuring = null; });
+    return promise;
   }
 
   // ---------- rosto no lugar das iniciais (topo, perfil e molduras) ----------
@@ -388,6 +442,7 @@
   // ---------- editor ----------
   const TABS = [['b', 'Rosto'], ['s', 'Pele'], ['h', 'Cabelo'], ['bd', 'Barba'], ['e', 'Olhos'], ['x', 'Expressão'], ['o', 'Roupa'], ['hd', 'Chapéu'], ['ey', 'Óculos'], ['mo', 'Boca'], ['n', 'Pescoço'], ['hl', 'Mão esquerda'], ['hr', 'Mão direita']];
   const THUMB = { h: { x: 3, y: 0, w: 58, h: 58 }, hd: { x: 3, y: 0, w: 58, h: 58 }, o: { x: 0, y: 8, w: 64, h: 64 }, n: { x: 8, y: 24, w: 48, h: 48 }, hl: { x: 0, y: 8, w: 64, h: 64 }, hr: { x: 0, y: 8, w: 64, h: 64 }, ey: { x: 12, y: 22, w: 40, h: 40 }, mo: { x: 12, y: 30, w: 40, h: 40 }, _: { x: 8, y: 6, w: 48, h: 48 } };
+  const FREE_TABS = ['b', 's', 'h', 'bd', 'e', 'x', 'o'];
   let state = null;
   function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function lockLabel(rule, ctx, key) {
@@ -396,7 +451,13 @@
     if (!ctx.coinsEnabled) return '<span class="mt-av-lock coin">Em breve</span>';
     return `<span class="mt-av-lock coin${ctx.wish === key ? ' wish' : ''}">${ctx.wish === key ? '❤ ' : ''}<i class="mt-av-coin" aria-hidden="true"></i>${rule.coins}</span>`;
   }
+  // Na primeira vez só aparecem as peças livres: a loja fica para depois, com as moedas dos acertos.
   function optionsFor(tab) {
+    const all = optionsForAll(tab);
+    return state.required ? all.filter(o => !o.rule) : all;
+  }
+  function tabsFor(required) { return required ? TABS.filter(([k]) => FREE_TABS.includes(k)) : TABS; }
+  function optionsForAll(tab) {
     const f = state.fig;
     const variant = (patch) => Object.assign({}, f, patch);
     switch (tab) {
@@ -460,8 +521,9 @@
       pick.setAttribute('aria-label', 'Outra cor'); pick.oninput = () => { f[cs.key] = cleanHex(pick.value, f[cs.key]); draw(); };
       wrap.appendChild(pick);
     }
-    const lvl = root_.querySelector('.mt-av-level'); lvl.textContent = `Nível ${ctx.level}`;
-    root_.querySelector('.mt-av-next').innerHTML = ctx.coinsEnabled
+    const lvl = root_.querySelector('.mt-av-level'); lvl.textContent = state.required ? '' : `Nível ${ctx.level}`;
+    root_.querySelector('.mt-av-next').innerHTML = state.required ? ''
+      : ctx.coinsEnabled
       ? `<span class="mt-av-balance"><i class="mt-av-coin" aria-hidden="true"></i>${ctx.coins.toLocaleString('pt-BR')} moedas</span>`
       : 'A loja abre quando as moedas chegarem. Por enquanto, monte o visual com as peças livres.';
     drawShop(root_);
@@ -471,7 +533,7 @@
     const box = root_.querySelector('.mt-av-shop'), ctx = state.ctx;
     const trying = ctx.coinsEnabled ? unownedIn(state.fig, ctx) : [];
     const saveBtn = root_.querySelector('[data-act="save"]');
-    if (saveBtn) saveBtn.textContent = trying.length ? 'Salvar o que é seu' : 'Salvar';
+    if (saveBtn) saveBtn.textContent = state.required ? 'Salvar e começar' : trying.length ? 'Salvar o que é seu' : 'Salvar';
     if (!trying.length) { box.hidden = true; box.textContent = ''; return; }
     const key = trying.includes(state.focus) ? state.focus : trying[trying.length - 1];
     const info = itemInfo(key); if (!info) { box.hidden = true; return; }
@@ -532,50 +594,68 @@
     const f = state.fig;
     f.b = pick(FACES)[0]; f.s = pick(SKINS); f.h = pick(HAIRS.filter(([k, , r]) => k && isUnlocked(r, state.ctx, keyOf('h', k))))[0]; f.hc = pick(HAIR_COLORS); f.e = pick(EYE_COLORS);
     f.x = pick(EXPRS)[0]; f.bd = Math.random() < 0.25 ? pick(BEARDS.slice(1))[0] : ''; f.oc = pick(CLOTH_COLORS);
-    Object.keys(SLOTS).forEach(k => { const ok = SLOTS[k].filter(([id, , r]) => isUnlocked(r, state.ctx, keyOf(k, id))); f[k] = pick(ok)[0]; });
+    Object.keys(SLOTS).forEach(k => { const ok = SLOTS[k].filter(([id, , r]) => state.required ? !r : isUnlocked(r, state.ctx, keyOf(k, id))); f[k] = pick(ok)[0]; });
+    if (state.required) { f.n = []; if (unlockOf('h', f.h)) f.h = DEFAULT.h; }
     state.fig = enforceUnlocks(f, state.ctx); draw();
   }
-  function close() { const el = document.getElementById('mtAvatarEditor'); if (el) el.remove(); document.removeEventListener('keydown', onKey); }
-  function onKey(e) { if (e.key === 'Escape') close(); }
+  function close() {
+    const el = document.getElementById('mtAvatarEditor'); if (el) el.remove();
+    document.removeEventListener('keydown', onKey); document.body.classList.remove('mt-av-required-open');
+  }
+  // O obrigatório não fecha com Esc nem clicando fora: só salvando.
+  function onKey(e) { if (e.key === 'Escape' && !(state && state.required)) close(); }
   function openEditor(opts) {
+    if (document.getElementById('mtAvatarEditor') && state && state.required) return;  // o obrigatório não é trocado
     close();
     const ctx = progress();
-    state = { ctx, tab: 'h', fig: enforceUnlocks(getSaved() || DEFAULT, ctx) };
+    const required = !!(opts && opts.required);
+    state = { ctx, required, tab: required ? 'b' : 'h', fig: enforceUnlocks(getSaved() || DEFAULT, ctx) };
     // Vindo do item desejado: abre na aba da peça, já provando.
     const want = opts && itemInfo(opts.item);
-    if (want && ctx.coinsEnabled) {
+    if (want && ctx.coinsEnabled && !required) {
       state.tab = want.cat; state.focus = want.key;
       if (want.cat === 'n') state.fig.n = state.fig.n.includes(want.id) ? state.fig.n : state.fig.n.concat(want.id); else state.fig[want.cat] = want.id;
       state.fig = normalize(state.fig);
     }
     const el = document.createElement('div');
-    el.id = 'mtAvatarEditor'; el.className = 'mt-av-overlay'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Meu personagem');
+    const title = required ? 'Crie seu personagem' : 'Meu personagem';
+    el.id = 'mtAvatarEditor'; el.className = 'mt-av-overlay' + (required ? ' mt-av-required' : ''); el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', title);
+    const note = required
+      ? 'Ele aparece no seu perfil, dentro da sua moldura, e comemora os seus acertos. Dá para mudar quando quiser em Meu personagem. Roupas, óculos, chapéus e objetos ficam na loja e saem com as moedas dos acertos.'
+      : 'Rosto, pele, olhos, cabelos básicos, barba e a camiseta são livres. Roupas, óculos, chapéus, máscaras, gestos, objetos e cabelos de cultura pop ficam na loja: toque para provar e compre com moedas. Cada acerto rende de 1 a 4 moedas, da questão iniciante à super difícil. Moeda não se compra com dinheiro.';
     el.innerHTML = `
       <div class="mt-av-panel">
-        <header class="mt-av-head"><strong>Meu personagem</strong><span class="mt-av-level"></span>
-          <button type="button" class="mt-av-x" aria-label="Fechar"><span class="material-symbol-font" aria-hidden="true">close</span></button></header>
+        <header class="mt-av-head"><strong>${title}</strong><span class="mt-av-level"></span>
+          ${required ? '<span class="mt-av-step">Antes de começar</span>' : '<button type="button" class="mt-av-x" aria-label="Fechar"><span class="material-symbol-font" aria-hidden="true">close</span></button>'}</header>
         <div class="mt-av-body">
           <section class="mt-av-preview"><div class="mt-av-stage"></div><p class="mt-av-next"></p><div class="mt-av-shop" hidden></div>
-            <div class="mt-av-actions"><button type="button" class="mt-av-btn sec" data-act="rand">Aleatório</button><button type="button" class="mt-av-btn pri" data-act="save">Salvar</button></div></section>
+            <div class="mt-av-actions"><button type="button" class="mt-av-btn sec" data-act="rand">Aleatório</button><button type="button" class="mt-av-btn pri" data-act="save">${required ? 'Salvar e começar' : 'Salvar'}</button></div></section>
           <section class="mt-av-edit">
-            <nav class="mt-av-tabs">${TABS.map(([k, n]) => `<button type="button" class="mt-av-tab" data-tab="${k}">${n}</button>`).join('')}</nav>
+            ${required ? '<p class="mt-av-intro">Monte o seu personagem para entrar no MedTutor. Leva menos de um minuto, e o Aleatório monta um para você.</p>' : ''}
+            <nav class="mt-av-tabs">${tabsFor(required).map(([k, n]) => `<button type="button" class="mt-av-tab" data-tab="${k}">${n}</button>`).join('')}</nav>
             <div><h3>Modelo</h3><div class="mt-av-grid"></div></div>
             <div class="mt-av-colors"><h3></h3><div class="mt-av-swatches"></div></div>
-            <p class="mt-av-note">Rosto, pele, olhos, cabelos básicos, barba e a camiseta são livres. Roupas, óculos, chapéus, máscaras, gestos, objetos e cabelos de cultura pop ficam na loja: toque para provar e compre com moedas. Cada acerto rende de 1 a 4 moedas, da questão iniciante à super difícil. Moeda não se compra com dinheiro.</p>
+            <p class="mt-av-note">${note}</p>
           </section>
         </div>
       </div>`;
-    el.addEventListener('click', (e) => { if (e.target === el) close(); });
-    el.querySelector('.mt-av-x').onclick = close;
+    if (!required) {
+      el.addEventListener('click', (e) => { if (e.target === el) close(); });
+      el.querySelector('.mt-av-x').onclick = close;
+    } else document.body.classList.add('mt-av-required-open');
     el.querySelectorAll('.mt-av-tab').forEach(b => { b.onclick = () => { state.tab = b.dataset.tab; draw(); }; });
     el.querySelector('[data-act="rand"]').onclick = randomize;
-    el.querySelector('[data-act="save"]').onclick = () => { save(enforceUnlocks(state.fig, state.ctx)); close(); notice('Personagem salvo.'); };
+    el.querySelector('[data-act="save"]').onclick = () => {
+      const wasRequired = state.required;
+      save(enforceUnlocks(state.fig, state.ctx)); state.required = false; close();
+      notice(wasRequired ? 'Personagem criado. Bons estudos!' : 'Personagem salvo.');
+    };
     document.body.appendChild(el); document.addEventListener('keydown', onKey);
     const stage = el.querySelector('.mt-av-stage'); stage.textContent = 'Carregando…';
     load().then(draw).catch(() => { stage.textContent = 'Não consegui carregar as peças. Verifique a conexão e tente de novo.'; });
   }
 
-  const api = { load, render, parse, serialize, normalize, enforceUnlocks, isUnlocked, unlockOf, itemInfo, unownedIn, refreshShop, tones5, skinRamp, getSaved, save, pullFromCloud, openEditor, closeEditor: close, DEFAULT,
+  const api = { load, render, parse, serialize, normalize, enforceUnlocks, isUnlocked, unlockOf, itemInfo, unownedIn, refreshShop, tones5, skinRamp, getSaved, save, pullFromCloud, openEditor, ensureCreated, firstRunDecision, FREE_TABS, closeEditor: close, DEFAULT,
     catalog: { SKINS, HAIR_COLORS, EYE_COLORS, CLOTH_COLORS, HAIRS, BEARDS, FACES, EXPRS, OUTFITS, NECK, HATS, EYEWEAR, MOUTH, HAND_L, HAND_R, SLOTS } };
   root.MedTutorAvatar = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
