@@ -17,6 +17,8 @@ const explanation = require('./explanation');
 const conceptMap = require('./concept-map');
 const professorStyle = require('./professor-style');
 const answerKeyAlign = require('./answer-key.align');
+const questionAnchors = require('../banco/anchors');
+const catalogService = require('../banco/catalog.service');
 
 // Liga a questão ao conceito do plano (para a barra de cobertura e a nova rodada).
 function conceptFieldsFor(question, conceptPlan, payload = {}, used = new Set()) {
@@ -2116,6 +2118,9 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
           justificativa: q.justificativa,
           explanation: q.justificativa,
           keyIdea: String(q.ideia_central || '').trim(),
+          // Âncoras para o banco compartilhado: a questão só vai para um colega
+          // cuja aula tenha os números e os termos da resposta.
+          bankAnchors: questionAnchors.extractAnchors({ question: q.pergunta, answer: correctAnswer }),
           ...conceptFieldsFor({ ...q, texto_resposta_correta: correctAnswer }, conceptPlan, payload, usedConceptPlanEntries),
           ...(explanation.explanationFieldsFromModel(q).complement ? { complement: explanation.explanationFieldsFromModel(q).complement } : {}),
           perola_clinica: q.perola_clinica,
@@ -2224,10 +2229,16 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
     const text = stripAdministrativeHeaderFields(repairPdfLigatures(String(payload.materialText || '')));
     const deps = { genAI: getGenAI(), generateWithFallback: limitedFlashGenerate };
     // Mapa guardado antes dos pontos da aula: devolve só os pontos, sem refazer o quadro.
+    // Catálogo único de conceitos (banco de questões compartilhado): cada parte
+    // do mapa é ligada ao catálogo em segundo plano, sem atrasar o aluno.
     if (payload.pointsFor && Array.isArray(payload.pointsFor.blocks)) {
-      return { points: await conceptMap.buildConceptPoints(text, payload.pointsFor, deps) };
+      const points = await conceptMap.buildConceptPoints(text, payload.pointsFor, deps);
+      catalogService.linkMapInBackground({ blocks: payload.pointsFor.blocks, points }, { subject: payload.subject });
+      return { points };
     }
-    return conceptMap.buildConceptMap(text, deps, { topics: payload.topics });
+    const map = await conceptMap.buildConceptMap(text, deps, { topics: payload.topics });
+    catalogService.linkMapInBackground(map, { subject: payload.subject });
+    return map;
   }
 
   // Uma prova enviada pelo aluno vira o perfil de estilo da disciplina. Página
