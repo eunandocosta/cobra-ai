@@ -8,7 +8,7 @@ const { validMapId } = require('./concept-maps.store');
 
 const SUBCOLLECTION = 'respostas_tutor';
 const MAX_EVENTS = 60;
-const CHANGES = ['', 'climbed', 'dropped', 'firm', 'mastered', 'capped', 'lost'];
+const CHANGES = ['', 'climbed', 'dropped', 'firm', 'mastered', 'capped', 'lost', 'needfree'];
 const STATUSES = ['todo', 'seen', 'rising', 'firm', 'mastered'];
 
 function text(value, max) {
@@ -41,6 +41,8 @@ function cleanEvent(raw) {
     pointType: text(raw.pointType, 30),
     model: text(raw.model, 80),
     correct: raw.correct === true,
+    // Resposta sem alternativas na frente (flashcard).
+    free: raw.free === true,
     step: integer(raw.step, 1, 4),
     maxStep: integer(raw.maxStep, 1, 4),
     stepAfter: integer(raw.stepAfter, 0, 4),
