@@ -18,7 +18,7 @@ function extract(name) {
 }
 const sandbox = { escapeHtml: value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) };
 vm.createContext(sandbox);
-const names = ['conceptSeededOrder', 'buildConceptStudyPlan', 'conceptDiffNorm', 'conceptDiffValuesDistinct', 'conceptDiffShortNames',
+const names = ['conceptSeededOrder', 'conceptBlockKind', 'buildConceptStudyPlan', 'conceptDiffNorm', 'conceptDiffValuesDistinct', 'conceptDiffShortNames',
   'conceptDiffPermutationLabel', 'conceptDiffSeed', 'conceptDiffComparison', 'buildConceptDifferenceSuggestions', 'buildConceptDifferenceItems',
   'conceptComparisonTableHtml', 'conceptPairsCoveredByDifferences', 'withoutCoveredContrasts', 'conceptPlanSummary'];
 vm.runInContext([...names.map(extract), `this.api = { ${names.join(', ')} };`].join('\n'), sandbox);

@@ -15307,6 +15307,38 @@ ${cleanText}
      * células ainda não cobradas vêm primeiro, quem já reconheceu o conceito
      * ganha um caso curto, e ponto já acertado não volta.
      */
+    // Bloco clínico (doença, lesão, achado num paciente) ou estrutural (camada,
+    // célula, molécula). Vem do mapa; mapa antigo, sem a marca, é lido pelas colunas.
+    function conceptBlockKind(block) {
+      if (block?.kind === 'clinico' || block?.kind === 'estrutural') return block.kind;
+      const text = `${block?.name || ''} ${(block?.dimensions || []).join(' ')}`.toLowerCase();
+      if (/cl[ií]nic|sintoma|sinal|sinais|manifesta|les[aã]o|les[oõ]es|tratamento|diagn[oó]stic|paciente|conduta|complica|doen[cç]a|s[ií]ndrome|infec[cç]|agente|quadro|evolu[cç][aã]o|fator(es)? de risco|transmiss/.test(text)) return 'clinico';
+      if (/camada|estrutura|c[eé]lula|fun[cç][aã]o|fun[cç][oõ]es|localiza[cç][aã]o|composi[cç][aã]o|histolog|anatom|mol[eé]cula|receptor|tecido|gl[aâ]ndula|componente|embrion/.test(text)) return 'estrutural';
+      return '';
+    }
+    function conceptKindOf(map, conceptId) {
+      const block = (map?.blocks || []).find(candidate => (candidate.concepts || []).some(concept => String(concept.id) === String(conceptId)));
+      return block ? conceptBlockKind(block) : '';
+    }
+    // A questão traz mesmo uma situação (paciente ou exame, em mais de uma frase)?
+    // Mesma regra do servidor (concept-map.js, looksLikeCase).
+    function conceptLooksLikeCase(text) {
+      const stem = String(text || '').replace(/\s+/g, ' ').trim();
+      if (stem.length < 120) return false;
+      const sentences = stem.split(/[.!?:;]+\s+/).filter(part => part.trim().length > 12);
+      return sentences.length >= 2 && /\b(pacientes?|homem|mulher|crian[cç]a|lactente|gestante|idos[oa]|menin[oa]|adolescente|rec[eé]m-nascido|rn|anos|meses|exame|bi[oó]psia|histopatol[oó]gic[oa]|laudo|hemograma|cultura|sorologia|dermatoscopia|radiografia|tomografia|l[aâ]mina|procura|refere|queixa|apresenta|atendid[oa])\b/i.test(stem);
+    }
+    // Questão marcada como "caso" que na verdade é pergunta direta (vale para as já salvas).
+    function conceptItemIsPlainApply(item) {
+      const text = String(item?.question || item?.pergunta || '').trim();
+      return item?.conceptDirection === 'aplicar' && Boolean(text) && !conceptLooksLikeCase(text);
+    }
+    // Degrau que a questão vale de verdade para o Tutor.
+    function conceptItemStep(item) {
+      if (conceptItemIsPlainApply(item)) return 1;
+      return Number(item?.conceptStep) || 1;
+    }
+
     function buildConceptStudyPlan(map, { selected = null, perConcept = 2, round = 1, extraFor = [], progress = null, pointsOff = [], loosePoints = 'all' } = {}) {
       const plan = [];
       const isOn = concept => !selected || selected.includes(concept.id);
@@ -15354,6 +15386,9 @@ ${cleanText}
         // Grupo de 2: perguntar "qual dos dois" é cara ou coroa. Aí a questão dá o
         // nome e pede a característica; o par fica com a questão de diferença.
         const smallBlock = block.concepts.length < 3;
+        // Conceito estrutural não ganha "caso" (saía definição reescrita): depois de
+        // reconhecer, quem aprofunda são os pontos da aula sobre ele (o porquê).
+        const structural = conceptBlockKind(block) === 'estrutural';
         concepts.forEach((concept, conceptIndex) => {
           const columns = block.dimensions.map((_, column) => column).filter(column => usable[column] && concept.values[column]);
           const closed = tutorClosed(concept.id);
@@ -15364,12 +15399,14 @@ ${cleanText}
             const wanted = Math.max(1, Math.min(4, perConcept + (extraFor.includes(concept.id) ? 1 : 0)));
             // Conceito que já fechou "aplicar" e voltou para revisão: uma questão nova basta.
             const afterProbe = probed.has(concept.id) ? 1 : probedEasy.has(concept.id) ? Math.max(1, wanted - 1) : wanted;
-            const count = closed >= 3 ? 1 : smallBlock ? Math.min(afterProbe, columns.length) : afterProbe;
+            const hasDuePoints = allPoints.some(point => point.conceptId === concept.id && pointIsDue(point));
+            const count = structural && closed >= 1 ? (hasDuePoints ? 0 : 1)
+              : closed >= 3 ? 1 : smallBlock ? Math.min(afterProbe, columns.length) : afterProbe;
             const others = block.concepts.filter(other => other.id !== concept.id);
             const siblingNames = (peers.length > 1 ? peers : others).filter(other => other.id !== concept.id).map(other => other.name);
             let recognition = 0;
             for (let n = 0; n < count; n++) {
-              if (n === 0 && (closed >= 1 || (recognized.has(concept.id) && !applied.has(concept.id) && !extraFor.includes(concept.id)))) {
+              if (n === 0 && !structural && (closed >= 1 || (recognized.has(concept.id) && !applied.has(concept.id) && !extraFor.includes(concept.id)))) {
                 plan.push({
                   conceptId: concept.id, conceptName: concept.name, blockName: block.name, direction: 'aplicar', step: 3,
                   findings: columns.map(column => `${block.dimensions[column]}: ${concept.values[column]}`).slice(0, 4),
@@ -15437,7 +15474,7 @@ ${cleanText}
           return;
         }
         if (item.conceptDimension) progress.cellsAsked.push(`${item.conceptId}|${item.conceptDimension}`);
-        if (item.conceptDirection === 'aplicar') { if (correct) progress.applied.push(item.conceptId); return; }
+        if (item.conceptDirection === 'aplicar') { if (correct && !conceptItemIsPlainApply(item)) progress.applied.push(item.conceptId); return; }
         if (item.conceptDirection !== 'causa_para_efeito' && item.conceptDirection !== 'efeito_para_causa') return;
         const state = step1.get(item.conceptId) || { correct: 0, bad: 0 };
         if (correct) state.correct++;
@@ -16228,7 +16265,7 @@ ${cleanText}
       (Array.isArray(bank) ? bank : []).forEach(item => {
         if (item?.conceptMapId !== mapId) return;
         const key = conceptTutorKey(item);
-        if (key) top.set(key, Math.max(top.get(key) || 0, Number(item.conceptStep) || 1));
+        if (key) top.set(key, Math.max(top.get(key) || 0, conceptItemStep(item)));
       });
       return top;
     }
@@ -16244,7 +16281,7 @@ ${cleanText}
         conceptIds.add(concept.id);
         const key = `c:${concept.id}`;
         if ((selected && !selected.has(String(concept.id))) && !top.has(key)) return;
-        keys.push({ key, name: concept.name, maxStep: Math.max(3, top.get(key) || 0) });
+        keys.push({ key, name: concept.name, maxStep: Math.max(conceptBlockKind(block) === 'estrutural' ? 1 : 3, top.get(key) || 0) });
       }));
       (Array.isArray(map.points) ? map.points : []).forEach(point => {
         const key = `p:${point.id}`;
@@ -16533,8 +16570,8 @@ ${cleanText}
         if (!record) return null;
         const tutor = record.tutor && typeof record.tutor === 'object' ? record.tutor : {};
         const isPoint = key.startsWith('p:');
-        const step = Number(item.conceptStep) || 1;
-        const maxStep = isPoint ? step : Math.max(3, conceptTutorTopSteps(record.id).get(key) || 0);
+        const step = conceptItemStep(item);
+        const maxStep = isPoint ? step : Math.max(conceptKindOf(record.map, item.conceptId) === 'estrutural' ? 1 : 3, conceptTutorTopSteps(record.id).get(key) || 0);
         const before = tutor[key] && typeof tutor[key] === 'object' ? tutor[key] : null;
         const upToDateBefore = Boolean(conceptTutorSummary(record.id)?.upToDate);
         const result = MedTutorMastery.applyAnswer(tutor[key], {
@@ -16570,7 +16607,7 @@ ${cleanText}
         if (gap >= 14) up.push('memoria');
         if (gap >= 30) up.push('inesquecivel');
         if (written) up.push('sempista');
-        const step = Number(item?.conceptStep) || 0;
+        const step = item?.conceptStep ? conceptItemStep(item) : 0;
         const capped = tutor?.change === 'capped';
         if (!capped && step === 2) up.push('porque');
         if (!capped && step === 3 && firstTry) up.push('casonovo');
@@ -26778,6 +26815,8 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     function getFlashcardDifficultyLabel(item) {
       let level = item?.difficultyLevel || item?.nivel_dificuldade || item?.cognitiveLevel;
       if (level === 'super_dificil') return 'Super difícil';
+      // "Caso" que saiu como pergunta direta não é avançado (vale para as já salvas).
+      if (level === 'avancado' && typeof conceptItemIsPlainApply === 'function' && conceptItemIsPlainApply(item)) level = 'intermediario';
       if (!level || level === 'iniciante') {
         const qText = `${item?.question || ''} ${item?.pergunta || ''} ${item?.reference_answer || ''} ${item?.clinicalPearl || ''} ${item?.topic || ''}`;
         if (/\b(conduta|diagn[oó]stico diferencial|estratifica[cç][aã]o|emerg[eê]ncia|interven[cç][aã]o|tratamento|complica[cç][aã]o|progn[oó]stico|termoalgesia|decussa[cç][aã]o|brown[- ]s[eé]quard|s[ií]ndrome|hemissec[cç][aã]o)\b/i.test(qText)) {
@@ -30223,7 +30262,7 @@ Retorne EXCLUSIVAMENTE um JSON:
               <span style="font-size: 10px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;">
                 ${diffLabel}
               </span>
-              ${item.conceptDirection === 'diferenca' ? `<span class="concept-tag is-question is-diff" title="${escapeHtml(item.conceptBlock || '')}">⚖️ Diferença entre os tipos</span>` : item.conceptName ? `<span class="concept-tag is-question${!isRevealed && (item.conceptDirection !== 'causa_para_efeito' || conceptNameMatchesOption(item)) ? ' is-spoiler' : ''}" title="${escapeHtml(decodeConceptText(item.conceptBlock || ''))}">🧩 ${escapeHtml(decodeConceptText(item.conceptName))}${item.conceptDirection === 'contraste' ? ' · contraste' : item.conceptDirection === 'aplicar' ? ' · caso' : item.conceptDirection === 'ponto' && CONCEPT_POINT_LABELS[item.conceptPointType] ? ` · ${CONCEPT_POINT_LABELS[item.conceptPointType]}` : ''}</span>` : ''}
+              ${item.conceptDirection === 'diferenca' ? `<span class="concept-tag is-question is-diff" title="${escapeHtml(item.conceptBlock || '')}">⚖️ Diferença entre os tipos</span>` : item.conceptName ? `<span class="concept-tag is-question${!isRevealed && (item.conceptDirection !== 'causa_para_efeito' || conceptNameMatchesOption(item)) ? ' is-spoiler' : ''}" title="${escapeHtml(decodeConceptText(item.conceptBlock || ''))}">🧩 ${escapeHtml(decodeConceptText(item.conceptName))}${item.conceptDirection === 'contraste' ? ' · contraste' : item.conceptDirection === 'aplicar' ? (conceptItemIsPlainApply(item) ? '' : ' · caso') : item.conceptDirection === 'ponto' && CONCEPT_POINT_LABELS[item.conceptPointType] ? ` · ${CONCEPT_POINT_LABELS[item.conceptPointType]}` : ''}</span>` : ''}
               ${item.externalEvidence ? `<span class="concept-tag is-external" title="${escapeHtml(item.complement?.reference || 'Questão criada a partir de artigo científico')}">🔬 Além da aula · ${escapeHtml(item.complement?.cite || 'artigo')}</span>` : ''}
               ${isRevealed && ['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px;">

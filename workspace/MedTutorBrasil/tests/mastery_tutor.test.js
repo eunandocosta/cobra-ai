@@ -141,8 +141,10 @@ const ctx = {
   logConceptTutorAnswer: () => {},
   examStudyPlans: [{ subject: 'Imunologia', examDate: '2099-01-01', tasks: [] }, { subject: 'Outra', examDate: '2098-01-01', tasks: [{ materialName: 'Aula X' }] }]
 };
+// Regras de "é caso de verdade?" e de bloco clínico x estrutural, usadas pelo plano e pelo Tutor.
+const kindHelpers = ['conceptBlockKind', 'conceptKindOf', 'conceptLooksLikeCase', 'conceptItemIsPlainApply', 'conceptItemStep'].map(extract).join('\n') + '\n';
 vm.createContext(ctx);
-vm.runInContext('var CONCEPT_TUTOR_PUSH_DELAY_MS = 6000;\n' + ['conceptTutorKey', 'conceptTutorPointStep', 'conceptTutorTopSteps', 'conceptTutorKeys', 'conceptTutorExamDay', 'conceptTutorSummary', 'recordConceptTutorAnswer', 'announceConceptTutorChange', 'conceptTutorLineHtml', 'mergeConceptTutorPoints'].map(extract).join('\n'), ctx);
+vm.runInContext(kindHelpers + 'var CONCEPT_TUTOR_PUSH_DELAY_MS = 6000;\n' + ['conceptTutorKey', 'conceptTutorPointStep', 'conceptTutorTopSteps', 'conceptTutorKeys', 'conceptTutorExamDay', 'conceptTutorSummary', 'recordConceptTutorAnswer', 'announceConceptTutorChange', 'conceptTutorLineHtml', 'mergeConceptTutorPoints'].map(extract).join('\n'), ctx);
 const appKeys = vm.runInContext('conceptTutorKeys(loadConceptMaps().cmap_teste)', ctx);
 assert.strictEqual(appKeys.map(entry => entry.key).join(','), 'c:c1,c:c2,p:pt1', 'entram os conceitos marcados e os pontos deles; conceito desmarcado e ponto solto não pedido ficam de fora');
 assert.strictEqual(appKeys[0].maxStep, 3, 'o conceito vai pelo menos até aplicar');
@@ -213,9 +215,9 @@ assert.strictEqual(fMiss.point.firm, false, 'dois erros seguidos desfazem o "pro
 // O plano da rodada segue a fila.
 const planCtx = { conceptSeededOrder: (n) => Array.from({ length: n }, (_, i) => i) };
 vm.createContext(planCtx);
-vm.runInContext(extract('buildConceptStudyPlan'), planCtx);
+vm.runInContext(kindHelpers + extract('buildConceptStudyPlan'), planCtx);
 planCtx.map = {
-  blocks: [{ name: 'Bloco', dimensions: ['Cadeia', 'Função'], concepts: [
+  blocks: [{ kind: 'clinico', name: 'Bloco', dimensions: ['Cadeia', 'Função'], concepts: [
     { id: 'c1', name: 'IgG', values: ['gama', 'opsoniza'] },
     { id: 'c2', name: 'IgM', values: ['mi', 'fixa complemento'] },
     { id: 'c3', name: 'IgA', values: ['alfa', 'mucosa'] }
@@ -328,5 +330,66 @@ assert.strictEqual(JSON.parse(logStore.k).length, 1);
   assert.strictEqual(answersStore.cleanBatch({ events: [] }), null);
   console.log('mastery_tutor registro ok');
 })().catch(error => { console.error(error); process.exit(1); });
+
+// Etiqueta honesta: "aplicar" que saiu como pergunta direta vale reconhecer e não é caso.
+const cmapServer = require('../src/modules/quizzes/concept-map');
+const direct = 'Qual camada da epiderme contém grânulos de querato-hialina e marca o início da queratinização?';
+const labTale = 'Em um experimento, observa-se uma camada com células achatadas e grânulos basofílicos no citoplasma. Qual camada da epiderme é essa?';
+const realCase = 'Mulher de 34 anos procura atendimento com placas eritematosas e descamativas nos cotovelos há 6 meses. Ao exame, a raspagem produz sangramento puntiforme. Qual é o diagnóstico mais provável?';
+[direct, labTale].forEach(text => {
+  assert.strictEqual(cmapServer.looksLikeCase(text), false);
+  assert.strictEqual(vm.runInContext(`conceptLooksLikeCase(${JSON.stringify(text)})`, planCtx), false);
+});
+assert.strictEqual(cmapServer.looksLikeCase(realCase), true);
+assert.strictEqual(vm.runInContext(`conceptLooksLikeCase(${JSON.stringify(realCase)})`, planCtx), true, 'aparelho e servidor usam a mesma regra');
+assert.deepStrictEqual(cmapServer.deliveredStepAndLevel({ conceptDirection: 'aplicar', conceptStep: 3 }, direct, 'avancado'), { step: 1, level: 'intermediario' });
+assert.deepStrictEqual(cmapServer.deliveredStepAndLevel({ conceptDirection: 'aplicar', conceptStep: 3 }, realCase, 'avancado'), { step: 3, level: 'avancado' });
+assert.deepStrictEqual(cmapServer.deliveredStepAndLevel({ conceptDirection: 'ponto', conceptPointType: 'conduta', conceptStep: 3 }, direct, 'avancado'), { step: 2, level: 'intermediario' });
+assert.deepStrictEqual(cmapServer.deliveredStepAndLevel({ conceptDirection: 'efeito_para_causa', conceptStep: 1 }, direct, 'intermediario'), { step: 1, level: 'intermediario' });
+assert.strictEqual(vm.runInContext(`conceptItemStep({ conceptDirection: 'aplicar', conceptStep: 3, question: ${JSON.stringify(direct)} })`, planCtx), 1, 'questão já salva como caso, sem caso, vale degrau 1');
+assert.strictEqual(vm.runInContext(`conceptItemStep({ conceptDirection: 'aplicar', conceptStep: 3, question: ${JSON.stringify(realCase)} })`, planCtx), 3);
+assert(/conceptItemIsPlainApply\(item\) \? '' : ' · caso'/.test(app), 'a etiqueta "· caso" só aparece quando há caso');
+
+// Mapa marca o bloco como clínico ou estrutural; mapa antigo é lido pelas colunas.
+const rawMap = cmapServer.normalizeConceptMap({ tema: 't', confusoes: [], blocos: [
+  { nome: 'Camadas da epiderme', natureza: 'estrutural', dimensoes: ['Função'], conceitos: [{ nome: 'Basal', profundidade: 'aprofundado', valores: ['renova'] }, { nome: 'Córnea', profundidade: 'aprofundado', valores: ['barreira'] }] },
+  { nome: 'Piodermites', natureza: 'clinico', dimensoes: ['Agente'], conceitos: [{ nome: 'Erisipela', profundidade: 'aprofundado', valores: ['estreptococo'] }, { nome: 'Impetigo', profundidade: 'aprofundado', valores: ['estafilococo'] }] }
+] });
+assert.deepStrictEqual(rawMap.blocks.map(block => block.kind), ['estrutural', 'clinico']);
+assert(cmapServer.mapSchema.properties.blocos.items.required.includes('natureza'));
+assert.strictEqual(vm.runInContext(`conceptBlockKind({ name: 'Camadas da epiderme', dimensions: ['Função', 'Localização'] })`, planCtx), 'estrutural');
+assert.strictEqual(vm.runInContext(`conceptBlockKind({ name: 'Piodermites', dimensions: ['Agente', 'Quadro clínico'] })`, planCtx), 'clinico');
+assert.strictEqual(vm.runInContext(`conceptBlockKind({ name: 'Grupo', dimensions: ['Tipo'] })`, planCtx), '');
+assert.strictEqual(vm.runInContext(`conceptBlockKind({ kind: 'clinico', name: 'Camadas', dimensions: ['Função'] })`, planCtx), 'clinico', 'a marca do mapa vale mais que as colunas');
+
+// Plano: conceito estrutural já reconhecido não ganha "caso"; o clínico ganha.
+planCtx.kindMap = {
+  blocks: [
+    { id: 'k1', name: 'Camadas', kind: 'estrutural', dimensions: ['Função', 'Célula'], concepts: [
+      { id: 's1', name: 'Basal', values: ['renova', 'queratinócito'] }, { id: 's2', name: 'Espinhosa', values: ['coesão', 'desmossomo'] }, { id: 's3', name: 'Córnea', values: ['barreira', 'corneócito'] }] },
+    { id: 'k2', name: 'Piodermites', kind: 'clinico', dimensions: ['Agente', 'Lesão'], concepts: [
+      { id: 'd1', name: 'Erisipela', values: ['estreptococo', 'placa de borda nítida'] }, { id: 'd2', name: 'Impetigo', values: ['estafilococo', 'crosta melicérica'] }, { id: 'd3', name: 'Celulite', values: ['misto', 'borda mal definida'] }] }
+  ],
+  points: [{ id: 'kp1', conceptId: 's1', type: 'porque', title: 'Renovação', statement: 'A camada basal renova a epiderme porque abriga as células-tronco.' }],
+  confusions: []
+};
+const kindPlan = JSON.parse(vm.runInContext(`JSON.stringify(buildConceptStudyPlan(kindMap, { perConcept: 2, round: 2, progress: { tutor: { wait: [], review: [], steps: { 'c:s1': 1, 'c:s2': 1, 'c:d1': 1 }, probed: ['s3'] } } }))`, planCtx));
+const linesOf = id => kindPlan.filter(entry => entry.conceptId === id).map(entry => entry.direction);
+assert.deepStrictEqual(linesOf('s1'), ['ponto'], 'estrutural reconhecido com ponto pendente: só o porquê da aula');
+assert.strictEqual(linesOf('s2').length, 1, 'estrutural reconhecido sem ponto: uma revisão do quadro');
+assert(!kindPlan.some(entry => entry.direction === 'aplicar' && /^s/.test(entry.conceptId)), 'nenhum caso em conceito estrutural, nem depois da sondagem');
+assert.strictEqual(linesOf('d1')[0], 'aplicar', 'conceito clínico reconhecido segue para o caso');
+
+// Tutor: estrutural tem topo em reconhecer (os porquês são pontos próprios) e fica firme sem caso.
+const kindRecord = { id: 'kmap', map: planCtx.kindMap, selected: [], tutor: {} };
+ctx.kindRecord = kindRecord;
+const kindKeys = JSON.parse(vm.runInContext('JSON.stringify(conceptTutorKeys(kindRecord, []))', ctx));
+assert.strictEqual(kindKeys.find(entry => entry.key === 'c:s1').maxStep, 1);
+assert.strictEqual(kindKeys.find(entry => entry.key === 'c:d1').maxStep, 3);
+const oldTop = M.applyAnswer(M.applyAnswer(null, { correct: true, step: 1, maxStep: 3, questionId: 'o1', at: at(1) }).point, { correct: true, step: 1, maxStep: 3, questionId: 'o2', at: at(1) }).point;
+assert.strictEqual(oldTop.topDay || '', '', 'com topo 3 o degrau 1 não era o topo');
+const nowTop = M.applyAnswer(oldTop, { correct: true, step: 1, maxStep: 1, questionId: 'o3', at: at(2), runNeeded: 1 }).point;
+assert.strictEqual(nowTop.topDay, M.dayKey ? M.dayKey(at(2)) : nowTop.topDay, 'ponto que já estava no degrau passa a contar o topo novo');
+assert(nowTop.topDay, 'topo marcado');
 
 console.log('mastery_tutor ok');

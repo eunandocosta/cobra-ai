@@ -53,10 +53,11 @@ const mapSchema = {
         type: SchemaType.OBJECT,
         properties: {
           nome: { type: SchemaType.STRING },
+          natureza: { type: SchemaType.STRING, format: 'enum', enum: ['clinico', 'estrutural'], description: 'clinico = os conceitos do bloco são doenças, síndromes, lesões ou achados que aparecem num paciente ou num exame; estrutural = são camadas, células, moléculas, estruturas, mecanismos ou classificações teóricas.' },
           dimensoes: { type: SchemaType.ARRAY, description: '2 a 4 perguntas MÉDICAS que a aula responde para os conceitos do bloco (colunas). Sempre que a aula ligar causa e consequência, inclua uma coluna de causa (ex.: "Mecanismo imune") e uma de consequência (ex.: "Lesão ou exemplo na pele"). Nunca use colunas como "ideia-chave" ou "observação".', items: { type: SchemaType.STRING } },
           conceitos: { type: SchemaType.ARRAY, description: '2 ou mais conceitos do mesmo nível. Se a aula classifica em tipos, cada tipo é um conceito, mesmo os só citados.', items: conceptSchema }
         },
-        required: ['nome', 'dimensoes', 'conceitos']
+        required: ['nome', 'natureza', 'dimensoes', 'conceitos']
       }
     },
     confusoes: {
@@ -141,6 +142,8 @@ function normalizeConceptMap(raw = {}) {
     blocks.push({
       id: blockId,
       name: clean(rawBlock?.nome, 120) || `Bloco ${blocks.length + 1}`,
+      // Conceito estrutural (camada, célula, molécula) não vira "caso": o topo dele é explicar.
+      kind: BLOCK_KINDS.includes(rawBlock?.natureza) ? rawBlock.natureza : '',
       dimensions: keep.map(({ dimension }) => dimension),
       concepts: concepts.map((concept, index) => ({ id: `${blockId}c${index + 1}`, ...concept }))
     });
@@ -306,12 +309,35 @@ ${text.slice(0, MAX_MAP_MATERIAL_CHARS)}
 
 // ---------- Plano de questões (usado pelo servidor para montar o prompt) ----------
 
+const BLOCK_KINDS = ['clinico', 'estrutural'];
 const PLAN_DIRECTIONS = ['causa_para_efeito', 'efeito_para_causa', 'contraste', 'ponto', 'aplicar'];
 
 // Degrau do conceito: 1 reconhecer, 2 explicar, 3 aplicar, 4 diferenciar.
 function planStep(value, fallback) {
   const step = Number(value);
   return [1, 2, 3, 4].includes(step) ? step : fallback;
+}
+
+// A questão traz mesmo uma situação (paciente ou exame, em mais de uma frase)?
+// Uma pergunta direta escrita numa linha "aplicar" é reconhecimento, não caso.
+const CASE_SUBJECT = /\b(pacientes?|homem|mulher|crian[cç]a|lactente|gestante|idos[oa]|menin[oa]|adolescente|rec[eé]m-nascido|rn|anos|meses|exame|bi[oó]psia|histopatol[oó]gic[oa]|laudo|hemograma|cultura|sorologia|dermatoscopia|radiografia|tomografia|l[aâ]mina|procura|refere|queixa|apresenta|atendid[oa])\b/i;
+function looksLikeCase(text) {
+  const stem = String(text || '').replace(/\s+/g, ' ').trim();
+  if (stem.length < 120) return false;
+  const sentences = stem.split(/[.!?:;]+\s+/).filter(part => part.trim().length > 12);
+  return sentences.length >= 2 && CASE_SUBJECT.test(stem);
+}
+
+// O que a questão ENTREGUE vale: linha "aplicar" (ou ponto de aplicação/conduta)
+// que saiu sem situação conta como reconhecer/explicar e não é "avançada".
+function deliveredStepAndLevel(fields = {}, questionText = '', level = '') {
+  const isCaseLine = fields.conceptDirection === 'aplicar'
+    || (fields.conceptDirection === 'ponto' && ['aplicacao', 'conduta'].includes(fields.conceptPointType));
+  if (!isCaseLine || looksLikeCase(questionText)) return { step: fields.conceptStep, level };
+  return {
+    step: fields.conceptDirection === 'aplicar' ? 1 : 2,
+    level: level === 'avancado' ? 'intermediario' : level
+  };
 }
 
 // Nível mostrado ao aluno: vem do que a questão exige, não só do sentido.
@@ -454,6 +480,8 @@ module.exports = {
   buildConceptPoints,
   normalizePoints,
   planEntryLevel,
+  looksLikeCase,
+  deliveredStepAndLevel,
   PLAN_DIRECTIONS,
   POINT_TYPES,
   sanitizePlanEntry,
