@@ -205,6 +205,30 @@
     };
   }
 
+  /**
+   * Fila da próxima rodada. Diz o que fica de fora (volta marcada para depois
+   * ou teto do dia), o que volta hoje como revisão (pede questão inédita) e o
+   * degrau já fechado de cada ponto, para a rodada pedir o degrau seguinte.
+   */
+  function roundQueue(points, keys, now) {
+    const wait = [];
+    const review = [];
+    const fresh = [];
+    const steps = {};
+    let nextDue = '';
+    const today = dayKey(now);
+    (keys || []).forEach(entry => {
+      const point = points ? points[entry.key] : null;
+      if (!point || !point.attempts) { fresh.push(entry.key); return; }
+      steps[entry.key] = Number(point.step) || 0;
+      if (isDueToday(point, now)) { review.push(entry.key); return; }
+      wait.push(entry.key);
+      const back = point.due && point.due > today ? point.due : addDays(today, 1);
+      if (!nextDue || back < nextDue) nextDue = back;
+    });
+    return { wait, review, fresh, steps, nextDue };
+  }
+
   function formatDay(key, now) {
     const today = dayKey(now);
     const gap = daysBetween(today, key);
@@ -217,6 +241,6 @@
   return {
     STEP_NAMES, MAX_STEP, RUN_TO_CLIMB, MISSES_TO_DROP, DAILY_CORRECT_CAP, REVIEW_DAYS, MAINTENANCE_DAYS,
     MASTERY_DISTINCT_DAYS, MASTERY_LAST_GAP_DAYS, STATUS_LABELS,
-    dayKey, addDays, daysBetween, emptyPoint, applyAnswer, pointStatus, isDueToday, summarize, formatDay
+    dayKey, addDays, daysBetween, emptyPoint, applyAnswer, pointStatus, isDueToday, summarize, roundQueue, formatDay
   };
 });

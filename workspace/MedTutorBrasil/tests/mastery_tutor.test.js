@@ -158,6 +158,33 @@ const line = vm.runInContext('conceptTutorLineHtml("cmap_teste")', ctx);
 assert(line.includes('em subida') && line.includes('de 3 pontos') && line.includes('rende <b>1</b> ponto'), 'a barra mostra o resumo do tutor e o que ainda rende hoje');
 assert.strictEqual(JSON.stringify(vm.runInContext('mergeConceptTutorPoints({ a: { updatedAt: "2" }, b: { updatedAt: "1" } }, { a: { updatedAt: "1" }, b: { updatedAt: "3", x: 1 } })', ctx)), JSON.stringify({ a: { updatedAt: '2' }, b: { updatedAt: '3', x: 1 } }));
 
+// Fila da nova rodada: quem tem volta para depois fica de fora, quem volta hoje pede questão inédita.
+const queueDay1 = M.roundQueue({ 'c:a': closed }, keys, at(1));
+assert.strictEqual(JSON.stringify([queueDay1.wait, queueDay1.review, queueDay1.fresh]), JSON.stringify([['c:a'], [], ['c:b']]));
+assert.strictEqual(queueDay1.steps['c:a'], closed.step);
+assert.strictEqual(M.roundQueue({ 'c:a': closed }, keys, at(2)).review.join(','), 'c:a', 'no dia da volta o ponto entra como revisão');
+
+// O plano da rodada segue a fila.
+const planCtx = { conceptSeededOrder: (n) => Array.from({ length: n }, (_, i) => i) };
+vm.createContext(planCtx);
+vm.runInContext(extract('buildConceptStudyPlan'), planCtx);
+planCtx.map = {
+  blocks: [{ name: 'Bloco', dimensions: ['Cadeia', 'Função'], concepts: [
+    { id: 'c1', name: 'IgG', values: ['gama', 'opsoniza'] },
+    { id: 'c2', name: 'IgM', values: ['mi', 'fixa complemento'] },
+    { id: 'c3', name: 'IgA', values: ['alfa', 'mucosa'] }
+  ] }],
+  points: [{ id: 'pt1', conceptId: 'c1', type: 'porque', title: 'P1', statement: 'x' }, { id: 'pt2', conceptId: 'c2', type: 'porque', title: 'P2', statement: 'y' }],
+  confusions: [{ a: 'c1', b: 'c2' }, { a: 'c3', b: 'c2' }]
+};
+const planJson = vm.runInContext(`JSON.stringify(buildConceptStudyPlan(map, { perConcept: 2, round: 2, progress: { pointsAsked: ['pt1', 'pt2'], tutor: { wait: ['c:c1', 'p:pt1'], review: ['c:c2', 'c:c3', 'p:pt2'], steps: { 'c:c2': 1, 'c:c3': 3 } } } }))`, planCtx);
+const queued = JSON.parse(planJson);
+assert(!queued.some(line => line.conceptId === 'c1'), 'conceito e ponto com volta para depois não ganham questão hoje');
+assert.strictEqual(queued.filter(line => line.conceptId === 'c2').map(line => line.direction).join(','), 'aplicar,efeito_para_causa,ponto', 'quem fechou reconhecer ganha caso para aplicar; ponto que volta hoje ganha questão inédita');
+assert.strictEqual(queued.filter(line => line.conceptId === 'c3').map(line => line.direction).join(','), 'aplicar,contraste', 'quem já fechou aplicar volta com uma questão nova só');
+const plainJson = vm.runInContext(`JSON.stringify(buildConceptStudyPlan(map, { perConcept: 2, round: 2, progress: { pointsAsked: ['pt1', 'pt2'] } }))`, planCtx);
+assert.strictEqual(JSON.parse(plainJson).filter(line => line.direction !== 'contraste').length, 6, 'sem a fila o plano continua como antes');
+
 // Servidor: dois aparelhos, por ponto vale o mexido por último.
 const serverStore = require('../src/modules/quizzes/concept-maps.store.js');
 assert.deepStrictEqual(serverStore.mergeTutorPoints({ 'c:a': { step: 1, updatedAt: '2026-12-01' } }, { 'c:a': { step: 2, updatedAt: '2026-12-02' }, 'c:b': { step: 1, updatedAt: '2026-12-01' } }), { 'c:a': { step: 2, updatedAt: '2026-12-02' }, 'c:b': { step: 1, updatedAt: '2026-12-01' } });
