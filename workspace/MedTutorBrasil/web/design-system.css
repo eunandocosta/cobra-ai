@@ -774,6 +774,9 @@ html:root[data-theme] .challenges-subnav-btn .material-symbol-font.icon { font-s
 .concept-coverage-bar i.is-ok{background:var(--mt-ok)}
 .concept-coverage-bar i.is-bad{background:var(--mt-bad)}
 .concept-coverage-bar i.is-part{background:var(--mt-warn)}
+.concept-tutor-line{display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;font-size:12.5px;color:var(--mt-ink-2);margin:2px 0 8px}
+.concept-tutor-line b{color:var(--mt-ink)}
+.concept-tutor-line.is-up-to-date span:last-child{color:var(--mt-ok);font-weight:600}
 .concept-coverage-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .concept-coverage-legend{display:flex;gap:12px;font-size:11.5px;color:var(--mt-ink-2)}
 .concept-coverage-legend span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;background:var(--mt-line)}

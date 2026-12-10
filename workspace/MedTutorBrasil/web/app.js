@@ -14774,10 +14774,23 @@ ${cleanText}
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ record })
       }).then(response => {
-        if (response.ok) conceptMapsCloud[record.id] = newestConceptMap(conceptMapsCloud[record.id], record);
+        if (!response.ok) return null;
+        conceptMapsCloud[record.id] = newestConceptMap(conceptMapsCloud[record.id], record);
+        // O servidor junta o tutor dos dois aparelhos, ponto a ponto: fica o que ele devolveu.
+        return response.json().then(data => {
+          const saved = data?.record;
+          if (!saved?.tutor || saved.id !== record.id) return;
+          const current = loadConceptMaps()[record.id];
+          if (current) conceptMapsCloud[record.id] = { ...newestConceptMap(current, saved), tutor: mergeConceptTutorPoints(saved.tutor, current.tutor) };
+        }).catch(() => null);
       }).catch(error => console.warn('[Conceitos] Mapa ficou só neste aparelho por enquanto:', error?.message || error));
     }
-    function saveConceptMapRecord(record) {
+    var conceptMapPushTimers = {};
+    function saveConceptMapRecord(record, { pushDelayMs = 0 } = {}) {
+      // Quem salva o mapa a partir de uma cópia antiga (uma geração demorada)
+      // não pode apagar o que o tutor anotou nesse meio tempo.
+      const storedTutor = loadConceptMaps()[record.id]?.tutor;
+      if (storedTutor && record.tutor !== storedTutor) record = { ...record, tutor: mergeConceptTutorPoints(storedTutor, record.tutor) };
       try {
         const maps = loadLocalConceptMaps();
         maps[record.id] = record;
@@ -14787,7 +14800,23 @@ ${cleanText}
       } catch (error) {
         console.warn('[Conceitos] Não foi possível guardar o mapa neste aparelho:', error);
       }
-      pushConceptMapToCloud(record);
+      clearTimeout(conceptMapPushTimers[record.id]);
+      if (!pushDelayMs) { pushConceptMapToCloud(record); return; }
+      // Uma resposta atrás da outra: sobe uma vez só, com o estado mais recente.
+      conceptMapPushTimers[record.id] = setTimeout(() => {
+        delete conceptMapPushTimers[record.id];
+        const latest = loadConceptMaps()[record.id];
+        if (latest) pushConceptMapToCloud(latest);
+      }, pushDelayMs);
+    }
+    // Por ponto, vale o estado mexido por último (dois aparelhos, ou cópia antiga do mapa).
+    // No empate de horário vale o segundo (o que está sendo salvo agora).
+    function mergeConceptTutorPoints(a, b) {
+      const merged = { ...(a && typeof a === 'object' ? a : {}) };
+      Object.entries(b && typeof b === 'object' ? b : {}).forEach(([key, point]) => {
+        if (!merged[key] || String(point?.updatedAt || '') >= String(merged[key].updatedAt || '')) merged[key] = point;
+      });
+      return merged;
     }
 
     // Embaralha de forma estável por semente, para variar a coluna perguntada em cada rodada.
@@ -15507,6 +15536,116 @@ ${cleanText}
       });
     }
 
+    // ---- Tutor por ponto (2026-12-10, estudo "Do zero ao domínio") ----
+    // Cada conceito e cada ponto da aula tem um estado por aluno (degrau, acertos
+    // do dia, próxima volta, firme, dominado), guardado dentro do mapa, que já
+    // fica na nuvem. As regras estão em mastery-tutor.js.
+    var CONCEPT_TUTOR_PUSH_DELAY_MS = 6000;
+    function conceptTutorKey(item) {
+      return item?.conceptPointId ? `p:${item.conceptPointId}` : item?.conceptId ? `c:${item.conceptId}` : '';
+    }
+    function conceptTutorPointStep(type) {
+      return type === 'aplicacao' || type === 'conduta' ? 3 : type === 'pegadinha' ? 4 : 2;
+    }
+    // Degrau mais alto de cada chave: o conceito vai pelo menos até "aplicar"
+    // (ou até o mais alto que já tem questão); o ponto da aula tem o seu.
+    function conceptTutorTopSteps(mapId, bank = sharedQuestionsBank) {
+      const top = new Map();
+      (Array.isArray(bank) ? bank : []).forEach(item => {
+        if (item?.conceptMapId !== mapId) return;
+        const key = conceptTutorKey(item);
+        if (key) top.set(key, Math.max(top.get(key) || 0, Number(item.conceptStep) || 1));
+      });
+      return top;
+    }
+    function conceptTutorKeys(record, bank = sharedQuestionsBank) {
+      const map = record?.map;
+      if (!map?.blocks) return [];
+      const top = conceptTutorTopSteps(record.id, bank);
+      const selected = Array.isArray(record.selected) && record.selected.length ? new Set(record.selected.map(String)) : null;
+      const off = new Set((record.pointsOff || []).map(String));
+      const keys = [];
+      const conceptIds = new Set();
+      map.blocks.forEach(block => (block.concepts || []).forEach(concept => {
+        conceptIds.add(concept.id);
+        const key = `c:${concept.id}`;
+        if ((selected && !selected.has(String(concept.id))) && !top.has(key)) return;
+        keys.push({ key, name: concept.name, maxStep: Math.max(3, top.get(key) || 0) });
+      }));
+      (Array.isArray(map.points) ? map.points : []).forEach(point => {
+        const key = `p:${point.id}`;
+        if (off.has(String(point.id)) && !top.has(key)) return;
+        // Ponto solto (sem conceito no quadro) só entra se foi pedido ou já tem questão.
+        if (!conceptIds.has(point.conceptId) && selected && !selected.has(String(point.id)) && !top.has(key)) return;
+        if (conceptIds.has(point.conceptId) && selected && !selected.has(String(point.conceptId)) && !top.has(key)) return;
+        keys.push({ key, name: point.title || point.statement || '', maxStep: top.get(key) || conceptTutorPointStep(point.type) });
+      });
+      return keys;
+    }
+    function conceptTutorSummary(mapId, now = new Date()) {
+      if (typeof MedTutorMastery === 'undefined') return null;
+      const record = loadConceptMaps()[mapId];
+      if (!record) return null;
+      const keys = conceptTutorKeys(record);
+      if (!keys.length) return null;
+      return MedTutorMastery.summarize(record.tutor || {}, keys, now);
+    }
+    // Uma resposta que vale (não é treino) atualiza o ponto e avisa o que mudou.
+    function recordConceptTutorAnswer(item, isCorrect, { fast = false } = {}) {
+      try {
+        if (typeof MedTutorMastery === 'undefined' || !item?.conceptMapId || fast) return null;
+        const key = conceptTutorKey(item);
+        const record = key ? loadConceptMaps()[item.conceptMapId] : null;
+        if (!record) return null;
+        const tutor = record.tutor && typeof record.tutor === 'object' ? record.tutor : {};
+        const isPoint = key.startsWith('p:');
+        const step = Number(item.conceptStep) || 1;
+        const maxStep = isPoint ? step : Math.max(3, conceptTutorTopSteps(record.id).get(key) || 0);
+        const result = MedTutorMastery.applyAnswer(tutor[key], {
+          correct: Boolean(isCorrect), step, maxStep, questionId: item.id, at: new Date(),
+          // Os pontos da aula têm uma questão só: fecham com 1 acerto.
+          ...(isPoint ? { runNeeded: 1 } : {})
+        });
+        saveConceptMapRecord({ ...record, tutor: { ...tutor, [key]: result.point }, updatedAt: new Date().toISOString() }, { pushDelayMs: CONCEPT_TUTOR_PUSH_DELAY_MS });
+        announceConceptTutorChange(item, result);
+        return result;
+      } catch (error) {
+        console.warn('[Tutor] Não foi possível anotar a resposta deste ponto:', error);
+        return null;
+      }
+    }
+    function announceConceptTutorChange(item, result) {
+      if (!result?.change || typeof showToast !== 'function') return;
+      const name = decodeConceptText(item.conceptName || 'Este ponto');
+      const back = result.point.due ? MedTutorMastery.formatDay(result.point.due, new Date()) : 'amanhã';
+      const stepName = MedTutorMastery.STEP_NAMES[result.point.step] || '';
+      const text = {
+        climbed: `⬆️ ${name}: degrau "${stepName}" fechado. Ele volta ${back}.`,
+        firm: `💪 ${name} está firme: pronto para a prova. Para guardar de vez, acerte de novo quando ele voltar (${back}).`,
+        mastered: `🏆 ${name} dominado. Agora só volta para manutenção, ${back}.`,
+        dropped: `🔁 ${name} volta ${back}, um degrau abaixo, para firmar a base.`,
+        lost: `🔁 ${name} saiu de dominado e volta ${back} para firmar de novo.`,
+        capped: `✅ ${name} já rendeu o que dava hoje. Mais acertos nele agora valem pouco: ele volta ${back === 'hoje' ? 'amanhã' : back}.`
+      }[result.change];
+      if (text) showToast(text);
+    }
+    // Linha do tutor na barra de cobertura.
+    function conceptTutorLineHtml(mapId) {
+      const summary = conceptTutorSummary(mapId);
+      if (!summary || !summary.started) return '';
+      const parts = [
+        summary.counts.mastered ? `<b>${summary.counts.mastered}</b> ${summary.counts.mastered === 1 ? 'dominado' : 'dominados'}` : '',
+        summary.counts.firm ? `<b>${summary.counts.firm}</b> ${summary.counts.firm === 1 ? 'firme' : 'firmes'}` : '',
+        summary.counts.rising + summary.counts.seen ? `<b>${summary.counts.rising + summary.counts.seen}</b> em subida` : '',
+        summary.counts.todo ? `<b>${summary.counts.todo}</b> por ver` : ''
+      ].filter(Boolean).join(' · ');
+      const back = summary.nextDue ? MedTutorMastery.formatDay(summary.nextDue, new Date()) : '';
+      const today = summary.upToDate
+        ? `Aula em dia${back ? `: volte ${back}` : ''}.`
+        : `Hoje ainda ${summary.dueKeys.length === 1 ? 'rende <b>1</b> ponto' : `rendem <b>${summary.dueKeys.length}</b> pontos`}.`;
+      return `<div class="concept-tutor-line${summary.upToDate ? ' is-up-to-date' : ''}" title="Cada ponto sobe de degrau com 2 acertos seguidos em questões diferentes, volta em 1, 3, 7, 16 e 35 dias e fica dominado com acerto no degrau mais alto em 3 dias, o último depois de 7 dias."><span>🎓 Tutor: ${parts} de ${summary.total} pontos.</span><span>${today}</span></div>`;
+    }
+
     // Conceitos com erro (Caderno de Erros) de um mapa: ganham questão extra na nova rodada.
     function conceptIdsWithMistakes(mapId) {
       return [...new Set(sharedQuestionsBank
@@ -15579,9 +15718,10 @@ ${cleanText}
         ? trophies.map(entry => `<span class="qm-trophy-count">${renderTrophyIconHtml(entry.level)}<b>${entry.count}</b> ${['', 'bronze', 'prata', 'ouro'][entry.level]}</span>`).join('')
         : `<span class="qm-trophy-count is-empty">${renderTrophyIconHtml(0)}Acerte todas as questões de um conceito para o troféu de bronze</span>`}</div>`;
       return `<div class="concept-coverage" data-concept-map="${escapeHtml(mapId)}">
-        <div class="concept-coverage-head"><strong${lessonName ? ` title="Aula: ${escapeHtml(lessonName)}"` : ''}>Cobertura${theme ? `: ${escapeHtml(theme)}` : ''}</strong><span>${done} de ${coverage.length} conceitos dominados${bad ? ` · ${bad} para revisar` : ''}${mapPosition}</span></div>
+        <div class="concept-coverage-head"><strong${lessonName ? ` title="Aula: ${escapeHtml(lessonName)}"` : ''}>Cobertura${theme ? `: ${escapeHtml(theme)}` : ''}</strong><span>${done} de ${coverage.length} conceitos com todas certas${bad ? ` · ${bad} para revisar` : ''}${mapPosition}</span></div>
         <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}${concept.trophy ? ` has-trophy-${concept.trophy}` : ''}" title="${escapeHtml(concept.name)}: ${label[concept.status]}${concept.total ? ` (${concept.right} de ${concept.total})` : ''}${concept.trophy ? ` · ${trophyNames[concept.trophy]}` : ''}"></i>`).join('')}</div>
         ${trophyRow}
+        ${typeof conceptTutorLineHtml === 'function' ? conceptTutorLineHtml(mapId) : ''}
         <div class="concept-coverage-foot">
           <span class="concept-coverage-legend"><span class="is-ok">acertou todas</span><span class="is-part">em andamento</span><span class="is-bad">Caderno de Erros</span><span class="is-todo">falta</span></span>
           <span class="concept-coverage-actions">
@@ -15598,6 +15738,15 @@ ${cleanText}
       if (!record) {
         showToast('O mapa desta aula ainda não chegou neste aparelho. Gere de novo pelo modo Conceito por conceito.');
         return;
+      }
+      // Tutor: se nenhum ponto rende mais hoje, gerar mais é o excesso que não ensina.
+      if (!(Array.isArray(retryIds) && retryIds.length)) {
+        const tutorSummary = conceptTutorSummary(mapId);
+        if (tutorSummary?.upToDate) {
+          const back = tutorSummary.nextDue ? MedTutorMastery.formatDay(tutorSummary.nextDue, new Date()) : 'amanhã';
+          const goOn = await appConfirm(`Esta aula está em dia. Todos os pontos que você estudou já têm volta marcada, e a próxima é ${back}. O que fixa agora é acertar de novo depois do intervalo: mais questões hoje rendem pouco.`, { title: 'Aula em dia', confirmLabel: 'Gerar mesmo assim', cancelLabel: 'Voltar depois' });
+          if (!goOn) return;
+        }
       }
       // A rodada nova segue o estilo da última; sem a prova do professor, volta ao Bloom.
       let examStyle = record.examStyle || 'bloom';
@@ -29245,6 +29394,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       item.quizStats.lastChoice = optIdx;
       item.quizStats.lastStatus = isCorrect ? 'correct' : 'incorrect';
       recordQuizAnswerHistory(item, isCorrect);
+      recordConceptTutorAnswer(item, isCorrect, { fast: answeredTooFast });
       let mistakeWon = false;
       if (!isCorrect) {
         const scheduled = scheduleQuizMistakeReview(item);
@@ -41228,6 +41378,7 @@ ${rawText}`;
       if (Number(rating) === 2 && typeof StudySessionSummary !== 'undefined') StudySessionSummary.record(item, true, 'flashcard');
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
       decorateFlashcardMomentEvent(gamificationEvent, item, rating);
+      if (!isRescue) recordConceptTutorAnswer(item, Number(rating) >= 2, { fast: answeredTooFast });
       if (Number(rating) >= 2) recordQuestionMedal(item, true);
       if (recordLaurelCuratedAnswer(item)) syncFrameCatalogUnlocks();
       const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');
