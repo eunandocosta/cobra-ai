@@ -256,6 +256,17 @@ const sizes = JSON.parse(vm.runInContext(`JSON.stringify([
 assert.strictEqual(sizes[0] - sizes[1], 3, 'a rodada sai menor: 1 a menos para quem acertou e para cada irmão');
 assert.strictEqual(sizes[2].join(','), 'aplicar', 'quem acertou a sondagem recebe direto o caso');
 
+// Exemplo resolvido depois de 2 erros seguidos, montado pelo mapa.
+const stuck = M.applyAnswer(M.applyAnswer(null, { correct: false, step: 1, maxStep: 3, at: at(1) }).point, { correct: false, step: 1, maxStep: 3, at: at(1) });
+assert.strictEqual(stuck.change, 'stuck', 'dois erros seguidos num degrau ainda aberto avisam, sem descer');
+vm.runInContext(extract('buildConceptWorkedExample'), planCtx);
+const worked = JSON.parse(vm.runInContext('JSON.stringify(buildConceptWorkedExample({ map }, { conceptId: "c1" }))', planCtx));
+assert.strictEqual(worked.rows.map(row => `${row.label}=${row.value}`).join(';'), 'Cadeia=gama;Função=opsoniza', 'os passos são as células do conceito, na ordem do quadro');
+assert.strictEqual(worked.statements.join(), 'x', 'entram os pontos da aula ligados ao conceito');
+assert.strictEqual(worked.contrast.name, 'IgM', 'e o irmão com quem ele se confunde');
+assert.strictEqual(JSON.parse(vm.runInContext('JSON.stringify(buildConceptWorkedExample({ map }, { conceptId: "c2", conceptPointId: "pt2" }))', planCtx)).statements.join(), 'y', 'questão de ponto mostra o ponto dela');
+assert.strictEqual(vm.runInContext('buildConceptWorkedExample({ map }, { conceptId: "nada" })', planCtx), null);
+
 // Servidor: dois aparelhos, por ponto vale o mexido por último.
 const serverStore = require('../src/modules/quizzes/concept-maps.store.js');
 assert.deepStrictEqual(serverStore.mergeTutorPoints({ 'c:a': { step: 1, updatedAt: '2026-12-01' } }, { 'c:a': { step: 2, updatedAt: '2026-12-02' }, 'c:b': { step: 1, updatedAt: '2026-12-01' } }), { 'c:a': { step: 2, updatedAt: '2026-12-02' }, 'c:b': { step: 1, updatedAt: '2026-12-01' } });

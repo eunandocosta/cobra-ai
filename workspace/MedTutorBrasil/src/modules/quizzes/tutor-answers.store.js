@@ -8,7 +8,7 @@ const { validMapId } = require('./concept-maps.store');
 
 const SUBCOLLECTION = 'respostas_tutor';
 const MAX_EVENTS = 60;
-const CHANGES = ['', 'climbed', 'dropped', 'firm', 'mastered', 'capped', 'lost', 'needfree'];
+const CHANGES = ['', 'climbed', 'dropped', 'firm', 'mastered', 'capped', 'lost', 'needfree', 'stuck'];
 const STATUSES = ['todo', 'seen', 'rising', 'firm', 'mastered'];
 
 function text(value, max) {
