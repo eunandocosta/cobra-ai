@@ -15480,12 +15480,27 @@ ${cleanText}
     // Questão marcada como "caso" que na verdade é pergunta direta (vale para as já salvas).
     function conceptItemIsPlainApply(item) {
       const text = String(item?.question || item?.pergunta || '').trim();
-      return item?.conceptDirection === 'aplicar' && Boolean(text) && !conceptLooksLikeCase(text);
+      return (item?.conceptDirection === 'aplicar' || item?.conceptDirection === 'caso_dado') && Boolean(text) && !conceptLooksLikeCase(text);
     }
     // Degrau que a questão vale de verdade para o Tutor.
     function conceptItemStep(item) {
       if (conceptItemIsPlainApply(item)) return 1;
       return Number(item?.conceptStep) || 1;
+    }
+
+    // Coluna que o caso em dois passos pergunta: conduta primeiro, depois exame e causa;
+    // precisa de outra coluna para montar o caso e de um irmão com valor nela.
+    function conceptTwoStepColumn(block, concept, columns, isAsked, seed = 0) {
+      const usable = columns.filter(column => block.concepts.some(other => other.id !== concept.id && other.values[column]));
+      if (usable.length < 1 || columns.length < 2) return -1;
+      const rank = column => {
+        const name = String(block.dimensions[column] || '').toLowerCase();
+        return /conduta|tratamento|manejo|terap/.test(name) ? 0 : /laborat|exame|perfil|diagn[oó]stic/.test(name) ? 1 : /mecanismo|causa|agente|fisiopat|etiolog/.test(name) ? 2 : 3;
+      };
+      const fresh = usable.filter(column => !isAsked(column));
+      const pool = (fresh.length ? fresh : usable).slice().sort((a, b) => rank(a) - rank(b) || a - b);
+      // Já perguntou a preferida: roda entre as demais para não repetir.
+      return fresh.length ? pool[0] : pool[Math.abs(seed) % pool.length];
     }
 
     function buildConceptStudyPlan(map, { selected = null, perConcept = 2, round = 1, extraFor = [], progress = null, pointsOff = [], loosePoints = 'all' } = {}) {
@@ -15555,7 +15570,26 @@ ${cleanText}
             const others = block.concepts.filter(other => other.id !== concept.id);
             const siblingNames = (peers.length > 1 ? peers : others).filter(other => other.id !== concept.id).map(other => other.name);
             let recognition = 0;
+            // Caso em dois passos: doença que já passou pelo caso de diagnóstico ganha um caso
+            // sem o nome dela e a pergunta sobre um dado do quadro (conduta, exame, causa).
+            const twoStepColumn = clinical && (closed >= 3 || applied.has(concept.id)) && !extraFor.includes(concept.id)
+              ? conceptTwoStepColumn(block, concept, columns, isAsked, round + conceptIndex) : -1;
             for (let n = 0; n < count; n++) {
+              if (n === 0 && twoStepColumn >= 0) {
+                const rivals = others.filter(other => other.values[twoStepColumn]);
+                // O caso é montado com o que se vê no paciente: mecanismo e causa (onde costuma
+                // estar o gene ou o epônimo) só entram se não houver outra coluna.
+                const caseColumns = columns.filter(column => column !== twoStepColumn);
+                const visible = caseColumns.filter(column => !/mecanismo|causa|agente|fisiopat|etiolog|gen[eé]tic|molecular/.test(String(block.dimensions[column] || '').toLowerCase()));
+                plan.push({
+                  conceptId: concept.id, conceptName: concept.name, blockName: block.name, direction: 'caso_dado', step: 3,
+                  findings: (visible.length ? visible : caseColumns).map(column => `${block.dimensions[column]}: ${concept.values[column]}`).slice(0, 4),
+                  askDimension: block.dimensions[twoStepColumn], answer: concept.values[twoStepColumn],
+                  distractors: rivals.map(other => other.values[twoStepColumn]).slice(0, 3),
+                  rivalName: rivals[0].name
+                });
+                continue;
+              }
               if (n === 0 && !structural && (closed >= 1 || (recognized.has(concept.id) && !applied.has(concept.id) && !extraFor.includes(concept.id)))) {
                 // Caso exigente (só em bloco clínico): o caso lembra o conceito parecido e
                 // traz um dado que decide. O parecido vem das confusões do mapa ou é o irmão ao lado.
@@ -16006,7 +16040,7 @@ ${cleanText}
       const concepts = new Set(plan.filter(entry => entry.direction !== 'contraste' && entry.direction !== 'ponto').map(entry => entry.conceptId)).size;
       const contrasts = plan.filter(entry => entry.direction === 'contraste').length;
       const points = plan.filter(entry => entry.direction === 'ponto').length;
-      const cases = plan.filter(entry => entry.direction === 'aplicar').length;
+      const cases = plan.filter(entry => (entry.direction === 'aplicar' || entry.direction === 'caso_dado')).length;
       const differences = suggestions.reduce((sum, suggestion) => sum + suggestion.entries.length, 0);
       return { plan, concepts, contrasts, points, cases, differences, total: plan.length + differences };
     }
@@ -30424,7 +30458,7 @@ Retorne EXCLUSIVAMENTE um JSON:
               <span style="font-size: 10px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;">
                 ${diffLabel}
               </span>
-              ${item.conceptDirection === 'diferenca' ? `<span class="concept-tag is-question is-diff" title="${escapeHtml(item.conceptBlock || '')}">⚖️ Diferença entre os tipos</span>` : item.conceptName ? `<span class="concept-tag is-question${!isRevealed && (item.conceptDirection !== 'causa_para_efeito' || conceptNameMatchesOption(item)) ? ' is-spoiler' : ''}" title="${escapeHtml(decodeConceptText(item.conceptBlock || ''))}">🧩 ${escapeHtml(decodeConceptText(item.conceptName))}${item.conceptDirection === 'contraste' ? ' · contraste' : item.conceptDirection === 'aplicar' ? (conceptItemIsPlainApply(item) ? '' : ' · caso') : item.conceptDirection === 'ponto' && CONCEPT_POINT_LABELS[item.conceptPointType] ? ` · ${CONCEPT_POINT_LABELS[item.conceptPointType]}` : ''}</span>` : ''}
+              ${item.conceptDirection === 'diferenca' ? `<span class="concept-tag is-question is-diff" title="${escapeHtml(item.conceptBlock || '')}">⚖️ Diferença entre os tipos</span>` : item.conceptName ? `<span class="concept-tag is-question${!isRevealed && (item.conceptDirection !== 'causa_para_efeito' || conceptNameMatchesOption(item)) ? ' is-spoiler' : ''}" title="${escapeHtml(decodeConceptText(item.conceptBlock || ''))}">🧩 ${escapeHtml(decodeConceptText(item.conceptName))}${item.conceptDirection === 'contraste' ? ' · contraste' : item.conceptDirection === 'caso_dado' ? (conceptItemIsPlainApply(item) ? '' : ' · caso em 2 passos') : item.conceptDirection === 'aplicar' ? (conceptItemIsPlainApply(item) ? '' : ' · caso') : item.conceptDirection === 'ponto' && CONCEPT_POINT_LABELS[item.conceptPointType] ? ` · ${CONCEPT_POINT_LABELS[item.conceptPointType]}` : ''}</span>` : ''}
               ${item.externalEvidence ? `<span class="concept-tag is-external" title="${escapeHtml(item.complement?.reference || 'Questão criada a partir de artigo científico')}">🔬 Além da aula · ${escapeHtml(item.complement?.cite || 'artigo')}</span>` : ''}
               ${isRevealed && ['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px;">

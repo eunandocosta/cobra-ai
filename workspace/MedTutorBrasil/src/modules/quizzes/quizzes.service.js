@@ -11,7 +11,7 @@ const { removeUnsupportedVisualLocator, rejectVisualDependentStem } = require('.
 const { rewriteVagueQuestionStems, lacksClinicalAnchor, referencesSourceDocument } = require('./vague-stem.rewrite');
 const { repairPdfLigatures } = require('./pdf-ligature.repair');
 const { balanceAlternativeLengths } = require('./alternatives-balance');
-const { correctAnswerEchoesStem, onlyDistractorsAreAbsolute } = require('./answer-leak.guard');
+const { caseStatesAskedAnswer, correctAnswerEchoesStem, onlyDistractorsAreAbsolute } = require('./answer-leak.guard');
 const externalEvidence = require('./external-evidence');
 const explanation = require('./explanation');
 const conceptMap = require('./concept-map');
@@ -879,7 +879,7 @@ function buildQuestionsSchema(alternativesCount = 4) {
       sentido: {
         type: SchemaType.STRING,
         format: "enum",
-        enum: ["causa_para_efeito", "efeito_para_causa", "contraste", "ponto", "aplicar"],
+        enum: ["causa_para_efeito", "efeito_para_causa", "contraste", "ponto", "aplicar", "caso_dado"],
         description: "Só no modo conceito por conceito: o sentido indicado no plano."
       },
       titulo_flashcard: {
@@ -1980,6 +1980,12 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
         if (!canReuseSource && correctAnswerEchoesStem({ ...question, pergunta: safeStem })) {
           validationDiagnostics.rejected.invalid_alternatives++;
           markCandidateRejected(questionIndex, 'answer_echoes_stem');
+          return null;
+        }
+        // Caso em dois passos que já traz no caso o dado perguntado.
+        if (!canReuseSource && caseStatesAskedAnswer({ ...question, pergunta: safeStem })) {
+          validationDiagnostics.rejected.invalid_alternatives++;
+          markCandidateRejected(questionIndex, 'case_states_asked_answer');
           return null;
         }
         // Só as erradas com "completa", "total", "imediata": acerta-se pela palavra.

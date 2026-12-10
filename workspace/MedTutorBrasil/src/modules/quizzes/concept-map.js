@@ -310,7 +310,7 @@ ${text.slice(0, MAX_MAP_MATERIAL_CHARS)}
 // ---------- Plano de questões (usado pelo servidor para montar o prompt) ----------
 
 const BLOCK_KINDS = ['clinico', 'achado', 'estrutural'];
-const PLAN_DIRECTIONS = ['causa_para_efeito', 'efeito_para_causa', 'contraste', 'ponto', 'aplicar'];
+const PLAN_DIRECTIONS = ['causa_para_efeito', 'efeito_para_causa', 'contraste', 'ponto', 'aplicar', 'caso_dado'];
 
 // Degrau do conceito: 1 reconhecer, 2 explicar, 3 aplicar, 4 diferenciar.
 function planStep(value, fallback) {
@@ -331,11 +331,11 @@ function looksLikeCase(text) {
 // O que a questão ENTREGUE vale: linha "aplicar" (ou ponto de aplicação/conduta)
 // que saiu sem situação conta como reconhecer/explicar e não é "avançada".
 function deliveredStepAndLevel(fields = {}, questionText = '', level = '') {
-  const isCaseLine = fields.conceptDirection === 'aplicar'
+  const isCaseLine = fields.conceptDirection === 'aplicar' || fields.conceptDirection === 'caso_dado'
     || (fields.conceptDirection === 'ponto' && ['aplicacao', 'conduta'].includes(fields.conceptPointType));
   if (!isCaseLine || looksLikeCase(questionText)) return { step: fields.conceptStep, level };
   return {
-    step: fields.conceptDirection === 'aplicar' ? 1 : 2,
+    step: fields.conceptDirection === 'ponto' ? 2 : 1,
     level: level === 'avancado' ? 'intermediario' : level
   };
 }
@@ -343,7 +343,7 @@ function deliveredStepAndLevel(fields = {}, questionText = '', level = '') {
 // Nível mostrado ao aluno: vem do que a questão exige, não só do sentido.
 function planEntryLevel(entry = {}) {
   if (entry.direction === 'causa_para_efeito') return 'iniciante';
-  if (entry.direction === 'aplicar') return 'avancado';
+  if (entry.direction === 'aplicar' || entry.direction === 'caso_dado') return 'avancado';
   if (entry.direction === 'ponto') return ['aplicacao', 'conduta'].includes(entry.pointType) ? 'avancado' : 'intermediario';
   return 'intermediario';
 }
@@ -390,7 +390,7 @@ function sanitizePlanEntry(entry = {}) {
     // trazer um dado que lembra o parecido e outro que decide.
     rivalName: clean(entry.rivalName, 90),
     rivalFindings: (Array.isArray(entry.rivalFindings) ? entry.rivalFindings : []).map(value => clean(value, 300)).filter(Boolean).slice(0, 3),
-    step: planStep(entry.step, direction === 'aplicar' ? 3 : direction === 'contraste' ? 4 : 1),
+    step: planStep(entry.step, direction === 'aplicar' || direction === 'caso_dado' ? 3 : direction === 'contraste' ? 4 : 1),
     distractors: (Array.isArray(entry.distractors) ? entry.distractors : []).map(value => clean(value, 200)).filter(Boolean).slice(0, 6)
   };
   return result.conceptId && result.answer ? result : null;
@@ -400,6 +400,9 @@ function describePlanEntry(entry, index) {
   const others = entry.distractors.length ? ` Distratores: ${entry.distractors.join(' | ')}.` : '';
   if (entry.direction === 'ponto') {
     return `${index + 1}. [${entry.pointId}, ponto] Ponto da aula${entry.conceptName && entry.conceptId !== entry.pointId ? ` sobre "${entry.conceptName}"` : ''}: "${entry.statement}" ${POINT_ASK[entry.pointType] || POINT_ASK.definicao} O enunciado não copia a frase do ponto nem entrega a resposta; a correta é a parte do ponto que responde à pergunta, e as 3 erradas você escreve do mesmo tipo e tamanho.`;
+  }
+  if (entry.direction === 'caso_dado') {
+    return `${index + 1}. [${entry.conceptId}, caso_dado] Raciocínio em dois passos. Escreva um caso de 3 a 4 frases (paciente com idade, queixa, tempo de evolução e exame) de "${entry.conceptName}", sem escrever o nome dele, usando só estes achados da aula, com outras palavras: ${entry.findings.join('; ')}. O caso NÃO pode conter nada sobre "${entry.askDimension}" (é o que será perguntado) nem o nome, o mecanismo ou a definição do conceito. Depois pergunte, sobre o paciente do caso, "${entry.askDimension}" em forma natural (ex.: "Qual é a conduta indicada?", "Qual resultado de exame é esperado neste paciente?", "Qual mecanismo explica este quadro?"), sem dizer o diagnóstico na pergunta: o aluno precisa primeiro reconhecer o que o paciente tem e depois saber esse dado. Resposta: ${entry.answer}.${others} As alternativas respondem todas à mesma pergunta, com o mesmo tipo e tamanho; as erradas são o que valeria para os conceitos parecidos${entry.rivalName ? ` (como "${entry.rivalName}")` : ''}, sem escrever o nome de nenhum conceito nelas. Na explicação, diga primeiro qual é o diagnóstico e por quê, depois por que a resposta decorre dele.`;
   }
   if (entry.direction === 'aplicar' && entry.rivalName && entry.findings.length >= 2) {
     return `${index + 1}. [${entry.conceptId}, aplicar] Escreva um caso de 3 a 4 frases (paciente com idade, queixa, tempo de evolução e exame) de "${entry.conceptName}", sem escrever o nome dele. O que a aula dá para ele: ${entry.findings.join('; ')}. O conceito parecido é "${entry.rivalName}"${entry.rivalFindings.length ? ` (${entry.rivalFindings.join('; ')})` : ''}${entry.criterion ? `; o que separa os dois: ${entry.criterion}` : ''}. Regras do caso: (1) descreva os achados como o médico os encontra no paciente, com outras palavras, sem copiar as frases do quadro; (2) inclua UM dado objetivo que só "${entry.conceptName}" tem segundo a aula e que exclui "${entry.rivalName}"; (3) nada no caso pode ser achado exclusivo de "${entry.rivalName}"; (4) não escreva no caso o mecanismo, a causa nem a definição do conceito. A pergunta final é neutra ("Qual é o diagnóstico mais provável?" ou "De qual se trata?"): não repita nela nenhum achado, mecanismo ou adjetivo que entregue a resposta, e não use nenhuma palavra do nome da resposta. Resposta: ${entry.answer}.${others} As alternativas são só os nomes (a resposta e os distratores, com "${entry.rivalName}" entre eles), curtos, sem descrição. Na explicação, diga qual dado decidiu e por que ele exclui "${entry.rivalName}".`;
