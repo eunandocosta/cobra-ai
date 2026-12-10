@@ -13369,9 +13369,24 @@ ${options.materialName ? `\nTítulo do Material: ${options.materialName}` : ''}`
 
     // 3.4 Gerador de Questões Inteligente com IA Gemini (Google AI Studio)
     function normalizeStudyComparisonText(value) {
-      return String(value || '')
+      const text = String(value || '');
+      // Nomes de aula e de disciplina são comparados centenas de milhares de
+      // vezes ao abrir o app; o resultado para o mesmo texto é sempre igual.
+      // Textos longos (conteúdo de aula) não entram na lista guardada.
+      const cacheable = text.length <= 300;
+      const cache = normalizeStudyComparisonText.cache || (normalizeStudyComparisonText.cache = new Map());
+      if (cacheable) {
+        const cached = cache.get(text);
+        if (cached !== undefined) return cached;
+      }
+      const normalized = text
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (cacheable) {
+        if (cache.size > 5000) cache.clear();
+        cache.set(text, normalized);
+      }
+      return normalized;
     }
 
     function logQuizGenerationDebug(event, details = {}) {
