@@ -35,6 +35,10 @@ const TWIN_VECTOR = 0.92;
 const MAX_SEEN = 5000;
 const MAX_VOTERS = 300;
 const MAX_ITEM_JSON = 20000;
+ // Etapa 3: avisos de problema e painel.
+const FLAG_REASONS = ['duas_respostas', 'contestada'];
+const KEPT_FLAGS_TO_HIDE = 3; // questão que você manteve só sai de novo com 3 avisos novos
+const PANEL_LIMIT = 80;
 const NEGATION = /\b(nao|exceto|incorreta|incorreto|falsa|falso|errada|errado)\b/;
 
 // Campos que dependem do aluno ou da aula dele: nunca vão para o banco.
@@ -245,7 +249,8 @@ function createQuestionBank(deps = {}) {
         seenGroups.push(String(twin.groupId || twin.id));
         return;
       }
-      const groups = new Set(existing.map(doc => String(doc.groupId || doc.id)));
+      // Retirada não ocupa a cota: a chave volta a aceitar uma questão nova.
+      const groups = new Set(existing.filter(doc => doc.status !== 'retirada').map(doc => String(doc.groupId || doc.id)));
       seenGroups.push(id);
       if (groups.size >= QUOTA) { stats.full += 1; return; }
       const stored = { ...record, groupId: id };
@@ -264,7 +269,7 @@ function createQuestionBank(deps = {}) {
    * resposta em menos de 3 segundos não conta. Com 5 alunos, a candidata vira
    * testada (acerto entre 20% e 95%) ou sai da fila para revisão.
    */
-  async function recordAnswer(uid, bankId, { correct = false, fast = false } = {}) {
+  async function recordAnswer(uid, bankId, { correct = false, fast = false, choice = '' } = {}) {
     if (!uid || !/^[A-Za-z0-9]{10,40}$/.test(String(bankId || '')) || fast) return { counted: false };
     const db = getDb();
     const ref = db.collection(BANK).doc(String(bankId));
@@ -279,6 +284,9 @@ function createQuestionBank(deps = {}) {
       const right = (Number(data.correct) || 0) + (correct ? 1 : 0);
       const update = { students, correct: right };
       if (Object.keys(answeredBy).length < MAX_VOTERS) update[`answeredBy.${voter}`] = correct ? 1 : 0;
+      // Quantas vezes cada alternativa foi escolhida (pela ordem guardada no banco).
+      const picked = choiceIndex(data.item, choice);
+      if (picked >= 0) update[`picks.${picked}`] = (Number(data.picks?.[picked]) || 0) + 1;
       if (data.status === 'candidata' && students >= TESTED_MIN_STUDENTS) {
         const rate = right / students;
         update.status = rate >= TESTED_MIN_RATE && rate <= TESTED_MAX_RATE ? 'testada' : 'revisar';
@@ -288,7 +296,112 @@ function createQuestionBank(deps = {}) {
     });
   }
 
-  return { eligible, prepare, assignIds, storeGenerated, recordAnswer, loadSeen };
+  /**
+   * Aviso de problema vindo do app (duas respostas confirmadas pela checagem ou
+   * pelo Tutor, ou flashcard contestado com razão). A questão sai da fila de
+   * todos na hora e espera a sua decisão no painel. Cada aluno avisa uma vez.
+   */
+  async function flag(uid, bankId, reason = '') {
+    if (!uid || !/^[A-Za-z0-9]{10,40}$/.test(String(bankId || '')) || !FLAG_REASONS.includes(reason)) return { flagged: false };
+    const db = getDb();
+    const ref = db.collection(BANK).doc(String(bankId));
+    const voter = hashUid(uid);
+    return db.runTransaction(async tx => {
+      const snapshot = await tx.get(ref);
+      if (!snapshot.exists) return { flagged: false };
+      const data = snapshot.data() || {};
+      const flags = data.flags && typeof data.flags === 'object' ? data.flags : {};
+      if (Object.prototype.hasOwnProperty.call(flags, voter) || data.status === 'retirada') return { flagged: false, status: data.status };
+      const count = (Number(data.flagCount) || 0) + 1;
+      const update = { flagCount: count, [`flagReasons.${reason}`]: (Number(data.flagReasons?.[reason]) || 0) + 1, flaggedAt: new Date(now()).toISOString() };
+      if (Object.keys(flags).length < MAX_VOTERS) update[`flags.${voter}`] = reason;
+      const sinceKept = count - (Number(data.keptAtFlags) || 0);
+      if (data.status !== 'aviso' && (!data.adminKept || sinceKept >= KEPT_FLAGS_TO_HIDE)) {
+        update.status = 'aviso';
+        update.statusBefore = data.status || 'candidata';
+      }
+      tx.update(ref, update);
+      return { flagged: true, status: update.status || data.status };
+    });
+  }
+
+  /** Sua decisão no painel: manter (volta para a fila) ou retirar de vez. */
+  async function decide(bankId, action) {
+    if (!/^[A-Za-z0-9]{10,40}$/.test(String(bankId || '')) || !['manter', 'retirar'].includes(action)) {
+      const error = new Error('Decisão inválida.'); error.statusCode = 400; throw error;
+    }
+    const db = getDb();
+    const ref = db.collection(BANK).doc(String(bankId));
+    return db.runTransaction(async tx => {
+      const snapshot = await tx.get(ref);
+      if (!snapshot.exists) { const error = new Error('Questão não encontrada no banco.'); error.statusCode = 404; throw error; }
+      const data = snapshot.data() || {};
+      const at = new Date(now()).toISOString();
+      const update = action === 'retirar'
+        ? { status: 'retirada', decidedAt: at }
+        : { status: (Number(data.students) || 0) >= TESTED_MIN_STUDENTS ? 'testada' : 'candidata', adminKept: true, keptAtFlags: Number(data.flagCount) || 0, decidedAt: at };
+      tx.update(ref, update);
+      return { status: update.status };
+    });
+  }
+
+  /** Painel: quantas há em cada situação e as que esperam decisão. */
+  async function panel() {
+    const db = getDb();
+    const statuses = ['candidata', 'testada', 'revisar', 'aviso', 'retirada'];
+    const lists = await Promise.all(statuses.map(status => db.collection(BANK).where('status', '==', status).limit(status === 'aviso' || status === 'revisar' ? PANEL_LIMIT : 1000).get()));
+    const counts = {};
+    let students = 0;
+    statuses.forEach((status, i) => {
+      counts[status] = lists[i].docs.length;
+      lists[i].docs.forEach(doc => { students += Number(doc.data().students) || 0; });
+    });
+    const row = doc => panelRow(doc.id, doc.data());
+    const waiting = [...lists[3].docs.map(row), ...lists[2].docs.map(row)];
+    return { counts, answers: students, waiting, limit: PANEL_LIMIT };
+  }
+
+  return { eligible, prepare, assignIds, storeGenerated, recordAnswer, loadSeen, flag, decide, panel };
 }
 
-module.exports = { createQuestionBank, bankKey, isTwin, bankRecord, hashUid, overlap, BANK, QUOTA, PERSONAL_FIELDS };
+function storedOptions(itemJson) {
+  try {
+    const item = typeof itemJson === 'string' ? JSON.parse(itemJson) : (itemJson || {});
+    const options = Array.isArray(item.quizOptions) ? item.quizOptions : (Array.isArray(item.alternativas) ? item.alternativas : []);
+    return { item, options: options.map(option => String(typeof option === 'object' && option ? option.text || option.texto || '' : option || '')) };
+  } catch (error) {
+    return { item: {}, options: [] };
+  }
+}
+
+function choiceIndex(itemJson, choice) {
+  const wanted = normalizedAnswer(choice);
+  if (!wanted) return -1;
+  return storedOptions(itemJson).options.findIndex(option => normalizedAnswer(option) === wanted);
+}
+
+function panelRow(id, data = {}) {
+  const { item, options } = storedOptions(data.item);
+  const students = Number(data.students) || 0;
+  const picks = data.picks && typeof data.picks === 'object' ? data.picks : {};
+  return {
+    id,
+    status: data.status,
+    question: itemQuestion(item).slice(0, 600),
+    answer: itemAnswer(item).slice(0, 200),
+    options: options.map((text, index) => ({ text: text.slice(0, 200), picks: Number(picks[index]) || 0 })),
+    explanation: String(item.explanation || item.explicacao || '').slice(0, 800),
+    step: Number(data.step) || 1,
+    direction: data.direction || '',
+    model: String(item.generatorModel || ''),
+    students,
+    correct: Number(data.correct) || 0,
+    rate: students ? Math.round(((Number(data.correct) || 0) / students) * 100) : null,
+    flagCount: Number(data.flagCount) || 0,
+    flagReasons: data.flagReasons && typeof data.flagReasons === 'object' ? data.flagReasons : {},
+    adminKept: data.adminKept === true,
+    createdAt: data.createdAt || ''
+  };
+}
+
+module.exports = { createQuestionBank, bankKey, isTwin, bankRecord, hashUid, overlap, choiceIndex, panelRow, BANK, QUOTA, PERSONAL_FIELDS, FLAG_REASONS };

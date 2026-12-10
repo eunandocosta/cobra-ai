@@ -2090,3 +2090,12 @@ html:root[data-theme] .mt-corner .request-feedback-close:hover{background:var(--
 .concept-compare-table tbody th{font-weight:600;color:var(--mt-ink-2);white-space:nowrap}
 .concept-compare-table td em{color:var(--mt-ink-3,var(--mt-ink-2));font-style:normal}
 .is-diff-options .quiz-opt > span:nth-child(2){white-space:pre-line}
+
+/* ===================== PAINEL DO BANCO DE QUESTÕES (admin), 2026-12-10 ===================== */
+.bank-panel-list li{grid-template-columns:1fr}
+.bank-panel-options{margin:4px 0 6px;padding-left:20px;font-size:13px;color:var(--mt-ink)}
+.bank-panel-options li{display:list-item;border:0;padding:2px 0;background:none}
+.bank-panel-options li.is-answer{font-weight:600;color:var(--mt-brand)}
+.bank-panel-options small{color:var(--mt-ink-2);font-weight:400}
+.bank-panel-list details{margin-top:4px}
+.bank-panel-actions{justify-content:flex-end;margin-top:8px}

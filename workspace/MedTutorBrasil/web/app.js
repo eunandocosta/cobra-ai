@@ -16580,7 +16580,7 @@ ${cleanText}
     }
     // Uma resposta que vale (não é treino) atualiza o ponto e avisa o que mudou.
     // Banco compartilhado: cada aluno conta uma vez por questão; o servidor ignora as rápidas.
-    function reportBankAnswer(item, isCorrect, fast) {
+    function reportBankAnswer(item, isCorrect, fast, choice = '') {
       const bankId = typeof item?.bankId === 'string' ? item.bankId : '';
       if (!/^[A-Za-z0-9]{10,40}$/.test(bankId) || fast) return;
       const sent = reportBankAnswer.sent || (reportBankAnswer.sent = new Set());
@@ -16589,11 +16589,25 @@ ${cleanText}
       fetch('/api/quizzes/banco/resposta', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bankId, correct: Boolean(isCorrect), fast: false })
+        body: JSON.stringify({ bankId, correct: Boolean(isCorrect), fast: false, choice: String(typeof choice === 'object' && choice ? choice.text || '' : choice || '').slice(0, 300) })
       }).catch(() => {});
     }
-    function recordConceptTutorAnswer(item, isCorrect, { fast = false, free = false } = {}) {
-      try { reportBankAnswer(item, isCorrect, fast); } catch (error) { /* não atrapalha o estudo */ }
+    // Problema confirmado numa questão do banco (duas respostas, flashcard contestado com razão):
+    // ela sai da fila dos colegas até o admin decidir. Sem botão novo para o aluno.
+    function reportBankFlag(item, reason) {
+      const bankId = typeof item?.bankId === 'string' ? item.bankId : '';
+      if (!/^[A-Za-z0-9]{10,40}$/.test(bankId) || typeof fetch !== 'function') return;
+      const sent = reportBankFlag.sent || (reportBankFlag.sent = new Set());
+      if (sent.has(bankId)) return;
+      sent.add(bankId);
+      fetch('/api/quizzes/banco/aviso', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bankId, reason })
+      }).catch(() => {});
+    }
+    function recordConceptTutorAnswer(item, isCorrect, { fast = false, free = false, choice = '' } = {}) {
+      try { reportBankAnswer(item, isCorrect, fast, choice); } catch (error) { /* não atrapalha o estudo */ }
       try {
         if (typeof MedTutorMastery === 'undefined' || !item?.conceptMapId || fast) return null;
         const key = conceptTutorKey(item);
@@ -24024,6 +24038,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
 
     function markAmbiguity(item, status, extra = {}) {
       item.ambiguity = { status, at: new Date().toISOString(), ...extra };
+      if (status === 'hidden' && item.bankId && typeof reportBankFlag === 'function') reportBankFlag(item, 'duas_respostas');
     }
 
     // Confere as questões ainda não conferidas da lista. Devolve quantas separou.
@@ -28200,6 +28215,7 @@ Retorne EXCLUSIVAMENTE um JSON com os campos: question, vignette, quizOptions (a
           .then(() => { if (typeof renderQuizComboStrip === 'function') renderQuizComboStrip(); })
           .catch(error => console.warn('[Flashcard] Não consegui devolver o acerto na sequência.', error));
       }
+      if (typeof reportBankFlag === 'function') reportBankFlag(item, 'contestada');
       renderEvaluationFeedback(result, feedbackId, { inSceDeck: feedbackId !== 'aiEvaluationFeedback', notebookItem: item, notebookOutcome: 'contest-won', studyItem: item });
       if (feedbackId !== 'aiEvaluationFeedback') bindSceReviewEvaluationAnswerButton(document.getElementById('sceReviewCards'));
       refreshMistakeNotebookViews(item);
@@ -30648,7 +30664,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       item.quizStats.lastChoice = optIdx;
       item.quizStats.lastStatus = isCorrect ? 'correct' : 'incorrect';
       recordQuizAnswerHistory(item, isCorrect);
-      const tutorResult = recordConceptTutorAnswer(item, isCorrect, { fast: answeredTooFast });
+      const tutorResult = recordConceptTutorAnswer(item, isCorrect, { fast: answeredTooFast, choice: item.quizOptions?.[optIdx] });
       const domainUp = answeredTooFast ? [] : domainUpForAnswer(item, isCorrect, { tutor: tutorResult, prevDay: domainPrevDay, firstTry: domainFirstTry });
       let mistakeWon = false;
       if (!isCorrect) {
@@ -32782,6 +32798,92 @@ Retorne EXCLUSIVAMENTE um JSON:
       }
     }
     window.openFigureVotesPanel = openFigureVotesPanel;
+
+    // Painel do admin: banco de questões da turma (etapa 3). Mostra quantas há em
+    // cada situação e as que esperam decisão (aviso de problema ou acerto fora de 20% a 95%).
+    const BANK_STATUS_LABELS = { candidata: 'candidatas', testada: 'testadas', revisar: 'acerto fora da faixa', aviso: 'com aviso', retirada: 'retiradas' };
+    const BANK_FLAG_LABELS = { duas_respostas: 'duas respostas certas', contestada: 'flashcard contestado com razão' };
+    function questionBankPanelHtml(data) {
+      const counts = data?.counts || {};
+      const waiting = Array.isArray(data?.waiting) ? data.waiting : [];
+      const stat = (value, label) => `<div class="figure-votes-stat"><b>${value}</b><span>${label}</span></div>`;
+      const why = row => {
+        const parts = Object.entries(row.flagReasons || {}).filter(([, n]) => n > 0).map(([reason, n]) => `${BANK_FLAG_LABELS[reason] || reason} (${n})`);
+        if (row.status === 'revisar') parts.push(`acerto de ${row.rate}% em ${row.students} alunos`);
+        return parts.join(' · ') || 'sem motivo registrado';
+      };
+      const options = row => row.options.length ? `<ol class="bank-panel-options">${row.options.map(option => `<li class="${option.text === row.answer ? 'is-answer' : ''}">${escapeHtml(option.text)} <small>${option.picks} ${option.picks === 1 ? 'escolha' : 'escolhas'}</small></li>`).join('')}</ol>` : '';
+      return `<div class="concept-map-head">
+          <div class="concept-map-kicker">Administração · banco de questões da turma</div>
+          <h3 class="app-dialog-title" id="questionBankTitle">Banco de questões</h3>
+          <p class="concept-map-lead">Questão com aviso sai da fila de todos na hora e espera a sua decisão. Manter devolve à fila (só sai de novo com 3 avisos novos); retirar tira de vez e libera a vaga na cota.</p>
+        </div>
+        <div class="concept-map-blocks">
+          <div class="figure-votes-stats">
+            ${['testada', 'candidata', 'aviso', 'revisar', 'retirada'].map(status => stat(counts[status] || 0, BANK_STATUS_LABELS[status])).join('')}
+            ${stat(data?.answers || 0, 'respostas contadas')}
+          </div>
+          <section class="concept-block"><h4>Esperando decisão <span class="concept-tag ${waiting.length ? 'is-bad' : 'is-ok'}">${waiting.length}</span></h4>
+            ${waiting.length ? `<ul class="figure-votes-diffs bank-panel-list">${waiting.map(row => `<li data-bank-row="${escapeHtml(row.id)}">
+              <div><p>${escapeHtml(row.question)}</p>
+              ${options(row)}
+              <small>Gabarito: <b>${escapeHtml(row.answer || '—')}</b> · degrau ${row.step}${row.model ? ` · ${escapeHtml(row.model)}` : ''}${row.adminKept ? ' · você já manteve antes' : ''}</small>
+              <small>Motivo: ${escapeHtml(why(row))}</small>
+              ${row.explanation ? `<details><summary>Explicação</summary><small>${escapeHtml(row.explanation)}</small></details>` : ''}
+              <div class="app-dialog-actions bank-panel-actions">
+                <button type="button" class="app-dialog-button app-dialog-cancel" data-bank-decision="manter">Manter</button>
+                <button type="button" class="app-dialog-button app-dialog-confirm" data-bank-decision="retirar">Retirar</button>
+              </div></div>
+            </li>`).join('')}</ul>` : '<p class="concept-map-lead">Nenhuma questão esperando. Elas aparecem aqui quando um aluno confirma um problema ou o acerto fica fora de 20% a 95%.</p>'}
+          </section>
+        </div>
+        <div class="concept-map-foot"><div class="app-dialog-actions"><button type="button" class="app-dialog-button app-dialog-cancel" data-close>Fechar</button></div></div>`;
+    }
+
+    async function openQuestionBankPanel() {
+      if (typeof document === 'undefined') return;
+      const overlay = document.createElement('div');
+      overlay.className = 'app-dialog-overlay concept-map-overlay';
+      overlay.innerHTML = `<div class="app-dialog concept-map-dialog figure-votes-dialog question-bank-dialog" role="dialog" aria-modal="true" aria-labelledby="questionBankTitle"><p class="concept-map-lead" style="padding: 24px;">Carregando o banco…</p></div>`;
+      const close = () => { document.removeEventListener('keydown', onKey, true); overlay.remove(); };
+      const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+      const dialog = overlay.querySelector('.question-bank-dialog');
+      const load = async () => {
+        const response = await fetch('/api/quizzes/banco/painel', { cache: 'no-store' });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+        dialog.innerHTML = questionBankPanelHtml(result);
+      };
+      overlay.addEventListener('click', async event => {
+        if (event.target === overlay || event.target.closest('[data-close]')) { close(); return; }
+        const button = event.target.closest('[data-bank-decision]');
+        const row = button?.closest('[data-bank-row]');
+        if (!button || !row || button.disabled) return;
+        row.querySelectorAll('[data-bank-decision]').forEach(node => { node.disabled = true; });
+        try {
+          const response = await fetch('/api/quizzes/banco/decisao', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ bankId: row.getAttribute('data-bank-row'), action: button.getAttribute('data-bank-decision') })
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+          showToast(button.getAttribute('data-bank-decision') === 'retirar' ? 'Questão retirada do banco.' : 'Questão de volta à fila.');
+          await load();
+        } catch (error) {
+          row.querySelectorAll('[data-bank-decision]').forEach(node => { node.disabled = false; });
+          showToast(`Não consegui gravar: ${error?.message || 'erro'}.`);
+        }
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(overlay);
+      try {
+        await load();
+      } catch (error) {
+        dialog.innerHTML = `<div class="concept-map-head"><h3 class="app-dialog-title" id="questionBankTitle">Banco de questões</h3><p class="concept-map-lead">Não consegui carregar: ${escapeHtml(error?.message || 'erro')}.</p></div><div class="concept-map-foot"><div class="app-dialog-actions"><button type="button" class="app-dialog-button app-dialog-cancel" data-close>Fechar</button></div></div>`;
+      }
+    }
+    window.openQuestionBankPanel = openQuestionBankPanel;
 
     // Manda o voto para a coleção comum (anônima) e atualiza o placar da turma.
     function sendStudyFigureVote(item, vote, answered) {
