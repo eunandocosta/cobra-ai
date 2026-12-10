@@ -10,7 +10,7 @@ assert.strictEqual(byFamily('asclepio').length, 20, 'o Bastão de Asclépio deve
 assert.strictEqual(byFamily('maratonista').length, 5, 'Maratonista deve ter 5 níveis');
 assert.strictEqual(byFamily('curadoria').length, 5, 'Curadoria deve ter 5 níveis');
 assert.strictEqual(byFamily('laco').length, 12, 'deve existir um laço para cada mês do ano corrente');
-assert.deepStrictEqual(byFamily('conquistas').map(item => item.id), ['ecg', 'chama', 'raio', 'desafiador', 'sinapse'], 'o estetoscópio foi removido');
+assert.deepStrictEqual(byFamily('conquistas').map(item => item.id), ['ecg', 'ecg-2', 'ecg-3', 'ecg-4', 'ecg-5', 'ecg-6', 'chama', 'raio', 'desafiador', 'sinapse'], 'o estetoscópio foi removido; Ritmo Cardíaco tem 6 níveis');
 assert.strictEqual(new Set(definitions.map(item => item.id)).size, definitions.length, 'ids de moldura devem ser únicos');
 assert.deepStrictEqual(byFamily('asclepio').map(item => item.rule.min), Array.from({ length: 20 }, (_, index) => (index + 1) * 5), 'um Asclépio a cada 5 níveis, do 5 ao 100');
 console.log('  [PASS] Catálogo com 47 molduras novas no ano (20 Asclépio, 5 conquistas, 5+5 níveis, 12 laços)');
@@ -24,7 +24,7 @@ for (const definition of definitions) {
   assert(!/<animate/.test(catalog.buildSvg(definition.id, { animate: false })), `${definition.id}: bloqueada fica parada`);
 }
 assert(catalog.buildSvg('laco-2026-10').includes('>OUT 2026</text>'), 'o laço mostra mês e ano na fita');
-assert(catalog.buildSvg('asclepio-20').includes('#c9a7ff'), 'o Asclépio nível 100 é iridescente (prisma)');
+assert(catalog.buildSvg('asclepio-20').includes('#070a2a'), 'o Asclépio nível 100 é celestial (céu noturno na faixa)');
 assert(catalog.buildSvg('asclepio-16').includes('M62 24') === false && catalog.buildSvg('asclepio-16').includes('L80 0 L84 14'), 'nível alto tem coroa detalhada');
 assert(catalog.buildSvg('sinapse').includes('animateMotion'), 'a Sinapse tem sinais correndo nos axônios');
 assert(catalog.buildLegacySvg('laurel-2', ['#68472d', '#b17a48', '#e3bc7b']).includes('pf-metal'), 'louros acadêmicos também em metal');

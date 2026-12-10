@@ -1658,6 +1658,107 @@ function quizModelBadgeHtml(item) {
       return hasNestedArray(parsed) ? undefined : parsed;
     }
 
+    // Documento da questão como vai para a nuvem. Fica em uma função só para o
+    // envio e a leitura compararem exatamente o mesmo formato.
+    function buildQuestionCloudPayload(q, docId) {
+      const payload = {
+        id: docId,
+        pergunta: q.question || '',
+        resposta_correta: q.answer || q.referenceAnswer || q.reference_answer || '',
+        distratores: q.options || q.quizOptions || [],
+        disciplina: q.subject || '',
+        materia: q.topic || q.subject || '',
+        nome_material: q.slideName || q.materialName || '',
+        doenca: q.disease || q.doenca || '',
+        foco_aprendizagem: q.learningFocus || '',
+        nivel_dificuldade: q.difficultyLevel || '',
+        titulo_flashcard: q.flashcardTitle || q.flashcard?.title || '',
+        dominio_cognitivo: q.cognitiveDomain || '',
+        modelo_gerador: q.generatorModel || q.generatorEngine || '',
+        requer_imagem: !!q.requer_imagem,
+        srs: q.srs || null,
+        quizStats: q.quizStats || null,
+        isRedundant: !!q.isRedundant,
+        redundancyScore: q.redundancyScore || 0,
+        origem_pergunta: q.sourceQuestionOrigin || q.origem_pergunta || '',
+        eixo_aprendizagem: q.learningAxis || q.eixo_aprendizagem || '',
+        inspiracao_material: !!(q.materialInspired || q.inspiracao_material || q.sourceQuestionOrigin || q.origem_pergunta),
+        modo_geracao: q.generationMode || q.modo_geracao || 'sections',
+        ...(q.sourceMaterialId ? { sourceMaterialId: q.sourceMaterialId } : {}),
+        ...(q.sourceType ? { sourceType: q.sourceType } : {}),
+        ...(q.sourceRange ? { sourceRange: q.sourceRange } : {})
+      };
+      // Imagem e explicação também precisam voltar em outro aparelho;
+      // antes só a marcação requer_imagem subia e a figura sumia.
+      const richFields = {
+        medicalImage: questionImageForCloud(q.medicalImage || (Array.isArray(q.medicalImages) ? q.medicalImages[0] : null)),
+        pagina_origem_pdf: Number(q.pagina_origem_pdf) || undefined,
+        imageOrigin: typeof q.imageOrigin === 'string' && q.imageOrigin ? q.imageOrigin : undefined,
+        explanation: firestoreSafeValue(q.explanation, 8000),
+        justificativa: firestoreSafeValue(q.justificativa, 8000),
+        tripartite: firestoreSafeValue(q.tripartite, 12000),
+        flashcard: firestoreSafeValue(q.flashcard, 8000),
+        correctIndex: Number.isInteger(q.correctIndex) ? q.correctIndex : undefined,
+        gabarito: typeof q.gabarito === 'string' && q.gabarito ? q.gabarito.slice(0, 20) : undefined,
+        correctAnswerText: firestoreSafeValue(q.correctAnswerText, 4000),
+        evidence: firestoreSafeValue(q.evidence, 6000),
+        keyIdea: typeof q.keyIdea === 'string' && q.keyIdea ? q.keyIdea.slice(0, 400) : undefined,
+        externalEvidence: q.externalEvidence === true ? true : undefined,
+        conceptMapId: typeof q.conceptMapId === 'string' && q.conceptMapId ? q.conceptMapId.slice(0, 80) : undefined,
+        conceptId: typeof q.conceptId === 'string' && q.conceptId ? q.conceptId.slice(0, 40) : undefined,
+        conceptName: typeof q.conceptName === 'string' && q.conceptName ? q.conceptName.slice(0, 120) : undefined,
+        conceptBlock: typeof q.conceptBlock === 'string' && q.conceptBlock ? q.conceptBlock.slice(0, 160) : undefined,
+        conceptDirection: typeof q.conceptDirection === 'string' && q.conceptDirection ? q.conceptDirection.slice(0, 40) : undefined,
+        // Degrau e o que foi cobrado: a nova rodada avança a partir disso (fica na nuvem).
+        conceptStep: [1, 2, 3, 4].includes(q.conceptStep) ? q.conceptStep : undefined,
+        conceptPointId: typeof q.conceptPointId === 'string' && q.conceptPointId ? q.conceptPointId.slice(0, 40) : undefined,
+        conceptPointType: typeof q.conceptPointType === 'string' && q.conceptPointType ? q.conceptPointType.slice(0, 20) : undefined,
+        conceptDimension: typeof q.conceptDimension === 'string' && q.conceptDimension ? q.conceptDimension.slice(0, 80) : undefined,
+        conceptComparison: q.conceptComparison && typeof q.conceptComparison === 'object' ? firestoreSafeValue(q.conceptComparison, 6000) : undefined,
+        complement: firestoreSafeValue(q.complement, 3000),
+        writtenAnswers: Array.isArray(q.writtenAnswers) && q.writtenAnswers.length ? firestoreSafeValue(q.writtenAnswers.slice(-5), 9000) : undefined
+      };
+      Object.entries(richFields).forEach(([key, value]) => { if (value !== undefined) payload[key] = value; });
+      if (typeof q.userNote === 'string') {
+        payload.userNote = q.userNote.slice(0, 2000);
+        if (q.userNoteUpdatedAt) payload.userNoteUpdatedAt = String(q.userNoteUpdatedAt);
+      }
+      return payload;
+    }
+
+    function stableCloudValueText(value) {
+      if (Array.isArray(value)) return `[${value.map(stableCloudValueText).join(',')}]`;
+      if (value && typeof value === 'object') {
+        return `{${Object.keys(value).filter(key => value[key] !== undefined).sort()
+          .map(key => `${JSON.stringify(key)}:${stableCloudValueText(value[key])}`).join(',')}}`;
+      }
+      return JSON.stringify(value === undefined ? null : value);
+    }
+
+    // Depois de uma leitura completa, anota como já sincronizadas as questões
+    // cuja cópia deste aparelho é igual ao documento da nuvem. Sem isso o
+    // aparelho reenviava tudo o que tinha acabado de receber, marcava a nuvem
+    // como alterada e os outros aparelhos baixavam as coleções inteiras de novo.
+    // Só anota o que é igual campo a campo: o que difere continua sendo enviado.
+    function registerCloudQuestionsAsSynced(uid, cloudDocsById, questions) {
+      if (!uid || !(cloudDocsById instanceof Map) || !Array.isArray(questions)) return 0;
+      const registry = getFirestoreSyncRegistry(uid, 'questoes');
+      let registered = 0;
+      questions.forEach(question => {
+        const docId = question?.id;
+        const cloudDoc = docId ? cloudDocsById.get(docId) : null;
+        if (!cloudDoc) return;
+        let payload;
+        try { payload = buildQuestionCloudPayload(question, docId); } catch (error) { return; }
+        const same = Object.keys(payload).every(key => stableCloudValueText(payload[key]) === stableCloudValueText(cloudDoc[key]));
+        if (!same) return;
+        const fingerprint = firestoreFingerprint(payload);
+        if (registry[docId] !== fingerprint) { registry[docId] = fingerprint; registered++; }
+      });
+      if (registered > 0) saveFirestoreSyncRegistry(uid, 'questoes', registry);
+      return registered;
+    }
+
     function questionImageForCloud(image) {
       if (!image || !/^https?:\/\//i.test(image.imageUrl || '')) return undefined;
       return firestoreSafeValue({
@@ -3292,68 +3393,7 @@ function quizModelBadgeHtml(item) {
               q.id = docId;
               currentIds.add(docId);
               const docRef = colRef.doc(docId);
-              const payload = {
-                id: docId,
-                pergunta: q.question || '',
-                resposta_correta: q.answer || q.referenceAnswer || q.reference_answer || '',
-                distratores: q.options || q.quizOptions || [],
-                disciplina: q.subject || '',
-                materia: q.topic || q.subject || '',
-                nome_material: q.slideName || q.materialName || '',
-                doenca: q.disease || '',
-                foco_aprendizagem: q.learningFocus || '',
-                nivel_dificuldade: q.difficultyLevel || '',
-                titulo_flashcard: q.flashcardTitle || q.flashcard?.title || '',
-                dominio_cognitivo: q.cognitiveDomain || '',
-                modelo_gerador: q.generatorModel || q.generatorEngine || '',
-                requer_imagem: !!q.requer_imagem,
-                srs: q.srs || null,
-                quizStats: q.quizStats || null,
-                isRedundant: !!q.isRedundant,
-                redundancyScore: q.redundancyScore || 0,
-                origem_pergunta: q.sourceQuestionOrigin || q.origem_pergunta || '',
-                eixo_aprendizagem: q.learningAxis || q.eixo_aprendizagem || '',
-                inspiracao_material: !!(q.materialInspired || q.inspiracao_material || q.sourceQuestionOrigin || q.origem_pergunta),
-                modo_geracao: q.generationMode || q.modo_geracao || 'sections',
-                ...(q.sourceMaterialId ? { sourceMaterialId: q.sourceMaterialId } : {}),
-                ...(q.sourceType ? { sourceType: q.sourceType } : {}),
-                ...(q.sourceRange ? { sourceRange: q.sourceRange } : {})
-              };
-              // Imagem e explicação também precisam voltar em outro aparelho;
-              // antes só a marcação requer_imagem subia e a figura sumia.
-              const richFields = {
-                medicalImage: questionImageForCloud(q.medicalImage || (Array.isArray(q.medicalImages) ? q.medicalImages[0] : null)),
-                pagina_origem_pdf: Number(q.pagina_origem_pdf) || undefined,
-                imageOrigin: typeof q.imageOrigin === 'string' && q.imageOrigin ? q.imageOrigin : undefined,
-                explanation: firestoreSafeValue(q.explanation, 8000),
-                justificativa: firestoreSafeValue(q.justificativa, 8000),
-                tripartite: firestoreSafeValue(q.tripartite, 12000),
-                flashcard: firestoreSafeValue(q.flashcard, 8000),
-                correctIndex: Number.isInteger(q.correctIndex) ? q.correctIndex : undefined,
-                gabarito: typeof q.gabarito === 'string' && q.gabarito ? q.gabarito.slice(0, 20) : undefined,
-                correctAnswerText: firestoreSafeValue(q.correctAnswerText, 4000),
-                evidence: firestoreSafeValue(q.evidence, 6000),
-                keyIdea: typeof q.keyIdea === 'string' && q.keyIdea ? q.keyIdea.slice(0, 400) : undefined,
-                externalEvidence: q.externalEvidence === true ? true : undefined,
-                conceptMapId: typeof q.conceptMapId === 'string' && q.conceptMapId ? q.conceptMapId.slice(0, 80) : undefined,
-                conceptId: typeof q.conceptId === 'string' && q.conceptId ? q.conceptId.slice(0, 40) : undefined,
-                conceptName: typeof q.conceptName === 'string' && q.conceptName ? q.conceptName.slice(0, 120) : undefined,
-                conceptBlock: typeof q.conceptBlock === 'string' && q.conceptBlock ? q.conceptBlock.slice(0, 160) : undefined,
-                conceptDirection: typeof q.conceptDirection === 'string' && q.conceptDirection ? q.conceptDirection.slice(0, 40) : undefined,
-                // Degrau e o que foi cobrado: a nova rodada avança a partir disso (fica na nuvem).
-                conceptStep: [1, 2, 3, 4].includes(q.conceptStep) ? q.conceptStep : undefined,
-                conceptPointId: typeof q.conceptPointId === 'string' && q.conceptPointId ? q.conceptPointId.slice(0, 40) : undefined,
-                conceptPointType: typeof q.conceptPointType === 'string' && q.conceptPointType ? q.conceptPointType.slice(0, 20) : undefined,
-                conceptDimension: typeof q.conceptDimension === 'string' && q.conceptDimension ? q.conceptDimension.slice(0, 80) : undefined,
-                conceptComparison: q.conceptComparison && typeof q.conceptComparison === 'object' ? firestoreSafeValue(q.conceptComparison, 6000) : undefined,
-                complement: firestoreSafeValue(q.complement, 3000),
-                writtenAnswers: Array.isArray(q.writtenAnswers) && q.writtenAnswers.length ? firestoreSafeValue(q.writtenAnswers.slice(-5), 9000) : undefined
-              };
-              Object.entries(richFields).forEach(([key, value]) => { if (value !== undefined) payload[key] = value; });
-              if (typeof q.userNote === 'string') {
-                payload.userNote = q.userNote.slice(0, 2000);
-                if (q.userNoteUpdatedAt) payload.userNoteUpdatedAt = String(q.userNoteUpdatedAt);
-              }
+              const payload = buildQuestionCloudPayload(q, docId);
               const fingerprint = firestoreFingerprint(payload);
               if (registry[docId] === fingerprint) return;
               operations.push({ type: 'set', ref: docRef, data: { ...payload, atualizadoEm: new Date().toISOString() } });
@@ -3822,9 +3862,11 @@ function quizModelBadgeHtml(item) {
 
             if (!qSnap.empty) {
               const cloudQ = [];
+              const cloudQuestionDocsById = new Map();
               for (let index = 0; index < qSnap.docs.length; index += 1) {
                 const d = qSnap.docs[index];
                 const q = d.data();
+                cloudQuestionDocsById.set(q.id || d.id, q);
                 const learningFocus = q.learningFocus || q.foco_aprendizagem || '';
                 const difficultyLevel = q.difficultyLevel || q.nivel_dificuldade || (learningFocus === 'material_base'
                   ? 'iniciante'
@@ -3864,6 +3906,12 @@ function quizModelBadgeHtml(item) {
                 sharedQuestionsBank = [...localById.values()];
                 repairMisalignedAnswerKeys(sharedQuestionsBank);
                 await MedTutorLocalDB.set('questions', uid, sharedQuestionsBank);
+                try {
+                  const registered = registerCloudQuestionsAsSynced(uid, cloudQuestionDocsById, sharedQuestionsBank);
+                  if (registered) console.info(`[Firestore] ${registered} questão(ões) recebida(s) da nuvem anotada(s) como já sincronizada(s).`);
+                } catch (registryError) {
+                  console.warn('[Firestore] Não foi possível anotar as questões recebidas:', registryError);
+                }
               } else {
                 // O snapshot chegou com sucesso e está vazio: é uma exclusão
                 // legítima, não uma falha de rede, portanto sincroniza o vazio.
@@ -4489,6 +4537,10 @@ function quizModelBadgeHtml(item) {
         if (!result.duplicate && typeof MedTutorTurma !== 'undefined') MedTutorTurma.recordAward(normalized, result.award);
         if (!quiet && !result.duplicate) this.showReward(result.award, normalized, previousState.totalXp, { anchor, instant });
         if (!result.duplicate && typeof showNewSeloBadges === 'function') showNewSeloBadges(previousState.selos, this.state.selos, anchor);
+        // Selo ou coleção do domínio que subiu pode liberar moldura nova.
+        if (!result.duplicate && (result.award?.selosUp?.length || result.award?.domainUp?.length) && typeof syncFrameCatalogUnlocks === 'function') {
+          setTimeout(() => { try { syncFrameCatalogUnlocks(); } catch (error) { /* próxima checagem */ } }, 1600);
+        }
         return result;
       },
 
@@ -5254,7 +5306,10 @@ function quizModelBadgeHtml(item) {
         answered: new Set(answered.map(question => String(question.id))).size,
         neuroAnswered: new Set(answered.filter(isNeuroQuestion).map(question => String(question.id))).size,
         // Momentos especiais vencidos (contagem na nuvem, estado da gamificação).
-        moments: { ...(MedTutorGamification.state.moments || {}) }
+        moments: { ...(MedTutorGamification.state.moments || {}) },
+        // Selos do acerto e coleções do domínio também dão moldura (contagem na nuvem).
+        selos: { ...(MedTutorGamification.state.selos || {}) },
+        domain: { ...(MedTutorGamification.state.domain || {}) }
       });
     }
     function saveFrameCatalogUnlocksToProfile(progress) {
@@ -5550,10 +5605,13 @@ function quizModelBadgeHtml(item) {
     // texto: tudo é refeito daqui, pelo catálogo.
     //   selo:<chave>:<degrau 0-5>   frame:<id da moldura>
     function gamificationBadgeGroupOf(frame) {
-      return frame.family === 'momentos' ? `momentos:${frame.moment}` : (frame.family || 'louros');
+      if (frame.family === 'momentos') return `momentos:${frame.moment}`;
+      if (frame.family === 'dominio') return `dominio:${frame.collection}`;
+      if (frame.family === 'conquistas' && frame.ecgTier) return 'conquistas:ecg';
+      return frame.family || 'louros';
     }
     function gamificationFrameBadgeLabels(frame, catalog) {
-      const title = frame.family === 'momentos' ? (catalog.MOMENT_TITLES?.[frame.moment] || frame.title) : String(frame.title).split(' · ')[0];
+      const title = frame.family === 'momentos' ? (catalog.MOMENT_TITLES?.[frame.moment] || frame.title) : frame.family === 'dominio' ? (catalog.DOMAIN_TITLES?.[frame.collection] || String(frame.title).split(' · ')[0]) : String(frame.title).split(' · ')[0];
       const tier = frame.family === 'momentos' ? (catalog.BADGE_TIERS[(Number(frame.tier) || 1) - 1]?.[0] || '') : String(frame.title).split(' · ').slice(1).join(' · ');
       return { title, tier };
     }
@@ -5587,7 +5645,8 @@ function quizModelBadgeHtml(item) {
       });
       const groups = new Map();
       getGamificationFrameDefinitions().forEach(frame => {
-        if (!catalog.frameBadgeSpec(frame)) return;
+        // Selos já entram acima pelo id selo:<chave>:<degrau>.
+        if (frame.family === 'selo' || !catalog.frameBadgeSpec(frame)) return;
         const group = gamificationBadgeGroupOf(frame);
         const list = groups.get(group) || [];
         list.push(frame);
@@ -5920,19 +5979,16 @@ function quizModelBadgeHtml(item) {
         if (states.get(frame.id).unlocked) stats.unlocked += 1;
         familyStats.set(family, stats);
       });
-      // Badges (2026-12-09): cada moldura tem o seu (mesmo marco); os selos do acerto são coleções só de badges.
+      // Badges (2026-12-10): toda moldura vem com o seu badge, no estilo dela (selos e Laços inclusive).
       const catalog = typeof MedTutorFrameCatalog !== 'undefined' ? MedTutorFrameCatalog : null;
-      const selos = gamificationSeloCollections();
-      const seloStats = selos.reduce((sum, item) => ({ unlocked: sum.unlocked + item.reached, total: sum.total + item.selo.mins.length }), { unlocked: 0, total: 0 });
       const badgeFrames = definitions.filter(frame => catalog?.frameBadgeSpec?.(frame));
-      const badgeTotals = { have: seloStats.unlocked + badgeFrames.filter(frame => states.get(frame.id).unlocked).length, total: seloStats.total + badgeFrames.length };
-      if (gamificationFrameFamilyFilter !== 'all' && gamificationFrameFamilyFilter !== 'selos' && !familyStats.has(gamificationFrameFamilyFilter)) gamificationFrameFamilyFilter = 'all';
+      const badgeTotals = { have: badgeFrames.filter(frame => states.get(frame.id).unlocked).length, total: badgeFrames.length };
+      if (gamificationFrameFamilyFilter !== 'all' && !familyStats.has(gamificationFrameFamilyFilter)) gamificationFrameFamilyFilter = 'all';
       const totalUnlocked = Array.from(familyStats.values()).reduce((sum, stats) => sum + stats.unlocked, 0);
       const tabs = document.getElementById('gamificationFrameTabs');
       if (tabs) {
         const chip = (id, title, stats) => `<button type="button" class="gamification-frame-tab${gamificationFrameFamilyFilter === id ? ' active' : ''}" data-family="${escapeHtml(id)}" aria-pressed="${gamificationFrameFamilyFilter === id ? 'true' : 'false'}">${escapeHtml(title)} <small>${stats.unlocked}/${stats.total}</small></button>`;
         tabs.innerHTML = chip('all', 'Todas', { unlocked: totalUnlocked, total: definitions.length }) +
-          (selos.length ? chip('selos', 'Selos do acerto', seloStats) : '') +
           Array.from(familyStats.entries()).map(([id, stats]) => chip(id, (familyTitles[id] || id).replace(/^Louros acadêmicos e Pulso Neon$/, 'Louros e Neon').split(' · ')[0], stats)).join('');
         tabs.querySelectorAll('.gamification-frame-tab').forEach(button => button.addEventListener('click', () => {
           gamificationFrameFamilyFilter = button.dataset.family;
@@ -5940,31 +5996,28 @@ function quizModelBadgeHtml(item) {
         }));
       }
       let lastFamily = null;
-      // Momentos especiais: uma coleção por momento (Surpresa, Revanche...).
+      // Momentos, selos do acerto e coleções do domínio: uma coleção por momento/selo/coleção.
+      const subGroupOf = frame => (frame.family === 'momentos' ? `momentos:${frame.moment}` : frame.family === 'selo' ? `selo:${frame.selo}` : frame.family === 'dominio' ? `dominio:${frame.collection}` : '');
+      const subTitleOf = frame => (frame.family === 'momentos' ? catalog?.MOMENT_TITLES?.[frame.moment]
+        : frame.family === 'selo' ? catalog?.SELOS?.find(item => item.key === frame.selo)?.title
+          : frame.family === 'dominio' ? catalog?.DOMAIN_TITLES?.[frame.collection] : '') || '';
       const momentStats = new Map();
       definitions.forEach(frame => {
-        if (frame.family !== 'momentos') return;
-        const stats = momentStats.get(frame.moment) || { unlocked: 0, total: 0 };
+        const sub = subGroupOf(frame);
+        if (!sub) return;
+        const stats = momentStats.get(sub) || { unlocked: 0, total: 0 };
         stats.total += 1;
         if (states.get(frame.id).unlocked) stats.unlocked += 1;
-        momentStats.set(frame.moment, stats);
+        momentStats.set(sub, stats);
       });
       const familyHeading = (title, stats, note = '') => `<h4 class="gamification-frame-family"><span>${escapeHtml(title)}${note ? ` <small class="gamification-frame-family-note">${escapeHtml(note)}</small>` : ''}</span><span class="gamification-frame-family-count">${stats.unlocked}/${stats.total}</span><span class="gamification-frame-family-bar" role="progressbar" aria-label="Itens desbloqueados nesta coleção" aria-valuemin="0" aria-valuemax="${stats.total}" aria-valuenow="${stats.unlocked}"><i style="width:${Math.round(stats.unlocked / Math.max(1, stats.total) * 100)}%"></i></span></h4>`;
-      const selosHtml = (gamificationFrameFamilyFilter === 'all' || gamificationFrameFamilyFilter === 'selos') ? selos.map(item => {
-        const { selo, have, reached } = item;
-        return familyHeading(selo.title, { unlocked: reached, total: selo.mins.length }, `Só badges · ${have.toLocaleString('pt-BR')}`) + selo.mins.map((min, index) => {
-          const unlocked = index < reached;
-          const tierName = catalog.BADGE_TIERS[index][0];
-          const rule = `${selo.verb.replace('{n}', min.toLocaleString('pt-BR'))}. Você tem ${have.toLocaleString('pt-BR')}.`;
-          return `<div class="gamification-frame-option gamification-badge-option${unlocked ? '' : ' is-locked'}" role="img" aria-label="${escapeHtml(`Badge ${selo.title} ${tierName}${unlocked ? ', conquistado' : `, bloqueado. ${rule}`}`)}" tabindex="0">${catalog.badgeSvg(catalog.seloBadgeSpec(selo.key, index), { locked: !unlocked, size: 64 })}<span class="frame-option-name">${escapeHtml(tierName)} · ${min.toLocaleString('pt-BR')}</span>${unlocked ? '' : frameOptionProgressMarkup({ have, goal: min })}<span class="gamification-frame-tooltip" role="tooltip">${escapeHtml(rule)}</span></div>`;
-        }).join('');
-      }).join('') : '';
-      grid.innerHTML = selosHtml + (gamificationFrameFamilyFilter === 'selos' ? '' : definitions.filter(frame => gamificationFrameFamilyFilter === 'all' || (frame.family || 'louros') === gamificationFrameFamilyFilter).map(frame => {
+      grid.innerHTML = definitions.filter(frame => gamificationFrameFamilyFilter === 'all' || (frame.family || 'louros') === gamificationFrameFamilyFilter).map(frame => {
         const family = frame.family || 'louros';
-        const group = family === 'momentos' ? `momentos:${frame.moment}` : family;
-        const stats = family === 'momentos' ? momentStats.get(frame.moment) : familyStats.get(family);
-        const title = family === 'momentos' ? (catalog?.MOMENT_TITLES?.[frame.moment] || familyTitles[family] || '') : (familyTitles[family] || '');
-        const heading = group !== lastFamily ? familyHeading(title, stats, family === 'laco' ? 'Só molduras' : '') : '';
+        const sub = subGroupOf(frame);
+        const group = sub || family;
+        const stats = sub ? momentStats.get(sub) : familyStats.get(family);
+        const title = sub ? (subTitleOf(frame) || familyTitles[family] || '') : (familyTitles[family] || '');
+        const heading = group !== lastFamily ? familyHeading(title, stats) : '';
         lastFamily = group;
         const badgeSpec = catalog?.frameBadgeSpec?.(frame);
         const state = states.get(frame.id);
@@ -5972,7 +6025,7 @@ function quizModelBadgeHtml(item) {
         const accessible = state.unlocked ? `Selecionar moldura ${frame.title}${selected ? ', equipada' : ''}` : `Moldura bloqueada. ${state.requirement}`;
         // Bloqueada: cinza, parada, com cadeado e quanto falta (sem o "BLOQUEADO" vermelho).
         return `${heading}<button type="button" class="gamification-frame-option${selected ? ' is-selected' : ''}${state.unlocked ? '' : ' is-locked'}" data-frame-id="${frame.id}" aria-label="${escapeHtml(accessible)}" aria-disabled="${state.unlocked ? 'false' : 'true'}" aria-pressed="${selected ? 'true' : 'false'}">${selected ? '<span class="frame-option-equipped">Equipada</span>' : ''}${frameOptionMarkup(frame.id, frame.colors, initials, true, { animate: state.unlocked }).replace(/<\/div>$/, state.unlocked ? '</div>' : '<span class="frame-option-lockbadge" aria-hidden="true"><span class="material-symbols-outlined">lock</span></span></div>')}${badgeSpec ? `<span class="frame-option-badge" title="Badge desta moldura">${catalog.badgeSvg(badgeSpec, { locked: !state.unlocked, size: 34 })}</span>` : ''}<span class="frame-option-name" title="${escapeHtml(frame.title)}">${escapeHtml(String(frame.title).split(' · ').pop())}</span>${state.unlocked ? '' : frameOptionProgressMarkup(state)}<span class="gamification-frame-tooltip" role="tooltip">${state.requirement}</span></button>`;
-      }).join(''));
+      }).join('');
       renderGamificationEquippedCard(definitions.find(frame => frame.id === equipped && states.get(frame.id)?.unlocked), initials, totalUnlocked, definitions.length, badgeTotals);
       grid.querySelectorAll('.gamification-frame-option').forEach(button => {
         const showLater = () => {
@@ -6101,7 +6154,7 @@ function quizModelBadgeHtml(item) {
       };
     }
 
-    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, revanche = false, surprise = false, lembra = false, golden = false, anchor = null } = {}) {
+    function awardQuizGamification(item, { quiet = false, outcome = null, fast = false, mistakeWon = false, revanche = false, surprise = false, lembra = false, golden = false, domainUp = null, anchor = null } = {}) {
       if (!item?.id) return Promise.resolve(null);
       const event = mistakeWon ? { ...makeMistakeWonEvent(item, 'quiz'), ...(revanche ? { revanche: true } : {}) } : {
         eventId: makeGamificationEventId('quiz', item.id),
@@ -6127,6 +6180,7 @@ function quizModelBadgeHtml(item) {
       }
       // Modo prova não conta para a questão surpresa.
       if (typeof quizStudyMode !== 'undefined' && quizStudyMode === 'exam') event.noSurprise = true;
+      if (Array.isArray(domainUp) && domainUp.length) event.domainUp = domainUp;
       return MedTutorGamification.award(event, { quiet, anchor });
     }
 
@@ -15834,18 +15888,49 @@ ${cleanText}
         const isPoint = key.startsWith('p:');
         const step = Number(item.conceptStep) || 1;
         const maxStep = isPoint ? step : Math.max(3, conceptTutorTopSteps(record.id).get(key) || 0);
+        const before = tutor[key] && typeof tutor[key] === 'object' ? tutor[key] : null;
+        const upToDateBefore = Boolean(conceptTutorSummary(record.id)?.upToDate);
         const result = MedTutorMastery.applyAnswer(tutor[key], {
           correct: Boolean(isCorrect), step, maxStep, questionId: item.id, at: new Date(), examDay: conceptTutorExamDay(record),
           // Os pontos da aula têm uma questão só: fecham com 1 acerto.
           ...(isPoint ? { runNeeded: 1 } : {})
         });
+        // Volta por cima (coleção, 2026-12-10): o ponto caiu e depois voltou a subir.
+        if (result.change === 'dropped' || result.change === 'lost') result.point.fell = true;
+        result.comeback = result.change === 'climbed' && before?.fell === true;
+        if (result.comeback) result.point.fell = false;
+        result.firstTouch = !(Number(before?.attempts) > 0);
         saveConceptMapRecord({ ...record, tutor: { ...tutor, [key]: result.point }, updatedAt: new Date().toISOString() }, { pushDelayMs: CONCEPT_TUTOR_PUSH_DELAY_MS });
+        result.upToDateNow = !upToDateBefore && Boolean(conceptTutorSummary(record.id)?.upToDate);
         announceConceptTutorChange(item, result);
         return result;
       } catch (error) {
         console.warn('[Tutor] Não foi possível anotar a resposta deste ponto:', error);
         return null;
       }
+    }
+    // Coleções do domínio (2026-12-10): o que esta resposta conta. A contagem
+    // fica no estado da gamificação (nuvem); aqui só se decide pela questão.
+    //   prevDay: último dia em que esta questão foi lembrada (antes desta resposta)
+    function domainUpForAnswer(item, isCorrect, { tutor = null, prevDay = '', firstTry = false, written = false, today = getLocalDateKey() } = {}) {
+      const up = [];
+      if (isCorrect) {
+        const gap = prevDay ? daysBetweenKeys(prevDay, today) : 0;
+        if (gap >= 7) up.push('memoria');
+        if (gap >= 30) up.push('inesquecivel');
+        if (written) up.push('sempista');
+        const step = Number(item?.conceptStep) || 0;
+        const capped = tutor?.change === 'capped';
+        if (!capped && step === 2) up.push('porque');
+        if (!capped && step === 3 && firstTry) up.push('casonovo');
+        if (!capped && (step === 4 || item?.conceptDirection === 'diferenca' || item?.conceptDirection === 'contraste')) up.push('olhoclinico');
+        if (tutor?.change === 'mastered') up.push('dominio');
+        if (tutor?.comeback) up.push('voltaporcima');
+      }
+      // Primeiro palpite: a primeira resposta num ponto novo, certa ou errada.
+      if (tutor?.firstTouch) up.push('palpite');
+      if (tutor?.upToDateNow) up.push('aulaemdia');
+      return [...new Set(up)];
     }
     function announceConceptTutorChange(item, result) {
       if (!result?.change || typeof showToast !== 'function') return;
@@ -27417,6 +27502,7 @@ Retorne EXCLUSIVAMENTE um JSON:
 
         // Caderno de Erros: nota cheia tira o card do caderno; nota menor grava o erro.
         if (evaluationResult.score >= 1) {
+          flashcardWrittenOk.add(String(item.id));
           if (registerMistakeNotebookCorrect(item, undefined, 'flashcard') === 'removed') {
             notebookOutcome = 'removed';
             flashcardWonByWriting.add(String(item.id));
@@ -29648,6 +29734,9 @@ Retorne EXCLUSIVAMENTE um JSON:
 
       // A dourada vale só na 1ª resposta dela no dia (certa ou errada).
       const goldenHit = quizStudyMode !== 'exam' && takeQuizGolden(item) && isCorrect;
+      // Coleções do domínio: o que vale saber antes de atualizar a questão.
+      const domainPrevDay = lastCorrectDayOf(item);
+      const domainFirstTry = !(Number(item.quizStats?.attempts) > 0);
       // Atualiza estatísticas da questão
       if (!item.quizStats) item.quizStats = { attempts: 0, correct: 0, lastChoice: null, lastStatus: 'unanswered' };
       item.quizStats.attempts++;
@@ -29655,7 +29744,8 @@ Retorne EXCLUSIVAMENTE um JSON:
       item.quizStats.lastChoice = optIdx;
       item.quizStats.lastStatus = isCorrect ? 'correct' : 'incorrect';
       recordQuizAnswerHistory(item, isCorrect);
-      recordConceptTutorAnswer(item, isCorrect, { fast: answeredTooFast });
+      const tutorResult = recordConceptTutorAnswer(item, isCorrect, { fast: answeredTooFast });
+      const domainUp = answeredTooFast ? [] : domainUpForAnswer(item, isCorrect, { tutor: tutorResult, prevDay: domainPrevDay, firstTry: domainFirstTry });
       let mistakeWon = false;
       if (!isCorrect) {
         const scheduled = scheduleQuizMistakeReview(item);
@@ -29678,6 +29768,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         surprise: isQuizSurpriseInsert(qId),
         lembra: isQuizLembraInsert(qId),
         golden: goldenHit,
+        domainUp,
         anchor: document.getElementById(`opt_${qId}_${correctIndex}`)
       })).then(result => handleQuizRescueAward(item, result)).catch(() => null);
 
@@ -41606,6 +41697,8 @@ ${rawText}`;
 
     // Acerto na escrita que tirou o card do Caderno: o "Erro vencido" sai na nota seguinte.
     var flashcardWonByWriting = new Set();
+    // Sem pista (2026-12-10): cards que o aluno acertou escrevendo a resposta (nota cheia).
+    var flashcardWrittenOk = new Set();
     function applyFlashcardSrsRating(item, rating, { sessionInsert = null, onMiss = null } = {}) {
       if (!item || ![1, 2, 3, 4].includes(Number(rating))) return null;
       // Card de Resgate: vale XP, moedas e a Virada, mas a revisão agendada não muda.
@@ -41623,6 +41716,9 @@ ${rawText}`;
         gamificationEvent.eventId = makeGamificationEventId('flashcard-rescue', `${item.id}@${Date.now()}`);
         delete gamificationEvent.deck;
       }
+      // Coleções do domínio: a última lembrança deste card, antes desta nota.
+      const domainPrevDay = Number(item.srs?.reps) > 0 && item.srs?.lastReviewed ? getLocalDateKey(new Date(item.srs.lastReviewed)) : '';
+      const domainFirstTry = !(Number(item.srs?.reps) > 0) && !item.srs?.lastReviewed;
       if (!isRescue) item.srs = calculateSrsNext(item.srs, Number(rating));
       // "Repetir" é o próprio aluno confirmando o erro. "Bom" e "Fácil" só tiram
       // o card do Caderno de Erros se já passaram 2 minutos desde o erro.
@@ -41639,7 +41735,11 @@ ${rawText}`;
       if (Number(rating) === 2 && typeof StudySessionSummary !== 'undefined') StudySessionSummary.record(item, true, 'flashcard');
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
       decorateFlashcardMomentEvent(gamificationEvent, item, rating);
-      if (!isRescue) recordConceptTutorAnswer(item, Number(rating) >= 2, { fast: answeredTooFast });
+      const tutorResult = isRescue ? null : recordConceptTutorAnswer(item, Number(rating) >= 2, { fast: answeredTooFast });
+      if (gamificationEvent && !isRescue && !answeredTooFast) {
+        const domainUp = domainUpForAnswer(item, Number(rating) >= 2, { tutor: tutorResult, prevDay: domainPrevDay, firstTry: domainFirstTry, written: flashcardWrittenOk.delete(String(item.id)) });
+        if (domainUp.length) gamificationEvent.domainUp = domainUp;
+      }
       if (Number(rating) >= 2) recordQuestionMedal(item, true);
       if (recordLaurelCuratedAnswer(item)) syncFrameCatalogUnlocks();
       const ratingAnchor = document.activeElement?.closest?.('button') || document.getElementById('flashcardBox');
