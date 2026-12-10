@@ -1137,7 +1137,7 @@ function quizModelBadgeHtml(item) {
         const quickSelect = document.getElementById('userRoleQuickSelect');
         if (quickSelect) quickSelect.value = role;
         // Meus PDFs e "Salvar em Meus PDFs" do relatório: só admin por enquanto.
-        ['navLinkPdfs', 'btnOpenMyPdfs', 'btnSaveReportPdf', 'btnSaveReportPdfBar'].forEach(id => {
+        ['navLinkPdfs', 'btnOpenMyPdfs', 'btnSaveReportPdf', 'btnSaveReportPdfBar', 'btnOpenTutorAnswers'].forEach(id => {
           const element = document.getElementById(id);
           if (!element) return;
           element.hidden = role !== 'admin';
@@ -16433,6 +16433,79 @@ ${cleanText}
       if (tutor?.upToDateNow) up.push('aulaemdia');
       return [...new Set(up)];
     }
+    // Painel do admin: resumo do registro de respostas de todos os alunos (o
+    // "vigia"). Só mostra e exporta; a análise é feita com IA, a pedido.
+    function tutorAnswersPanelHtml(data) {
+      const t = data?.totals || {};
+      const pct = value => (value == null ? '—' : `${value}%`);
+      const stat = (value, label) => `<div class="figure-votes-stat"><b>${value}</b><span>${label}</span></div>`;
+      const rows = (list, line) => (list && list.length ? `<ul class="figure-votes-list">${list.map(line).join('')}</ul>` : '<p class="concept-map-lead">Ainda sem dados suficientes.</p>');
+      const stepName = step => (typeof MedTutorMastery !== 'undefined' && MedTutorMastery.STEP_NAMES[step]) || `Degrau ${step}`;
+      const point = row => `<li><span>${escapeHtml(decodeConceptText(row.name || 'sem nome'))}${row.subject ? ` <small>${escapeHtml(decodeConceptText(row.subject))}</small>` : ''}</span><b>${pct(row.accuracy)}</b><small>${row.attempts} respostas · ${row.students} ${row.students === 1 ? 'aluno' : 'alunos'}${row.stumbles ? ` · ${row.stumbles} ${row.stumbles === 1 ? 'tropeço' : 'tropeços'}` : ''}</small></li>`;
+      return `<div class="concept-map-head">
+          <div class="concept-map-kicker">Administração · Tutor por ponto</div>
+          <h3 class="app-dialog-title" id="tutorAnswersTitle">Respostas de todos os alunos</h3>
+          <p class="concept-map-lead">Últimos ${data?.days || 30} dias. Este painel só conta: nada aqui muda questão, regra ou intervalo. Os alunos não são identificados.${data?.sampleNote ? ` <b>${escapeHtml(data.sampleNote)}</b>` : ''}${data?.truncated ? ' O resumo usou só os lotes mais recentes que couberam na leitura.' : ''}</p>
+        </div>
+        <div class="concept-map-blocks">
+          <div class="figure-votes-stats">
+            ${stat(t.answers || 0, 'respostas')}${stat(pct(t.accuracy), 'de acerto')}${stat(t.students || 0, 'alunos')}${stat(t.lessons || 0, 'aulas')}${stat(t.medianAnswersPerStudent || 0, 'respostas por aluno (mediana)')}${stat(data?.probe?.answers ? pct(data.probe.accuracy) : '—', 'acerto na sondagem')}
+          </div>
+          <section class="concept-block"><h4>Por degrau</h4>${rows(data?.bySteps, row => `<li><span>${escapeHtml(stepName(row.step))}</span><b>${pct(row.accuracy)}</b><small>${row.attempts} respostas</small></li>`)}</section>
+          <section class="concept-block"><h4>Com alternativas e sem pista</h4>${rows(data?.byKind, row => `<li><span>${escapeHtml(row.kind)}</span><b>${pct(row.accuracy)}</b><small>${row.attempts} respostas</small></li>`)}</section>
+          <section class="concept-block"><h4>Por modelo que gerou a questão</h4>${rows(data?.byModel, row => `<li><span>${escapeHtml(row.model)}</span><b>${pct(row.accuracy)}</b><small>${row.attempts} respostas</small></li>`)}</section>
+          <section class="concept-block"><h4>Pontos com menor acerto</h4>${rows(data?.hardestPoints, point)}</section>
+          <section class="concept-block"><h4>Pontos com mais tropeços (2 erros seguidos)</h4>${rows(data?.stumblePoints, point)}</section>
+          <section class="concept-block"><h4>Questões suspeitas</h4>${rows(data?.suspectQuestions, row => `<li><span>${escapeHtml(decodeConceptText(row.name || 'sem nome'))} <small>${escapeHtml(stepName(row.step))} · ${escapeHtml(row.model)}</small></span><b>${pct(row.accuracy)}</b><small>${row.attempts} respostas do mesmo aluno</small></li>`)}</section>
+          <section class="concept-block"><h4>Casos fora da curva</h4>${rows(data?.outliers, row => `<li><span>${escapeHtml(row.student)} <small>${escapeHtml(row.reasons.join('; '))}</small></span><b>${pct(row.accuracy)}</b><small>${row.attempts} respostas em ${row.days} ${row.days === 1 ? 'dia' : 'dias'}</small></li>`)}</section>
+        </div>
+        <div class="app-dialog-actions">
+          <button type="button" class="app-dialog-button app-dialog-cancel" data-close>Fechar</button>
+          <button type="button" class="app-dialog-button app-dialog-cancel" data-download>Baixar os números</button>
+          <button type="button" class="app-dialog-button app-dialog-confirm" data-copy>Copiar para analisar com IA</button>
+        </div>`;
+    }
+    function tutorAnswersAiPrompt(data) {
+      return `Você é um analista de aprendizagem. Abaixo está o resumo das respostas dos alunos de um app de estudo de medicina, por ponto de aprendizagem, degrau (1 reconhecer, 2 explicar, 3 aplicar, 4 diferenciar), modelo que gerou a questão e modo de resposta.\n\nRegras: trate separadamente os casos fora da curva; use medianas; diga o tamanho da amostra de cada conclusão e não conclua nada com menos de 5 respostas; não proponha mudança automática. Entregue: (1) questões ou pontos que parecem ruins e por quê, (2) pontos que derrubam a turma, (3) diferenças entre modelos e entre degraus, (4) o que você mediria a seguir, (5) no máximo 3 mudanças para o dono do app decidir.\n\nDados (JSON):\n${JSON.stringify(data)}`;
+    }
+    async function openTutorAnswersPanel(preloaded = null) {
+      if (typeof document === 'undefined') return;
+      const overlay = document.createElement('div');
+      overlay.className = 'app-dialog-overlay concept-map-overlay';
+      overlay.innerHTML = `<div class="app-dialog concept-map-dialog figure-votes-dialog" role="dialog" aria-modal="true" aria-labelledby="tutorAnswersTitle"><p class="concept-map-lead" style="padding: 24px;">Lendo as respostas…</p></div>`;
+      const close = () => { document.removeEventListener('keydown', onKey, true); overlay.remove(); };
+      const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+      let data = null;
+      overlay.addEventListener('click', event => {
+        if (event.target === overlay || event.target.closest('[data-close]')) { close(); return; }
+        if (!data) return;
+        if (event.target.closest('[data-copy]')) {
+          Promise.resolve(navigator.clipboard?.writeText(tutorAnswersAiPrompt(data))).then(() => showToast('Copiado. Cole numa conversa com a IA para pedir a análise.')).catch(() => showToast('Não consegui copiar. Use "Baixar os números".'));
+        }
+        if (event.target.closest('[data-download]')) {
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+          link.download = `respostas-tutor-${String(data.generatedAt || '').slice(0, 10)}.json`;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        }
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(overlay);
+      const dialog = overlay.querySelector('.figure-votes-dialog');
+      try {
+        data = preloaded || await fetch('/api/quizzes/respostas-tutor/painel', { cache: 'no-store' }).then(async response => {
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+          return result;
+        });
+        dialog.innerHTML = tutorAnswersPanelHtml(data);
+      } catch (error) {
+        dialog.innerHTML = `<div class="concept-map-head"><h3 class="app-dialog-title" id="tutorAnswersTitle">Respostas de todos os alunos</h3><p class="concept-map-lead">Não consegui carregar: ${escapeHtml(error?.message || 'erro')}.</p></div><div class="app-dialog-actions"><button type="button" class="app-dialog-button app-dialog-confirm" data-close>Fechar</button></div>`;
+      }
+    }
+    if (typeof window !== 'undefined') window.openTutorAnswersPanel = openTutorAnswersPanel;
+
     // Exemplo resolvido (estudo "Do zero ao domínio"): depois de 2 erros seguidos
     // no mesmo ponto, mais uma questão não ajuda; ajuda ver a resposta montada.
     // Sai do próprio mapa da aula, sem IA.

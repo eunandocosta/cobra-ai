@@ -23,6 +23,7 @@ router.post('/mapa-conceitos', withAccess((req, res) => quizzesController.buildC
 router.get('/mapas-conceitos', withAccess(conceptMapsStore.listMaps));
 router.put('/mapas-conceitos/:mapId', withAccess(conceptMapsStore.putMap));
 router.post('/respostas-tutor', withAccess(tutorAnswersStore.postAnswers));
+router.get('/respostas-tutor/painel', withAccess(tutorAnswersStore.getSummary));
 router.post('/explicar', withAccess((req, res) => quizzesController.explainQuestion(req, res)));
 router.post('/conferir-ambiguidade', withAccess((req, res) => quizzesController.checkAmbiguity(req, res)));
 router.post('/conferir-escrita', withAccess((req, res) => quizzesController.checkWrittenAnswer(req, res)));
