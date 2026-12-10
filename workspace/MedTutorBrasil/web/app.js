@@ -315,7 +315,7 @@ function quizModelBadgeHtml(item) {
       async get(storeName, key) {
         const db = await this.open();
         if (!db) return null;
-        return new Promise((resolve) => {
+        const data = await new Promise((resolve) => {
           try {
             const tx = db.transaction(storeName, 'readonly');
             const req = tx.objectStore(storeName).get(key);
@@ -329,11 +329,138 @@ function quizModelBadgeHtml(item) {
             resolve(null);
           }
         });
+        if (storeName === 'questions' && data && data.__mtQuestionChunks) return this.getQuestionChunks(db, key, data);
+        return data;
+      },
+
+      // O banco de questões fica em 64 pedaços (pelo id da questão) em vez de um
+      // registro só. Cada resposta regravava o banco inteiro (16 MB com 2.326
+      // questões); agora só o pedaço da questão que mudou é gravado (~250 KB).
+      // O registro principal guarda a ordem das questões.
+      QUESTION_CHUNK_COUNT: 64,
+      questionChunkState: Object.create(null),
+
+      questionChunkKey(key, index) {
+        return `${key}::q::${String(index).padStart(2, '0')}`;
+      },
+
+      questionChunkIndex(id) {
+        const text = String(id);
+        let hash = 2166136261;
+        for (let index = 0; index < text.length; index++) {
+          hash ^= text.charCodeAt(index);
+          hash = Math.imul(hash, 16777619);
+        }
+        return (hash >>> 0) % this.QUESTION_CHUNK_COUNT;
+      },
+
+      // Devolve { order, chunks, hashes } ou null quando a lista não pode ser
+      // dividida com segurança (questão sem id, id repetido ou dado que não
+      // vira texto): nesse caso o banco é gravado inteiro, como antes.
+      planQuestionChunks(list) {
+        if (!Array.isArray(list)) return null;
+        const order = [];
+        const seen = new Set();
+        const chunks = Array.from({ length: this.QUESTION_CHUNK_COUNT }, () => []);
+        for (let index = 0; index < list.length; index++) {
+          const question = list[index];
+          const id = question && typeof question === 'object' ? question.id : null;
+          if (typeof id !== 'string' || !id || seen.has(id)) return null;
+          seen.add(id);
+          order.push(id);
+          chunks[this.questionChunkIndex(id)].push(question);
+        }
+        try {
+          const hashes = chunks.map(chunk => firestoreFingerprint(JSON.stringify(chunk)));
+          return { order, chunks, hashes, orderHash: firestoreFingerprint(order.join('\n')) };
+        } catch (error) {
+          return null;
+        }
+      },
+
+      async setQuestionChunks(db, key, list) {
+        const plan = this.planQuestionChunks(list);
+        if (!plan) return null;
+        const prior = this.questionChunkState[key] || null;
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction('questions', 'readwrite');
+            const store = tx.objectStore('questions');
+            const now = Date.now();
+            let written = 0;
+            plan.chunks.forEach((chunk, index) => {
+              if (prior && prior.hashes[index] === plan.hashes[index]) return;
+              store.put({ id: this.questionChunkKey(key, index), data: chunk, updatedAt: now });
+              written++;
+            });
+            if (!prior || prior.orderHash !== plan.orderHash) {
+              store.put({ id: key, data: { __mtQuestionChunks: this.QUESTION_CHUNK_COUNT, order: plan.order }, updatedAt: now });
+              written++;
+            }
+            const finish = ok => {
+              if (ok) this.questionChunkState[key] = { hashes: plan.hashes, orderHash: plan.orderHash };
+              else delete this.questionChunkState[key];
+              resolve(ok);
+            };
+            if (!written) { finish(true); return; }
+            tx.oncomplete = () => finish(true);
+            tx.onerror = () => finish(false);
+            tx.onabort = () => finish(false);
+          } catch (e) {
+            delete this.questionChunkState[key];
+            resolve(false);
+          }
+        });
+      },
+
+      getQuestionChunks(db, key, manifest) {
+        return new Promise((resolve) => {
+          try {
+            const count = Number(manifest.__mtQuestionChunks) || this.QUESTION_CHUNK_COUNT;
+            const tx = db.transaction('questions', 'readonly');
+            const store = tx.objectStore('questions');
+            const chunks = new Array(count).fill(null);
+            for (let index = 0; index < count; index++) {
+              const req = store.get(this.questionChunkKey(key, index));
+              req.onsuccess = () => { chunks[index] = Array.isArray(req.result?.data) ? req.result.data : []; };
+            }
+            tx.oncomplete = () => {
+              const byId = new Map();
+              chunks.forEach(chunk => (chunk || []).forEach(question => { if (question?.id) byId.set(question.id, question); }));
+              const order = Array.isArray(manifest.order) ? manifest.order : [];
+              const list = [];
+              order.forEach(id => { const question = byId.get(id); if (question) { list.push(question); byId.delete(id); } });
+              // Questão gravada num pedaço mas fora da ordem (gravação interrompida) não se perde.
+              byId.forEach(question => list.push(question));
+              const complete = list.length === order.length;
+              if (complete && count === this.QUESTION_CHUNK_COUNT) {
+                try {
+                  this.questionChunkState[key] = {
+                    hashes: chunks.map(chunk => firestoreFingerprint(JSON.stringify(chunk || []))),
+                    orderHash: firestoreFingerprint(order.join('\n'))
+                  };
+                } catch (error) { delete this.questionChunkState[key]; }
+              } else {
+                delete this.questionChunkState[key];
+              }
+              resolve(list);
+            };
+            tx.onerror = () => resolve(null);
+            tx.onabort = () => resolve(null);
+          } catch (e) {
+            resolve(null);
+          }
+        });
       },
 
       async set(storeName, key, data) {
         const db = await this.open();
         if (!db) return false;
+        if (storeName === 'questions' && Array.isArray(data)) {
+          const chunked = await this.setQuestionChunks(db, key, data);
+          if (chunked !== null) return chunked;
+          delete this.questionChunkState[key];
+        }
         return new Promise((resolve) => {
           try {
             const tx = db.transaction(storeName, 'readwrite');
@@ -351,6 +478,10 @@ function quizModelBadgeHtml(item) {
       async remove(storeName, key) {
         const db = await this.open();
         if (!db) return false;
+        if (storeName === 'questions') {
+          delete this.questionChunkState[key];
+          await this.removeByPrefix('questions', `${key}::q::`);
+        }
         return new Promise((resolve) => {
           try {
             const tx = db.transaction(storeName, 'readwrite');
