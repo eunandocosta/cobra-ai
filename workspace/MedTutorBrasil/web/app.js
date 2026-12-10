@@ -14902,7 +14902,14 @@ ${cleanText}
       const off = new Set(pointsOff || []);
       const pointStep = type => (type === 'aplicacao' || type === 'conduta' ? 3 : type === 'pegadinha' ? 4 : 2);
       // Ponto entra se ainda não tem questão no deck ou se a dele está no Caderno de Erros.
-      const pointIsDue = point => !off.has(point.id) && (!pointsAsked.has(point.id) || pointsBad.has(point.id));
+      // Tutor por ponto: o que tem volta marcada para depois fica de fora; o que
+      // volta hoje ganha questão inédita, um degrau acima do que já fechou.
+      const tutor = progress?.tutor || null;
+      const tutorWait = new Set(tutor?.wait || []);
+      const tutorReview = new Set(tutor?.review || []);
+      const tutorClosed = id => Number(tutor?.steps?.[`c:${id}`]) || 0;
+      const pointIsDue = point => !off.has(point.id) && !tutorWait.has(`p:${point.id}`)
+        && (!pointsAsked.has(point.id) || pointsBad.has(point.id) || tutorReview.has(`p:${point.id}`));
       const allPoints = Array.isArray(map?.points) ? map.points : [];
       const allBlocks = map?.blocks || [];
       // Nomes reais de outros grupos da aula completam as alternativas quando o
@@ -14929,17 +14936,19 @@ ${cleanText}
         const smallBlock = block.concepts.length < 3;
         concepts.forEach((concept, conceptIndex) => {
           const columns = block.dimensions.map((_, column) => column).filter(column => usable[column] && concept.values[column]);
-          if (columns.length) {
+          const closed = tutorClosed(concept.id);
+          if (columns.length && !tutorWait.has(`c:${concept.id}`)) {
             const seeded = conceptSeededOrder(columns.length, round * 97 + conceptIndex + 1).map(position => columns[position]);
             const isAsked = column => asked.has(`${concept.id}|${block.dimensions[column]}`);
             const order = seeded.filter(column => !isAsked(column)).concat(seeded.filter(isAsked));
             const wanted = Math.max(1, Math.min(4, perConcept + (extraFor.includes(concept.id) ? 1 : 0)));
-            const count = smallBlock ? Math.min(wanted, columns.length) : wanted;
+            // Conceito que já fechou "aplicar" e voltou para revisão: uma questão nova basta.
+            const count = closed >= 3 ? 1 : smallBlock ? Math.min(wanted, columns.length) : wanted;
             const others = block.concepts.filter(other => other.id !== concept.id);
             const siblingNames = (peers.length > 1 ? peers : others).filter(other => other.id !== concept.id).map(other => other.name);
             let recognition = 0;
             for (let n = 0; n < count; n++) {
-              if (n === 0 && recognized.has(concept.id) && !applied.has(concept.id) && !extraFor.includes(concept.id)) {
+              if (n === 0 && (closed >= 1 || (recognized.has(concept.id) && !applied.has(concept.id) && !extraFor.includes(concept.id)))) {
                 plan.push({
                   conceptId: concept.id, conceptName: concept.name, blockName: block.name, direction: 'aplicar', step: 3,
                   findings: columns.map(column => `${block.dimensions[column]}: ${concept.values[column]}`).slice(0, 4),
@@ -14984,7 +14993,7 @@ ${cleanText}
       (map?.confusions || []).forEach(pair => {
         const a = conceptById.get(pair.a);
         const b = conceptById.get(pair.b);
-        if (!a || !b || !isOn(a) || !isOn(b)) return;
+        if (!a || !b || !isOn(a) || !isOn(b) || tutorWait.has(`c:${a.id}`)) return;
         plan.push({
           conceptId: a.id, conceptName: a.name, blockName: a.blockName, direction: 'contraste', step: 4,
           answer: a.name, criterion: pair.criterion || '', distractors: [b.name], pairWith: b.id
@@ -15834,6 +15843,14 @@ ${cleanText}
       if (!keys.length) return null;
       return MedTutorMastery.summarize(record.tutor || {}, keys, now);
     }
+    // Fila da nova rodada: o que espera, o que volta hoje e o degrau de cada ponto.
+    function conceptTutorQueue(record, now = new Date()) {
+      if (typeof MedTutorMastery === 'undefined' || !record?.tutor) return null;
+      const keys = conceptTutorKeys(record);
+      if (!keys.length) return null;
+      const queue = MedTutorMastery.roundQueue(record.tutor, keys, now);
+      return queue.wait.length || queue.review.length ? queue : null;
+    }
     // Uma resposta que vale (não é treino) atualiza o ponto e avisa o que mudou.
     function recordConceptTutorAnswer(item, isCorrect, { fast = false } = {}) {
       try {
@@ -15983,6 +16000,7 @@ ${cleanText}
         showToast('O mapa desta aula ainda não chegou neste aparelho. Gere de novo pelo modo Conceito por conceito.');
         return;
       }
+      let ignoreTutor = false;
       // Tutor: se nenhum ponto rende mais hoje, gerar mais é o excesso que não ensina.
       // A próxima parte da aula é conteúdo que ainda não foi estudado: não é excesso.
       if (!nextPart && !(Array.isArray(retryIds) && retryIds.length)) {
@@ -15991,6 +16009,7 @@ ${cleanText}
           const back = tutorSummary.nextDue ? MedTutorMastery.formatDay(tutorSummary.nextDue, new Date()) : 'amanhã';
           const goOn = await appConfirm(`Esta aula está em dia. Todos os pontos que você estudou já têm volta marcada, e a próxima é ${back}. O que fixa agora é acertar de novo depois do intervalo: mais questões hoje rendem pouco.`, { title: 'Aula em dia', confirmLabel: 'Gerar mesmo assim', cancelLabel: 'Voltar depois' });
           if (!goOn) return;
+          ignoreTutor = true;
         }
       }
       // A rodada nova segue o estilo da última; sem a prova do professor, volta ao Bloom.
@@ -16006,6 +16025,7 @@ ${cleanText}
         ...(professorStyleProfile ? { professorStyleProfile } : {}),
         difficulty: record.difficulty || 'balanced',
         conceptMapId: mapId,
+        ...(ignoreTutor ? { conceptIgnoreTutor: true } : {}),
         ...(Array.isArray(retryIds) && retryIds.length ? { conceptRetryIds: retryIds.map(String) } : {}),
         ...(external && Array.isArray(retryIds) && retryIds.length ? { conceptExternalEvidence: true } : {})
       });
@@ -16254,6 +16274,18 @@ ${cleanText}
         }
       }
       const conceptProgress = conceptProgressFromItems(record.id, sharedQuestionsBank);
+      // A rodada segue a fila do Tutor: pontos com volta marcada para depois não
+      // ganham questão hoje, e os que voltam hoje ganham questão inédita.
+      const tutorQueue = round > 1 && !retryIds.length && !config.conceptOnlyMistakes && !config.conceptPrebuiltMap && !config.conceptIgnoreTutor
+        ? conceptTutorQueue(record) : null;
+      if (tutorQueue) {
+        conceptProgress.tutor = tutorQueue;
+        if (tutorQueue.wait.length && typeof showToast === 'function') {
+          const back = tutorQueue.nextDue ? MedTutorMastery.formatDay(tutorQueue.nextDue, new Date()) : 'amanhã';
+          const n = tutorQueue.wait.length;
+          showToast(`🎓 Tutor: ${n === 1 ? '1 ponto ficou' : `${n} pontos ficaram`} fora desta rodada porque só ${n === 1 ? 'rende' : 'rendem'} depois do intervalo (a próxima volta é ${back}).`);
+        }
+      }
       const extraFor = round > 1 && !retryIds.length ? conceptIdsWithMistakes(record.id) : [];
       const perConceptChoice = Number(config.conceptPerConcept) || record.perConcept || 2;
       // "Reforçar o que errei": só os conceitos com erro, sem passar pelo mapa.
