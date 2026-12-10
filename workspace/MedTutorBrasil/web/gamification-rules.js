@@ -498,8 +498,52 @@
       missions: emptyMissions(''),
       pomodoro: normalizePomodoro(null),
       levelCurve: LEVEL_CURVE_VERSION,
-      levelShift: 0
+      levelShift: 0,
+      studySession: null
     };
+  }
+
+  // ---- Meta da sessão guardada na nuvem (2026-12-10) ----
+  // A sessão vivia só na aba: recarregar (atualização do app, Safari, reabrir)
+  // zerava a contagem. Agora a última sessão fica aqui; vale a mais nova
+  // (lastAt) entre aparelho e nuvem. Firestore não aceita lista dentro de
+  // lista, então cada resposta é um mapa curto.
+  const MAX_SESSION_ENTRIES = 400;
+  const SESSION_GOAL_TYPES = ['questions', 'time'];
+  function normalizeStudySession(value) {
+    if (!value || typeof value !== 'object') return null;
+    const num = key => Math.max(0, Number(value[key]) || 0);
+    const lastAt = num('lastAt');
+    if (!lastAt) return null;
+    const goalRaw = value.goal && typeof value.goal === 'object' ? value.goal : null;
+    const goal = goalRaw && SESSION_GOAL_TYPES.includes(goalRaw.type) && Number(goalRaw.target) > 0
+      ? { type: goalRaw.type, target: Math.floor(Number(goalRaw.target)), auto: Boolean(goalRaw.auto) }
+      : null;
+    const text = (raw, max) => String(raw == null ? '' : raw).slice(0, max);
+    const entries = (Array.isArray(value.e) ? value.e : [])
+      .filter(item => item && typeof item === 'object' && String(item.i || '').trim())
+      .slice(-MAX_SESSION_ENTRIES)
+      .map(item => ({ m: item.m === 'f' ? 'f' : 'q', i: text(item.i, 120), a: item.a ? 1 : 0, z: item.z ? 1 : 0, n: Math.max(1, Math.floor(Number(item.n) || 1)), t: text(item.t, 80), s: text(item.s, 40) }));
+    return {
+      startedAt: num('startedAt') || lastAt,
+      lastAt,
+      lastAnswerAt: num('lastAnswerAt'),
+      activeMs: Math.floor(num('activeMs')),
+      startXp: value.startXp == null || value.startXp === '' ? null : Math.floor(num('startXp')),
+      goal,
+      goalReachedAt: num('goalReachedAt'),
+      goalLevel: Math.min(3, Math.floor(num('goalLevel'))),
+      autoQuiz: Math.floor(num('autoQuiz')),
+      autoFc: Math.floor(num('autoFc')),
+      e: entries
+    };
+  }
+  function newerStudySession(a, b) {
+    const x = normalizeStudySession(a);
+    const y = normalizeStudySession(b);
+    if (!x) return y;
+    if (!y) return x;
+    return y.lastAt > x.lastAt ? y : x;
   }
 
   // ---- Sequência de dias com a meta batida (2026-12-06) ----
@@ -615,6 +659,7 @@
       wish: normalizeWish(state.wish),
       missions: normalizeMissions(state.missions),
       pomodoro: normalizePomodoro(state.pomodoro),
+      studySession: normalizeStudySession(state.studySession),
       ...normalizeLevelCurve(state)
     };
   }
@@ -833,7 +878,9 @@
       // O relógio segue a última mudança, de qualquer aparelho.
       pomodoro: b.pomodoro.updatedAt > a.pomodoro.updatedAt ? b.pomodoro : a.pomodoro,
       levelCurve: Math.max(a.levelCurve, b.levelCurve),
-      levelShift: Math.max(a.levelShift, b.levelShift)
+      levelShift: Math.max(a.levelShift, b.levelShift),
+      // Meta da sessão: vale a sessão mexida por último, de qualquer aparelho.
+      studySession: newerStudySession(a.studySession, b.studySession)
     });
   }
 
@@ -858,6 +905,7 @@
       || MOMENT_KEYS.some(key => l.moments[key] > r.moments[key])
       || SELO_KEYS.some(key => l.selos[key] > r.selos[key])
       || DOMAIN_KEYS.some(key => l.domain[key] > r.domain[key])
+      || (l.studySession?.lastAt || 0) > (r.studySession?.lastAt || 0)
       || (l.missions.day > r.missions.day)
       || (l.missions.day === r.missions.day && (l.missions.paid.some(id => !r.missions.paid.includes(id)) || Object.keys(l.missions.counts).some(key => l.missions.counts[key] > r.missions.counts[key])));
   }
@@ -1318,6 +1366,8 @@
     POMODORO_LONG_XP,
     POMODORO_FOCUS_STUDY_SHARE,
     normalizePomodoro,
+    normalizeStudySession,
+    newerStudySession,
     normalizePomodoroSettings,
     applyPomodoroAction,
     POMODORO_INVITE_ACTIVE_MS,
