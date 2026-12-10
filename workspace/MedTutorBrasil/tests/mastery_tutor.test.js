@@ -137,10 +137,11 @@ const ctx = {
   loadConceptMaps: () => store,
   saveConceptMapRecord: (next, options) => { store[next.id] = next; saved.push(options); },
   decodeConceptText: value => String(value),
-  showToast: text => toasts.push(text)
+  showToast: text => toasts.push(text),
+  examStudyPlans: [{ subject: 'Imunologia', examDate: '2099-01-01', tasks: [] }, { subject: 'Outra', examDate: '2098-01-01', tasks: [{ materialName: 'Aula X' }] }]
 };
 vm.createContext(ctx);
-vm.runInContext('var CONCEPT_TUTOR_PUSH_DELAY_MS = 6000;\n' + ['conceptTutorKey', 'conceptTutorPointStep', 'conceptTutorTopSteps', 'conceptTutorKeys', 'conceptTutorSummary', 'recordConceptTutorAnswer', 'announceConceptTutorChange', 'conceptTutorLineHtml', 'mergeConceptTutorPoints'].map(extract).join('\n'), ctx);
+vm.runInContext('var CONCEPT_TUTOR_PUSH_DELAY_MS = 6000;\n' + ['conceptTutorKey', 'conceptTutorPointStep', 'conceptTutorTopSteps', 'conceptTutorKeys', 'conceptTutorExamDay', 'conceptTutorSummary', 'recordConceptTutorAnswer', 'announceConceptTutorChange', 'conceptTutorLineHtml', 'mergeConceptTutorPoints'].map(extract).join('\n'), ctx);
 const appKeys = vm.runInContext('conceptTutorKeys(loadConceptMaps().cmap_teste)', ctx);
 assert.strictEqual(appKeys.map(entry => entry.key).join(','), 'c:c1,c:c2,p:pt1', 'entram os conceitos marcados e os pontos deles; conceito desmarcado e ponto solto não pedido ficam de fora');
 assert.strictEqual(appKeys[0].maxStep, 3, 'o conceito vai pelo menos até aplicar');
@@ -154,6 +155,9 @@ assert(toasts.some(text => text.includes('Reconhecer') && text.includes('amanhã
 vm.runInContext('recordConceptTutorAnswer(sharedQuestionsBank[2], true)', ctx);
 assert.strictEqual(store.cmap_teste.tutor['p:pt1'].step, 2, 'ponto da aula fecha com um acerto');
 assert.strictEqual(vm.runInContext('recordConceptTutorAnswer(sharedQuestionsBank[0], true, { fast: true })', ctx), null, 'resposta rápida demais não conta');
+assert.strictEqual(vm.runInContext('conceptTutorExamDay({ subjectName: "imunologia", materialName: "" })', ctx), '2099-01-01', 'a prova vem do Planejamento de prova da disciplina');
+assert.strictEqual(vm.runInContext('conceptTutorExamDay({ subjectName: "Nada", materialName: "aula x" })', ctx), '2098-01-01', 'ou do plano que tem a aula');
+assert.strictEqual(vm.runInContext('conceptTutorExamDay({ subjectName: "Nada", materialName: "" })', ctx), '');
 const line = vm.runInContext('conceptTutorLineHtml("cmap_teste")', ctx);
 assert(line.includes('em subida') && line.includes('de 3 pontos') && line.includes('rende <b>1</b> ponto'), 'a barra mostra o resumo do tutor e o que ainda rende hoje');
 assert.strictEqual(JSON.stringify(vm.runInContext('mergeConceptTutorPoints({ a: { updatedAt: "2" }, b: { updatedAt: "1" } }, { a: { updatedAt: "1" }, b: { updatedAt: "3", x: 1 } })', ctx)), JSON.stringify({ a: { updatedAt: '2' }, b: { updatedAt: '3', x: 1 } }));
@@ -163,6 +167,30 @@ const queueDay1 = M.roundQueue({ 'c:a': closed }, keys, at(1));
 assert.strictEqual(JSON.stringify([queueDay1.wait, queueDay1.review, queueDay1.fresh]), JSON.stringify([['c:a'], [], ['c:b']]));
 assert.strictEqual(queueDay1.steps['c:a'], closed.step);
 assert.strictEqual(M.roundQueue({ 'c:a': closed }, keys, at(2)).review.join(','), 'c:a', 'no dia da volta o ponto entra como revisão');
+
+// Modo prova: voltas encurtadas e, na reta final, volta em 30 min e firme no mesmo dia.
+const atTime = (day, hour, minute = 0) => new Date(`2026-12-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`);
+assert.strictEqual(JSON.stringify(M.examInfo('2026-12-07', at(1))), JSON.stringify({ active: true, daysLeft: 6, sprint: false }));
+assert.strictEqual(M.examInfo('2026-12-08', at(1)).active, false, 'com 7 dias ou mais vale o calendário normal');
+assert.strictEqual(M.examInfo('2026-11-30', at(1)).active, false, 'prova que já passou não conta');
+let ex = M.applyAnswer(null, { correct: true, step: 1, maxStep: 1, questionId: 'q1', at: at(1), runNeeded: 1, examDay: '2026-12-07' }).point;
+assert.strictEqual(ex.due, '2026-12-02', 'a 1ª volta continua amanhã');
+ex = M.applyAnswer(ex, { correct: true, step: 1, maxStep: 1, questionId: 'q2', at: at(2), runNeeded: 1, examDay: '2026-12-07' }).point;
+assert.strictEqual(ex.due, '2026-12-04', 'a 2ª volta sai em 30% dos 5 dias que faltam (2 dias), e não em 3');
+// Reta final: prova amanhã.
+let sp = M.applyAnswer(null, { correct: true, step: 1, maxStep: 1, questionId: 'q1', at: atTime(1, 10), runNeeded: 1, examDay: '2026-12-02' });
+assert.strictEqual(sp.point.due, '2026-12-01');
+assert.strictEqual(M.isDueToday(sp.point, atTime(1, 10, 10), { examDay: '2026-12-02' }), false, 'na reta final o ponto espera 30 min');
+assert.strictEqual(M.isDueToday(sp.point, atTime(1, 10, 31), { examDay: '2026-12-02' }), true, 'e volta no mesmo dia');
+const spSummary = M.summarize({ 'c:a': sp.point }, [{ key: 'c:a', maxStep: 1 }], atTime(1, 10, 10), { examDay: '2026-12-02' });
+assert(spSummary.upToDate && spSummary.exam.sprint && M.formatBack(spSummary.nextDue, spSummary.nextDueAt, atTime(1, 10, 10)) === 'às 10:30');
+assert.strictEqual(M.applyAnswer(sp.point, { correct: true, step: 1, maxStep: 1, questionId: 'q2', at: atTime(1, 10, 10), runNeeded: 1, examDay: '2026-12-02' }).point.firm, false, 'acerto antes dos 30 min não deixa firme');
+const spFirm = M.applyAnswer(sp.point, { correct: true, step: 1, maxStep: 1, questionId: 'q2', at: atTime(1, 10, 40), runNeeded: 1, examDay: '2026-12-02' });
+assert.strictEqual(spFirm.change, 'firm', 'acerto em questão nova 30 min depois deixa firme no mesmo dia');
+assert.strictEqual(M.applyAnswer(sp.point, { correct: true, step: 1, maxStep: 1, questionId: 'q2', at: atTime(1, 10, 40), runNeeded: 1 }).point.firm, false, 'sem prova perto, firme continua pedindo uma noite');
+let many = sp.point;
+for (let i = 0; i < 4; i++) many = M.applyAnswer(many, { correct: true, step: 1, maxStep: 1, questionId: `m${i}`, at: atTime(1, 12, i), runNeeded: 1, examDay: '2026-12-02' }).point;
+assert.strictEqual(many.today, 5, 'na reta final o teto do dia sobe de 3 para 6');
 
 // O plano da rodada segue a fila.
 const planCtx = { conceptSeededOrder: (n) => Array.from({ length: n }, (_, i) => i) };
