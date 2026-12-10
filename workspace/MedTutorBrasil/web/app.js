@@ -50216,20 +50216,6 @@ function escapeHtmlText(str) {
       if (event.key === 'Escape' && document.getElementById('tutorPanel')?.classList.contains('is-open')) closeTutorPanel();
     });
 
-    // Vigia de memória (web/memory-watch.js): ferramenta de diagnóstico. Não vai
-    // para os alunos: o arquivo só é baixado no aparelho em que alguém ligou a
-    // chave à mão, com localStorage.setItem('medtutor_memory_watch_on', '1').
-    function loadMemoryWatchIfEnabled() {
-      try {
-        if (localStorage.getItem('medtutor_memory_watch_on') !== '1') return false;
-      } catch (error) {
-        return false;
-      }
-      loadExternalScriptOnce('/memory-watch.js?v=20261210-vigia-memoria-v1', () => !!window.MedTutorMemoryWatch);
-      return true;
-    }
-    if (typeof window !== 'undefined') loadMemoryWatchIfEnabled();
-
     if (typeof window !== 'undefined') {
       Object.assign(window, { openTutorPanel, refreshTutorPanelIfOpen, closeTutorPanel, submitTutorMessage, tutorSendOrStop, stopTutorMessage, askTutorSuggestion, askTutorWithAi, skipTutorQuickTest, toggleTutorSource, turnTutorMistakeIntoPractice, trainTutorPractice, openQuestionDiscussion });
     }
