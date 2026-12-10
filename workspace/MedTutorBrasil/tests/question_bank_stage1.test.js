@@ -36,6 +36,13 @@ const { createCatalog, mapEntries, cosine } = require('../src/modules/banco/conc
   const plural = extractAnchors({ question: 'Onde predominam as secreções mucosas?', answer: 'Mucosas' });
   assert.strictEqual(anchorsMatch(plural, lessonIndex('a mucosa intestinal tem secreção de IgA')), true, 'plural e singular batem pela raiz');
 
+  // Com a aula de quem gerou, palavra inventada pela IA não vira âncora.
+  const withSource = extractAnchors({ question: 'Na imunologia humana, qual imunoglobulina predomina nas secreções mucosas?', answer: 'IgA secretora', lessonText: lesson });
+  assert.ok(!withSource.terms.includes('imunol'), '"imunologia" não está na aula de quem gerou: fica de fora');
+  assert.ok(withSource.terms.includes('iga') && withSource.terms.includes('imunog'));
+  const colega = lessonIndex('Nas mucosas, na saliva e no colostro predomina a imunoglobulina A (IgA secretora).');
+  assert.strictEqual(anchorsMatch(withSource, colega), true, 'aula do colega escrita de outro jeito ainda recebe');
+
   // ---------- Catálogo ----------
   const map = {
     theme: 'Imunoglobulinas',
@@ -150,7 +157,7 @@ const { createCatalog, mapEntries, cosine } = require('../src/modules/banco/conc
 
   // ---------- Ligações no código ----------
   const service = fs.readFileSync(path.join(__dirname, '../src/modules/quizzes/quizzes.service.js'), 'utf8');
-  assert.ok(service.includes('bankAnchors: questionAnchors.extractAnchors({ question: q.pergunta, answer: correctAnswer })'), 'toda questão gerada leva as âncoras');
+  assert.ok(service.includes('bankAnchors: questionAnchors.extractAnchors({ question: q.pergunta, answer: correctAnswer, lessonText: materialText })'), 'toda questão gerada leva as âncoras');
   assert.ok(/linkMapInBackground\(map/.test(service) && /linkMapInBackground\(\{ blocks: payload\.pointsFor\.blocks, points \}/.test(service), 'mapa e pontos são ligados ao catálogo');
   assert.ok(!/await catalogService/.test(service), 'a ligação nunca atrasa o aluno');
 

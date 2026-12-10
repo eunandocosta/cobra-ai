@@ -7,6 +7,7 @@ const conceptMapsStore = require('./concept-maps.store');
 const tutorAnswersStore = require('./tutor-answers.store');
 
 router.post('/gerar', withAccess((req, res) => quizzesController.generate(req, res)));
+router.post('/banco/resposta', withAccess((req, res) => quizzesController.recordBankAnswer(req, res)));
 router.get('/gerar/tarefa/:jobId', withAccess((req, res) => quizzesController.generationStatus(req, res)));
 router.post('/sugerir-nomes', withAccess((req, res) => quizzesController.suggestMaterialNames(req, res)));
 router.post('/sequenciar-aulas', withAccess((req, res) => quizzesController.sequenceMaterials(req, res)));

@@ -104,7 +104,7 @@ const sw = fs.readFileSync(path.join(__dirname, '../web/service-worker.js'), 'ut
 assert(index.includes('/mastery-tutor.js?v=') && sw.includes('/mastery-tutor.js?v='), 'o tutor é carregado e guardado no cache');
 assert(app.includes('function recordConceptTutorAnswer(') && app.includes('recordConceptTutorAnswer(item, isCorrect'), 'a resposta do Quiz alimenta o tutor');
 assert(app.includes('recordConceptTutorAnswer(item, Number(rating) >= 2'), 'a nota do flashcard alimenta o tutor');
-assert(app.includes('function conceptTutorSummary(') && app.includes('Esta aula está em dia'), 'Nova rodada avisa quando a aula está em dia');
+assert(app.includes('function conceptTutorSummary(') && app.includes('Você já está em dia com esta aula!'), 'Nova rodada avisa quando a aula está em dia');
 assert(app.includes('record.tutor') || app.includes('tutor:'), 'o estado do tutor vai junto do mapa, que fica na nuvem');
 
 

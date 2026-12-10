@@ -75,9 +75,36 @@ function mapEntries(map = {}) {
   return entries;
 }
 
-// Id do documento de ligação: o mesmo texto, no mesmo nível e com o mesmo pai, cai sempre no mesmo id.
+// Id do documento de ligação: o mesmo texto (com o tema da aula, para blocos de
+// nome genérico como "Classificação"), no mesmo nível e com o mesmo pai, cai
+// sempre no mesmo id.
 function linkDocId(entry, parentId = '') {
   return `${entry.level}_${sha(`${normalize(entry.text)}|${parentId}`)}`;
+}
+
+/**
+ * Plano da rodada (linhas do Conceito por conceito) no formato de mapa, para
+ * ligar ao catálogo na hora de gerar. Devolve { map, keyOf(entry) }.
+ */
+function planAsMap(plan = [], theme = '') {
+  const blocks = new Map();
+  const points = [];
+  plan.forEach(entry => {
+    const blockName = clean(entry?.blockName, 120);
+    const isPoint = entry?.direction === 'ponto' && entry.pointId;
+    const hasConcept = entry?.conceptId && !(isPoint && entry.conceptId === entry.pointId) && clean(entry.conceptName, 120);
+    if (hasConcept && blockName) {
+      const blockId = `pb${sha(normalize(blockName)).slice(0, 8)}`;
+      if (!blocks.has(blockId)) blocks.set(blockId, { id: blockId, name: blockName, concepts: [] });
+      const block = blocks.get(blockId);
+      if (!block.concepts.some(concept => concept.id === entry.conceptId)) block.concepts.push({ id: entry.conceptId, name: clean(entry.conceptName, 120) });
+    }
+    if (isPoint && !points.some(point => point.id === entry.pointId)) {
+      points.push({ id: entry.pointId, statement: clean(entry.statement, 400), conceptId: hasConcept && blockName ? entry.conceptId : '' });
+    }
+  });
+  const keyOf = entry => (entry?.direction === 'ponto' && entry.pointId ? `p:${entry.pointId}` : `c:${entry?.conceptId || ''}`);
+  return { map: { theme: clean(theme, 140), blocks: [...blocks.values()], points }, keyOf };
 }
 
 function createCatalog(deps = {}) {
@@ -191,7 +218,16 @@ function createCatalog(deps = {}) {
     return { links, stats };
   }
 
-  return { linkMap, loadIndex, _indexes: indexes };
+  // Uma ligação por vez no servidor: o mapa recém-montado (em segundo plano) e
+  // a primeira rodada logo em seguida não criam o mesmo conceito duas vezes.
+  let queue = Promise.resolve();
+  function linkMapQueued(map, options) {
+    const run = queue.then(() => linkMap(map, options));
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  return { linkMap: linkMapQueued, loadIndex, _indexes: indexes };
 }
 
-module.exports = { createCatalog, mapEntries, linkDocId, cosine, normalize, CATALOG, LINKS, EMBED_MODEL, EMBED_DIMS, LOW };
+module.exports = { createCatalog, mapEntries, planAsMap, linkDocId, cosine, normalize, CATALOG, LINKS, EMBED_MODEL, EMBED_DIMS, LOW };

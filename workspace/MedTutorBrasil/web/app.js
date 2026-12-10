@@ -8,6 +8,16 @@ function friendlyAiModelName(model) {
   if (/^gemini-/i.test(id)) return id.replace(/^gemini-/i, 'Gemini ').replace(/-flash-lite$/i, ' Flash-Lite').replace(/-flash$/i, ' Flash').replace(/-hydrogen$/i, ' Hydrogen');
   return id || 'IA';
 }
+// Selo da questão que veio do banco compartilhado (de um colega, já conferida na aula do aluno).
+function bankBadgeHtml(item) {
+  if (!item || item.bankServed !== true) return '';
+  const students = Math.max(0, Math.round(Number(item.bankStudents) || 0));
+  const label = item.bankStatus === 'testada' && students >= 5 ? `👥 Testada por ${students} alunos` : '👥 Da turma';
+  const title = item.bankStatus === 'testada'
+    ? 'Questão de um colega, já respondida por outros alunos e conferida com a sua aula.'
+    : 'Questão de um colega, conferida com a sua aula. Ainda está sendo respondida pelos primeiros alunos.';
+  return `<span class="quiz-bank-badge" title="${title}" style="font-size: 10px; font-weight: 700; background: rgba(38, 198, 160, 0.14); color: var(--bank-ink, #26c6a0); border: 1px solid rgba(38, 198, 160, 0.35); padding: 2px 8px; border-radius: 999px; white-space: nowrap;">${label}</span>`;
+}
 // Etiqueta do Quiz com o modelo que gerou a questão (questão antiga, sem modelo guardado, não mostra nada).
 function quizModelBadgeHtml(item) {
   const names = String(item?.generatorModel || '').split(',').map(part => part.trim()).filter(Boolean).map(friendlyAiModelName);
@@ -1879,6 +1889,11 @@ function quizModelBadgeHtml(item) {
         conceptDimension: typeof q.conceptDimension === 'string' && q.conceptDimension ? q.conceptDimension.slice(0, 80) : undefined,
         conceptComparison: q.conceptComparison && typeof q.conceptComparison === 'object' ? firestoreSafeValue(q.conceptComparison, 6000) : undefined,
         complement: firestoreSafeValue(q.complement, 3000),
+        // Banco de questões compartilhado: id no banco e de onde veio (selo e contagem de respostas).
+        bankId: typeof q.bankId === 'string' && /^[A-Za-z0-9]{10,40}$/.test(q.bankId) ? q.bankId : undefined,
+        bankServed: q.bankServed === true ? true : undefined,
+        bankStatus: q.bankServed === true && ['testada', 'candidata'].includes(q.bankStatus) ? q.bankStatus : undefined,
+        bankStudents: q.bankServed === true && Number.isFinite(Number(q.bankStudents)) ? Math.max(0, Math.round(Number(q.bankStudents))) : undefined,
         writtenAnswers: Array.isArray(q.writtenAnswers) && q.writtenAnswers.length ? firestoreSafeValue(q.writtenAnswers.slice(-5), 9000) : undefined
       };
       Object.entries(richFields).forEach(([key, value]) => { if (value !== undefined) payload[key] = value; });
@@ -16346,7 +16361,21 @@ ${cleanText}
       });
     }
     // Uma resposta que vale (não é treino) atualiza o ponto e avisa o que mudou.
+    // Banco compartilhado: cada aluno conta uma vez por questão; o servidor ignora as rápidas.
+    function reportBankAnswer(item, isCorrect, fast) {
+      const bankId = typeof item?.bankId === 'string' ? item.bankId : '';
+      if (!/^[A-Za-z0-9]{10,40}$/.test(bankId) || fast) return;
+      const sent = reportBankAnswer.sent || (reportBankAnswer.sent = new Set());
+      if (sent.has(bankId)) return;
+      sent.add(bankId);
+      fetch('/api/quizzes/banco/resposta', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bankId, correct: Boolean(isCorrect), fast: false })
+      }).catch(() => {});
+    }
     function recordConceptTutorAnswer(item, isCorrect, { fast = false, free = false } = {}) {
+      try { reportBankAnswer(item, isCorrect, fast); } catch (error) { /* não atrapalha o estudo */ }
       try {
         if (typeof MedTutorMastery === 'undefined' || !item?.conceptMapId || fast) return null;
         const key = conceptTutorKey(item);
@@ -16543,7 +16572,7 @@ ${cleanText}
         const tutorSummary = conceptTutorSummary(mapId);
         if (tutorSummary?.upToDate) {
           const back = tutorSummary.nextDue ? MedTutorMastery.formatBack(tutorSummary.nextDue, tutorSummary.nextDueAt, new Date()) : 'amanhã';
-          const goOn = await appConfirm(`Esta aula está em dia. Todos os pontos que você estudou já têm volta marcada, e a próxima é ${back}. O que fixa agora é acertar de novo depois do intervalo: mais questões hoje rendem pouco.`, { title: 'Aula em dia', confirmLabel: 'Gerar mesmo assim', cancelLabel: 'Voltar depois' });
+          const goOn = await appConfirm(`Você já está em dia com esta aula! O que você estudou volta ${back} para fixar: acertar de novo depois do intervalo é o que mais fixa. Quer adiantar mais questões agora?`, { title: 'Aula em dia 🎉', confirmLabel: 'Quero mais questões', cancelLabel: 'Voltar depois' });
           if (!goOn) return;
           ignoreTutor = true;
         }
@@ -16819,7 +16848,7 @@ ${cleanText}
         if (tutorQueue.wait.length && typeof showToast === 'function') {
           const back = tutorQueue.nextDue ? MedTutorMastery.formatBack(tutorQueue.nextDue, tutorQueue.nextDueAt, new Date()) : 'amanhã';
           const n = tutorQueue.wait.length;
-          showToast(`🎓 Tutor: ${n === 1 ? '1 ponto ficou' : `${n} pontos ficaram`} fora desta rodada porque só ${n === 1 ? 'rende' : 'rendem'} depois do intervalo (a próxima volta é ${back}).`);
+          showToast(`🎓 Você está em dia com ${n === 1 ? '1 ponto' : `${n} pontos`}: ${n === 1 ? 'ele volta' : 'eles voltam'} ${back}, depois do intervalo, que é quando mais fixa. Esta rodada traz o que rende hoje.`);
         }
       }
       const extraFor = round > 1 && !retryIds.length ? conceptIdsWithMistakes(record.id) : [];
@@ -16941,6 +16970,12 @@ ${cleanText}
         }
       } finally {
         setStudyGenerationProgress({ done: true });
+      }
+      // Banco compartilhado: mostra como vantagem quantas vieram prontas de colegas.
+      const fromBank = accepted.filter(item => item?.bankServed === true).length;
+      if (fromBank && typeof showToast === 'function') {
+        const fresh = accepted.length - fromBank;
+        showToast(`👥 ${fromBank === 1 ? '1 questão veio pronta' : `${fromBank} questões vieram prontas`}, já ${fromBank === 1 ? 'respondida' : 'respondidas'} por colegas e ${fromBank === 1 ? 'conferida' : 'conferidas'} com a sua aula${fresh ? ` · ${fresh === 1 ? '1 nova gerada' : `${fresh} novas geradas`} para você` : ''}.`);
       }
       // Geração por partes: quantos conceitos marcados ainda esperam a vez.
       const pendingConcepts = !record.partial && Array.isArray(choice.selectedAll) ? choice.selectedAll.filter(id => !choice.selected.includes(id)).length : 0;
@@ -29911,7 +29946,7 @@ Retorne EXCLUSIVAMENTE um JSON:
                 </span>
               ` : ''}
               <span class="mt-tag-pills" data-question-tags="${escapeHtml(String(item.id))}">${typeof renderQuestionTagPillsHtml === 'function' ? renderQuestionTagPillsHtml(item.id) : ''}</span>
-              ${quizModelBadgeHtml(item)}
+              ${quizModelBadgeHtml(item)}${bankBadgeHtml(item)}
             </div>
             <div class="quiz-card-actions">
               ${(typeof isCuratorUser === 'function' && isCuratorUser()) ? `

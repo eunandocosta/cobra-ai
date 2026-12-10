@@ -1376,7 +1376,7 @@ ${source}`;
     // Conceito por conceito: o plano já traz o nível de cada linha, então o
     // lote vai inteiro numa chamada. O app manda as avançadas do ENARE num lote
     // próprio (conceptLevel "avancado"), que é o que usa o Hydrogen e a cota.
-    if (payload.generationMode === 'concepts') return this.generateQuestionsWithRetry(payload);
+    if (payload.generationMode === 'concepts') return this.generateConceptsWithBank(payload);
     const examStyle = ['enare', 'enamed'].includes(payload.examStyle) ? payload.examStyle : 'bloom';
     const amount = Number(payload.quantidade || payload.amount || payload.total || 5) || 5;
     if (examStyle !== 'bloom' && (payload.difficulty || 'balanced') === 'balanced' && !payload.__difficultyPlan && payload.skipAdvanced === true) {
@@ -1409,6 +1409,53 @@ ${source}`;
       }
     }
     return this.generateQuestionsWithRetry(payload);
+  }
+
+  // Banco de questões compartilhado: as linhas do plano que o banco cobre (questão
+  // de colega, que o aluno nunca viu e que a aula dele sustenta) não vão para a
+  // IA. O aluno recebe sempre uma questão por linha; o banco só muda a origem.
+  // Qualquer falha do banco cai na geração normal.
+  async generateConceptsWithBank(payload = {}, deps = {}) {
+    const bank = deps.bank || catalogService.getQuestionBank();
+    const uid = String(payload.__uid || '');
+    if (!bank.eligible(payload, uid)) return this.generateQuestionsWithRetry(payload);
+    const plan = (Array.isArray(payload.conceptPlan) ? payload.conceptPlan : []).map(conceptMap.sanitizePlanEntry).filter(Boolean).slice(0, 12);
+    if (!plan.length) return this.generateQuestionsWithRetry(payload);
+    let prepared = null;
+    try {
+      const materialText = stripAdministrativeHeaderFields(repairPdfLigatures(String(payload.materialText || '')));
+      prepared = await Promise.race([
+        bank.prepare(payload, uid, plan, {
+          materialText,
+          fieldsFor: entry => conceptFieldsFor({ conceito_id: entry.pointId || entry.conceptId, sentido: entry.direction }, [entry], payload)
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('banco demorou')), Number(process.env.QUESTION_BANK_TIMEOUT_MS) || 8000))
+      ]);
+    } catch (error) {
+      console.warn('[Banco] Indisponível; gerando tudo com a IA.', String(error?.message || error).slice(0, 200));
+      return this.generateQuestionsWithRetry(payload);
+    }
+    const served = prepared.served.map(entry => entry.item);
+    let generated = [];
+    if (prepared.remaining.length) {
+      try {
+        generated = await this.generateQuestionsWithRetry({ ...payload, conceptPlan: prepared.remaining });
+      } catch (error) {
+        if (!served.length) throw error;
+        console.warn('[Banco] Geração do resto falhou; seguem as questões do banco.', String(error?.message || error).slice(0, 200));
+      }
+    }
+    bank.assignIds(generated);
+    Promise.resolve()
+      .then(() => bank.storeGenerated(generated, prepared.context))
+      .then(stats => { if (stats) console.log(`[Banco] ${served.length} do banco, ${generated.length} geradas (guardadas ${stats.stored}, gêmeas ${stats.twins}, chave cheia ${stats.full}).`); })
+      .catch(error => console.warn('[Banco] Não foi possível guardar as questões novas:', String(error?.message || error).slice(0, 200)));
+    if (!served.length) return generated;
+    const merged = [...served, ...generated];
+    ['generationDiagnostics', 'premiumQuestionCount'].forEach(name => {
+      if (generated[name] !== undefined) Object.defineProperty(merged, name, { value: generated[name], enumerable: false });
+    });
+    return merged;
   }
 
   async generateQuestionsWithRetry(payload = {}) {
@@ -2120,7 +2167,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
           keyIdea: String(q.ideia_central || '').trim(),
           // Âncoras para o banco compartilhado: a questão só vai para um colega
           // cuja aula tenha os números e os termos da resposta.
-          bankAnchors: questionAnchors.extractAnchors({ question: q.pergunta, answer: correctAnswer }),
+          bankAnchors: questionAnchors.extractAnchors({ question: q.pergunta, answer: correctAnswer, lessonText: materialText }),
           ...conceptFieldsFor({ ...q, texto_resposta_correta: correctAnswer }, conceptPlan, payload, usedConceptPlanEntries),
           ...(explanation.explanationFieldsFromModel(q).complement ? { complement: explanation.explanationFieldsFromModel(q).complement } : {}),
           perola_clinica: q.perola_clinica,
