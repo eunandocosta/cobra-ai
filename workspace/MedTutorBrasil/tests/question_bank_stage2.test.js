@@ -191,7 +191,7 @@ const fieldsFor = entry => ({ conceptMapId: 'cmap_meu', conceptId: entry.concept
   const app = read('web/app.js');
   assert.ok(app.includes('${quizModelBadgeHtml(item)}${bankBadgeHtml(item)}'), 'selo do banco na linha de etiquetas do Quiz');
   assert.ok(app.includes('`👥 Testada por ${students} alunos`'), 'selo diz quantos alunos testaram');
-  assert.ok(/try \{ reportBankAnswer\(item, isCorrect, fast\); \}/.test(app), 'resposta de questão do banco é contada');
+  assert.ok(/try \{ reportBankAnswer\(item, isCorrect, fast, choice\); \}/.test(app), 'resposta de questão do banco é contada');
   assert.ok(app.includes("bankId: typeof q.bankId === 'string'"), 'id do banco sobe para a nuvem com a questão');
   assert.ok(app.includes('Você já está em dia com esta aula!') && app.includes("confirmLabel: 'Quero mais questões'"), 'aviso de aula em dia no tom aprovado');
   assert.ok(app.includes('vieram prontas`'), 'aviso de quantas vieram prontas de colegas');

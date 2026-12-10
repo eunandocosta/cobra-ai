@@ -215,11 +215,54 @@ class QuizzesController {
   async recordBankAnswer(req, res) {
     try {
       const uid = req.authenticatedUser?.uid || '';
-      const result = await catalogService.getQuestionBank().recordAnswer(uid, String(req.body?.bankId || ''), { correct: req.body?.correct === true, fast: req.body?.fast === true });
+      const result = await catalogService.getQuestionBank().recordAnswer(uid, String(req.body?.bankId || ''), { correct: req.body?.correct === true, fast: req.body?.fast === true, choice: String(req.body?.choice || '').slice(0, 300) });
       return res.json(result);
     } catch (error) {
       console.warn('[Banco] Resposta não registrada:', String(error?.message || error).slice(0, 200));
       return res.json({ counted: false });
+    }
+  }
+
+  // Aviso de problema numa questão do banco (vem do próprio app, sem botão novo).
+  async flagBankQuestion(req, res) {
+    try {
+      const uid = req.authenticatedUser?.uid || '';
+      return res.json(await catalogService.getQuestionBank().flag(uid, String(req.body?.bankId || ''), String(req.body?.reason || '')));
+    } catch (error) {
+      console.warn('[Banco] Aviso não registrado:', String(error?.message || error).slice(0, 200));
+      return res.json({ flagged: false });
+    }
+  }
+
+  async requireBankAdmin(req) {
+    const uid = req.authenticatedUser?.uid || '';
+    const profile = uid ? await getFirebaseFirestore().collection('users').doc(uid).get() : null;
+    if (!profile?.exists || profile.get('role') !== 'admin') {
+      const error = new Error('Acesso restrito à administração.');
+      error.statusCode = 403;
+      throw error;
+    }
+  }
+
+  async bankPanel(req, res) {
+    try {
+      await this.requireBankAdmin(req);
+      return res.json(await catalogService.getQuestionBank().panel());
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error('❌ [Banco] Erro no painel:', error);
+      return res.status(status).json({ error: status >= 500 ? 'Erro ao montar o painel do banco.' : error.message });
+    }
+  }
+
+  async bankDecision(req, res) {
+    try {
+      await this.requireBankAdmin(req);
+      return res.json(await catalogService.getQuestionBank().decide(String(req.body?.bankId || ''), String(req.body?.action || '')));
+    } catch (error) {
+      const status = error.statusCode || 500;
+      if (status >= 500) console.error('❌ [Banco] Erro na decisão:', error);
+      return res.status(status).json({ error: status >= 500 ? 'Não consegui gravar a decisão.' : error.message });
     }
   }
 

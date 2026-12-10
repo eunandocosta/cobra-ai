@@ -8,6 +8,9 @@ const tutorAnswersStore = require('./tutor-answers.store');
 
 router.post('/gerar', withAccess((req, res) => quizzesController.generate(req, res)));
 router.post('/banco/resposta', withAccess((req, res) => quizzesController.recordBankAnswer(req, res)));
+router.post('/banco/aviso', withAccess((req, res) => quizzesController.flagBankQuestion(req, res)));
+router.get('/banco/painel', withAccess((req, res) => quizzesController.bankPanel(req, res)));
+router.post('/banco/decisao', withAccess((req, res) => quizzesController.bankDecision(req, res)));
 router.get('/gerar/tarefa/:jobId', withAccess((req, res) => quizzesController.generationStatus(req, res)));
 router.post('/sugerir-nomes', withAccess((req, res) => quizzesController.suggestMaterialNames(req, res)));
 router.post('/sequenciar-aulas', withAccess((req, res) => quizzesController.sequenceMaterials(req, res)));
