@@ -226,6 +226,38 @@
   }
   const MAX_DONE_KEYS = 3000;
   const normalizeDoneKeys = value => (Array.isArray(value) ? [...new Set(value.map(item => String(item).slice(0, 160)).filter(Boolean))].slice(-MAX_DONE_KEYS) : []);
+  // Selos do acerto (Fernando, 2026-12-09): cada selo é uma coleção de badges.
+  // Contagem na nuvem (estado da gamificação), juntada pelo maior valor.
+  const SELO_KEYS = ['aprovado', 'brilhante', 'borda', 'mandou', 'fogos', 'erro', 'triplo', 'sessao'];
+  function normalizeSelos(value) {
+    const raw = value && typeof value === 'object' ? value : {};
+    return Object.fromEntries(SELO_KEYS.map(key => [key, Math.max(0, Math.floor(Number(raw[key]) || 0))]));
+  }
+  // Sorteio do selo preso ao evento: o mesmo acerto dá o mesmo selo em qualquer aparelho.
+  function seededRandom(seed) {
+    let h = 2166136261;
+    const text = String(seed || '');
+    for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return () => {
+      h = (h + 0x6D2B79F5) | 0;
+      let t = Math.imul(h ^ (h >>> 15), 1 | h);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  // Quais selos um acerto conta: o carimbo (Aprovado) conta todo acerto comemorado;
+  // os outros seguem o efeito que saiu na tela.
+  function selosForCelebration(award, pick) {
+    if (!pick) return [];
+    const up = ['aprovado'];
+    if (pick.effect === 'rare') up.push('brilhante');
+    if (pick.effect === 'edge') up.push('borda');
+    if (pick.effect === 'buddy' && !award.mistakeWon) up.push('mandou');
+    if (pick.effect === 'fireworks') up.push('fogos');
+    if (award.jackpot) up.push('triplo');
+    if (award.mistakeWon) up.push('erro');
+    return up;
+  }
   function normalizeMoments(value) {
     const raw = value && typeof value === 'object' ? value : {};
     return Object.fromEntries(MOMENT_KEYS.map(key => [key, Math.max(0, Math.floor(Number(raw[key]) || 0))]));
@@ -446,6 +478,7 @@
       conceptsDone: [],
       chefaoDone: [],
       moments: normalizeMoments(null),
+      selos: normalizeSelos(null),
       recentEventIds: [],
       dailyDecks: {},
       goalDays: [],
@@ -559,6 +592,7 @@
       surprise: normalizeSurprise(state.surprise),
       lembraAnswers: Math.max(0, Math.floor(Number(state.lembraAnswers) || 0)),
       moments: normalizeMoments(state.moments),
+      selos: normalizeSelos(state.selos),
       clinicalStreak: Math.max(0, Math.floor(Number(state.clinicalStreak) || 0)),
       conceptsDone: normalizeDoneKeys(state.conceptsDone),
       chefaoDone: normalizeDoneKeys(state.chefaoDone),
@@ -770,6 +804,7 @@
       surprise: { ...newer.surprise, count: Math.max(a.surprise.count, b.surprise.count) },
       lembraAnswers: newer.lembraAnswers,
       moments: Object.fromEntries(MOMENT_KEYS.map(key => [key, Math.max(a.moments[key], b.moments[key])])),
+      selos: Object.fromEntries(SELO_KEYS.map(key => [key, Math.max(a.selos[key], b.selos[key])])),
       clinicalStreak: newer.clinicalStreak,
       conceptsDone: [...a.conceptsDone, ...b.conceptsDone],
       chefaoDone: [...a.chefaoDone, ...b.chefaoDone],
@@ -809,6 +844,7 @@
       || Object.keys(l.purchases).some(key => !(key in r.purchases))
       || (l.wish?.at || 0) > (r.wish?.at || 0)
       || MOMENT_KEYS.some(key => l.moments[key] > r.moments[key])
+      || SELO_KEYS.some(key => l.selos[key] > r.selos[key])
       || (l.missions.day > r.missions.day)
       || (l.missions.day === r.missions.day && (l.missions.paid.some(id => !r.missions.paid.includes(id)) || Object.keys(l.missions.counts).some(key => l.missions.counts[key] > r.missions.counts[key])));
   }
@@ -947,6 +983,15 @@
     }
     // Bônus fixos, sem mexer no combo: Turma (100 meta batida, 30 participação),
     // medalha da questão (prata +5, ouro +15) e meta do dia (+20, registra o dia).
+    // Meta da sessão cumprida: sem XP, só conta para a coleção do selo.
+    if (event.kind === 'session-goal') {
+      state.selos = normalizeSelos(state.selos);
+      state.selos.sessao += 1;
+      state.recentEventIds.push(eventId);
+      state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
+      const level = getLevel(state).level;
+      return { state, duplicate: false, award: { kind: event.kind, outcome: 'bonus', base: 0, comboBonus: 0, deckBonus: 0, xpMultiplier: 1, earnedXp: 0, fast: false, mistakeWon: false, combo: state.combo, level, levelUp: false, selosUp: ['sessao'], selos: { ...state.selos } } };
+    }
     if (event.kind === 'turma-bonus' || event.kind === 'medal' || event.kind === 'goal-day' || event.kind === 'pause-done') {
       let earnedXp = 0;
       if (event.kind === 'turma-bonus') earnedXp = event.bonus === 'hit' ? TURMA_HIT_XP : event.bonus === 'participation' ? TURMA_PARTICIPATION_XP : 0;
@@ -1133,10 +1178,7 @@
     state.recentEventIds.push(eventId);
     state.recentEventIds = state.recentEventIds.slice(-MAX_RECENT_EVENTS);
 
-    return {
-      state,
-      duplicate: false,
-      award: {
+    const award = {
         base,
         comboBonus,
         deckBonus,
@@ -1184,8 +1226,16 @@
         deckCompleted,
         level: currentLevel,
         levelUp: currentLevel > previousLevel
-      }
     };
+    // Selo do acerto decidido aqui (sorteio preso ao evento) para a contagem bater com a tela.
+    const celebration = countsAsCorrect ? pickCorrectCelebration(award, seededRandom(eventId)) : null;
+    const selosUp = selosForCelebration(award, celebration);
+    state.selos = normalizeSelos(state.selos);
+    selosUp.forEach(key => { state.selos[key] += 1; });
+    award.celebration = celebration;
+    award.selosUp = selosUp;
+    award.selos = { ...state.selos };
+    return { state, duplicate: false, award };
   }
 
   return {
@@ -1221,6 +1271,10 @@
     SURPRISE_EVERY_STUDY_SECONDS,
     SURPRISE_XP_MULTIPLIER,
     MOMENT_KEYS,
+    SELO_KEYS,
+    normalizeSelos,
+    seededRandom,
+    selosForCelebration,
     LEMBRA_EVERY_ANSWERS,
     LEMBRA_MIN_DAYS,
     CHEFAO_XP_MULTIPLIER,
