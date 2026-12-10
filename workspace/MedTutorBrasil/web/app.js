@@ -1565,6 +1565,41 @@ function quizModelBadgeHtml(item) {
       });
     }
 
+    // Leitura só do que mudou: cada aparelho guarda, por coleção, a data mais
+    // recente (campo atualizadoEm) que já recebeu da nuvem. Quando outro aparelho
+    // grava, baixa-se apenas o que foi atualizado depois dessa data, com uma hora
+    // de folga para relógios diferentes e envios que ficaram na fila sem rede.
+    // Ler as coleções inteiras pelo SDK chegava a ~2 GB de memória.
+    const CLOUD_DELTA_OVERLAP_MS = 60 * 60 * 1000;
+
+    function getCloudSyncMarks(uid) {
+      try {
+        const marks = JSON.parse(localStorage.getItem(`medtutor_firestore_sync_marks_v1_${uid}`) || '{}');
+        return marks && typeof marks === 'object' && !Array.isArray(marks) ? marks : {};
+      } catch (error) { return {}; }
+    }
+
+    function saveCloudSyncMarks(uid, marks) {
+      try { localStorage.setItem(`medtutor_firestore_sync_marks_v1_${uid}`, JSON.stringify(marks || {})); } catch (error) {}
+    }
+
+    // Data mais recente entre os itens e a marca anterior, nunca no futuro
+    // (um aparelho com relógio adiantado não pode esconder gravações dos outros).
+    function latestCloudUpdateMark(items, priorMark, nowMs = Date.now()) {
+      let latest = Date.parse(priorMark || '') || 0;
+      (Array.isArray(items) ? items : []).forEach(item => {
+        const time = typeof item?.atualizadoEm === 'string' ? Date.parse(item.atualizadoEm) : 0;
+        if (time > latest) latest = time;
+      });
+      if (!latest) return '';
+      return new Date(Math.min(latest, nowMs)).toISOString();
+    }
+
+    function cloudDeltaStart(mark) {
+      const time = Date.parse(mark || '');
+      return time ? new Date(time - CLOUD_DELTA_OVERLAP_MS).toISOString() : '';
+    }
+
     function getFirestoreSyncRegistry(uid, scope) {
       try { return JSON.parse(localStorage.getItem(`medtutor_firestore_sync_${scope}_${uid}`) || '{}') || {}; } catch (error) { return {}; }
     }
@@ -3713,12 +3748,28 @@ function quizModelBadgeHtml(item) {
 
             // As quatro leituras independem umas das outras. Dispará-las juntas
             // reduz a janela de sincronização sem bloquear a interação da tela.
+            // Aparelho que já tem cópia completa baixa só as aulas e questões
+            // atualizadas desde a última leitura. Primeiro acesso, cópia vazia
+            // ou cache ainda não validado continuam lendo a coleção inteira.
+            const syncMarks = getCloudSyncMarks(uid);
+            const hasValidatedLocalCopy = !!localRevision && chatsCacheHydrated && (materialsCacheHydrated || hasLocalMaterialsCache);
+            const materialsDeltaStart = hasValidatedLocalCopy && Array.isArray(chatDriveMaterials) && chatDriveMaterials.length
+              ? cloudDeltaStart(syncMarks.materiais || latestCloudUpdateMark(chatDriveMaterials, '')) : '';
+            const questionsDeltaStart = hasValidatedLocalCopy && Array.isArray(sharedQuestionsBank) && sharedQuestionsBank.length
+              ? cloudDeltaStart(syncMarks.questoes || latestCloudUpdateMark(sharedQuestionsBank, '')) : '';
+            const readCollection = (name, deltaStart) => {
+              const collectionRef = firestoreDb.collection('users').doc(uid).collection(name);
+              return (deltaStart ? collectionRef.where('atualizadoEm', '>', deltaStart) : collectionRef).get();
+            };
             const [matsSnap, currSnap, qSnap, chatsSnap] = await Promise.all([
-              firestoreDb.collection('users').doc(uid).collection('materiais_estudo').get(),
+              readCollection('materiais_estudo', materialsDeltaStart),
               firestoreDb.collection('users').doc(uid).collection('grade_curricular').get(),
-              firestoreDb.collection('users').doc(uid).collection('banco_questoes').get(),
+              readCollection('banco_questoes', questionsDeltaStart),
               firestoreDb.collection('users').doc(uid).collection('historico_chats').get()
             ]);
+            console.info(`[Firestore] Aulas: ${materialsDeltaStart ? `${matsSnap.size} atualizada(s) desde ${materialsDeltaStart}` : 'leitura completa'}; questões: ${questionsDeltaStart ? `${qSnap.size} atualizada(s) desde ${questionsDeltaStart}` : 'leitura completa'}.`);
+            const receivedMaterialDates = [];
+            const receivedQuestionDates = [];
 
             let materialCacheHydratedSuccessfully = matsSnap.empty;
             if (!matsSnap.empty) {
@@ -3731,6 +3782,7 @@ function quizModelBadgeHtml(item) {
                   continue;
                 }
                 const material = { ...doc.data(), id: doc.id };
+                receivedMaterialDates.push({ atualizadoEm: material.atualizadoEm });
                 // Não lê todos os chunks durante a abertura. Se já existir uma
                 // cópia completa no IndexedDB, ela é reutilizada; caso contrário,
                 // o texto integral é buscado sob demanda ao abrir/gerar o estudo.
@@ -3867,6 +3919,7 @@ function quizModelBadgeHtml(item) {
                 const d = qSnap.docs[index];
                 const q = d.data();
                 cloudQuestionDocsById.set(q.id || d.id, q);
+                receivedQuestionDates.push({ atualizadoEm: q.atualizadoEm });
                 const learningFocus = q.learningFocus || q.foco_aprendizagem || '';
                 const difficultyLevel = q.difficultyLevel || q.nivel_dificuldade || (learningFocus === 'material_base'
                   ? 'iniciante'
@@ -3998,6 +4051,12 @@ function quizModelBadgeHtml(item) {
             if (typeof renderChatHistorySidebar === 'function') renderChatHistorySidebar();
             if (typeof loadCurrentChatMessages === 'function') loadCurrentChatMessages();
 
+            // As marcas só avançam depois que tudo foi unido e guardado.
+            saveCloudSyncMarks(uid, {
+              ...syncMarks,
+              materiais: latestCloudUpdateMark(receivedMaterialDates, materialsDeltaStart ? (syncMarks.materiais || latestCloudUpdateMark(chatDriveMaterials, '')) : '') || syncMarks.materiais || '',
+              questoes: latestCloudUpdateMark(receivedQuestionDates, questionsDeltaStart ? (syncMarks.questoes || latestCloudUpdateMark(sharedQuestionsBank, '')) : '') || syncMarks.questoes || ''
+            });
             try { localStorage.setItem(revisionKey, remoteRevision || 'legacy-v1'); } catch (error) {}
             }
             if (chatsNeedCloudUpload) await this.saveChatSessions(chatSessions);
