@@ -2131,7 +2131,12 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
         const flashcardTitle = buildSafeFlashcardTitle(q.titulo_flashcard, correctAnswer);
         // A etiqueta segue o plano solicitado, e não uma classificação livre
         // do modelo. Isso impede que "iniciante" seja salvo como avançado.
-        const actualDifficulty = difficultyPlan[index] || requestedDifficulty || 'iniciante';
+        // No Conceito por conceito, linha "aplicar" que saiu como pergunta direta
+        // (sem paciente nem exame) é salva como reconhecimento, sem "avançado".
+        const conceptFields = conceptFieldsFor({ ...q, texto_resposta_correta: correctAnswer }, conceptPlan, payload, usedConceptPlanEntries);
+        const delivered = conceptMap.deliveredStepAndLevel(conceptFields, q.pergunta, difficultyPlan[index] || requestedDifficulty || 'iniciante');
+        if (conceptFields.conceptStep && delivered.step) conceptFields.conceptStep = delivered.step;
+        const actualDifficulty = conceptFixedLevel ? (difficultyPlan[index] || requestedDifficulty || 'iniciante') : delivered.level;
 
         // Embaralha as 4 alternativas para distribuir uniformemente o gabarito (A, B, C, D)
         const { shuffledOptions, newCorrectIndex, newGabarito } = shuffleQuestionAlternatives(cleanAlternatives, correctIdx);
@@ -2168,7 +2173,7 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
           // Âncoras para o banco compartilhado: a questão só vai para um colega
           // cuja aula tenha os números e os termos da resposta.
           bankAnchors: questionAnchors.extractAnchors({ question: q.pergunta, answer: correctAnswer, lessonText: materialText }),
-          ...conceptFieldsFor({ ...q, texto_resposta_correta: correctAnswer }, conceptPlan, payload, usedConceptPlanEntries),
+          ...conceptFields,
           ...(explanation.explanationFieldsFromModel(q).complement ? { complement: explanation.explanationFieldsFromModel(q).complement } : {}),
           perola_clinica: q.perola_clinica,
           clinicalPearl: q.perola_clinica,

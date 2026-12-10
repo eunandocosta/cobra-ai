@@ -174,7 +174,7 @@
     if (closesStep) {
       const climbed = step > point.step;
       if (climbed) point.step = step;
-      if (climbed && point.step >= maxStep && !point.topDay) { point.topDay = today; point.topAt = new Date(nowMs).toISOString(); }
+      if (point.step >= maxStep && step >= maxStep && !point.topDay) { point.topDay = today; point.topAt = new Date(nowMs).toISOString(); }
       point.runs[step] = 0;
       const ladder = point.mastered ? MAINTENANCE_DAYS : REVIEW_DAYS;
       const index = Math.min(point.level, ladder.length - 1);
