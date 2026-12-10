@@ -30,10 +30,10 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261210-badges-v1">
+  <link rel="stylesheet" href="/styles.css?v=20261210-carteirinha-v1">
   <link rel="stylesheet" href="/design-system.css?v=20261209-flashcard-aberto-v1">
   <link rel="stylesheet" href="/quick-generate.css?v=20261207-busca-previa-v1">
-  <link rel="stylesheet" href="/session-summary.css?v=20261210-badges-v1">
+  <link rel="stylesheet" href="/session-summary.css?v=20261210-carteirinha-v1">
   <link rel="stylesheet" href="/avatar/avatar.css?v=20261210-avatar-obrigatorio-v1">
   <link rel="stylesheet" href="/reader-mode.css?v=20261209-pdf-leitura-v1">
   <script>
@@ -4059,10 +4059,28 @@
         <button class="gamification-modal-tab" id="gamificationCollectionTab" type="button" role="tab" aria-selected="false" aria-controls="gamificationCollectionView" onclick="setGamificationModalView('collection')">Coleção</button>
       </div>
       <section class="gamification-modal-page active" id="gamificationProfileView" role="tabpanel" aria-labelledby="gamificationProfileTab">
-        <div class="gamification-profile-heading">
-          <div class="gamification-profile-avatar" id="gamificationProfileAvatar" aria-label="Avatar com moldura selecionada"><span id="gamificationProfileInitials">--</span></div>
-          <div class="gamification-profile-copy"><strong id="gamificationProfileName">Estudante</strong><span id="gamificationProfileCourse">Medicina</span><small id="gamificationEquippedFrame">Sem moldura equipada</small></div>
+        <!-- Carteirinha (Fernando, 2026-12-09): é o que os colegas veem. Aqui a pessoa troca personagem, moldura e as 3 medalhas. -->
+        <article class="idcard" id="gamificationIdCard" aria-label="Sua carteirinha">
+          <header class="idcard-top"><b>MedTutor Brasil</b><span>Carteira do estudante</span></header>
+          <div class="idcard-mid">
+            <button type="button" class="idcard-avatar" onclick="openIdCardAvatarEditor()" aria-label="Mexer no personagem">
+              <div class="gamification-profile-avatar" id="gamificationProfileAvatar" aria-label="Avatar com moldura selecionada"><span id="gamificationProfileInitials">--</span></div>
+              <span class="idcard-pen material-symbol-font" aria-hidden="true">edit</span>
+            </button>
+            <div class="idcard-info">
+              <strong class="idcard-name" id="gamificationProfileName">Estudante</strong>
+              <dl class="idcard-kv"><dt>Faculdade</dt><dd id="idCardFaculdade">—</dd><dt>Período</dt><dd id="idCardPeriodo">—</dd><dt>Questões</dt><dd id="idCardQuestoes">0</dd></dl>
+              <span class="idcard-level" id="idCardLevel">★ Nível 1</span>
+            </div>
+          </div>
+          <button type="button" class="idcard-badges" id="gamificationBadgeShowcase" onclick="openIdCardBadgePicker()" aria-label="Escolher as 3 medalhas da carteirinha"></button>
+        </article>
+        <div class="idcard-actions">
+          <button type="button" onclick="openIdCardAvatarEditor()"><span class="material-symbol-font" aria-hidden="true">face</span>Personagem</button>
+          <button type="button" onclick="setGamificationModalView('collection')"><span class="material-symbol-font" aria-hidden="true">style</span>Moldura</button>
+          <button type="button" onclick="openIdCardBadgePicker()"><span class="material-symbol-font" aria-hidden="true">military_tech</span>Medalhas</button>
         </div>
+        <small class="idcard-note" id="gamificationEquippedFrame">Sem moldura equipada</small>
         <div class="gamification-frame-carousel" id="gamificationFrameCarousel" hidden>
           <button class="gamification-frame-arrow" type="button" onclick="cycleGamificationFrame(-1)" aria-label="Moldura anterior">‹</button><span id="gamificationFrameCarouselLabel">Louro acadêmico · 1º período</span><button class="gamification-frame-arrow" type="button" onclick="cycleGamificationFrame(1)" aria-label="Próxima moldura">›</button>
         </div>
@@ -4101,6 +4119,19 @@
         <p class="gamification-level-note">O primeiro nível exige 80 XP; a meta de cada nível seguinte aumenta 5 XP em relação ao anterior. XP mede prática, não substitui maestria nem retenção. O tempo considera atividade nas áreas de estudo com a página visível e interação recente; pode ser menor que o tempo real de leitura passiva.</p>
       </section>
     </section>
+  </div>
+
+  <!-- Carteirinha: escolher as 3 medalhas e ver a de um colega. -->
+  <div class="modal-overlay mt-sheet idcard-overlay" id="idCardPickerModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="idCardPickerTitle" onclick="if(event.target===this)closeIdCardBadgePicker()">
+    <section class="modal-window mt-sheet__win mt-sheet__flow idcard-sheet" onclick="event.stopPropagation()">
+      <header class="modal-head"><div><h2 id="idCardPickerTitle" style="margin:0">Medalhas da carteirinha</h2><small style="color:var(--text-secondary)">Escolha 3 dos seus badges. Toque num escolhido para tirar.</small></div><button class="btn-close-modal" type="button" onclick="closeIdCardBadgePicker()" aria-label="Fechar"></button></header>
+      <div class="idcard-slots" id="idCardPickerSlots"></div>
+      <div class="idcard-pick" id="idCardPickerGrid"></div>
+      <div class="idcard-sheet-actions"><button type="button" class="mt-btn mt-btn--outline" onclick="closeIdCardBadgePicker()">Cancelar</button><button type="button" class="mt-btn mt-btn--primary" id="idCardPickerSave" onclick="saveIdCardBadgePicker()">Salvar medalhas</button></div>
+    </section>
+  </div>
+  <div class="modal-overlay idcard-overlay idcard-viewer" id="idCardViewerModal" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Carteirinha do colega" onclick="if(event.target===this)closeIdCardViewer()">
+    <div class="idcard-viewer-box" onclick="event.stopPropagation()"><button type="button" class="idcard-viewer-close" onclick="closeIdCardViewer()"><span class="material-symbol-font" aria-hidden="true">close</span>Fechar</button><div id="idCardViewerBody"></div></div>
   </div>
 
   <!-- Subiu de nível (2026-12-06): estrela no anel de XP, ondas de luz e fogo azul. -->
@@ -4163,14 +4194,14 @@
   <script defer src="/topic-report-search.js?v=20261207-busca-previa-v1"></script>
   <script defer src="/material-tags.js?v=20261207-tags-recupera-v1"></script>
   <script defer src="/exam-study-planner.js?v=20260927-sce-review-deck-v2"></script>
-  <script defer src="/gamification-rules.js?v=20261210-badges-v1"></script>
+  <script defer src="/gamification-rules.js?v=20261210-carteirinha-v1"></script>
   <script defer src="/avatar/avatar.js?v=20261210-avatar-obrigatorio-v1"></script>
-  <script defer src="/gamification-frames.js?v=20261210-badges-v1"></script>
-  <script defer src="/material-icons.js?v=20261210-badges-v1"></script>
-  <script defer src="/app.min.js?v=20261210-badges-v1"></script>
+  <script defer src="/gamification-frames.js?v=20261210-carteirinha-v1"></script>
+  <script defer src="/material-icons.js?v=20261210-carteirinha-v1"></script>
+  <script defer src="/app.min.js?v=20261210-carteirinha-v1"></script>
   <script defer src="/reader-mode.js?v=20261209-pdf-leitura-v1"></script>
   <script defer src="/quick-generate.js?v=20261207-busca-previa-v1"></script>
-  <script defer src="/session-summary.js?v=20261210-badges-v1"></script>
+  <script defer src="/session-summary.js?v=20261210-carteirinha-v1"></script>
   <script defer src="/announcement-prompt.js?v=20261005-consent-prompt-v1"></script>
   <script>
     window.addEventListener('load', () => {
