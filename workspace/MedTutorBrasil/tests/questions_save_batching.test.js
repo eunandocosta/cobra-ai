@@ -90,6 +90,15 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   assert.strictEqual(box.writeQuestionsLocalCopy(big.slice(0, 2)), true, 'volta a gravar quando o banco encolhe');
   console.log('  [PASS] Cópia em texto grande demais não é reescrita a cada gravação');
 
-  assert.ok(/writeQuestionsLocalCopy\(questionsArray\);\s*await MedTutorLocalDB\.set\('questions', uid, questionsArray\);/.test(app), 'saveAllQuestions usa a mesma cópia');
+  // 5. Com o banco gravado no IndexedDB a cópia em texto sai do localStorage.
+  box = makeSandbox();
+  box.localStorage.setItem('medtutor_shared_questions_v2', '[{"id":"q1"}]');
+  vm.runInContext('dropQuestionsLocalCopy()', box);
+  assert.strictEqual(box.localStorage.getItem('medtutor_shared_questions_v2'), null);
+  vm.runInContext('dropQuestionsLocalCopy()', box);
+  console.log('  [PASS] Cópia em texto dispensada quando o IndexedDB gravou');
+
+  assert.ok(/const savedInLocalDb = await MedTutorLocalDB\.set\('questions', uid, questionsArray\);\s*if \(savedInLocalDb\) dropQuestionsLocalCopy\(\);\s*else writeQuestionsLocalCopy\(questionsArray\);/.test(app), 'a cópia em texto só é gravada quando o IndexedDB falha');
+  assert.ok(/if \(loadedQuestions\.length > 0\) dropQuestionsLocalCopy\(\);/.test(app), 'banco lido do IndexedDB dispensa a cópia em texto');
   console.log('  [PASS] saveAllQuestions usa a cópia protegida');
 })().catch(error => { console.error(error); process.exit(1); });

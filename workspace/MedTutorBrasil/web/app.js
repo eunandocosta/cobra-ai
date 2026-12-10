@@ -3537,9 +3537,12 @@ function quizModelBadgeHtml(item) {
           }
         }
 
-        // 1. Salva no localStorage imediatamente e no IndexedDB
-        writeQuestionsLocalCopy(questionsArray);
-        await MedTutorLocalDB.set('questions', uid, questionsArray);
+        // 1. O IndexedDB é a cópia do aparelho. A cópia em texto no localStorage
+        // (15 MB com 2.287 questões, lida inteira a cada abertura) só é gravada
+        // como reserva quando o IndexedDB falha; se ele gravou, a cópia sai.
+        const savedInLocalDb = await MedTutorLocalDB.set('questions', uid, questionsArray);
+        if (savedInLocalDb) dropQuestionsLocalCopy();
+        else writeQuestionsLocalCopy(questionsArray);
 
         // 2. Cloud Firestore. O registro local de sincronização permite apagar
         // também os documentos que saíram do deck, sem tocar em dados de outro usuário.
@@ -3802,6 +3805,8 @@ function quizModelBadgeHtml(item) {
           if (Array.isArray(loadedQuestions)) {
             sharedQuestionsBank = loadedQuestions;
             repairMisalignedAnswerKeys(sharedQuestionsBank);
+            // O banco veio do IndexedDB: a cópia em texto não é mais necessária.
+            if (loadedQuestions.length > 0) dropQuestionsLocalCopy();
           }
 
           if (Array.isArray(loadedChats) && loadedChats.length > 0) {
@@ -25050,6 +25055,11 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
     // a cada gravação para o navegador recusar, apaga a cópia (que ficaria velha)
     // e só tenta de novo se o banco encolher.
     var questionsLocalCopyTooBigAt = 0;
+    function dropQuestionsLocalCopy() {
+      try {
+        if (localStorage.getItem('medtutor_shared_questions_v2') !== null) localStorage.removeItem('medtutor_shared_questions_v2');
+      } catch (error) {}
+    }
     function writeQuestionsLocalCopy(questionsArray) {
       const count = Array.isArray(questionsArray) ? questionsArray.length : 0;
       if (questionsLocalCopyTooBigAt && count >= questionsLocalCopyTooBigAt) return false;
