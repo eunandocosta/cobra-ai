@@ -1,0 +1,166 @@
+// Tutor por ponto: regras de avanço, recuo, calendário, teto do dia e domínio
+// (estudo "Do zero ao domínio", 2026-12-10).
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const M = require('../web/mastery-tutor.js');
+
+const at = day => new Date(`2026-12-${String(day).padStart(2, '0')}T12:00:00`);
+const answer = (point, correct, extra = {}) => M.applyAnswer(point, { correct, step: 1, maxStep: 3, questionId: `q${Math.random()}`, at: at(1), ...extra });
+
+// Sobe com 2 acertos seguidos em questões diferentes.
+let r = answer(null, true, { questionId: 'a' });
+assert.strictEqual(r.point.step, 0, 'um acerto só não fecha o degrau');
+assert.strictEqual(M.pointStatus(r.point), 'rising');
+let same = answer(r.point, true, { questionId: 'a' });
+assert.strictEqual(same.point.step, 0, 'a mesma questão repetida não conta para subir');
+r = answer(r.point, true, { questionId: 'b' });
+assert.strictEqual(r.point.step, 1, 'dois acertos em questões diferentes fecham o degrau');
+assert.strictEqual(r.change, 'climbed');
+assert.strictEqual(r.point.due, '2026-12-02', 'degrau fechado volta em 1 dia');
+
+// Teto do dia: o 4º acerto não conta e o ponto deixa de render hoje.
+r = answer(r.point, true, { step: 2 });
+assert.strictEqual(r.point.today, 3);
+assert.strictEqual(M.isDueToday(r.point, at(1)), false, 'com 3 acertos no dia o ponto não rende mais hoje');
+const capped = answer(r.point, true, { step: 2 });
+assert.strictEqual(capped.change, 'capped');
+assert.strictEqual(capped.point.correct, 3, 'acerto acima do teto não soma');
+assert.strictEqual(M.isDueToday(r.point, at(2)), true, 'no dia seguinte volta a render');
+
+// Revisão acertada no dia marcado fecha o degrau com 1 acerto e alonga o intervalo.
+r = answer(r.point, true, { step: 2, at: at(2) });
+assert.strictEqual(r.point.step, 2, 'revisão acertada sobe o degrau com um acerto');
+assert.strictEqual(r.point.due, '2026-12-05', 'segunda volta em 3 dias');
+
+// Um erro não desce; dois seguidos descem um degrau e marcam a volta para amanhã.
+let miss = answer(r.point, false, { step: 2, at: at(3) });
+assert.strictEqual(miss.point.step, 2, 'o primeiro erro não desce o degrau');
+miss = answer(miss.point, false, { step: 2, at: at(3) });
+assert.strictEqual(miss.point.step, 1, 'dois erros seguidos descem um degrau');
+assert.strictEqual(miss.change, 'dropped');
+assert.strictEqual(miss.point.due, '2026-12-04');
+// Erro na revisão agendada desce na hora.
+const late = answer(r.point, false, { step: 2, at: at(5) });
+assert.strictEqual(late.point.step, 1, 'errar a revisão agendada desce um degrau');
+// Errar tentando um degrau acima não tira o que já estava fechado.
+let reach = answer(r.point, false, { step: 3, at: at(3) });
+reach = answer(reach.point, false, { step: 3, at: at(3) });
+assert.strictEqual(reach.point.step, 2, 'errar o degrau de cima não desce o que já estava fechado');
+
+// Ponto de questão única fecha com 1 acerto, e a mesma questão vale de novo em outro dia.
+let single = M.applyAnswer(null, { correct: true, step: 2, maxStep: 2, questionId: 'p1', at: at(1), runNeeded: 1 });
+assert.strictEqual(single.point.step, 2);
+assert.strictEqual(single.point.due, '2026-12-02');
+single = M.applyAnswer(single.point, { correct: true, step: 2, maxStep: 2, questionId: 'p1', at: at(2), runNeeded: 1 });
+assert.strictEqual(single.change, 'firm', 'a mesma questão acertada depois de uma noite deixa o ponto firme');
+
+// Com dica não muda nada.
+assert.deepStrictEqual(M.applyAnswer(r.point, { correct: true, hinted: true, step: 3, at: at(4) }).point.attempts, r.point.attempts);
+
+// Firme: degrau mais alto e acerto nele depois de uma noite.
+let p = null;
+p = answer(p, true, { step: 3, at: at(1) }).point;
+let top = answer(p, true, { step: 3, at: at(1) });
+assert.strictEqual(top.point.step, 3);
+assert.strictEqual(top.point.firm, false, 'no mesmo dia ainda não é firme');
+let firm = answer(top.point, true, { step: 3, at: at(2) });
+assert.strictEqual(firm.change, 'firm');
+assert.strictEqual(M.pointStatus(firm.point), 'firm');
+// Acerto em degrau baixo no dia seguinte não deixa firme.
+assert.strictEqual(answer(top.point, true, { step: 1, at: at(2) }).point.firm, false, 'acerto em degrau baixo não deixa firme');
+
+// Dominado: 3 dias diferentes, o último 7 dias ou mais depois do anterior.
+let m = answer(firm.point, true, { step: 3, at: at(5) });
+assert.strictEqual(m.point.mastered, false, 'sem intervalo de 7 dias ainda não é dominado');
+m = answer(m.point, true, { step: 3, at: at(12) });
+assert.strictEqual(m.change, 'mastered');
+assert.strictEqual(M.pointStatus(m.point), 'mastered');
+assert.strictEqual(m.point.due, '2027-01-11', 'dominado volta só na manutenção de 30 dias');
+// Erro na manutenção tira o domínio.
+const lost = answer(m.point, false, { step: 3, at: new Date('2027-01-11T12:00:00') });
+assert.strictEqual(lost.change, 'lost');
+assert.strictEqual(lost.point.mastered, false);
+
+// Resumo da aula: em dia quando nada rende mais hoje.
+const keys = [{ key: 'c:a', maxStep: 3 }, { key: 'c:b', maxStep: 3 }];
+let summary = M.summarize({}, keys, at(1));
+assert.strictEqual(summary.upToDate, false, 'aula sem resposta não está em dia');
+assert.deepStrictEqual(summary.dueKeys, ['c:a', 'c:b']);
+const closed = answer(answer(null, true, { questionId: 'x' }).point, true, { questionId: 'y' }).point;
+summary = M.summarize({ 'c:a': closed, 'c:b': closed }, keys, at(1));
+assert.strictEqual(summary.upToDate, true, 'todos os pontos com volta marcada: aula em dia');
+assert.strictEqual(summary.nextDue, '2026-12-02');
+assert.strictEqual(M.formatDay(summary.nextDue, at(1)), 'amanhã');
+summary = M.summarize({ 'c:a': closed }, keys, at(1));
+assert.deepStrictEqual(summary.dueKeys, ['c:b'], 'ponto ainda não visto continua na fila');
+assert.strictEqual(M.summarize({ 'c:a': closed, 'c:b': closed }, keys, at(2)).upToDate, false, 'no dia da volta a aula deixa de estar em dia');
+assert.strictEqual(M.summarize({ 'c:a': m.point, 'c:b': m.point }, keys, at(13)).lessonMastered, true);
+
+// Ligação com o app.
+const app = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8');
+const index = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
+const sw = fs.readFileSync(path.join(__dirname, '../web/service-worker.js'), 'utf8');
+assert(index.includes('/mastery-tutor.js?v=') && sw.includes('/mastery-tutor.js?v='), 'o tutor é carregado e guardado no cache');
+assert(app.includes('function recordConceptTutorAnswer(') && app.includes('recordConceptTutorAnswer(item, isCorrect'), 'a resposta do Quiz alimenta o tutor');
+assert(app.includes('recordConceptTutorAnswer(item, Number(rating) >= 2'), 'a nota do flashcard alimenta o tutor');
+assert(app.includes('function conceptTutorSummary(') && app.includes('Esta aula está em dia'), 'Nova rodada avisa quando a aula está em dia');
+assert(app.includes('record.tutor') || app.includes('tutor:'), 'o estado do tutor vai junto do mapa, que fica na nuvem');
+
+
+// As funções do app, rodadas de verdade com um mapa pequeno.
+const vm = require('vm');
+function extract(name) {
+  const start = app.indexOf(`function ${name}(`);
+  assert(start >= 0, `${name} existe`);
+  let depth = 0;
+  for (let i = app.indexOf('{', app.indexOf(')', start)); i < app.length; i += 1) {
+    if (app[i] === '{') depth += 1;
+    if (app[i] === '}') { depth -= 1; if (depth === 0) return app.slice(start, i + 1); }
+  }
+  throw new Error(name);
+}
+const record = {
+  id: 'cmap_teste', selected: ['c1', 'c2'],
+  map: { blocks: [{ concepts: [{ id: 'c1', name: 'IgG' }, { id: 'c2', name: 'IgM' }, { id: 'c3', name: 'IgE' }] }], points: [{ id: 'pt1', conceptId: 'c1', type: 'numero', title: 'Meia-vida' }, { id: 'pt2', conceptId: 'solto', type: 'conduta', title: 'Conduta' }] }
+};
+const store = { cmap_teste: record };
+const toasts = [];
+const saved = [];
+const ctx = {
+  MedTutorMastery: M, console,
+  sharedQuestionsBank: [
+    { id: 'q1', conceptMapId: 'cmap_teste', conceptId: 'c1', conceptStep: 1, conceptName: 'IgG' },
+    { id: 'q2', conceptMapId: 'cmap_teste', conceptId: 'c1', conceptStep: 1, conceptName: 'IgG' },
+    { id: 'q3', conceptMapId: 'cmap_teste', conceptId: 'c1', conceptPointId: 'pt1', conceptStep: 2, conceptName: 'IgG' }
+  ],
+  loadConceptMaps: () => store,
+  saveConceptMapRecord: (next, options) => { store[next.id] = next; saved.push(options); },
+  decodeConceptText: value => String(value),
+  showToast: text => toasts.push(text)
+};
+vm.createContext(ctx);
+vm.runInContext('var CONCEPT_TUTOR_PUSH_DELAY_MS = 6000;\n' + ['conceptTutorKey', 'conceptTutorPointStep', 'conceptTutorTopSteps', 'conceptTutorKeys', 'conceptTutorSummary', 'recordConceptTutorAnswer', 'announceConceptTutorChange', 'conceptTutorLineHtml', 'mergeConceptTutorPoints'].map(extract).join('\n'), ctx);
+const appKeys = vm.runInContext('conceptTutorKeys(loadConceptMaps().cmap_teste)', ctx);
+assert.strictEqual(appKeys.map(entry => entry.key).join(','), 'c:c1,c:c2,p:pt1', 'entram os conceitos marcados e os pontos deles; conceito desmarcado e ponto solto não pedido ficam de fora');
+assert.strictEqual(appKeys[0].maxStep, 3, 'o conceito vai pelo menos até aplicar');
+assert.strictEqual(appKeys[2].maxStep, 2, 'o ponto da aula tem o degrau da questão dele');
+vm.runInContext('recordConceptTutorAnswer(sharedQuestionsBank[0], true)', ctx);
+assert.strictEqual(store.cmap_teste.tutor['c:c1'].correct, 1);
+assert.strictEqual(saved[0].pushDelayMs, 6000, 'a resposta sobe para a nuvem com espera, para não mandar o mapa a cada clique');
+vm.runInContext('recordConceptTutorAnswer(sharedQuestionsBank[1], true)', ctx);
+assert.strictEqual(store.cmap_teste.tutor['c:c1'].step, 1);
+assert(toasts.some(text => text.includes('Reconhecer') && text.includes('amanhã')), 'avisa o degrau fechado e quando volta');
+vm.runInContext('recordConceptTutorAnswer(sharedQuestionsBank[2], true)', ctx);
+assert.strictEqual(store.cmap_teste.tutor['p:pt1'].step, 2, 'ponto da aula fecha com um acerto');
+assert.strictEqual(vm.runInContext('recordConceptTutorAnswer(sharedQuestionsBank[0], true, { fast: true })', ctx), null, 'resposta rápida demais não conta');
+const line = vm.runInContext('conceptTutorLineHtml("cmap_teste")', ctx);
+assert(line.includes('em subida') && line.includes('de 3 pontos') && line.includes('rende <b>1</b> ponto'), 'a barra mostra o resumo do tutor e o que ainda rende hoje');
+assert.strictEqual(JSON.stringify(vm.runInContext('mergeConceptTutorPoints({ a: { updatedAt: "2" }, b: { updatedAt: "1" } }, { a: { updatedAt: "1" }, b: { updatedAt: "3", x: 1 } })', ctx)), JSON.stringify({ a: { updatedAt: '2' }, b: { updatedAt: '3', x: 1 } }));
+
+// Servidor: dois aparelhos, por ponto vale o mexido por último.
+const serverStore = require('../src/modules/quizzes/concept-maps.store.js');
+assert.deepStrictEqual(serverStore.mergeTutorPoints({ 'c:a': { step: 1, updatedAt: '2026-12-01' } }, { 'c:a': { step: 2, updatedAt: '2026-12-02' }, 'c:b': { step: 1, updatedAt: '2026-12-01' } }), { 'c:a': { step: 2, updatedAt: '2026-12-02' }, 'c:b': { step: 1, updatedAt: '2026-12-01' } });
+assert(serverStore.serializeRecord({ map: { blocks: [] }, tutor: { 'c:a': { step: 1 } }, updatedAt: 'x' }, 'cmap_abcd').json.includes('"tutor"'), 'o estado do tutor é guardado junto do mapa');
+
+console.log('mastery_tutor ok');

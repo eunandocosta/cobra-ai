@@ -32,6 +32,18 @@ function parseStored(data = {}) {
   }
 }
 
+// Estado do tutor por ponto (record.tutor): dois aparelhos podem responder
+// pontos diferentes do mesmo mapa. Por ponto, vale o mexido por último, seja
+// qual for a versão do mapa que ficar.
+function mergeTutorPoints(a, b) {
+  const merged = { ...(a && typeof a === 'object' && !Array.isArray(a) ? a : {}) };
+  Object.entries(b && typeof b === 'object' && !Array.isArray(b) ? b : {}).forEach(([key, point]) => {
+    if (!point || typeof point !== 'object') return;
+    if (!merged[key] || String(point.updatedAt || '') >= String(merged[key].updatedAt || '')) merged[key] = point;
+  });
+  return merged;
+}
+
 async function authenticatedUid(req) {
   const token = String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i)?.[1] || '';
   if (!token) {
@@ -76,12 +88,29 @@ async function putMap(req, res) {
     // Vale a versão mais nova: um aparelho atrasado não desfaz a rodada do outro.
     const saved = await getFirebaseFirestore().runTransaction(async tx => {
       const current = await tx.get(ref);
-      if (current.exists && String(current.get('updatedAt') || '') > stored.updatedAt) return parseStored(current.data());
-      tx.set(ref, stored);
-      return JSON.parse(stored.json);
+      const incoming = JSON.parse(stored.json);
+      const existing = current.exists ? parseStored(current.data()) : null;
+      const keepExisting = Boolean(existing) && String(current.get('updatedAt') || '') > stored.updatedAt;
+      const winner = keepExisting ? existing : incoming;
+      const loser = keepExisting ? incoming : existing;
+      if (!winner.tutor && !loser?.tutor) {
+        if (!keepExisting) tx.set(ref, stored);
+        return winner;
+      }
+      const tutor = mergeTutorPoints(loser?.tutor, winner.tutor);
+      const merged = { ...winner, tutor };
+      // Mapa mais novo já guardado e nada novo do tutor: não regrava.
+      if (keepExisting && JSON.stringify(tutor) === JSON.stringify(existing.tutor || {})) return existing;
+      const mergedStored = serializeRecord(merged, id);
+      if (!mergedStored) {
+        if (!keepExisting) tx.set(ref, stored);
+        return winner;
+      }
+      tx.set(ref, keepExisting ? { ...mergedStored, updatedAt: String(current.get('updatedAt') || mergedStored.updatedAt) } : mergedStored);
+      return merged;
     });
     return res.json({ record: saved });
   } catch (error) { return respondError(res, error); }
 }
 
-module.exports = { listMaps, putMap, validMapId, serializeRecord, parseStored };
+module.exports = { listMaps, putMap, validMapId, serializeRecord, parseStored, mergeTutorPoints };

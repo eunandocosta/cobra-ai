@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medtutor-static-v402';
+const CACHE_NAME = 'medtutor-static-v403';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -7,7 +7,7 @@ const APP_SHELL = [
   '/material-icons.js?v=20261210-carteirinha-v1',
   '/landing.css?v=20261209-landing-completa-v2',
   '/styles.css?v=20261210-carteirinha-v1',
-  '/design-system.css?v=20261210-lacunas-conceitos-v1',
+  '/design-system.css?v=20261210-tutor-ponto-v1',
   '/reader-mode.css?v=20261209-pdf-leitura-v1',
   '/reader-mode.js?v=20261209-pdf-leitura-v1',
   '/quick-generate.css?v=20261207-busca-previa-v1',
@@ -19,11 +19,12 @@ const APP_SHELL = [
   '/material-tags.js?v=20261207-tags-recupera-v1',
   '/exam-study-planner.js?v=20260927-sce-review-deck-v2',
   '/gamification-rules.js?v=20261210-carteirinha-v1',
+  '/mastery-tutor.js?v=20261210-tutor-ponto-v1',
   '/avatar/avatar.js?v=20261210-avatar-obrigatorio-v1',
   '/avatar/avatar.css?v=20261210-avatar-obrigatorio-v1',
   '/gamification-frames.js?v=20261210-carteirinha-v1',
   '/announcement-prompt.js?v=20261005-consent-prompt-v1',
-  '/app.min.js?v=20261210-lacunas-conceitos-v1',
+  '/app.min.js?v=20261210-tutor-ponto-v1',
   '/manifest.webmanifest',
   '/icons/medtutor-icon-v2.svg?v=20261209-favicon-v1',
   '/icons/medtutor-icon-180.png?v=20261209-favicon-v1',
