@@ -16045,11 +16045,12 @@ ${cleanText}
         subject: String(record.subjectName || '').slice(0, 160),
         lesson: String(record.materialName || '').slice(0, 300),
         questionId: String(item.id || ''),
-        kind: item.type === 'flashcard' || (item.flashcard && !Array.isArray(item.options)) ? 'flashcard' : 'quiz',
+        kind: answer.free === true || item.type === 'flashcard' || (item.flashcard && !Array.isArray(item.options)) ? 'flashcard' : 'quiz',
         direction: String(item.conceptDirection || ''),
         pointType: String(item.conceptPointType || ''),
         model: String(item.generatorModel || '').slice(0, 80),
         correct: answer.correct,
+        free: answer.free === true,
         step: answer.step,
         maxStep: answer.maxStep,
         stepAfter: Number(result.point.step) || 0,
@@ -16099,7 +16100,7 @@ ${cleanText}
       });
     }
     // Uma resposta que vale (não é treino) atualiza o ponto e avisa o que mudou.
-    function recordConceptTutorAnswer(item, isCorrect, { fast = false } = {}) {
+    function recordConceptTutorAnswer(item, isCorrect, { fast = false, free = false } = {}) {
       try {
         if (typeof MedTutorMastery === 'undefined' || !item?.conceptMapId || fast) return null;
         const key = conceptTutorKey(item);
@@ -16113,6 +16114,8 @@ ${cleanText}
         const upToDateBefore = Boolean(conceptTutorSummary(record.id)?.upToDate);
         const result = MedTutorMastery.applyAnswer(tutor[key], {
           correct: Boolean(isCorrect), step, maxStep, questionId: item.id, at: new Date(), examDay: conceptTutorExamDay(record),
+          // Lembrar sem pista: firme e dominado pedem um acerto no flashcard, sem alternativas.
+          needFree: true, free: Boolean(free && isCorrect),
           // Os pontos da aula têm uma questão só: fecham com 1 acerto.
           ...(isPoint ? { runNeeded: 1 } : {})
         });
@@ -16123,7 +16126,7 @@ ${cleanText}
         result.firstTouch = !(Number(before?.attempts) > 0);
         saveConceptMapRecord({ ...record, tutor: { ...tutor, [key]: result.point }, updatedAt: new Date().toISOString() }, { pushDelayMs: CONCEPT_TUTOR_PUSH_DELAY_MS });
         result.upToDateNow = !upToDateBefore && Boolean(conceptTutorSummary(record.id)?.upToDate);
-        logConceptTutorAnswer(item, record, key, { correct: Boolean(isCorrect), step, maxStep }, result);
+        logConceptTutorAnswer(item, record, key, { correct: Boolean(isCorrect), step, maxStep, free: Boolean(free) }, result);
         announceConceptTutorChange(item, result);
         return result;
       } catch (error) {
@@ -16165,6 +16168,7 @@ ${cleanText}
         mastered: `🏆 ${name} dominado. Agora só volta para manutenção, ${back}.`,
         dropped: `🔁 ${name} volta ${back}, um degrau abaixo, para firmar a base.`,
         lost: `🔁 ${name} saiu de dominado e volta ${back} para firmar de novo.`,
+        needfree: `✍️ ${name} está quase lá: falta lembrar sem pista. Responda este ponto no flashcard, sem as alternativas na frente, para ele ficar firme.`,
         capped: `✅ ${name} já rendeu o que dava hoje. Mais acertos nele agora valem pouco: ele volta ${back === 'hoje' || back.startsWith('às') ? 'amanhã' : back}.`
       }[result.change];
       if (text) showToast(text);
@@ -16183,10 +16187,13 @@ ${cleanText}
       const exam = summary.exam?.active
         ? `<span class="concept-tutor-exam" title="Com a prova perto, as voltas encurtam. Com a prova em até 2 dias, o ponto volta 30 minutos depois e fica firme com acerto em questão nova depois desse intervalo.">⏱️ Modo prova: ${summary.exam.daysLeft === 0 ? 'a prova é hoje' : summary.exam.daysLeft === 1 ? 'a prova é amanhã' : `faltam ${summary.exam.daysLeft} dias`}</span>`
         : '';
+      const free = summary.needFree
+        ? `<span class="concept-tutor-free" title="Estes pontos já cumpriram o resto. Para ficarem firmes, falta acertar uma vez no flashcard, sem as alternativas na frente.">✍️ ${summary.needFree === 1 ? '<b>1</b> ponto pede' : `<b>${summary.needFree}</b> pontos pedem`} lembrar sem pista (flashcard)</span>`
+        : '';
       const today = summary.upToDate
         ? `Aula em dia${back ? `: volte ${back}` : ''}.`
         : `Hoje ainda ${summary.dueKeys.length === 1 ? 'rende <b>1</b> ponto' : `rendem <b>${summary.dueKeys.length}</b> pontos`}.`;
-      return `<div class="concept-tutor-line${summary.upToDate ? ' is-up-to-date' : ''}" title="Cada ponto sobe de degrau com 2 acertos seguidos em questões diferentes, volta em 1, 3, 7, 16 e 35 dias e fica dominado com acerto no degrau mais alto em 3 dias, o último depois de 7 dias."><span>🎓 Tutor: ${parts} de ${summary.total} pontos.</span>${exam}<span>${today}</span></div>`;
+      return `<div class="concept-tutor-line${summary.upToDate ? ' is-up-to-date' : ''}" title="Cada ponto sobe de degrau com 2 acertos seguidos em questões diferentes, volta em 1, 3, 7, 16 e 35 dias e fica dominado com acerto no degrau mais alto em 3 dias, o último depois de 7 dias."><span>🎓 Tutor: ${parts} de ${summary.total} pontos.</span>${exam}${free}<span>${today}</span></div>`;
     }
 
     // Conceitos com erro (Caderno de Erros) de um mapa: ganham questão extra na nova rodada.
@@ -41957,7 +41964,7 @@ ${rawText}`;
       if (Number(rating) === 2 && typeof StudySessionSummary !== 'undefined') StudySessionSummary.record(item, true, 'flashcard');
       if (gamificationEvent && answeredTooFast && Number(rating) !== 1) gamificationEvent.fast = true;
       decorateFlashcardMomentEvent(gamificationEvent, item, rating);
-      const tutorResult = isRescue ? null : recordConceptTutorAnswer(item, Number(rating) >= 2, { fast: answeredTooFast });
+      const tutorResult = isRescue ? null : recordConceptTutorAnswer(item, Number(rating) >= 2, { fast: answeredTooFast, free: true });
       if (gamificationEvent && !isRescue && !answeredTooFast) {
         const domainUp = domainUpForAnswer(item, Number(rating) >= 2, { tutor: tutorResult, prevDay: domainPrevDay, firstTry: domainFirstTry, written: flashcardWrittenOk.delete(String(item.id)) });
         if (domainUp.length) gamificationEvent.domainUp = domainUp;
