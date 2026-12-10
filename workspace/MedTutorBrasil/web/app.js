@@ -5571,6 +5571,9 @@ function quizModelBadgeHtml(item) {
       return {
         level: `Por chegar ao nível ${n} de XP.`,
         streak: `Por estudar ${n} dias seguidos.`,
+        activeDays: `Por estudar em ${n} dias diferentes.`,
+        selo: `${String(MedTutorFrameCatalog.SELOS?.find(item => item.key === rule.key)?.verb || 'Ganhe este selo {n} vezes').replace('{n}', n)}.`,
+        domain: `${String(frame.verb || '').replace('{n}', n)}.`,
         combo: `Por acertar ${n} questões seguidas.`,
         challengerVotes: `Por receber ${n} votos positivos nos duelos.`,
         neuroAnswered: `Por responder ${n} questões de Sistema Nervoso.`,
@@ -16159,7 +16162,8 @@ ${cleanText}
       const up = [];
       if (isCorrect) {
         const gap = prevDay ? daysBetweenKeys(prevDay, today) : 0;
-        if (gap >= 7) up.push('memoria');
+        // 7 dias já é o momento "Lembra dessa?"; a Memória longa pede o dobro.
+        if (gap >= 14) up.push('memoria');
         if (gap >= 30) up.push('inesquecivel');
         if (written) up.push('sempista');
         const step = Number(item?.conceptStep) || 0;

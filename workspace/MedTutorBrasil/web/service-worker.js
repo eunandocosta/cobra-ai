@@ -22,7 +22,7 @@ const APP_SHELL = [
   '/mastery-tutor.js?v=20261210-modo-prova-v1',
   '/avatar/avatar.js?v=20261210-avatar-obrigatorio-v1',
   '/avatar/avatar.css?v=20261210-avatar-obrigatorio-v1',
-  '/gamification-frames.js?v=20261210-colecoes-dominio-v1',
+  '/gamification-frames.js?v=20261210-molduras-novas-v1',
   '/announcement-prompt.js?v=20261005-consent-prompt-v1',
   '/app.min.js?v=20261210-molduras-novas-v1',
   '/manifest.webmanifest',
