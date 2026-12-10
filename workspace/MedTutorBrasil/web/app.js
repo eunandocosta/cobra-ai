@@ -16014,6 +16014,90 @@ ${cleanText}
       const queue = MedTutorMastery.roundQueue(record.tutor, keys, now, { examDay: conceptTutorExamDay(record, now) });
       return queue.wait.length || queue.review.length ? queue : null;
     }
+    // Registro de respostas para a análise com IA (o "vigia" do estudo). Só
+    // guarda: nada no app lê isto para mudar questão ou intervalo. Fica numa
+    // fila no aparelho e sobe em lotes, para não gastar uma gravação por clique.
+    var CONCEPT_TUTOR_LOG_KEY = 'medtutor_tutor_answer_log_v1';
+    var CONCEPT_TUTOR_LOG_BATCH = 20;
+    var CONCEPT_TUTOR_LOG_MAX = 400;
+    var CONCEPT_TUTOR_LOG_DELAY_MS = 60000;
+    var conceptTutorLogTimer = null;
+    var conceptTutorLogSending = false;
+    function loadConceptTutorLog() {
+      try {
+        const list = JSON.parse(localStorage.getItem(CONCEPT_TUTOR_LOG_KEY) || '[]');
+        return Array.isArray(list) ? list : [];
+      } catch (error) {
+        return [];
+      }
+    }
+    function saveConceptTutorLog(list) {
+      try { localStorage.setItem(CONCEPT_TUTOR_LOG_KEY, JSON.stringify(list.slice(-CONCEPT_TUTOR_LOG_MAX))); } catch (error) { /* sem espaço: o registro é opcional */ }
+    }
+    function buildConceptTutorLogEvent(item, record, key, answer, result, now = new Date()) {
+      const exam = MedTutorMastery.examInfo(conceptTutorExamDay(record, now), now);
+      return {
+        id: `ta_${now.getTime().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        at: now.toISOString(),
+        mapId: record.id,
+        key,
+        name: String(item.conceptName || '').slice(0, 160),
+        subject: String(record.subjectName || '').slice(0, 160),
+        lesson: String(record.materialName || '').slice(0, 300),
+        questionId: String(item.id || ''),
+        kind: item.type === 'flashcard' || (item.flashcard && !Array.isArray(item.options)) ? 'flashcard' : 'quiz',
+        direction: String(item.conceptDirection || ''),
+        pointType: String(item.conceptPointType || ''),
+        model: String(item.generatorModel || '').slice(0, 80),
+        correct: answer.correct,
+        step: answer.step,
+        maxStep: answer.maxStep,
+        stepAfter: Number(result.point.step) || 0,
+        change: result.change || '',
+        status: MedTutorMastery.pointStatus(result.point),
+        attempts: Number(result.point.attempts) || 0,
+        todayCorrect: Number(result.point.today) || 0,
+        due: String(result.point.due || ''),
+        examDaysLeft: exam.active ? exam.daysLeft : -1
+      };
+    }
+    function logConceptTutorAnswer(item, record, key, answer, result) {
+      try {
+        const list = loadConceptTutorLog();
+        list.push(buildConceptTutorLogEvent(item, record, key, answer, result));
+        saveConceptTutorLog(list);
+        if (list.length >= CONCEPT_TUTOR_LOG_BATCH) flushConceptTutorLog();
+        else if (!conceptTutorLogTimer && typeof setTimeout === 'function') {
+          conceptTutorLogTimer = setTimeout(() => { conceptTutorLogTimer = null; flushConceptTutorLog(); }, CONCEPT_TUTOR_LOG_DELAY_MS);
+        }
+      } catch (error) { /* o registro nunca atrapalha a resposta */ }
+    }
+    function flushConceptTutorLog({ keepalive = false } = {}) {
+      if (conceptTutorLogSending || typeof fetch !== 'function' || !conceptMapsSignedIn()) return Promise.resolve(false);
+      const batch = loadConceptTutorLog().slice(0, 50);
+      if (!batch.length) return Promise.resolve(false);
+      conceptTutorLogSending = true;
+      return fetch('/api/quizzes/respostas-tutor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ events: batch }),
+        ...(keepalive ? { keepalive: true } : {})
+      }).then(response => (response.ok ? response.json() : null)).then(data => {
+        if (!data || !Array.isArray(data.saved)) return false;
+        const sent = new Set(batch.map(event => event.id));
+        const rest = loadConceptTutorLog().filter(event => !sent.has(event.id));
+        saveConceptTutorLog(rest);
+        if (rest.length >= CONCEPT_TUTOR_LOG_BATCH) setTimeout(() => flushConceptTutorLog(), 2000);
+        return true;
+      }).catch(() => false).finally(() => { conceptTutorLogSending = false; });
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      // Ao sair da tela, sobe o que ficou na fila; ao voltar, tenta o que sobrou de antes.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flushConceptTutorLog({ keepalive: true });
+        else if (loadConceptTutorLog().length) flushConceptTutorLog();
+      });
+    }
     // Uma resposta que vale (não é treino) atualiza o ponto e avisa o que mudou.
     function recordConceptTutorAnswer(item, isCorrect, { fast = false } = {}) {
       try {
@@ -16039,6 +16123,7 @@ ${cleanText}
         result.firstTouch = !(Number(before?.attempts) > 0);
         saveConceptMapRecord({ ...record, tutor: { ...tutor, [key]: result.point }, updatedAt: new Date().toISOString() }, { pushDelayMs: CONCEPT_TUTOR_PUSH_DELAY_MS });
         result.upToDateNow = !upToDateBefore && Boolean(conceptTutorSummary(record.id)?.upToDate);
+        logConceptTutorAnswer(item, record, key, { correct: Boolean(isCorrect), step, maxStep }, result);
         announceConceptTutorChange(item, result);
         return result;
       } catch (error) {
