@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medtutor-static-v415';
+const CACHE_NAME = 'medtutor-static-v416';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -7,7 +7,7 @@ const APP_SHELL = [
   '/material-icons.js?v=20261210-carteirinha-v1',
   '/landing.css?v=20261209-landing-completa-v2',
   '/styles.css?v=20261210-molduras-novas-v1',
-  '/design-system.css?v=20261210-sem-pista-v1',
+  '/design-system.css?v=20261210-sondagem-v1',
   '/reader-mode.css?v=20261209-pdf-leitura-v1',
   '/reader-mode.js?v=20261209-pdf-leitura-v1',
   '/quick-generate.css?v=20261207-busca-previa-v1',
