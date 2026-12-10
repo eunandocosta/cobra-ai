@@ -295,7 +295,9 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   assert.ok(service.includes("['curated', 'science_based', 'concepts'].includes(payload.generationMode)"));
   // O estilo da prova vale dentro do modo (antes era forçado para Bloom).
   assert.ok(!service.includes("payload = { ...payload, examStyle: 'bloom', difficulty: 'balanced' }"), 'modo conceitos não força mais o Bloom');
-  assert.ok(service.includes("if (payload.generationMode === 'concepts') return this.generateQuestionsWithRetry(payload);"));
+  // O lote do modo conceitos vai inteiro (sem a divisão do ENARE), passando antes pelo banco compartilhado.
+  assert.ok(service.includes("if (payload.generationMode === 'concepts') return this.generateConceptsWithBank(payload);"));
+  assert.ok(/if \(!bank.eligible\(payload, uid\)\) return this.generateQuestionsWithRetry\(payload\);/.test(service));
   assert.ok(service.includes("{ style: examStyle, alternatives: professorAlternatives, stemChars: professorProfile?.caracteres_enunciado }"));
   const quizzesService = require('../src/modules/quizzes/quizzes.service');
   assert.ok(quizzesService.alternativeCountAccepted(4, 4) && quizzesService.alternativeCountAccepted(5, 5) && quizzesService.alternativeCountAccepted(4, 5));

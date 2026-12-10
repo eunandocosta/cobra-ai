@@ -10,8 +10,10 @@ const { runWithAiLimit } = require('../../shared/ai-limiter');
 const { generateContentWithFallback, modelChain, usableModels } = require('../../shared/gemini-model-fallback');
 const { getFirebaseFirestore } = require('../../shared/firebase-admin');
 const { createCatalog, EMBED_MODEL, EMBED_DIMS } = require('./concept-catalog');
+const { createQuestionBank } = require('./question-bank');
 
 let catalog = null;
+let questionBank = null;
 let genAI = null;
 
 function getGenAI() {
@@ -55,6 +57,11 @@ function getCatalog() {
   return catalog;
 }
 
+function getQuestionBank() {
+  if (!questionBank) questionBank = createQuestionBank({ getDb: getFirebaseFirestore, catalog: getCatalog(), embed });
+  return questionBank;
+}
+
 // Não espera e nunca lança: o mapa do aluno já foi devolvido.
 function linkMapInBackground(map, { subject = '' } = {}) {
   if (process.env.CATALOG_DISABLED === '1' || !process.env.GEMINI_API_KEY || !map) return null;
@@ -69,4 +76,4 @@ function linkMapInBackground(map, { subject = '' } = {}) {
     });
 }
 
-module.exports = { linkMapInBackground, getCatalog, embed, judge };
+module.exports = { linkMapInBackground, getCatalog, getQuestionBank, embed, judge };

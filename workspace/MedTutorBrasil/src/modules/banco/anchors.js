@@ -64,12 +64,16 @@ function contentTerms(value, minLength) {
  * A resposta vem primeiro (siglas como "IgA" entram com 3 letras); o enunciado
  * completa com as palavras mais longas, que são as que carregam o assunto.
  */
-function extractAnchors({ question = '', answer = '' } = {}) {
-  const numbers = numbersIn(answer).slice(0, 4);
-  const answerTerms = contentTerms(answer, 3).slice(0, MAX_ANSWER_TERMS);
+function extractAnchors({ question = '', answer = '', lessonText = '' } = {}) {
+  // Com a aula de quem gerou, só vale o que está nela: palavra que a IA
+  // acrescentou ("Na imunologia humana, …") não pode barrar a aula do colega.
+  const source = String(lessonText || '').trim() ? lessonIndex(lessonText) : null;
+  const inSource = word => !source || source.stems.has(stemOf(word));
+  const numbers = numbersIn(answer).filter(number => !source || source.numbers.has(number)).slice(0, 4);
+  const answerTerms = contentTerms(answer, 3).filter(inSource).slice(0, MAX_ANSWER_TERMS);
   const taken = new Set(answerTerms.map(stemOf));
   const stemTerms = contentTerms(question, 5)
-    .filter(word => !taken.has(stemOf(word)))
+    .filter(word => !taken.has(stemOf(word)) && inSource(word))
     .sort((a, b) => b.length - a.length)
     .slice(0, MAX_STEM_TERMS);
   return { numbers, terms: [...answerTerms, ...stemTerms].map(stemOf) };
