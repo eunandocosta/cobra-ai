@@ -31,7 +31,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics-compat.js"></script>
   <link rel="stylesheet" href="/styles.css?v=20261210-molduras-novas-v1">
-  <link rel="stylesheet" href="/design-system.css?v=20261210-exemplo-resolvido-v1">
+  <link rel="stylesheet" href="/design-system.css?v=20261210-banco-painel-v1">
   <link rel="stylesheet" href="/quick-generate.css?v=20261207-busca-previa-v1">
   <link rel="stylesheet" href="/session-summary.css?v=20261210-carteirinha-v1">
   <link rel="stylesheet" href="/avatar/avatar.css?v=20261210-avatar-obrigatorio-v1">
@@ -264,6 +264,11 @@
                 <span>Painel de Administração</span>
                 <span class="resource-badge-tag admin" style="margin-left: auto;">Exclusivo ADM</span>
               </a>
+              <button type="button" class="user-dropdown-item admin-menu-entry" id="questionBankMenuEntry" onclick="window.openQuestionBankPanel && window.openQuestionBankPanel()" hidden>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="18" cy="18" r="2"/></svg>
+                <span>Banco de questões</span>
+                <span class="resource-badge-tag admin" style="margin-left: auto;">Exclusivo ADM</span>
+              </button>
               <!-- TEMPORÁRIO: reparo único das imagens gravadas antes da correção de figuras. -->
               <button type="button" class="user-dropdown-item admin-menu-entry" id="adminImageRepairMenuEntry" onclick="window.runAdminImageRepair && window.runAdminImageRepair()" hidden>
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4 2.5-2.5Z"/></svg>
@@ -4199,7 +4204,7 @@
   <script defer src="/avatar/avatar.js?v=20261210-avatar-obrigatorio-v1"></script>
   <script defer src="/gamification-frames.js?v=20261210-molduras-novas-v1"></script>
   <script defer src="/material-icons.js?v=20261210-carteirinha-v1"></script>
-  <script defer src="/app.min.js?v=20261210-exemplo-resolvido-v1"></script>
+  <script defer src="/app.min.js?v=20261210-banco-painel-v1"></script>
   <script defer src="/reader-mode.js?v=20261209-pdf-leitura-v1"></script>
   <script defer src="/quick-generate.js?v=20261207-busca-previa-v1"></script>
   <script defer src="/session-summary.js?v=20261210-carteirinha-v1"></script>
