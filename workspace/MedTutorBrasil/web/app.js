@@ -16743,6 +16743,85 @@ ${cleanText}
         body: JSON.stringify({ bankId, correct: Boolean(isCorrect), fast: false, choice: String(typeof choice === 'object' && choice ? choice.text || '' : choice || '').slice(0, 300) })
       }).catch(() => {});
     }
+    // "Essa questão ajudou?" em cerca de 1 a cada 10 questões do banco respondidas no
+    // Quiz (pedido do Fernando, 2026-12-10). Nunca duas vezes na mesma questão.
+    // A contagem é só para espaçar a pergunta (não dá prêmio), então fica no aparelho.
+    const BANK_RATING_KEY = 'medtutor_bank_rating_v1';
+    const BANK_RATING_EVERY = 10;
+    const BANK_RATING_REASONS = [['confusa', 'Confusa'], ['resposta_errada', 'Resposta errada'], ['facil_demais', 'Fácil demais'], ['fora_da_aula', 'Não estava na minha aula']];
+    function loadBankRatingState() {
+      let state = null;
+      try { state = JSON.parse(localStorage.getItem(BANK_RATING_KEY) || 'null'); } catch (error) { state = null; }
+      if (!state || typeof state !== 'object') state = {};
+      if (!Number.isInteger(state.next)) state.next = 3 + Math.floor(Math.random() * BANK_RATING_EVERY);
+      state.count = Number(state.count) || 0;
+      state.asked = Array.isArray(state.asked) ? state.asked : [];
+      state.rated = state.rated && typeof state.rated === 'object' ? state.rated : {};
+      return state;
+    }
+    function saveBankRatingState(state) {
+      state.asked = state.asked.slice(-500);
+      const ids = Object.keys(state.rated);
+      if (ids.length > 2000) ids.slice(0, ids.length - 2000).forEach(id => { delete state.rated[id]; });
+      try { localStorage.setItem(BANK_RATING_KEY, JSON.stringify(state)); } catch (error) { /* sem espaço: só deixa de perguntar */ }
+    }
+    function noteBankRatingTurn(item) {
+      const bankId = typeof item?.bankId === 'string' ? item.bankId : '';
+      if (!item?.bankServed || !/^[A-Za-z0-9]{10,40}$/.test(bankId)) return;
+      const state = loadBankRatingState();
+      if (state.asked.includes(bankId) || state.rated[bankId]) return;
+      state.count += 1;
+      if (state.count >= state.next) {
+        state.asked.push(bankId);
+        state.count = 0;
+        // Entre 7 e 13 questões até a próxima: média de 1 em 10, sem ritmo previsível.
+        state.next = BANK_RATING_EVERY - 3 + Math.floor(Math.random() * 7);
+      }
+      saveBankRatingState(state);
+    }
+    function bankRatingHtml(item) {
+      const bankId = typeof item?.bankId === 'string' ? item.bankId : '';
+      if (!bankId || !item?.bankServed) return '';
+      const state = loadBankRatingState();
+      if (!state.asked.includes(bankId)) return '';
+      const value = state.rated[bankId] || '';
+      const attr = escapeHtml(bankId);
+      if (value === 'sim' || (value && value !== 'nao')) {
+        return `<div class="bank-rating is-done" data-bank-rating="${attr}">Obrigado! ${value === 'sim' ? 'Que bom que ajudou.' : 'Sua resposta ajuda a melhorar as questões.'}</div>`;
+      }
+      if (value === 'nao') {
+        return `<div class="bank-rating" data-bank-rating="${attr}"><span>O que faltou? <small>(opcional)</small></span>
+          <div class="bank-rating-reasons">${BANK_RATING_REASONS.map(([key, label]) => `<button type="button" class="bank-rating-chip" data-bank-rate="${key}">${label}</button>`).join('')}</div></div>`;
+      }
+      return `<div class="bank-rating" data-bank-rating="${attr}"><span>Essa questão ajudou?</span>
+        <button type="button" class="bank-rating-chip" data-bank-rate="sim">👍 Sim</button>
+        <button type="button" class="bank-rating-chip" data-bank-rate="nao">👎 Não</button></div>`;
+    }
+    function sendBankRating(bankId, value) {
+      if (typeof fetch !== 'function') return;
+      const helpful = value === 'sim';
+      fetch('/api/quizzes/banco/avaliacao', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bankId, helpful, reason: helpful || value === 'nao' ? '' : value })
+      }).catch(() => {});
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('click', event => {
+        const button = event.target?.closest?.('[data-bank-rate]');
+        const box = button?.closest?.('[data-bank-rating]');
+        if (!button || !box) return;
+        event.preventDefault();
+        const bankId = box.getAttribute('data-bank-rating');
+        const value = button.getAttribute('data-bank-rate');
+        const state = loadBankRatingState();
+        state.rated[bankId] = value;
+        saveBankRatingState(state);
+        sendBankRating(bankId, value);
+        box.outerHTML = bankRatingHtml({ bankId, bankServed: true });
+      });
+    }
+
     // Problema confirmado numa questão do banco (duas respostas, flashcard contestado com razão):
     // ela sai da fila dos colegas até o admin decidir. Sem botão novo para o aluno.
     function reportBankFlag(item, reason) {
@@ -30816,6 +30895,7 @@ Retorne EXCLUSIVAMENTE um JSON:
       item.quizStats.lastStatus = isCorrect ? 'correct' : 'incorrect';
       recordQuizAnswerHistory(item, isCorrect);
       const tutorResult = recordConceptTutorAnswer(item, isCorrect, { fast: answeredTooFast, choice: item.quizOptions?.[optIdx] });
+      if (!answeredTooFast && typeof noteBankRatingTurn === 'function') noteBankRatingTurn(item);
       const domainUp = answeredTooFast ? [] : domainUpForAnswer(item, isCorrect, { tutor: tutorResult, prevDay: domainPrevDay, firstTry: domainFirstTry });
       let mistakeWon = false;
       if (!isCorrect) {
@@ -31564,6 +31644,7 @@ Retorne EXCLUSIVAMENTE um JSON:
         </div>
       `;
       if (quizExplainPanelState.id === String(item.id)) renderQuizExplainPanel();
+      if (typeof bankRatingHtml === 'function') feedbackBanner.insertAdjacentHTML('beforeend', bankRatingHtml(item));
       feedbackBanner.style.display = 'block';
     }
 
@@ -32954,6 +33035,13 @@ Retorne EXCLUSIVAMENTE um JSON:
     // cada situação e as que esperam decisão (aviso de problema ou acerto fora de 20% a 95%).
     const BANK_STATUS_LABELS = { candidata: 'candidatas', testada: 'testadas', revisar: 'acerto fora da faixa', aviso: 'com aviso', retirada: 'retiradas' };
     const BANK_FLAG_LABELS = { duas_respostas: 'duas respostas certas', contestada: 'flashcard contestado com razão' };
+    const BANK_RATING_LABELS = { confusa: 'confusa', resposta_errada: 'resposta errada', facil_demais: 'fácil demais', fora_da_aula: 'não estava na aula' };
+    const bankRatingSummary = row => {
+      const total = (row.helpful || 0) + (row.notHelpful || 0);
+      if (!total) return '';
+      const reasons = Object.entries(row.ratingReasons || {}).filter(([, n]) => n > 0).map(([key, n]) => `${BANK_RATING_LABELS[key] || key} ${n}`).join(', ');
+      return `Ajudou: <b>${Math.round(((row.helpful || 0) / total) * 100)}%</b> de ${total}${reasons ? ` · 👎 ${escapeHtml(reasons)}` : ''}`;
+    };
     function questionBankPanelHtml(data) {
       const counts = data?.counts || {};
       const waiting = Array.isArray(data?.waiting) ? data.waiting : [];
@@ -32961,18 +33049,20 @@ Retorne EXCLUSIVAMENTE um JSON:
       const why = row => {
         const parts = Object.entries(row.flagReasons || {}).filter(([, n]) => n > 0).map(([reason, n]) => `${BANK_FLAG_LABELS[reason] || reason} (${n})`);
         if (row.status === 'revisar') parts.push(`acerto de ${row.rate}% em ${row.students} alunos`);
+        if (Number(row.ratingReasons?.resposta_errada) > 0) parts.push(`${row.ratingReasons.resposta_errada} alunos disseram "resposta errada"`);
         return parts.join(' · ') || 'sem motivo registrado';
       };
       const options = row => row.options.length ? `<ol class="bank-panel-options">${row.options.map(option => `<li class="${option.text === row.answer ? 'is-answer' : ''}">${escapeHtml(option.text)} <small>${option.picks} ${option.picks === 1 ? 'escolha' : 'escolhas'}</small></li>`).join('')}</ol>` : '';
       return `<div class="concept-map-head">
           <div class="concept-map-kicker">Administração · banco de questões da turma</div>
           <h3 class="app-dialog-title" id="questionBankTitle">Banco de questões</h3>
-          <p class="concept-map-lead">Questão com aviso sai da fila de todos na hora e espera a sua decisão. Manter devolve à fila (só sai de novo com 3 avisos novos); retirar tira de vez e libera a vaga na cota.</p>
+          <p class="concept-map-lead">Questão com aviso (ou com 3 alunos dizendo "resposta errada") sai da fila de todos na hora e espera a sua decisão. Manter devolve à fila (só sai de novo com 3 avisos novos); retirar tira de vez e libera a vaga na cota.</p>
         </div>
         <div class="concept-map-blocks">
           <div class="figure-votes-stats">
             ${['testada', 'candidata', 'aviso', 'revisar', 'retirada'].map(status => stat(counts[status] || 0, BANK_STATUS_LABELS[status])).join('')}
             ${stat(data?.answers || 0, 'respostas contadas')}
+            ${stat((data?.helpful || 0) + (data?.notHelpful || 0) ? `${Math.round(((data.helpful || 0) / ((data.helpful || 0) + (data.notHelpful || 0))) * 100)}%` : '—', `"ajudou" (${(data?.helpful || 0) + (data?.notHelpful || 0)} avaliações)`)}
           </div>
           <section class="concept-block"><h4>Esperando decisão <span class="concept-tag ${waiting.length ? 'is-bad' : 'is-ok'}">${waiting.length}</span></h4>
             ${waiting.length ? `<ul class="figure-votes-diffs bank-panel-list">${waiting.map(row => `<li data-bank-row="${escapeHtml(row.id)}">
@@ -32980,6 +33070,7 @@ Retorne EXCLUSIVAMENTE um JSON:
               ${options(row)}
               <small>Gabarito: <b>${escapeHtml(row.answer || '—')}</b> · degrau ${row.step}${row.model ? ` · ${escapeHtml(row.model)}` : ''}${row.adminKept ? ' · você já manteve antes' : ''}</small>
               <small>Motivo: ${escapeHtml(why(row))}</small>
+              ${bankRatingSummary(row) ? `<small>${bankRatingSummary(row)}</small>` : ''}
               ${row.explanation ? `<details><summary>Explicação</summary><small>${escapeHtml(row.explanation)}</small></details>` : ''}
               <div class="app-dialog-actions bank-panel-actions">
                 <button type="button" class="app-dialog-button app-dialog-cancel" data-bank-decision="manter">Manter</button>
@@ -32987,6 +33078,10 @@ Retorne EXCLUSIVAMENTE um JSON:
               </div></div>
             </li>`).join('')}</ul>` : '<p class="concept-map-lead">Nenhuma questão esperando. Elas aparecem aqui quando um aluno confirma um problema ou o acerto fica fora de 20% a 95%.</p>'}
           </section>
+          ${(data?.leastHelpful || []).length ? `<section class="concept-block"><h4>Na fila, mas pouco úteis <span class="concept-tag is-bad">${data.leastHelpful.length}</span></h4>
+            <ul class="figure-votes-diffs bank-panel-list">${data.leastHelpful.map(row => `<li data-bank-row="${escapeHtml(row.id)}"><div><p>${escapeHtml(row.question)}</p>
+              <small>Gabarito: <b>${escapeHtml(row.answer || '—')}</b> · ${bankRatingSummary(row)}</small>
+              <div class="app-dialog-actions bank-panel-actions"><button type="button" class="app-dialog-button app-dialog-confirm" data-bank-decision="retirar">Retirar</button></div></div></li>`).join('')}</ul></section>` : ''}
         </div>
         <div class="concept-map-foot"><div class="app-dialog-actions"><button type="button" class="app-dialog-button app-dialog-cancel" data-close>Fechar</button></div></div>`;
     }

@@ -2099,3 +2099,12 @@ html:root[data-theme] .mt-corner .request-feedback-close:hover{background:var(--
 .bank-panel-options small{color:var(--mt-ink-2);font-weight:400}
 .bank-panel-list details{margin-top:4px}
 .bank-panel-actions{justify-content:flex-end;margin-top:8px}
+
+/* ===================== "ESSA QUESTÃO AJUDOU?" (banco), 2026-12-10 ===================== */
+.bank-rating{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;padding:10px 12px;border:1px dashed var(--mt-line);border-radius:var(--mt-radius-md);font-size:13.5px;color:var(--mt-ink-2)}
+.bank-rating>span{font-weight:600;color:var(--mt-ink)}
+.bank-rating small{font-weight:400;color:var(--mt-ink-2)}
+.bank-rating-reasons{display:flex;flex-wrap:wrap;gap:6px}
+.bank-rating-chip{border:1px solid var(--mt-line);background:var(--mt-surface);color:var(--mt-ink);border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer}
+.bank-rating-chip:hover{border-color:var(--mt-brand);color:var(--mt-brand)}
+.bank-rating.is-done{border-style:solid;color:var(--mt-ink-2)}
