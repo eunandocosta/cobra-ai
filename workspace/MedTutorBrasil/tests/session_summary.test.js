@@ -91,12 +91,31 @@ assert.ok(goalCardFn.includes('StudySessionSummary.renderHomeCard()'), 'o Hoje d
 console.log('  [PASS] Meta da sessão: sugerida, questões e tempo ativo');
 
 // 7. Faixa de meta cumprida com confetes e aplausos.
-assert.ok(summaryJs.includes('session-goal-banner') && summaryJs.includes('throwConfetti();') && summaryJs.includes('playApplause();'), 'a faixa solta confetes e aplausos');
+assert.ok(summaryJs.includes('session-goal-banner') && summaryJs.includes('throwConfetti(level);') && summaryJs.includes('playApplause();'), 'a faixa solta confetes e aplausos');
 assert.ok(summaryJs.includes("sounds()?.play('sessionGoalApplause')") && summaryJs.includes("getAudio('sessionGoalApplause')?.load()"), 'o aplauso passa pela chave de sons e é carregado antes');
 assert.ok(app.includes("sessionGoalApplause: '/assets/audio/gamification/meta-sessao-aplausos.mp3'"), 'som cadastrado no app');
 const applause = path.join(__dirname, '..', 'web', 'assets', 'audio', 'gamification', 'meta-sessao-aplausos.mp3');
 assert.ok(fs.existsSync(applause) && fs.statSync(applause).size < 80000, 'aplauso leve');
 assert.ok(css.includes('.session-goal-confetti') && /prefers-reduced-motion: reduce\) \{[^}]*\}[^}]*\.session-goal-confetti \{ display: none; \}/.test(css), 'sem confete para quem pede menos movimento');
-assert.ok(summaryJs.includes('throwRibbon();') && summaryJs.includes('session-goal-ribbon-band') && css.includes('.session-goal-ribbon { position: fixed;') && css.includes('pointer-events: none'), 'a faixa atravessa a tela sem bloquear o toque');
+assert.ok(summaryJs.includes('throwRibbon(level);') && summaryJs.includes('session-goal-ribbon-band') && css.includes('.session-goal-ribbon { position: fixed;') && css.includes('pointer-events: none'), 'a faixa atravessa a tela sem bloquear o toque');
 assert.ok(fs.readFileSync(path.join(path.dirname(applause), 'CREDITOS.md'), 'utf8').includes('CC0'), 'aplauso é gravação real com licença livre e crédito');
 console.log('  [PASS] Faixa de meta cumprida com confetes e aplausos');
+
+// 8. Supermeta (meta × 2) e hipermeta (supermeta × 4 = meta × 8).
+{
+  const L = require('../web/session-summary.js');
+  const sess = L.createSession(0);
+  for (let i = 0; i < 20; i++) L.recordAnswer(sess, { id: `s${i}`, mode: 'quiz', correct: true }, 1000 + i * 1000);
+  let p = L.goalProgress(sess, { type: 'questions', target: 10 });
+  assert.deepStrictEqual(p.levels.map(step => step.target), [10, 20, 80], 'meta, supermeta = ×2, hipermeta = ×8');
+  assert.deepStrictEqual([p.level, p.next.key, p.remaining, p.nextText], [2, 'hiper', 60, 'Hipermeta em mais 60 questões']);
+  assert.strictEqual(p.text, '10 de 10 questões', 'a linha da meta continua igual');
+  for (let i = 20; i < 80; i++) L.recordAnswer(sess, { id: `s${i}`, mode: 'quiz', correct: true }, 30000 + i * 1000);
+  p = L.goalProgress(sess, { type: 'questions', target: 10 });
+  assert.deepStrictEqual([p.level, p.next], [3, null]);
+  assert.deepStrictEqual(L.goalLevels({ type: 'time', target: 30 }).map(step => step.target), [30, 60, 240], 'tempo ativo também tem os três degraus');
+  assert.strictEqual(L.headline({ answered: 20, wrong: 1 }, 2), 'Supermeta da sessão cumprida');
+  assert.strictEqual(L.headline({ answered: 80, wrong: 0 }, 3), 'Hipermeta da sessão cumprida sem erros');
+  assert.ok(summaryJs.includes('throwFireworks(level)') && summaryJs.includes('playLevelSounds(level)'), 'cada degrau tem a sua comemoração');
+  console.log('  [PASS] Supermeta e hipermeta');
+}
