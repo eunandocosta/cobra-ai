@@ -86,6 +86,124 @@ const conceptMap = require('../src/modules/quizzes/concept-map');
   const round1 = ui.buildConceptStudyPlan(map, { perConcept: 1, round: 1 });
   assert.notStrictEqual(round1[0].direction, round2[0].direction);
 
+  // ===== Lacunas de aprendizagem (2026-12-10) =====
+  // Pontos da aula fora do quadro: ligados ao conceito pelo nome exato, sem repetir célula.
+  const points = conceptMap.normalizePoints([
+    { titulo: 'Tempo do tipo I', tipo: 'porque', conceito: 'Tipo I', afirmacao: 'O tipo I começa em minutos porque a IgE já está presa ao mastócito antes do contato.' },
+    { titulo: 'Tipo I de novo', tipo: 'porque', conceito: 'Tipo I', afirmacao: 'O tipo I começa em minutos porque a IgE já está presa ao mastócito antes do contato.' },
+    { titulo: 'Hiper tipo IV', tipo: 'numero', conceito: 'Hiper-Tipo IV', afirmacao: 'A leitura do teste de contato é feita em 48 a 72 horas depois da aplicação.' },
+    { titulo: 'Curto', tipo: 'numero', conceito: '', afirmacao: 'Curto demais.' },
+    { titulo: 'Conduta', tipo: 'tipo-inventado', conceito: 'nenhum', afirmacao: 'Na anafilaxia a primeira conduta é adrenalina intramuscular na coxa.' }
+  ], map.blocks);
+  assert.deepStrictEqual(points.map(point => [point.id, point.type, point.conceptId]), [['p1', 'porque', 'b1c1'], ['p2', 'numero', ''], ['p3', 'definicao', '']], 'repetido e curto saem; nome parecido não liga; tipo desconhecido vira definição');
+  const mapWithPoints = { ...map, points };
+  // Mapa da aula inteira faz a segunda leitura dos pontos; se ela falhar, o mapa segue sem "points".
+  let calls = 0;
+  const built = await conceptMap.buildConceptMap('x'.repeat(300), {
+    genAI: {},
+    generateWithFallback: async (ai, options) => {
+      calls++;
+      const wantsPoints = Boolean(options.generationConfig.responseSchema.properties.pontos);
+      if (wantsPoints) assert.ok(options.generationConfig.responseSchema.properties.pontos.items.properties.conceito.enum.includes('nenhum'), 'conceito do ponto é lista fechada');
+      return { result: { response: { text: () => JSON.stringify(wantsPoints
+        ? { pontos: [{ titulo: 'Tempo', tipo: 'porque', conceito: 'A', afirmacao: 'A começa antes de B porque o mediador já está pronto na célula.' }] }
+        : { tema: 't', blocos: [{ nome: 'G', dimensoes: ['Causa'], conceitos: [{ nome: 'A', profundidade: 'aprofundado', valores: ['x'] }, { nome: 'B', profundidade: 'aprofundado', valores: ['y'] }] }], confusoes: [] }) } } };
+    }
+  });
+  assert.strictEqual(calls, 2);
+  assert.deepStrictEqual(built.points.map(point => point.conceptId), ['b1c1']);
+  const noPoints = await conceptMap.buildConceptMap('x'.repeat(300), {
+    genAI: {},
+    generateWithFallback: async (ai, options) => {
+      if (options.generationConfig.responseSchema.properties.pontos) throw new Error('fora do ar');
+      return { result: { response: { text: () => JSON.stringify({ tema: 't', blocos: [{ nome: 'G', dimensoes: ['Causa'], conceitos: [{ nome: 'A', valores: ['x'] }, { nome: 'B', valores: ['y'] }] }], confusoes: [] }) } } };
+    }
+  });
+  assert.strictEqual(noPoints.points, undefined, 'sem pontos o app pede de novo depois');
+
+  // Plano: cada ponto vira uma linha; o do conceito vem logo depois dele, o solto no fim.
+  const planPoints = JSON.parse(JSON.stringify(ui.buildConceptStudyPlan(mapWithPoints, { perConcept: 1 })));
+  const pointLines = planPoints.filter(entry => entry.direction === 'ponto');
+  assert.deepStrictEqual(pointLines.map(entry => [entry.pointId, entry.conceptId, entry.step]), [['p1', 'b1c1', 2], ['p2', 'p2', 2], ['p3', 'p3', 2]]);
+  assert.strictEqual(planPoints.findIndex(entry => entry.pointId === 'p1'), planPoints.findIndex(entry => entry.conceptId === 'b1c1') + 1);
+  assert.ok(!ui.buildConceptStudyPlan(mapWithPoints, { perConcept: 1, pointsOff: ['p1', 'p3'] }).some(entry => entry.pointId === 'p1' || entry.pointId === 'p3'), 'ponto desmarcado sai');
+  assert.ok(!ui.buildConceptStudyPlan(mapWithPoints, { selected: ['b1c2'], perConcept: 1, loosePoints: 'selected' }).some(entry => entry.direction === 'ponto'), 'tentar de novo um conceito não puxa pontos soltos');
+  // Nova rodada avança: quem já reconheceu ganha a situação curta, ponto acertado não volta,
+  // ponto no Caderno de Erros volta, célula ainda não cobrada vem antes.
+  const progress = { recognized: ['b1c1'], applied: [], pointsAsked: ['p1', 'p2'], pointsBad: ['p2'], cellsAsked: ['b1c2|Motor imune'] };
+  const advanced = JSON.parse(JSON.stringify(ui.buildConceptStudyPlan(mapWithPoints, { perConcept: 1, round: 2, progress })));
+  const applied = advanced.find(entry => entry.conceptId === 'b1c1' && entry.direction !== 'contraste');
+  assert.strictEqual(applied.direction, 'aplicar');
+  assert.strictEqual(applied.step, 3);
+  assert.ok(applied.findings.length >= 2 && applied.distractors.length === 3);
+  assert.deepStrictEqual(advanced.filter(entry => entry.direction === 'ponto').map(entry => entry.pointId), ['p2', 'p3']);
+  const typeIIline = advanced.find(entry => entry.conceptId === 'b1c2');
+  assert.notStrictEqual(typeIIline.askDimension || typeIIline.givenDimension, 'Motor imune', 'célula já cobrada fica para depois');
+  assert.ok(!ui.buildConceptStudyPlan(mapWithPoints, { perConcept: 1, round: 3, progress: { recognized: ['b1c1'], applied: ['b1c1'] } }).some(entry => entry.direction === 'aplicar'), 'já aplicou: volta às células');
+
+  // Grupo de 2 conceitos: nunca "qual dos dois"; nomes de outros grupos completam as alternativas.
+  const twoMap = { blocks: [
+    { id: 'b1', name: 'Formas', dimensions: ['Local', 'Função'], concepts: [{ id: 'b1c1', name: 'Membrana', values: ['superfície', 'sinaliza'] }, { id: 'b1c2', name: 'Secretado', values: ['sangue', 'neutraliza'] }] },
+    { id: 'b2', name: 'Isotipos', dimensions: ['Cadeia'], concepts: [{ id: 'b2c1', name: 'IgA', values: ['alfa'] }, { id: 'b2c2', name: 'IgG', values: ['gama'] }, { id: 'b2c3', name: 'IgM', values: ['mi'] }] }
+  ], confusions: [] };
+  const twoPlan = JSON.parse(JSON.stringify(ui.buildConceptStudyPlan(twoMap, { perConcept: 2 })));
+  assert.ok(twoPlan.filter(entry => entry.blockName === 'Formas').every(entry => entry.direction === 'causa_para_efeito'));
+  assert.deepStrictEqual(twoPlan.filter(entry => entry.conceptId === 'b1c1').map(entry => entry.askDimension).sort(), ['Função', 'Local'], 'duas colunas diferentes, sem repetir');
+  const padded = twoPlan.find(entry => entry.blockName === 'Isotipos' && entry.direction === 'efeito_para_causa');
+  assert.strictEqual(padded.distractors.length, 3);
+  assert.ok(padded.distractors.every(name => ['IgA', 'IgG', 'IgM', 'Membrana', 'Secretado'].includes(name)), 'só nomes reais do mapa');
+
+  // Progresso a partir das questões salvas e reposição das linhas barradas.
+  vm.runInContext(['conceptProgressFromItems', 'conceptPlanLineKey', 'conceptPlanMissingLines'].map(extract).join('\n') + '\nthis.api2 = { conceptProgressFromItems, conceptPlanLineKey, conceptPlanMissingLines };', sandbox);
+  const saved = [
+    { conceptMapId: 'm1', conceptId: 'b1c1', conceptDirection: 'causa_para_efeito', conceptDimension: 'Motor imune', quizStats: { correct: 1 } },
+    { conceptMapId: 'm1', conceptId: 'b1c2', conceptDirection: 'efeito_para_causa', conceptDimension: 'Lesão na pele', quizStats: { correct: 1 } },
+    { conceptMapId: 'm1', conceptId: 'b1c2', conceptDirection: 'causa_para_efeito', conceptDimension: 'Motor imune', errorNotebook: { active: true } },
+    { conceptMapId: 'm1', conceptId: 'b1c1', conceptDirection: 'ponto', conceptPointId: 'p1', quizStats: { correct: 1 } },
+    { conceptMapId: 'm1', conceptId: 'p2', conceptDirection: 'ponto', conceptPointId: 'p2', errorNotebook: { active: true } },
+    { conceptMapId: 'm1', conceptId: 'b1c4', conceptDirection: 'aplicar', quizStats: { lastStatus: 'correct' } },
+    { conceptMapId: 'outro', conceptId: 'b1c3', conceptDirection: 'causa_para_efeito', quizStats: { correct: 1 } }
+  ];
+  const fromItems = JSON.parse(JSON.stringify(sandbox.api2.conceptProgressFromItems('m1', saved)));
+  assert.deepStrictEqual(fromItems.recognized, ['b1c1'], 'com erro no Caderno o conceito não sobe de degrau');
+  assert.deepStrictEqual(fromItems.applied, ['b1c4']);
+  assert.deepStrictEqual([fromItems.pointsAsked, fromItems.pointsBad], [['p1', 'p2'], ['p2']]);
+  assert.ok(fromItems.cellsAsked.includes('b1c2|Lesão na pele'));
+  const missingLines = sandbox.api2.conceptPlanMissingLines(planPoints, [
+    { conceptId: 'b1c1', conceptDirection: planPoints[0].direction, conceptDimension: planPoints[0].askDimension || planPoints[0].givenDimension },
+    { conceptId: 'b1c1', conceptDirection: 'ponto', conceptPointId: 'p1' }
+  ]);
+  assert.strictEqual(missingLines.length, planPoints.filter(entry => entry.direction !== 'contraste').length - 2, 'só as linhas sem questão voltam');
+  assert.ok(!missingLines.some(entry => entry.pointId === 'p1') && missingLines.some(entry => entry.conceptId === 'b1c2'));
+
+  // Servidor: linhas novas no plano, nível pelo que a questão exige e ligação pelo id do ponto.
+  const newLines = [...pointLines, applied].map(conceptMap.sanitizePlanEntry);
+  assert.ok(newLines.every(Boolean));
+  assert.deepStrictEqual(newLines.map(conceptMap.planEntryLevel), ['intermediario', 'intermediario', 'intermediario', 'avancado']);
+  assert.strictEqual(conceptMap.planEntryLevel({ direction: 'ponto', pointType: 'conduta' }), 'avancado');
+  assert.strictEqual(conceptMap.sanitizePlanEntry({ direction: 'ponto', pointId: 'p9', conceptId: 'p9', statement: 'curto' }), null);
+  const newInstructions = conceptMap.buildConceptPlanInstructions(newLines, 'Hipersensibilidades');
+  assert.ok(newInstructions.includes('[p1, ponto]') && newInstructions.includes('Pergunte o PORQUÊ') && newInstructions.includes('[b1c1, aplicar]'));
+  assert.ok(newInstructions.includes('Nunca invente nome de conceito'));
+  const byPoint = conceptMap.matchPlanEntry({ conceito_id: 'p1', sentido: 'ponto' }, newLines, new Set());
+  assert.strictEqual(byPoint.entry.conceptId, 'b1c1');
+  assert.strictEqual(conceptMap.matchPlanEntry({ texto_resposta_correta: 'qualquer coisa' }, newLines.slice(0, 3), new Set()), null, 'linha de ponto não liga por resposta vazia');
+  const serviceSource = fs.readFileSync(path.join(__dirname, '../src/modules/quizzes/quizzes.service.js'), 'utf8');
+  assert.ok(serviceSource.includes('"contraste", "ponto", "aplicar"') && serviceSource.includes('conceptPointId: entry.pointId') && serviceSource.includes('pointsFor'));
+  assert.ok(app.includes('conceptPointId: typeof q.conceptPointId') && app.includes('conceptDimension: typeof q.conceptDimension'), 'degrau e ponto vão para a nuvem com a questão');
+  assert.ok(app.includes('requestConceptPoints(materialText, record.map)'), 'mapa antigo ganha os pontos sem refazer o quadro');
+
+  // Cobertura honesta: verde só com todas as questões do conceito certas; pontos soltos têm barra própria.
+  const honest = JSON.parse(JSON.stringify(ui.computeConceptCoverage([
+    { conceptId: 'b1c1', quizStats: { correct: 1 } },
+    { conceptId: 'b1c1', conceptPointId: 'p1', quizStats: { attempts: 0 } },
+    { conceptId: 'b1c2', quizStats: { correct: 1 } },
+    { conceptId: 'p2', conceptPointId: 'p2', quizStats: { correct: 1 } }
+  ], mapWithPoints, ['b1c1', 'b1c2'])));
+  assert.deepStrictEqual(honest.map(concept => [concept.id, concept.status, concept.right, concept.total]), [['b1c1', 'part', 1, 2], ['b1c2', 'ok', 1, 1], ['p2', 'ok', 1, 1]]);
+  const coverageCss = fs.readFileSync(path.join(__dirname, '../web/design-system.css'), 'utf8');
+  assert.ok(coverageCss.includes('.concept-coverage-bar i.is-part') && coverageCss.includes('.concept-point-row'));
+
   // Lotes de até 8.
   const batches = ui.chunkConceptPlan(Array.from({ length: 19 }, (_, index) => ({ blockName: index < 10 ? 'A' : 'B' })));
   assert.ok(batches.every(batch => batch.length <= 8));

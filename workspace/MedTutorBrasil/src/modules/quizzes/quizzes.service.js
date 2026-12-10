@@ -21,7 +21,10 @@ const answerKeyAlign = require('./answer-key.align');
 // Liga a questão ao conceito do plano (para a barra de cobertura e a nova rodada).
 function conceptFieldsFor(question, conceptPlan, payload = {}, used = new Set()) {
   if (!conceptPlan.length) return {};
-  const match = conceptMap.matchPlanEntry(question, conceptPlan, used);
+  // Se a IA escreveu duas questões para a mesma linha, a segunda ainda fica
+  // ligada ao conceito (conta na cobertura); a linha que faltou é reposta depois.
+  const match = conceptMap.matchPlanEntry(question, conceptPlan, used)
+    || conceptMap.matchPlanEntry(question, conceptPlan, new Set());
   if (!match) return {};
   used.add(match.index);
   const entry = match.entry;
@@ -30,7 +33,12 @@ function conceptFieldsFor(question, conceptPlan, payload = {}, used = new Set())
     conceptId: entry.conceptId,
     conceptName: entry.conceptName,
     conceptBlock: entry.blockName,
-    conceptDirection: entry.direction
+    conceptDirection: entry.direction,
+    // Degrau (1 reconhecer, 2 explicar, 3 aplicar, 4 diferenciar) e o que foi
+    // cobrado: a nova rodada avança de degrau e pula o que já foi perguntado.
+    conceptStep: entry.step || 1,
+    ...(entry.pointId ? { conceptPointId: entry.pointId, conceptPointType: entry.pointType } : {}),
+    ...(entry.askDimension || entry.givenDimension ? { conceptDimension: entry.askDimension || entry.givenDimension } : {})
   };
 }
 
@@ -869,7 +877,7 @@ function buildQuestionsSchema(alternativesCount = 4) {
       sentido: {
         type: SchemaType.STRING,
         format: "enum",
-        enum: ["causa_para_efeito", "efeito_para_causa", "contraste"],
+        enum: ["causa_para_efeito", "efeito_para_causa", "contraste", "ponto", "aplicar"],
         description: "Só no modo conceito por conceito: o sentido indicado no plano."
       },
       titulo_flashcard: {
@@ -1574,7 +1582,7 @@ ${source}`;
       ? 'avancado'
       : (['iniciante', 'intermediario', 'avancado', 'super_dificil'].includes(payload.conceptLevel) ? payload.conceptLevel : '');
     const difficultyPlan = conceptPlan.length
-      ? conceptPlan.map(entry => conceptFixedLevel || (entry.direction === 'causa_para_efeito' ? 'iniciante' : 'intermediario'))
+      ? conceptPlan.map(entry => conceptFixedLevel || conceptMap.planEntryLevel(entry))
       : examStyle === 'professor'
         // A escala do Bloom não vale neste estilo: toda questão da prova do
         // professor exige interpretar achados, então entra como avançada.
@@ -2214,7 +2222,12 @@ ${previousQuestionAnswers.map((item, index) => `${index + 1}. Pergunta: ${item.q
 
   async buildConceptMap(payload = {}) {
     const text = stripAdministrativeHeaderFields(repairPdfLigatures(String(payload.materialText || '')));
-    return conceptMap.buildConceptMap(text, { genAI: getGenAI(), generateWithFallback: limitedFlashGenerate }, { topics: payload.topics });
+    const deps = { genAI: getGenAI(), generateWithFallback: limitedFlashGenerate };
+    // Mapa guardado antes dos pontos da aula: devolve só os pontos, sem refazer o quadro.
+    if (payload.pointsFor && Array.isArray(payload.pointsFor.blocks)) {
+      return { points: await conceptMap.buildConceptPoints(text, payload.pointsFor, deps) };
+    }
+    return conceptMap.buildConceptMap(text, deps, { topics: payload.topics });
   }
 
   // Uma prova enviada pelo aluno vira o perfil de estilo da disciplina. Página

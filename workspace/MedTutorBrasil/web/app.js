@@ -3340,6 +3340,11 @@ function quizModelBadgeHtml(item) {
                 conceptName: typeof q.conceptName === 'string' && q.conceptName ? q.conceptName.slice(0, 120) : undefined,
                 conceptBlock: typeof q.conceptBlock === 'string' && q.conceptBlock ? q.conceptBlock.slice(0, 160) : undefined,
                 conceptDirection: typeof q.conceptDirection === 'string' && q.conceptDirection ? q.conceptDirection.slice(0, 40) : undefined,
+                // Degrau e o que foi cobrado: a nova rodada avança a partir disso (fica na nuvem).
+                conceptStep: [1, 2, 3, 4].includes(q.conceptStep) ? q.conceptStep : undefined,
+                conceptPointId: typeof q.conceptPointId === 'string' && q.conceptPointId ? q.conceptPointId.slice(0, 40) : undefined,
+                conceptPointType: typeof q.conceptPointType === 'string' && q.conceptPointType ? q.conceptPointType.slice(0, 20) : undefined,
+                conceptDimension: typeof q.conceptDimension === 'string' && q.conceptDimension ? q.conceptDimension.slice(0, 80) : undefined,
                 conceptComparison: q.conceptComparison && typeof q.conceptComparison === 'object' ? firestoreSafeValue(q.conceptComparison, 6000) : undefined,
                 complement: firestoreSafeValue(q.complement, 3000),
                 writtenAnswers: Array.isArray(q.writtenAnswers) && q.writtenAnswers.length ? firestoreSafeValue(q.writtenAnswers.slice(-5), 9000) : undefined
@@ -14799,49 +14804,163 @@ ${cleanText}
 
     /**
      * Plano de questões a partir do mapa conferido. Cada conceito marcado ganha
-     * `perConcept` questões alternando os sentidos; conceitos com erro ganham uma
-     * a mais na nova rodada. Só usa colunas que pelo menos 2 conceitos preenchem.
+     * `perConcept` questões; conceitos com erro ganham uma a mais na nova rodada.
+     * Só usa colunas que pelo menos 2 conceitos preenchem.
+     * Degraus (medição de 2026-12-10: 22 de 22 questões eram só "nome ↔ célula"
+     * e a nova rodada repetia o mesmo fato):
+     *  1 reconhecer (nome ↔ célula), 2 explicar e 3 aplicar (pontos da aula fora
+     *  do quadro e caso curto), 4 diferenciar (contraste).
+     * `progress` (o que o aluno já respondeu neste mapa) faz a rodada avançar:
+     * células ainda não cobradas vêm primeiro, quem já reconheceu o conceito
+     * ganha um caso curto, e ponto já acertado não volta.
      */
-    function buildConceptStudyPlan(map, { selected = null, perConcept = 2, round = 1, extraFor = [] } = {}) {
+    function buildConceptStudyPlan(map, { selected = null, perConcept = 2, round = 1, extraFor = [], progress = null, pointsOff = [], loosePoints = 'all' } = {}) {
       const plan = [];
       const isOn = concept => !selected || selected.includes(concept.id);
-      (map?.blocks || []).forEach(block => {
+      const asked = new Set(progress?.cellsAsked || []);
+      const recognized = new Set(progress?.recognized || []);
+      const applied = new Set(progress?.applied || []);
+      const pointsAsked = new Set(progress?.pointsAsked || []);
+      const pointsBad = new Set(progress?.pointsBad || []);
+      const off = new Set(pointsOff || []);
+      const pointStep = type => (type === 'aplicacao' || type === 'conduta' ? 3 : type === 'pegadinha' ? 4 : 2);
+      // Ponto entra se ainda não tem questão no deck ou se a dele está no Caderno de Erros.
+      const pointIsDue = point => !off.has(point.id) && (!pointsAsked.has(point.id) || pointsBad.has(point.id));
+      const allPoints = Array.isArray(map?.points) ? map.points : [];
+      const allBlocks = map?.blocks || [];
+      // Nomes reais de outros grupos da aula completam as alternativas quando o
+      // grupo é pequeno (antes a IA inventava nomes que a aula não cita).
+      const padNames = (names, block, self) => {
+        const out = names.slice(0, 3);
+        if (out.length >= 3) return out;
+        const at = allBlocks.indexOf(block);
+        const pool = allBlocks.slice(at + 1).concat(allBlocks.slice(0, Math.max(0, at)).reverse())
+          .flatMap(other => other.concepts.map(concept => concept.name));
+        for (const name of pool) {
+          if (out.length >= 3) break;
+          if (name !== self && !out.includes(name)) out.push(name);
+        }
+        return out;
+      };
+      allBlocks.forEach(block => {
         const concepts = block.concepts.filter(isOn);
         if (concepts.length < 1) return;
         const peers = block.concepts.filter(isOn);
         const usable = block.dimensions.map((_, column) => block.concepts.filter(concept => concept.values[column]).length >= 2);
+        // Grupo de 2: perguntar "qual dos dois" é cara ou coroa. Aí a questão dá o
+        // nome e pede a característica; o par fica com a questão de diferença.
+        const smallBlock = block.concepts.length < 3;
         concepts.forEach((concept, conceptIndex) => {
           const columns = block.dimensions.map((_, column) => column).filter(column => usable[column] && concept.values[column]);
-          if (!columns.length) return;
-          const order = conceptSeededOrder(columns.length, round * 97 + conceptIndex + 1).map(position => columns[position]);
-          const count = Math.max(1, Math.min(4, perConcept + (extraFor.includes(concept.id) ? 1 : 0)));
-          for (let n = 0; n < count; n++) {
-            const column = order[n % order.length];
-            const direction = (n + round) % 2 === 1 ? 'causa_para_efeito' : 'efeito_para_causa';
+          if (columns.length) {
+            const seeded = conceptSeededOrder(columns.length, round * 97 + conceptIndex + 1).map(position => columns[position]);
+            const isAsked = column => asked.has(`${concept.id}|${block.dimensions[column]}`);
+            const order = seeded.filter(column => !isAsked(column)).concat(seeded.filter(isAsked));
+            const wanted = Math.max(1, Math.min(4, perConcept + (extraFor.includes(concept.id) ? 1 : 0)));
+            const count = smallBlock ? Math.min(wanted, columns.length) : wanted;
             const others = block.concepts.filter(other => other.id !== concept.id);
-            plan.push(direction === 'causa_para_efeito' ? {
-              conceptId: concept.id, conceptName: concept.name, blockName: block.name, direction,
-              askDimension: block.dimensions[column], answer: concept.values[column],
-              distractors: others.map(other => other.values[column]).filter(Boolean).slice(0, 3)
-            } : {
-              conceptId: concept.id, conceptName: concept.name, blockName: block.name, direction,
-              givenDimension: block.dimensions[column], givenValue: concept.values[column], answer: concept.name,
-              distractors: (peers.length > 1 ? peers : others).filter(other => other.id !== concept.id).map(other => other.name).slice(0, 3)
-            });
+            const siblingNames = (peers.length > 1 ? peers : others).filter(other => other.id !== concept.id).map(other => other.name);
+            let recognition = 0;
+            for (let n = 0; n < count; n++) {
+              if (n === 0 && recognized.has(concept.id) && !applied.has(concept.id) && !extraFor.includes(concept.id)) {
+                plan.push({
+                  conceptId: concept.id, conceptName: concept.name, blockName: block.name, direction: 'aplicar', step: 3,
+                  findings: columns.map(column => `${block.dimensions[column]}: ${concept.values[column]}`).slice(0, 4),
+                  answer: concept.name, distractors: padNames(siblingNames, block, concept.name)
+                });
+                continue;
+              }
+              const column = order[recognition % order.length];
+              const direction = smallBlock || (recognition + round) % 2 === 1 ? 'causa_para_efeito' : 'efeito_para_causa';
+              recognition++;
+              plan.push(direction === 'causa_para_efeito' ? {
+                conceptId: concept.id, conceptName: concept.name, blockName: block.name, direction, step: 1,
+                askDimension: block.dimensions[column], answer: concept.values[column],
+                distractors: others.map(other => other.values[column]).filter(Boolean).slice(0, 3)
+              } : {
+                conceptId: concept.id, conceptName: concept.name, blockName: block.name, direction, step: 1,
+                givenDimension: block.dimensions[column], givenValue: concept.values[column], answer: concept.name,
+                distractors: padNames(siblingNames, block, concept.name)
+              });
+            }
           }
+          // Pontos da aula sobre este conceito (o porquê, o número, o caso), logo depois dele.
+          allPoints.filter(point => point.conceptId === concept.id && pointIsDue(point)).forEach(point => {
+            plan.push({
+              conceptId: concept.id, conceptName: concept.name, blockName: block.name, direction: 'ponto', step: pointStep(point.type),
+              pointId: point.id, pointType: point.type, statement: point.statement
+            });
+          });
         });
       });
-      const conceptById = new Map((map?.blocks || []).flatMap(block => block.concepts.map(concept => [concept.id, { ...concept, blockName: block.name }])));
+      // Pontos que não pertencem a nenhum conceito do quadro (conceitos sem irmãos).
+      const conceptIds = new Set(allBlocks.flatMap(block => block.concepts.map(concept => concept.id)));
+      allPoints.filter(point => !conceptIds.has(point.conceptId) && pointIsDue(point))
+        .filter(point => (loosePoints === 'all' ? true : Array.isArray(selected) && selected.includes(point.id)))
+        .forEach(point => {
+          plan.push({
+            conceptId: point.id, conceptName: point.title, blockName: 'Além do quadro', direction: 'ponto', step: pointStep(point.type),
+            pointId: point.id, pointType: point.type, statement: point.statement
+          });
+        });
+      const conceptById = new Map(allBlocks.flatMap(block => block.concepts.map(concept => [concept.id, { ...concept, blockName: block.name }])));
       (map?.confusions || []).forEach(pair => {
         const a = conceptById.get(pair.a);
         const b = conceptById.get(pair.b);
         if (!a || !b || !isOn(a) || !isOn(b)) return;
         plan.push({
-          conceptId: a.id, conceptName: a.name, blockName: a.blockName, direction: 'contraste',
+          conceptId: a.id, conceptName: a.name, blockName: a.blockName, direction: 'contraste', step: 4,
           answer: a.name, criterion: pair.criterion || '', distractors: [b.name], pairWith: b.id
         });
       });
       return plan;
+    }
+
+    // O que o aluno já respondeu neste mapa: base da rodada que avança.
+    function conceptProgressFromItems(mapId, items) {
+      const progress = { cellsAsked: [], recognized: [], applied: [], pointsAsked: [], pointsBad: [] };
+      const step1 = new Map();
+      (items || []).forEach(item => {
+        if (!item || item.conceptMapId !== mapId || !item.conceptId) return;
+        const bad = isInMistakeNotebook(item);
+        const correct = !bad && (item.quizStats?.lastStatus === 'correct' || (item.quizStats?.correct || 0) > 0);
+        if (item.conceptPointId) {
+          progress.pointsAsked.push(item.conceptPointId);
+          if (bad) progress.pointsBad.push(item.conceptPointId);
+          return;
+        }
+        if (item.conceptDimension) progress.cellsAsked.push(`${item.conceptId}|${item.conceptDimension}`);
+        if (item.conceptDirection === 'aplicar') { if (correct) progress.applied.push(item.conceptId); return; }
+        if (item.conceptDirection !== 'causa_para_efeito' && item.conceptDirection !== 'efeito_para_causa') return;
+        const state = step1.get(item.conceptId) || { correct: 0, bad: 0 };
+        if (correct) state.correct++;
+        if (bad) state.bad++;
+        step1.set(item.conceptId, state);
+      });
+      step1.forEach((state, id) => { if (state.correct > 0 && state.bad === 0) progress.recognized.push(id); });
+      return progress;
+    }
+
+    // Linha do plano e questão entregue falam a mesma língua: serve para repor
+    // só as linhas cuja questão foi barrada nas checagens.
+    function conceptPlanLineKey(entry) {
+      if (entry.pointId || entry.conceptPointId) return `p:${entry.pointId || entry.conceptPointId}`;
+      const direction = entry.direction || entry.conceptDirection || '';
+      return `${entry.conceptId}|${direction}|${entry.askDimension || entry.givenDimension || entry.conceptDimension || ''}`;
+    }
+    function conceptPlanMissingLines(plan, acceptedItems) {
+      const delivered = new Map();
+      (acceptedItems || []).forEach(item => {
+        if (!item.conceptId) return;
+        const key = conceptPlanLineKey(item);
+        delivered.set(key, (delivered.get(key) || 0) + 1);
+      });
+      return (plan || []).filter(entry => {
+        if (entry.direction === 'contraste') return false;
+        const key = conceptPlanLineKey(entry);
+        if (delivered.get(key)) { delivered.set(key, delivered.get(key) - 1); return false; }
+        return true;
+      });
     }
 
     // Agrupa o plano em lotes que não quebram um bloco quando possível.
@@ -15145,6 +15264,20 @@ ${cleanText}
       return data;
     }
 
+    // Mapa guardado antes dos pontos da aula: busca só os pontos, sem refazer o quadro.
+    async function requestConceptPoints(materialText, map) {
+      const response = await fetch('/api/quizzes/mapa-conceitos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ materialText, pointsFor: { blocks: map.blocks } })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(data.points)) throw new Error(data.error || `HTTP ${response.status}`);
+      return data.points;
+    }
+
+    const CONCEPT_POINT_LABELS = { porque: 'o porquê', sequencia: 'sequência', numero: 'número', aplicacao: 'caso', conduta: 'conduta', pegadinha: 'pegadinha', definicao: 'conceito' };
+
     // Pares que a questão de "dois lados" já cobre: o contraste da IA sai do plano.
     function conceptPairsCoveredByDifferences(suggestions) {
       const pairs = new Set();
@@ -15159,15 +15292,17 @@ ${cleanText}
       return plan.filter(entry => entry.direction !== 'contraste' || !pairs.has(`${entry.conceptId}|${entry.pairWith || ''}`));
     }
 
-    function conceptPlanSummary(map, selected, perConcept, extraFor = [], differenceBlocks = null) {
+    function conceptPlanSummary(map, selected, perConcept, extraFor = [], differenceBlocks = null, { round = 1, progress = null, pointsOff = [] } = {}) {
       const suggestions = Array.isArray(differenceBlocks)
         ? buildConceptDifferenceSuggestions(map, selected).filter(suggestion => differenceBlocks.includes(suggestion.blockId))
         : [];
-      const plan = withoutCoveredContrasts(buildConceptStudyPlan(map, { selected, perConcept, extraFor }), suggestions);
-      const concepts = new Set(plan.filter(entry => entry.direction !== 'contraste').map(entry => entry.conceptId)).size;
+      const plan = withoutCoveredContrasts(buildConceptStudyPlan(map, { selected, perConcept, extraFor, round, progress, pointsOff }), suggestions);
+      const concepts = new Set(plan.filter(entry => entry.direction !== 'contraste' && entry.direction !== 'ponto').map(entry => entry.conceptId)).size;
       const contrasts = plan.filter(entry => entry.direction === 'contraste').length;
+      const points = plan.filter(entry => entry.direction === 'ponto').length;
+      const cases = plan.filter(entry => entry.direction === 'aplicar').length;
       const differences = suggestions.reduce((sum, suggestion) => sum + suggestion.entries.length, 0);
-      return { plan, concepts, contrasts, differences, total: plan.length + differences };
+      return { plan, concepts, contrasts, points, cases, differences, total: plan.length + differences };
     }
 
     // Mapas antigos guardaram nomes com acentos em código ("L&uacute;pus"), copiados
@@ -15237,9 +15372,12 @@ ${cleanText}
     // Tela "Mapa da aula": devolve { selected, perConcept } ou null se o aluno voltar.
     // differences: sugere em cada bloco a questão "qual a diferença entre os tipos",
     // já marcada (o aluno desmarca). Só o mapa do Conceito por conceito usa.
-    function openConceptMapReview(map, { selected = null, perConcept = 2, extraFor = [], round = 1, deckCounts = null, kicker = '', lead = '', notes = null, exactSelection = false, differences = false } = {}) {
+    function openConceptMapReview(map, { selected = null, perConcept = 2, extraFor = [], round = 1, deckCounts = null, kicker = '', lead = '', notes = null, exactSelection = false, differences = false, progress = null, pointsOff = [] } = {}) {
       return new Promise(resolve => {
         const diffOff = new Set();
+        const pointOff = new Set(pointsOff || []);
+        const mapPoints = Array.isArray(map.points) ? map.points : [];
+        const conceptNameById = new Map(map.blocks.flatMap(block => block.concepts.map(concept => [concept.id, concept.name])));
         const allIds = map.blocks.flatMap(block => block.concepts.map(concept => concept.id));
         const chosen = new Set(exactSelection && Array.isArray(selected) ? selected : selected && selected.length ? selected : allIds);
         let per = Math.max(1, Math.min(4, perConcept));
@@ -15250,7 +15388,7 @@ ${cleanText}
           <div class="concept-map-head">
             <div class="concept-map-kicker">${kicker ? escapeHtml(kicker) : `Mapa da aula · Conceito por conceito${round > 1 ? ` · rodada ${round}` : ''}`}</div>
             <h3 class="app-dialog-title" id="conceptMapTitle">${escapeHtml(decodeConceptText(map.theme) || 'Conceitos da aula')}</h3>
-            <p class="concept-map-lead">${lead || `A IA leu a aula inteira e encontrou <b>${conceptCount} conceitos em ${map.blocks.length} blocos</b>. Desmarque o que não quer estudar. Os marcados como <span class="concept-tag is-cited">só citado</span> geram questões só com o que a aula diz deles.${extraFor.length ? ' Os conceitos que você errou ganham uma questão a mais.' : ''}`}</p>
+            <p class="concept-map-lead">${lead || `A IA leu a aula inteira e encontrou <b>${conceptCount} conceitos em ${map.blocks.length} blocos</b>. Desmarque o que não quer estudar. Os marcados como <span class="concept-tag is-cited">só citado</span> geram questões só com o que a aula diz deles.${mapPoints.length ? ` No fim da lista estão <b>${mapPoints.length} pontos da aula que não cabem no quadro</b> (porquês, números, casos e pegadinhas).` : ''}${extraFor.length ? ' Os conceitos que você errou ganham uma questão a mais.' : ''}${round > 1 && progress?.recognized?.length ? ' O que você já acertou sobe de degrau: em vez de repetir a pergunta, vem um caso curto.' : ''}`}</p>
           </div>
           <div class="concept-map-blocks">
             ${map.blocks.map(block => `<section class="concept-block${block.dimensions.length >= 4 ? ' is-wide' : ''}">
@@ -15265,6 +15403,19 @@ ${cleanText}
               </div>
               ${differences ? `<div class="concept-diff-slot" data-diff-slot="${escapeHtml(block.id)}"></div>` : ''}
             </section>`).join('')}
+            ${mapPoints.length ? `<section class="concept-block concept-points-block">
+              <h4>Além do quadro <span class="concept-tag">${mapPoints.length}</span></h4>
+              <p class="concept-points-lead">O que a aula ensina e não cabe numa célula. Cada ponto marcado vira uma questão.</p>
+              <div class="concept-points-list">
+                ${mapPoints.map(point => `<label class="concept-point-row" data-point-row="${escapeHtml(point.id)}" data-point-concept="${escapeHtml(conceptNameById.has(point.conceptId) ? point.conceptId : '')}">
+                  <input type="checkbox" data-point-id="${escapeHtml(point.id)}" ${pointOff.has(point.id) ? '' : 'checked'}>
+                  <span class="concept-point-body">
+                    <span class="concept-point-title">${escapeHtml(decodeConceptText(point.title))} <span class="concept-tag is-diff">${escapeHtml(CONCEPT_POINT_LABELS[point.type] || 'ponto')}</span>${conceptNameById.has(point.conceptId) ? ` <span class="concept-tag">${escapeHtml(decodeConceptText(conceptNameById.get(point.conceptId)))}</span>` : ''}${progress?.pointsAsked?.includes(point.id) && !progress?.pointsBad?.includes(point.id) ? ' <span class="concept-tag is-ok">já no deck</span>' : ''}</span>
+                    <span class="concept-point-text">${escapeHtml(decodeConceptText(point.statement))}</span>
+                  </span>
+                </label>`).join('')}
+              </div>
+            </section>` : ''}
           </div>
           <div class="concept-map-foot">
             <div class="concept-map-count">
@@ -15299,8 +15450,13 @@ ${cleanText}
           });
         };
         const refresh = () => {
-          const summary = conceptPlanSummary(map, [...chosen], per, extraFor, currentDifferences());
-          summaryEl.innerHTML = `${summary.concepts} conceitos${summary.contrasts ? ` + ${summary.contrasts} de contraste` : ''}${summary.differences ? ` + <b class="concept-diff-count">${summary.differences} de diferença</b>` : ''} = <b>${summary.total} questões</b>`;
+          const summary = conceptPlanSummary(map, [...chosen], per, extraFor, currentDifferences(), { round, progress, pointsOff: [...pointOff] });
+          overlay.querySelectorAll('[data-point-row]').forEach(row => {
+            const conceptOff = Boolean(row.dataset.pointConcept) && !chosen.has(row.dataset.pointConcept);
+            row.classList.toggle('is-off', conceptOff || pointOff.has(row.dataset.pointRow));
+            row.querySelector('input').disabled = conceptOff;
+          });
+          summaryEl.innerHTML = `${summary.concepts} conceitos${summary.points ? ` + <b class="concept-diff-count">${summary.points} ${summary.points === 1 ? 'ponto' : 'pontos'} da aula</b>` : ''}${summary.contrasts ? ` + ${summary.contrasts} de contraste` : ''}${summary.differences ? ` + <b class="concept-diff-count">${summary.differences} de diferença</b>` : ''} = <b>${summary.total} questões</b>`;
           confirm.textContent = `Gerar ${summary.total} questões`;
           confirm.disabled = summary.total === 0;
           overlay.querySelector('[data-per]').textContent = per;
@@ -15325,6 +15481,12 @@ ${cleanText}
             refresh();
             return;
           }
+          const pointId = event.target?.dataset?.pointId;
+          if (pointId) {
+            if (event.target.checked) pointOff.delete(pointId); else pointOff.add(pointId);
+            refresh();
+            return;
+          }
           const id = event.target?.dataset?.conceptId;
           if (!id) return;
           if (event.target.checked) chosen.add(id); else chosen.delete(id);
@@ -15336,7 +15498,7 @@ ${cleanText}
           refresh();
         }));
         overlay.querySelector('[data-cancel]').addEventListener('click', () => finish(null));
-        confirm.addEventListener('click', () => finish({ selected: [...chosen], perConcept: per, ...(differences ? { differences: currentDifferences() } : {}) }));
+        confirm.addEventListener('click', () => finish({ selected: [...chosen], perConcept: per, pointsOff: [...pointOff], ...(differences ? { differences: currentDifferences() } : {}) }));
         document.addEventListener('keydown', onKey, true);
         document.body.appendChild(overlay);
         renderDifferenceSlots();
@@ -15353,6 +15515,9 @@ ${cleanText}
     }
 
     // Estado de cada conceito de um mapa a partir das questões salvas.
+    // Verde só quando o aluno acertou TODAS as questões do conceito (as do quadro
+    // e as dos pontos da aula ligados a ele). Antes bastava um acerto: a IgG
+    // ficava "dominada" com a única questão "qual tem cadeia gama?".
     function computeConceptCoverage(items, map, selected = null) {
       const byConcept = new Map();
       items.forEach(item => {
@@ -15360,20 +15525,29 @@ ${cleanText}
         if (!byConcept.has(item.conceptId)) byConcept.set(item.conceptId, []);
         byConcept.get(item.conceptId).push(item);
       });
+      const mapConcepts = map?.blocks ? map.blocks.flatMap(block => block.concepts.map(concept => ({ id: concept.id, name: decodeConceptText(concept.name) }))) : [];
+      const mapIds = new Set(mapConcepts.map(concept => concept.id));
+      // Pontos da aula sem conceito no quadro entram como itens próprios da barra.
+      const loosePoints = map?.blocks && Array.isArray(map.points)
+        ? map.points.filter(point => !mapIds.has(point.conceptId)).map(point => ({ id: point.id, name: decodeConceptText(point.title), loose: true }))
+        : [];
       const concepts = map?.blocks
-        ? map.blocks.flatMap(block => block.concepts.map(concept => ({ id: concept.id, name: decodeConceptText(concept.name) })))
+        ? mapConcepts.concat(loosePoints)
         : [...byConcept.entries()].map(([id, list]) => ({ id, name: decodeConceptText(list[0].conceptName || id) }));
       // Com o mapa salvo, entram todos os conceitos marcados: os que ainda não têm
       // questão (lote recusado na validação) aparecem como "falta".
       const shown = map?.blocks && Array.isArray(selected) && selected.length
-        ? concepts.filter(concept => selected.includes(concept.id) || byConcept.has(concept.id))
+        ? concepts.filter(concept => (!concept.loose && selected.includes(concept.id)) || byConcept.has(concept.id))
         : concepts.filter(concept => byConcept.has(concept.id));
+      const isCorrect = item => item.quizStats?.lastStatus === 'correct' || (item.quizStats?.correct || 0) > 0;
       return shown.map(concept => {
         const list = byConcept.get(concept.id) || [];
+        const right = list.filter(isCorrect).length;
         const status = list.some(item => isInMistakeNotebook(item)) ? 'bad'
-          : list.some(item => item.quizStats?.lastStatus === 'correct' || (item.quizStats?.correct || 0) > 0) ? 'ok' : 'todo';
+          : list.length && right === list.length ? 'ok'
+          : right > 0 ? 'part' : 'todo';
         const trophy = typeof MedTutorGamificationRules !== 'undefined' && typeof getQuestionMedalLevel === 'function' ? MedTutorGamificationRules.conceptTrophyLevel(list.map(getQuestionMedalLevel)) : 0;
-        return { ...concept, status, trophy };
+        return { id: concept.id, name: concept.name, status, trophy, right, total: list.length };
       });
     }
 
@@ -15398,18 +15572,18 @@ ${cleanText}
       if (!coverage.length) return '';
       const done = coverage.filter(concept => concept.status === 'ok').length;
       const bad = coverage.filter(concept => concept.status === 'bad').length;
-      const label = { ok: 'acertou', bad: 'no Caderno de Erros', todo: 'falta' };
+      const label = { ok: 'acertou todas', part: 'em andamento', bad: 'no Caderno de Erros', todo: 'falta' };
       const trophyNames = ['', 'troféu de bronze', 'troféu de prata', 'troféu de ouro'];
       const trophies = [3, 2, 1].map(level => ({ level, count: coverage.filter(concept => concept.trophy === level).length })).filter(entry => entry.count);
       const trophyRow = `<div class="qm-trophy-row">${trophies.length
         ? trophies.map(entry => `<span class="qm-trophy-count">${renderTrophyIconHtml(entry.level)}<b>${entry.count}</b> ${['', 'bronze', 'prata', 'ouro'][entry.level]}</span>`).join('')
         : `<span class="qm-trophy-count is-empty">${renderTrophyIconHtml(0)}Acerte todas as questões de um conceito para o troféu de bronze</span>`}</div>`;
       return `<div class="concept-coverage" data-concept-map="${escapeHtml(mapId)}">
-        <div class="concept-coverage-head"><strong${lessonName ? ` title="Aula: ${escapeHtml(lessonName)}"` : ''}>Cobertura${theme ? `: ${escapeHtml(theme)}` : ''}</strong><span>${done} de ${coverage.length} conceitos${bad ? ` · ${bad} para revisar` : ''}${mapPosition}</span></div>
-        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}${concept.trophy ? ` has-trophy-${concept.trophy}` : ''}" title="${escapeHtml(concept.name)}: ${label[concept.status]}${concept.trophy ? ` · ${trophyNames[concept.trophy]}` : ''}"></i>`).join('')}</div>
+        <div class="concept-coverage-head"><strong${lessonName ? ` title="Aula: ${escapeHtml(lessonName)}"` : ''}>Cobertura${theme ? `: ${escapeHtml(theme)}` : ''}</strong><span>${done} de ${coverage.length} conceitos dominados${bad ? ` · ${bad} para revisar` : ''}${mapPosition}</span></div>
+        <div class="concept-coverage-bar" role="img" aria-label="${done} de ${coverage.length} conceitos acertados">${coverage.map(concept => `<i class="is-${concept.status}${concept.trophy ? ` has-trophy-${concept.trophy}` : ''}" title="${escapeHtml(concept.name)}: ${label[concept.status]}${concept.total ? ` (${concept.right} de ${concept.total})` : ''}${concept.trophy ? ` · ${trophyNames[concept.trophy]}` : ''}"></i>`).join('')}</div>
         ${trophyRow}
         <div class="concept-coverage-foot">
-          <span class="concept-coverage-legend"><span class="is-ok">acertou</span><span class="is-bad">Caderno de Erros</span><span class="is-todo">falta</span></span>
+          <span class="concept-coverage-legend"><span class="is-ok">acertou todas</span><span class="is-part">em andamento</span><span class="is-bad">Caderno de Erros</span><span class="is-todo">falta</span></span>
           <span class="concept-coverage-actions">
             <button type="button" class="btn-outline-action${quizProgressFilter === 'pending' ? ' is-active-filter' : ''}" onclick="setQuizProgressFilter(quizProgressFilter === 'pending' ? 'all' : 'pending')" title="Responder só as questões não dominadas e as não respondidas">🎯 Só o que falta</button>
             ${record ? `<button type="button" class="btn-outline-action primary" onclick="startConceptNewRound(${jsAttrArg(mapId)})">🔁 Nova rodada</button>` : ''}
@@ -15481,8 +15655,13 @@ ${cleanText}
 
     // Quais conceitos marcados ganharam questão nesta geração e por que os outros não.
     function buildConceptGenerationReport(map, selected, acceptedItems, candidates) {
-      const concepts = (map?.blocks || []).flatMap(block => block.concepts.map(concept => ({ ...concept, blockName: block.name })));
-      const wanted = new Set((selected && selected.length ? selected : concepts.map(concept => concept.id)).map(String));
+      const mapConcepts = (map?.blocks || []).flatMap(block => block.concepts.map(concept => ({ ...concept, blockName: block.name })));
+      const mapIds = new Set(mapConcepts.map(concept => concept.id));
+      // Pontos da aula sem conceito no quadro contam como itens próprios, quando pedidos.
+      const loose = (Array.isArray(map?.points) ? map.points : []).filter(point => !mapIds.has(point.conceptId) && (selected || []).includes(point.id))
+        .map(point => ({ id: point.id, name: point.title, blockName: 'Além do quadro' }));
+      const concepts = mapConcepts.concat(loose);
+      const wanted = new Set((selected && selected.length ? selected : mapConcepts.map(concept => concept.id)).map(String));
       const counts = new Map();
       (acceptedItems || []).forEach(item => { if (item.conceptId) counts.set(item.conceptId, (counts.get(item.conceptId) || 0) + 1); });
       const covered = [];
@@ -15514,7 +15693,7 @@ ${cleanText}
         <div class="concept-map-head">
           <div class="concept-map-kicker">Conceito por conceito · resultado</div>
           <h3 class="app-dialog-title" id="conceptReportTitle">${report.covered.length} de ${report.total} conceitos ganharam questão</h3>
-          <p class="concept-map-lead">${all ? 'Todos os conceitos que você marcou foram cobertos.' : 'As questões passam por checagens antes de chegar a você. As que não passaram ficaram de fora, e os conceitos delas aparecem abaixo com o motivo.'}</p>
+          <p class="concept-map-lead">${all ? 'Todos os conceitos que você marcou foram cobertos.' : 'As questões passam por checagens antes de chegar a você. As que não passaram ficaram de fora, e os conceitos delas aparecem abaixo com o motivo.'}${report.planned ? ` Do plano de ${report.planned} questões, ${report.delivered} chegaram a você${report.delivered < report.planned ? '; as outras foram barradas duas vezes e voltam na próxima rodada' : ''}.` : ''}</p>
         </div>
         <div class="concept-map-blocks">
           ${report.missing.length ? `<section class="concept-block"><h4>Ficaram sem questão <span class="concept-tag is-bad">${report.missing.length}</span></h4>
@@ -15661,6 +15840,19 @@ ${cleanText}
       }
       const round = (record.round || 0) + 1;
       const retryIds = Array.isArray(config.conceptRetryIds) ? config.conceptRetryIds.map(String) : [];
+      // Mapa da aula guardado antes dos "pontos além do quadro": busca só os
+      // pontos uma vez, sem refazer o quadro (os ids seguram a cobertura).
+      if (!record.partial && !config.conceptPrebuiltMap && !Array.isArray(record.map.points) && !retryIds.length && !config.conceptOnlyMistakes) {
+        setStudyGenerationProgress({ current: 0, total: 1, detail: 'Procurando na aula o que não cabe no quadro (porquês, números, casos)…' });
+        try {
+          record = { ...record, map: { ...record.map, points: await requestConceptPoints(materialText, record.map) } };
+        } catch (error) {
+          console.warn('[Conceitos] Pontos da aula indisponíveis; a rodada segue só com o quadro.', error);
+        } finally {
+          setStudyGenerationProgress({ done: true });
+        }
+      }
+      const conceptProgress = conceptProgressFromItems(record.id, sharedQuestionsBank);
       const extraFor = round > 1 && !retryIds.length ? conceptIdsWithMistakes(record.id) : [];
       const perConceptChoice = Number(config.conceptPerConcept) || record.perConcept || 2;
       // "Reforçar o que errei": só os conceitos com erro, sem passar pelo mapa.
@@ -15674,7 +15866,7 @@ ${cleanText}
         ? { selected: config.conceptSelected.map(String), perConcept: perConceptChoice }
         : config.conceptAutoSelect
         ? { selected: record.map.blocks.flatMap(block => block.concepts.map(concept => concept.id)), perConcept: perConceptChoice }
-        : await openConceptMapReview(record.map, { selected: record.selected, perConcept: perConceptChoice, extraFor, round, deckCounts: countDeckItemsPerConcept(record.map, record.id, existingItems), differences: true });
+        : await openConceptMapReview(record.map, { selected: record.selected, perConcept: perConceptChoice, extraFor, round, deckCounts: countDeckItemsPerConcept(record.map, record.id, existingItems), progress: conceptProgress, pointsOff: record.pointsOff || [], differences: true });
       if (!choice) {
         config.__conceptReviewClosed = true;
         return [];
@@ -15682,14 +15874,20 @@ ${cleanText}
       const style = conceptStyleConfig(config);
       record = retryIds.length || mistakeIds.length || config.conceptAutoSelect
         ? { ...record, round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() }
-        : { ...record, selected: choice.selected, perConcept: choice.perConcept, round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() };
+        : { ...record, selected: choice.selected, perConcept: choice.perConcept, ...(Array.isArray(choice.pointsOff) ? { pointsOff: choice.pointsOff } : {}), round, examStyle: style.examStyle, difficulty: style.difficulty, updatedAt: new Date().toISOString() };
       saveConceptMapRecord(record);
 
       // Questões de diferença escolhidas no mapa: montadas pelo código, sem IA.
       const differenceSuggestions = Array.isArray(choice.differences)
         ? buildConceptDifferenceSuggestions(record.map, choice.selected, round).filter(suggestion => choice.differences.includes(suggestion.blockId))
         : [];
-      const plan = withoutCoveredContrasts(buildConceptStudyPlan(record.map, { selected: choice.selected, perConcept: choice.perConcept, round, extraFor }), differenceSuggestions);
+      // Tentar de novo e reforçar erros vão só no que foi pedido; a rodada normal
+      // leva também os pontos da aula que não pertencem a nenhum conceito.
+      const narrowRound = Boolean(retryIds.length || mistakeIds.length);
+      const plan = withoutCoveredContrasts(buildConceptStudyPlan(record.map, {
+        selected: choice.selected, perConcept: choice.perConcept, round, extraFor,
+        progress: conceptProgress, pointsOff: record.pointsOff || [], loosePoints: narrowRound ? 'selected' : 'all'
+      }), differenceSuggestions);
       const { batches, levels } = splitConceptBatchesByStyle(plan, style);
       const accepted = [];
       const differenceItems = differenceSuggestions.length
@@ -15731,11 +15929,9 @@ ${cleanText}
           }
           if (index === batches.length - 1 && !retriedMissing) {
             retriedMissing = true;
-            const coveredIds = new Set(accepted.map(item => item.conceptId).filter(Boolean));
-            const missingIds = choice.selected.filter(id => !coveredIds.has(id));
-            const retryPlan = missingIds.length
-              ? buildConceptStudyPlan(record.map, { selected: missingIds, perConcept: 1, round: round + 1 }).filter(entry => entry.direction !== 'contraste')
-              : [];
+            // Repõe cada linha do plano cuja questão foi barrada, e não só os
+            // conceitos que ficaram com zero: antes a IgG ficava com 1 de 2.
+            const retryPlan = conceptPlanMissingLines(plan, accepted);
             if (retryPlan.length) {
               const retry = splitConceptBatchesByStyle(retryPlan, { ...style, advancedShare: 0 });
               retry.batches.forEach((batch, i) => { batches.push(batch); levels.push(retry.levels[i]); });
@@ -15745,7 +15941,7 @@ ${cleanText}
       } finally {
         setStudyGenerationProgress({ done: true });
       }
-      config.__conceptReport = { mapId: record.id, external: config.conceptExternalEvidence === true, ...buildConceptGenerationReport(record.map, choice.selected, accepted, candidates), differences: differenceItems.items.length, differencesDropped: differenceItems.dropped };
+      config.__conceptReport = { mapId: record.id, external: config.conceptExternalEvidence === true, ...buildConceptGenerationReport(record.map, [...new Set([...choice.selected, ...plan.filter(entry => entry.direction === 'ponto').map(entry => entry.conceptId)])], accepted, candidates), planned: plan.length, delivered: plan.length - conceptPlanMissingLines(plan, accepted).length, differences: differenceItems.items.length, differencesDropped: differenceItems.dropped };
       return accepted;
     }
 
@@ -28695,7 +28891,7 @@ Retorne EXCLUSIVAMENTE um JSON:
               <span style="font-size: 10px; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;">
                 ${diffLabel}
               </span>
-              ${item.conceptDirection === 'diferenca' ? `<span class="concept-tag is-question is-diff" title="${escapeHtml(item.conceptBlock || '')}">⚖️ Diferença entre os tipos</span>` : item.conceptName ? `<span class="concept-tag is-question${!isRevealed && (item.conceptDirection !== 'causa_para_efeito' || conceptNameMatchesOption(item)) ? ' is-spoiler' : ''}" title="${escapeHtml(decodeConceptText(item.conceptBlock || ''))}">🧩 ${escapeHtml(decodeConceptText(item.conceptName))}${item.conceptDirection === 'contraste' ? ' · contraste' : ''}</span>` : ''}
+              ${item.conceptDirection === 'diferenca' ? `<span class="concept-tag is-question is-diff" title="${escapeHtml(item.conceptBlock || '')}">⚖️ Diferença entre os tipos</span>` : item.conceptName ? `<span class="concept-tag is-question${!isRevealed && (item.conceptDirection !== 'causa_para_efeito' || conceptNameMatchesOption(item)) ? ' is-spoiler' : ''}" title="${escapeHtml(decodeConceptText(item.conceptBlock || ''))}">🧩 ${escapeHtml(decodeConceptText(item.conceptName))}${item.conceptDirection === 'contraste' ? ' · contraste' : item.conceptDirection === 'aplicar' ? ' · caso' : item.conceptDirection === 'ponto' && CONCEPT_POINT_LABELS[item.conceptPointType] ? ` · ${CONCEPT_POINT_LABELS[item.conceptPointType]}` : ''}</span>` : ''}
               ${item.externalEvidence ? `<span class="concept-tag is-external" title="${escapeHtml(item.complement?.reference || 'Questão criada a partir de artigo científico')}">🔬 Além da aula · ${escapeHtml(item.complement?.cite || 'artigo')}</span>` : ''}
               ${isRevealed && ['base', 'reconhecimento', 'tratamento'].includes(item.learningAxis || item.eixo_aprendizagem) ? `
                 <span style="font-size: 10px; font-weight: 700; background: rgba(var(--accent-rgb, 0, 229, 255), 0.10); color: var(--neon); border: 1px solid rgba(var(--accent-rgb, 0, 229, 255), 0.28); padding: 2px 6px; border-radius: 4px;">
