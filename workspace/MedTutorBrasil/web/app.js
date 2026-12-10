@@ -15388,7 +15388,7 @@ ${cleanText}
           <div class="concept-map-head">
             <div class="concept-map-kicker">${kicker ? escapeHtml(kicker) : `Mapa da aula · Conceito por conceito${round > 1 ? ` · rodada ${round}` : ''}`}</div>
             <h3 class="app-dialog-title" id="conceptMapTitle">${escapeHtml(decodeConceptText(map.theme) || 'Conceitos da aula')}</h3>
-            <p class="concept-map-lead">${lead || `A IA leu a aula inteira e encontrou <b>${conceptCount} conceitos em ${map.blocks.length} blocos</b>. Desmarque o que não quer estudar. Os marcados como <span class="concept-tag is-cited">só citado</span> geram questões só com o que a aula diz deles.${mapPoints.length ? ` No fim da lista estão <b>${mapPoints.length} pontos da aula que não cabem no quadro</b> (porquês, números, casos e pegadinhas).` : ''}${extraFor.length ? ' Os conceitos que você errou ganham uma questão a mais.' : ''}${round > 1 && progress?.recognized?.length ? ' O que você já acertou sobe de degrau: em vez de repetir a pergunta, vem um caso curto.' : ''}`}</p>
+            <p class="concept-map-lead">${lead || `A IA leu a aula inteira e encontrou <b>${conceptCount} conceitos em ${map.blocks.length} blocos</b>. Desmarque o que não quer estudar. Os marcados como <span class="concept-tag is-cited">só citado</span> geram questões só com o que a aula diz deles.${extraFor.length ? ' Os conceitos que você errou ganham uma questão a mais.' : ''}${round > 1 && progress?.recognized?.length ? ' O que você já acertou vem agora como caso curto.' : ''}`}</p>
           </div>
           <div class="concept-map-blocks">
             ${map.blocks.map(block => `<section class="concept-block${block.dimensions.length >= 4 ? ' is-wide' : ''}">
@@ -15404,15 +15404,18 @@ ${cleanText}
               ${differences ? `<div class="concept-diff-slot" data-diff-slot="${escapeHtml(block.id)}"></div>` : ''}
             </section>`).join('')}
             ${mapPoints.length ? `<section class="concept-block concept-points-block">
-              <h4>Além do quadro <span class="concept-tag">${mapPoints.length}</span></h4>
-              <p class="concept-points-lead">O que a aula ensina e não cabe numa célula. Cada ponto marcado vira uma questão.</p>
-              <div class="concept-points-list">
-                ${mapPoints.map(point => `<label class="concept-point-row" data-point-row="${escapeHtml(point.id)}" data-point-concept="${escapeHtml(conceptNameById.has(point.conceptId) ? point.conceptId : '')}">
+              <div class="concept-points-bar">
+                <label class="concept-points-all">
+                  <input type="checkbox" data-points-all>
+                  <span><b data-points-count></b> sobre o que não cabe no quadro<small>porquês, números, casos e pegadinhas da aula</small></span>
+                </label>
+                <button type="button" class="btn-outline-action" data-points-toggle aria-expanded="false">Ver os pontos</button>
+              </div>
+              <div class="concept-points-list" hidden>
+                ${mapPoints.map(point => `<label class="concept-point-row" data-point-row="${escapeHtml(point.id)}" data-point-concept="${escapeHtml(conceptNameById.has(point.conceptId) ? point.conceptId : '')}" title="${escapeHtml(decodeConceptText(point.statement))}">
                   <input type="checkbox" data-point-id="${escapeHtml(point.id)}" ${pointOff.has(point.id) ? '' : 'checked'}>
-                  <span class="concept-point-body">
-                    <span class="concept-point-title">${escapeHtml(decodeConceptText(point.title))} <span class="concept-tag is-diff">${escapeHtml(CONCEPT_POINT_LABELS[point.type] || 'ponto')}</span>${conceptNameById.has(point.conceptId) ? ` <span class="concept-tag">${escapeHtml(decodeConceptText(conceptNameById.get(point.conceptId)))}</span>` : ''}${progress?.pointsAsked?.includes(point.id) && !progress?.pointsBad?.includes(point.id) ? ' <span class="concept-tag is-ok">já no deck</span>' : ''}</span>
-                    <span class="concept-point-text">${escapeHtml(decodeConceptText(point.statement))}</span>
-                  </span>
+                  <span class="concept-point-title">${escapeHtml(decodeConceptText(point.title))}</span>
+                  <span class="concept-tag is-diff">${escapeHtml(CONCEPT_POINT_LABELS[point.type] || 'ponto')}</span>
                 </label>`).join('')}
               </div>
             </section>` : ''}
@@ -15456,7 +15459,13 @@ ${cleanText}
             row.classList.toggle('is-off', conceptOff || pointOff.has(row.dataset.pointRow));
             row.querySelector('input').disabled = conceptOff;
           });
-          summaryEl.innerHTML = `${summary.concepts} conceitos${summary.points ? ` + <b class="concept-diff-count">${summary.points} ${summary.points === 1 ? 'ponto' : 'pontos'} da aula</b>` : ''}${summary.contrasts ? ` + ${summary.contrasts} de contraste` : ''}${summary.differences ? ` + <b class="concept-diff-count">${summary.differences} de diferença</b>` : ''} = <b>${summary.total} questões</b>`;
+          const pointsAll = overlay.querySelector('[data-points-all]');
+          if (pointsAll) {
+            pointsAll.checked = summary.points > 0;
+            overlay.querySelector('[data-points-count]').textContent = summary.points ? `+ ${summary.points} ${summary.points === 1 ? 'questão' : 'questões'}` : 'Nenhuma questão';
+            pointsAll.closest('.concept-points-block').classList.toggle('is-off', summary.points === 0);
+          }
+          summaryEl.innerHTML = `${summary.concepts} conceitos${summary.points ? ` + ${summary.points} além do quadro` : ''}${summary.contrasts ? ` + ${summary.contrasts} de contraste` : ''}${summary.differences ? ` + <b class="concept-diff-count">${summary.differences} de diferença</b>` : ''} = <b>${summary.total} questões</b>`;
           confirm.textContent = `Gerar ${summary.total} questões`;
           confirm.disabled = summary.total === 0;
           overlay.querySelector('[data-per]').textContent = per;
@@ -15481,6 +15490,14 @@ ${cleanText}
             refresh();
             return;
           }
+          // Uma caixa só liga ou desliga todos os pontos da aula.
+          if (event.target?.dataset?.pointsAll !== undefined) {
+            pointOff.clear();
+            if (!event.target.checked) mapPoints.forEach(point => pointOff.add(point.id));
+            overlay.querySelectorAll('[data-point-id]').forEach(input => { input.checked = event.target.checked; });
+            refresh();
+            return;
+          }
           const pointId = event.target?.dataset?.pointId;
           if (pointId) {
             if (event.target.checked) pointOff.delete(pointId); else pointOff.add(pointId);
@@ -15497,6 +15514,12 @@ ${cleanText}
           per = Math.max(1, Math.min(4, per + Number(button.dataset.step)));
           refresh();
         }));
+        overlay.querySelector('[data-points-toggle]')?.addEventListener('click', event => {
+          const list = overlay.querySelector('.concept-points-list');
+          list.hidden = !list.hidden;
+          event.currentTarget.setAttribute('aria-expanded', String(!list.hidden));
+          event.currentTarget.textContent = list.hidden ? 'Ver os pontos' : 'Esconder';
+        });
         overlay.querySelector('[data-cancel]').addEventListener('click', () => finish(null));
         confirm.addEventListener('click', () => finish({ selected: [...chosen], perConcept: per, pointsOff: [...pointOff], ...(differences ? { differences: currentDifferences() } : {}) }));
         document.addEventListener('keydown', onKey, true);
