@@ -35,7 +35,10 @@ const progressEmpty = catalog.createProgress();
 const evaluateId = (id, metrics, progress = progressEmpty) => catalog.evaluate(catalog.getDefinition(id), metrics, progress, now);
 assert.strictEqual(evaluateId('asclepio-5', { level: 24 }).unlocked, false);
 assert.strictEqual(evaluateId('asclepio-5', { level: 25 }).unlocked, true);
-assert.strictEqual(evaluateId('ecg', { level: 10 }).unlocked, true);
+assert.strictEqual(evaluateId('ecg', { level: 99 }).unlocked, false, 'Ritmo Cardíaco não depende do nível de XP');
+assert.strictEqual(evaluateId('ecg', { activeDays: 7 }).unlocked, true);
+assert.strictEqual(evaluateId('ecg-6', { activeDays: 199 }).unlocked, false);
+assert.strictEqual(evaluateId('ecg-6', { activeDays: 200 }).unlocked, true);
 assert.strictEqual(evaluateId('maratonista-3', { answered: 999 }).unlocked, false);
 assert.strictEqual(evaluateId('maratonista-3', { answered: 1000 }).unlocked, true);
 assert.strictEqual(evaluateId('curadoria-1', { curatedAnswered: 25 }).unlocked, true);
@@ -69,7 +72,7 @@ console.log('  [PASS] Sequência de dias seguidos');
 
 const metrics = catalog.metricsFromProgress(progress, { level: 12, answered: 10 });
 const first = catalog.collectNewUnlocks(progress, metrics, now);
-assert(first.newlyUnlocked.includes('asclepio-2') && first.newlyUnlocked.includes('ecg') && first.newlyUnlocked.includes('raio') && first.newlyUnlocked.includes('laco-2026-10'));
+assert(first.newlyUnlocked.includes('asclepio-2') && !first.newlyUnlocked.includes('ecg') && first.newlyUnlocked.includes('raio') && first.newlyUnlocked.includes('laco-2026-10'));
 assert(!first.newlyUnlocked.includes('asclepio-3'), 'nível 12 ainda não libera o Asclépio do nível 15');
 const lowerXp = catalog.evaluate(catalog.getDefinition('asclepio-2'), { level: 3 }, first.progress, now);
 assert.strictEqual(lowerXp.unlocked, true, 'moldura conquistada continua liberada mesmo se o nível cair');
@@ -196,4 +199,16 @@ console.log('🎉 Testes do catálogo de molduras concluídos!\n');
   assert(app.includes('const { molduras_progresso: _frameProgress, ...cloudProfile } = profileData;'), 'salvar o perfil não sobrescreve o progresso das molduras com cópia antiga');
   assert(app.includes('MedTutorFrameCatalog.mergeProgress(progress, cloudProgress)'), 'a leitura junta o progresso da nuvem');
   console.log('  [PASS] Progresso das molduras junta aparelho e nuvem');
+}
+
+// Fernando (2026-12-10): nenhuma moldura pode ter a mesma regra de outra.
+{
+  const ruleKey = definition => JSON.stringify({ ...(definition.rule || {}) });
+  const seen = new Map();
+  catalog.getDefinitions({ unlockedIds: [] }).forEach(definition => {
+    const key = ruleKey(definition);
+    assert(!seen.has(key), `${definition.id} repete a regra de ${seen.get(key)}`);
+    seen.set(key, definition.id);
+  });
+  console.log('regras únicas ok');
 }

@@ -320,7 +320,7 @@
   // [chave, nome, símbolo, tema, marcos, frase, cores dos 6 marcos, nomes dos marcos]
   const DOMAIN_COLLECTIONS = [
     ['dominio', 'Domínio', 'summit', 'laurel', [5, 15, 40, 100, 250, 500], 'Domine {n} pontos da aula', null, ['Bronze', 'Prata', 'Ouro', 'Esmeralda', 'Diamante', 'Prisma']],
-    ['memoria', 'Memória longa', 'moon', 'celestial', [10, 25, 50, 100, 250, 500], 'Acerte {n} questões vistas há 7 dias ou mais', [['#f6c97a', '#fff3d6', '#1b1446'], ['#dfe6ff', '#ffffff', '#141a4a'], ['#ffd76a', '#fff6cc', '#12123f'], ['#9ec5ff', '#ffffff', '#0d1440'], ['#d59bff', '#f6e6ff', '#1d0f45'], ['#f0c3ff', '#ffffff', '#120a3a']], ['Crepúsculo', 'Lua', 'Estrela', 'Constelação', 'Nebulosa', 'Galáxia']],
+    ['memoria', 'Memória longa', 'moon', 'celestial', [10, 25, 50, 100, 250, 500], 'Acerte {n} questões vistas há 14 dias ou mais', [['#f6c97a', '#fff3d6', '#1b1446'], ['#dfe6ff', '#ffffff', '#141a4a'], ['#ffd76a', '#fff6cc', '#12123f'], ['#9ec5ff', '#ffffff', '#0d1440'], ['#d59bff', '#f6e6ff', '#1d0f45'], ['#f0c3ff', '#ffffff', '#120a3a']], ['Crepúsculo', 'Lua', 'Estrela', 'Constelação', 'Nebulosa', 'Galáxia']],
     ['inesquecivel', 'Inesquecível', 'constel', 'constellation', [5, 15, 40, 100, 250, 500], 'Acerte {n} questões vistas há 30 dias ou mais', [['#b9c6ff', '#ffffff', '#10154a'], ['#ffe08a', '#fffbe6', '#1a1440'], ['#8fe3ff', '#ffffff', '#0a1c44'], ['#ffb3e6', '#fff0fa', '#2a0f40'], ['#c4f5ff', '#ffffff', '#101a3e'], ['#ffe9a8', '#ffffff', '#0a0724']], ['Órion', 'Plêiades', 'Cruzeiro', 'Andrômeda', 'Via Láctea', 'Cosmos']],
     ['sempista', 'Sem pista', 'quill', 'quill', [25, 50, 100, 250, 500, 1000], 'Acerte {n} flashcards escrevendo a resposta', [['#b08155', '#f3dcc0', '#3a2414'], ['#5f6b7a', '#dfe6ee', '#151a22'], ['#4c6fd1', '#dbe5ff', '#0f1f4f'], ['#9c3b56', '#ffd9e3', '#3b0d1c'], ['#d9a521', '#fff3c4', '#3b2a00'], ['#e6b422', '#fff5cf', '#2b1a5a']], ['Sépia', 'Grafite', 'Índigo', 'Bordô', 'Ouro', 'Iluminura']],
     ['porque', 'Porquê', 'bulb', 'synapse', [10, 25, 50, 100, 250, 500], 'Acerte {n} questões de explicar o porquê', [['#f48fb1', '#fde4ee', '#4a1030'], ['#ce93d8', '#f6e3fa', '#3e1450'], ['#9fa8ff', '#e6e8ff', '#1c2266'], ['#4dd0e1', '#e0fbff', '#073f47'], ['#ffd54f', '#fff8dd', '#4a3a00'], ['#ff80ab', '#fff0f6', '#2a0a3d']], ['Faísca', 'Ligação', 'Rede', 'Circuito', 'Insight', 'Gênio']],
@@ -344,11 +344,13 @@
     return { id: `selo-${key}-${tier}`, family: 'selo', selo: key, title: `${selo.title} · ${BADGE_TIERS[tier - 1][0]}`, colors: BADGE_TIERS[tier - 1][1], icon: selo.icon, tier, rule: { type: 'selo', key, min: selo.mins[tier - 1] } };
   }
 
-  // [nome, batimentos, nível de XP, cores]
+  // [nome, batimentos, dias de estudo (no total, não precisam ser seguidos), cores]
+  // Regra própria (Fernando, 2026-12-10: nenhuma moldura repete a regra de outra):
+  // o nível de XP é do Asclépio; o Ritmo Cardíaco conta a constância em dias.
   const ECG_TIERS = [
-    ['Repouso', 60, 10, ['#00e676', '#b9ffd9', '#0a4d2c']], ['Caminhada', 80, 20, ['#1de9b6', '#ccfff2', '#004d40']],
-    ['Trote', 100, 30, ['#18e0ff', '#e0ffff', '#004a55']], ['Corrida', 120, 45, ['#448aff', '#e0ebff', '#0d2a66']],
-    ['Sprint', 150, 60, ['#b388ff', '#f0e6ff', '#2e1366']], ['Maratona', 180, 80, ['#ffd740', '#fffbe0', '#5c4600']]
+    ['Repouso', 60, 7, ['#00e676', '#b9ffd9', '#0a4d2c']], ['Caminhada', 80, 15, ['#1de9b6', '#ccfff2', '#004d40']],
+    ['Trote', 100, 30, ['#18e0ff', '#e0ffff', '#004a55']], ['Corrida', 120, 60, ['#448aff', '#e0ebff', '#0d2a66']],
+    ['Sprint', 150, 100, ['#b388ff', '#f0e6ff', '#2e1366']], ['Maratona', 180, 200, ['#ffd740', '#fffbe0', '#5c4600']]
   ];
   const STATIC_DEFINITIONS = [
     ...ASCLEPIO_MATERIALS.map(([name, ...colors], index) => ({
@@ -359,7 +361,7 @@
     // Ritmo Cardíaco em 6 níveis (Fernando, 2026-12-10): o 1º continua sendo o 'ecg' (nível 10), para ninguém perder.
     ...ECG_TIERS.map(([name, bpm, min, colors], index) => ({
       id: index ? `ecg-${index + 1}` : 'ecg', family: 'conquistas', title: index ? `Ritmo Cardíaco · ${name}` : 'Ritmo Cardíaco', colors, ecgTier: index + 1, bpm,
-      rule: { type: 'level', min }, svg: singleSvgs.ecg
+      rule: { type: 'activeDays', min }, svg: singleSvgs.ecg
     })),
     { id: 'chama', family: 'conquistas', title: 'Chama da Constância', colors: ['#ff7043', '#ffe0b2', '#7a1f00'], rule: { type: 'streak', min: 7 }, svg: singleSvgs.chama },
     { id: 'raio', family: 'conquistas', title: 'Combo Relâmpago', colors: ['#ffee58', '#fffde7', '#5d4b00'], rule: { type: 'combo', min: 25 }, svg: singleSvgs.raio },
@@ -1202,6 +1204,11 @@
         met = have >= rule.min;
         requirement = `Chegue ao nível ${rule.min} de XP. Você está no nível ${value('level')}.`;
         break;
+      case 'activeDays':
+        have = value('activeDays');
+        met = have >= rule.min;
+        requirement = `Estude em ${rule.min} dias diferentes (não precisam ser seguidos). Você estudou em ${value('activeDays')} dia(s).`;
+        break;
       case 'streak':
         have = value('bestStreak');
         met = have >= rule.min;
@@ -1317,6 +1324,7 @@
       curatedAnswered: normalized.curatedIds.length,
       bestStreak: normalized.bestStreak,
       bestCombo: normalized.bestCombo,
+      activeDays: normalized.activeDays.length,
       monthAnswered,
       yearAnswered
     };

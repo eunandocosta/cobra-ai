@@ -7250,10 +7250,14 @@
     @keyframes frameUnlockPop { from { opacity: 0; transform: scale(.55) rotate(-10deg); } 70% { opacity: 1; transform: scale(1.06) rotate(2deg); } to { opacity: 1; transform: none; } }
     .frame-unlock-title { display: block; margin-top: 2px; color: var(--neon); font-size: 20px; line-height: 1.25; }
     .frame-unlock-reason { margin: 6px auto 0; max-width: 420px; color: var(--text-secondary); font-size: 13.5px; line-height: 1.5; }
-    .frame-unlock-more { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; margin: 14px 0 2px; }
+    .frame-unlock-more { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 8px; margin: 14px 0 2px; }
     .frame-unlock-more[hidden] { display: none; }
-    .frame-unlock-mini { position: relative; width: 38px; height: 38px; border-radius: 50%; background: var(--bg-surface); }
-    .frame-unlock-mini .profile-frame-svg { position: absolute; inset: -14%; width: 128%; height: 128%; overflow: visible; }
+    .frame-unlock-mini { display: grid; justify-items: center; gap: 14px; width: 96px; padding: 12px 6px 9px; border: 1px solid var(--border); border-radius: 14px; background: transparent; color: var(--text-secondary); font: inherit; cursor: pointer; transition: border-color .2s ease, background .2s ease, color .2s ease; }
+    .frame-unlock-mini:hover, .frame-unlock-mini:focus-visible { border-color: var(--border-accent); color: var(--text-primary); }
+    .frame-unlock-mini[aria-pressed="true"] { border-color: var(--neon); background: color-mix(in srgb, var(--neon) 12%, transparent); color: var(--text-primary); }
+    .frame-unlock-mini-art { position: relative; width: 52px; height: 52px; border-radius: 50%; background: var(--bg-surface); }
+    .frame-unlock-mini-art .profile-frame-svg { position: absolute; inset: -16%; width: 132%; height: 132%; overflow: visible; }
+    .frame-unlock-mini-name { font-size: 11.5px; font-weight: 750; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
     .frame-unlock-more-count { color: var(--text-secondary); font-size: 12px; font-weight: 800; }
     /* Os dois botões com a mesma largura e centralizados (o principal herda
        width: min(100%, 360px) do botão da subida de nível). */
@@ -7261,7 +7265,7 @@
     .frame-unlock-actions > button { width: min(100%, 360px); margin-top: 0; }
     .frame-unlock-later { min-height: 46px; border: 1px solid var(--border); border-radius: 14px; color: var(--text-secondary); background: transparent; font: inherit; font-size: 13px; font-weight: 750; cursor: pointer; transition: color .2s ease, border-color .2s ease; }
     .frame-unlock-later:hover, .frame-unlock-later:focus-visible { color: var(--neon); border-color: var(--border-accent); }
-    @media (max-width: 520px) { .frame-unlock-hero { min-height: 200px; } .frame-unlock-title { font-size: 17px; } .frame-unlock-reason { font-size: 12.5px; } }
+    @media (max-width: 520px) { .frame-unlock-mini { width: 84px; } .frame-unlock-hero { min-height: 200px; } .frame-unlock-title { font-size: 17px; } .frame-unlock-reason { font-size: 12.5px; } }
     @media (prefers-reduced-motion: reduce) { .frame-unlock-overlay.active .frame-unlock-avatar { animation: none; } }
     @media (max-width: 520px) { .level-up-overlay { padding: 10px; } .level-up-card { padding: 20px 16px 17px; border-radius: 20px; } .level-up-mark { width: 43px; height: 43px; margin-bottom: 10px; } .level-up-kicker { font-size: 11px; } .level-up-heading { font-size: 19px; } .level-up-transition { margin-top: 11px; } .level-up-hero { min-height: 126px; } .level-up-hero strong { font-size: clamp(82px, 23vw, 106px); } .level-up-progress-copy, .level-up-progress-copy strong { font-size: 9.5px; } .level-up-remaining { font-size: 10.5px; margin-bottom: 12px; } .level-up-stats { gap: 7px; margin-bottom: 14px; } .level-up-stats article { min-height: 58px; padding: 8px 5px; border-radius: 11px; } .level-up-stats article strong { font-size: 15px; } .level-up-continue { min-height: 48px; padding-inline: 8px; font-size: 11.5px; } }
     @media (max-height: 560px) { .level-up-card { max-height: calc(100dvh - 16px); padding: 14px 20px; } .level-up-mark { display: none; } .level-up-transition { margin: 8px 0 0; } .level-up-hero { min-height: 82px; } .level-up-hero strong { font-size: clamp(58px, 14vh, 84px); } .level-up-stats { margin-bottom: 10px; } .level-up-continue { min-height: 42px; } }
