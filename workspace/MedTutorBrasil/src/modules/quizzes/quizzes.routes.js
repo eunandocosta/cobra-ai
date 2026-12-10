@@ -4,6 +4,7 @@ const router = express.Router();
 const { withAccess } = require('../../shared/access.middleware');
 const quizzesController = require('./quizzes.controller');
 const conceptMapsStore = require('./concept-maps.store');
+const tutorAnswersStore = require('./tutor-answers.store');
 
 router.post('/gerar', withAccess((req, res) => quizzesController.generate(req, res)));
 router.get('/gerar/tarefa/:jobId', withAccess((req, res) => quizzesController.generationStatus(req, res)));
@@ -20,6 +21,7 @@ router.post('/perfil-professor', withAccess((req, res) => quizzesController.buil
 router.post('/mapa-conceitos', withAccess((req, res) => quizzesController.buildConceptMap(req, res)));
 router.get('/mapas-conceitos', withAccess(conceptMapsStore.listMaps));
 router.put('/mapas-conceitos/:mapId', withAccess(conceptMapsStore.putMap));
+router.post('/respostas-tutor', withAccess(tutorAnswersStore.postAnswers));
 router.post('/explicar', withAccess((req, res) => quizzesController.explainQuestion(req, res)));
 router.post('/conferir-ambiguidade', withAccess((req, res) => quizzesController.checkAmbiguity(req, res)));
 router.post('/conferir-escrita', withAccess((req, res) => quizzesController.checkWrittenAnswer(req, res)));

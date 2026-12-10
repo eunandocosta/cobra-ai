@@ -138,6 +138,7 @@ const ctx = {
   saveConceptMapRecord: (next, options) => { store[next.id] = next; saved.push(options); },
   decodeConceptText: value => String(value),
   showToast: text => toasts.push(text),
+  logConceptTutorAnswer: () => {},
   examStudyPlans: [{ subject: 'Imunologia', examDate: '2099-01-01', tasks: [] }, { subject: 'Outra', examDate: '2098-01-01', tasks: [{ materialName: 'Aula X' }] }]
 };
 vm.createContext(ctx);
@@ -217,5 +218,43 @@ assert.strictEqual(JSON.parse(plainJson).filter(line => line.direction !== 'cont
 const serverStore = require('../src/modules/quizzes/concept-maps.store.js');
 assert.deepStrictEqual(serverStore.mergeTutorPoints({ 'c:a': { step: 1, updatedAt: '2026-12-01' } }, { 'c:a': { step: 2, updatedAt: '2026-12-02' }, 'c:b': { step: 1, updatedAt: '2026-12-01' } }), { 'c:a': { step: 2, updatedAt: '2026-12-02' }, 'c:b': { step: 1, updatedAt: '2026-12-01' } });
 assert(serverStore.serializeRecord({ map: { blocks: [] }, tutor: { 'c:a': { step: 1 } }, updatedAt: 'x' }, 'cmap_abcd').json.includes('"tutor"'), 'o estado do tutor é guardado junto do mapa');
+
+// Registro de respostas para a análise: fila no aparelho, sobe em lote, só campos conhecidos.
+const logStore = {};
+const fetched = [];
+const logCtx = {
+  MedTutorMastery: M, console, Promise, JSON, Math, Date, Set,
+  localStorage: { getItem: key => logStore[key] || null, setItem: (key, value) => { logStore[key] = value; } },
+  examStudyPlans: [],
+  conceptMapsSignedIn: () => 'u1',
+  setTimeout: () => 1,
+  fetch: (url, options) => { fetched.push({ url, body: JSON.parse(options.body) }); return Promise.resolve({ ok: true, json: () => Promise.resolve({ saved: JSON.parse(options.body).events.map(event => event.id) }) }); }
+};
+vm.createContext(logCtx);
+vm.runInContext(`var CONCEPT_TUTOR_LOG_KEY = 'k'; var CONCEPT_TUTOR_LOG_BATCH = 2; var CONCEPT_TUTOR_LOG_MAX = 400; var CONCEPT_TUTOR_LOG_DELAY_MS = 60000; var conceptTutorLogTimer = null; var conceptTutorLogSending = false;\n`
+  + ['conceptTutorExamDay', 'loadConceptTutorLog', 'saveConceptTutorLog', 'buildConceptTutorLogEvent', 'logConceptTutorAnswer', 'flushConceptTutorLog'].map(extract).join('\n'), logCtx);
+logCtx.item = { id: 'q1', conceptName: 'IgG', conceptDirection: 'aplicar', generatorModel: 'luna', options: ['a', 'b'] };
+logCtx.rec = { id: 'cmap_teste', subjectName: 'Imunologia', materialName: 'Aula 1' };
+logCtx.res = M.applyAnswer(null, { correct: true, step: 1, maxStep: 3, questionId: 'q1', at: at(1) });
+vm.runInContext(`logConceptTutorAnswer(item, rec, 'c:c1', { correct: true, step: 1, maxStep: 3 }, res)`, logCtx);
+assert.strictEqual(fetched.length, 0, 'uma resposta só fica na fila do aparelho');
+assert.strictEqual(JSON.parse(logStore.k).length, 1);
+(async () => {
+  vm.runInContext(`logConceptTutorAnswer(item, rec, 'c:c1', { correct: false, step: 1, maxStep: 3 }, res)`, logCtx);
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.strictEqual(fetched.length, 1, 'com o lote cheio as respostas sobem juntas');
+  assert.strictEqual(fetched[0].url, '/api/quizzes/respostas-tutor');
+  assert.strictEqual(JSON.parse(logStore.k).length, 0, 'o que subiu sai da fila');
+  const sent = fetched[0].body.events[0];
+  assert.strictEqual([sent.key, sent.kind, sent.model, sent.subject, sent.step, sent.examDaysLeft].join('|'), 'c:c1|quiz|luna|Imunologia|1|-1');
+  const answersStore = require('../src/modules/quizzes/tutor-answers.store.js');
+  const cleaned = answersStore.cleanBatch({ events: [...fetched[0].body.events, { id: 'x' }, { ...sent, id: 'ta_outro1', enunciado: 'texto livre', step: 99 }] });
+  assert.strictEqual(cleaned.count, 3, 'evento sem os campos mínimos fica de fora');
+  assert.strictEqual(cleaned.id, sent.id, 'o lote leva o id da 1ª resposta, para reenvio não duplicar');
+  assert(!('enunciado' in cleaned.events[2]) && cleaned.events[2].step === 4, 'campo desconhecido não entra e número fica na faixa');
+  assert.strictEqual(answersStore.cleanBatch({ events: [] }), null);
+  console.log('mastery_tutor registro ok');
+})().catch(error => { console.error(error); process.exit(1); });
 
 console.log('mastery_tutor ok');
