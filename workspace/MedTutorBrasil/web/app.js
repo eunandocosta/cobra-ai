@@ -282,6 +282,15 @@ function quizModelBadgeHtml(item) {
       return dropped;
     }
 
+    // uid → true enquanto a cópia das questões do aparelho não pôde ser lida.
+    const questionsDeviceCopyUnknown = Object.create(null);
+
+    function isQuestionsDeviceCopyUnknown(readFailed, bank, registry) {
+      if (!readFailed) return false;
+      if (Array.isArray(bank) && bank.length > 0) return false;
+      return !!registry && Object.keys(registry).length > 0;
+    }
+
     const MedTutorLocalDB = {
       dbName: 'MedTutorLocalStore_v1',
       version: 1,
@@ -312,24 +321,35 @@ function quizModelBadgeHtml(item) {
         });
       },
 
+      // readFailed[store] = true quando a última leitura falhou (banco do
+      // aparelho indisponível ou erro), para não confundir "não consegui ler"
+      // com "está vazio".
+      readFailed: Object.create(null),
+
       async get(storeName, key) {
         const db = await this.open();
-        if (!db) return null;
+        if (!db) { this.readFailed[storeName] = true; return null; }
         const data = await new Promise((resolve) => {
           try {
             const tx = db.transaction(storeName, 'readonly');
             const req = tx.objectStore(storeName).get(key);
             req.onsuccess = () => {
+              this.readFailed[storeName] = false;
               const data = req.result ? req.result.data : null;
               if (storeName === 'materials') dropUploadedImageCopies(data);
               resolve(storeName === 'materials' ? unpackMaterialTextAliases(data) : data);
             };
-            req.onerror = () => resolve(null);
+            req.onerror = () => { this.readFailed[storeName] = true; resolve(null); };
           } catch (e) {
+            this.readFailed[storeName] = true;
             resolve(null);
           }
         });
-        if (storeName === 'questions' && data && data.__mtQuestionChunks) return this.getQuestionChunks(db, key, data);
+        if (storeName === 'questions' && data && data.__mtQuestionChunks) {
+          const list = await this.getQuestionChunks(db, key, data);
+          if (!Array.isArray(list)) this.readFailed[storeName] = true;
+          return list;
+        }
         return data;
       },
 
@@ -429,7 +449,11 @@ function quizModelBadgeHtml(item) {
               chunks.forEach(chunk => (chunk || []).forEach(question => { if (question?.id) byId.set(question.id, question); }));
               const order = Array.isArray(manifest.order) ? manifest.order : [];
               const list = [];
-              order.forEach(id => { const question = byId.get(id); if (question) { list.push(question); byId.delete(id); } });
+              let missing = 0;
+              order.forEach(id => { const question = byId.get(id); if (question) { list.push(question); byId.delete(id); } else missing++; });
+              // A ordem cita questões que não estão em nenhum pedaço: a cópia está
+              // danificada. Devolve falha (e não um banco menor) para a nuvem repor.
+              if (missing) { delete this.questionChunkState[key]; resolve(null); return; }
               // Questão gravada num pedaço mas fora da ordem (gravação interrompida) não se perde.
               byId.forEach(question => list.push(question));
               const complete = list.length === order.length;
@@ -3686,9 +3710,15 @@ function quizModelBadgeHtml(item) {
         // 1. O IndexedDB é a cópia do aparelho. A cópia em texto no localStorage
         // (15 MB com 2.287 questões, lida inteira a cada abertura) só é gravada
         // como reserva quando o IndexedDB falha; se ele gravou, a cópia sai.
-        const savedInLocalDb = await MedTutorLocalDB.set('questions', uid, questionsArray);
-        if (savedInLocalDb) dropQuestionsLocalCopy();
-        else writeQuestionsLocalCopy(questionsArray);
+        // Cópia do aparelho não lida (ver loadAllDataFromPersistence): o banco na
+        // memória está incompleto. Gravá-lo por cima ou apagar da nuvem o que
+        // "sumiu" destruiria as questões; só as alteradas são enviadas.
+        const deviceCopyUnknown = questionsDeviceCopyUnknown[uid] === true;
+        if (!deviceCopyUnknown) {
+          const savedInLocalDb = await MedTutorLocalDB.set('questions', uid, questionsArray);
+          if (savedInLocalDb) dropQuestionsLocalCopy();
+          else writeQuestionsLocalCopy(questionsArray);
+        }
 
         // 2. Cloud Firestore. O registro local de sincronização permite apagar
         // também os documentos que saíram do deck, sem tocar em dados de outro usuário.
@@ -3712,7 +3742,7 @@ function quizModelBadgeHtml(item) {
               registry[docId] = fingerprint;
               changedCount++;
             });
-            Object.keys(registry).forEach(docId => {
+            if (!deviceCopyUnknown) Object.keys(registry).forEach(docId => {
               if (currentIds.has(docId)) return;
               operations.push({ type: 'delete', ref: colRef.doc(docId) });
               delete registry[docId];
@@ -3962,6 +3992,17 @@ function quizModelBadgeHtml(item) {
           console.warn('[MedTutor] Falha na leitura do IndexedDB:', e);
         }
 
+        // O aparelho já enviou questões (há registro de envio), mas a cópia
+        // local não pôde ser lida e o banco ficou vazio: não é um banco vazio
+        // de verdade. Até a nuvem devolver as questões, nada é apagado nem
+        // regravado por cima (ver saveAllQuestions).
+        questionsDeviceCopyUnknown[uid] = isQuestionsDeviceCopyUnknown(
+          MedTutorLocalDB.readFailed.questions === true,
+          sharedQuestionsBank,
+          getFirestoreSyncRegistry(uid, 'questoes')
+        );
+        if (questionsDeviceCopyUnknown[uid]) console.warn('[MedTutor] A cópia das questões neste aparelho não pôde ser lida; aguardando a leitura da nuvem antes de gravar ou apagar.');
+
         // Materiais sem registro de envio são conferidos na nuvem em segundo
         // plano; os que não existem lá são enviados (o relatório lê o texto
         // apenas do Firestore). Os que já existem não são reescritos.
@@ -4001,7 +4042,8 @@ function quizModelBadgeHtml(item) {
             const requiresFullCloudRead = !localRevision
               || (remoteRevision && remoteRevision !== localRevision)
               || !chatsCacheHydrated
-              || (!materialsCacheHydrated && !hasLocalMaterialsCache);
+              || (!materialsCacheHydrated && !hasLocalMaterialsCache)
+              || questionsDeviceCopyUnknown[uid] === true;
             const remoteTombstones = userDoc.data()?.materiais_excluidos || {};
             const materialTombstones = mergeMaterialTombstones(uid, remoteTombstones);
             const unsentTombstones = Object.keys(materialTombstones).filter(id => !remoteTombstones[id]);
@@ -4035,7 +4077,7 @@ function quizModelBadgeHtml(item) {
             const hasValidatedLocalCopy = !!localRevision && chatsCacheHydrated && (materialsCacheHydrated || hasLocalMaterialsCache);
             const materialsDeltaStart = hasValidatedLocalCopy && Array.isArray(chatDriveMaterials) && chatDriveMaterials.length
               ? cloudDeltaStart(syncMarks.materiais || latestCloudUpdateMark(chatDriveMaterials, '')) : '';
-            const questionsDeltaStart = hasValidatedLocalCopy && Array.isArray(sharedQuestionsBank) && sharedQuestionsBank.length
+            const questionsDeltaStart = hasValidatedLocalCopy && questionsDeviceCopyUnknown[uid] !== true && Array.isArray(sharedQuestionsBank) && sharedQuestionsBank.length
               ? cloudDeltaStart(syncMarks.questoes || latestCloudUpdateMark(sharedQuestionsBank, '')) : '';
             // Os chats só entram na leitura parcial depois de uma leitura inteira
             // feita já com as marcas (a data da conversa muda no próprio aparelho).
@@ -4267,6 +4309,8 @@ function quizModelBadgeHtml(item) {
                 cloudQ.forEach(question => localById.set(question.id, { ...(localById.get(question.id) || {}), ...question }));
                 sharedQuestionsBank = [...localById.values()];
                 repairMisalignedAnswerKeys(sharedQuestionsBank);
+                // Leitura inteira concluída: o banco voltou a ser confiável.
+                if (!questionsDeltaStart) questionsDeviceCopyUnknown[uid] = false;
                 await MedTutorLocalDB.set('questions', uid, sharedQuestionsBank);
                 try {
                   const registered = registerCloudQuestionsAsSynced(uid, cloudQuestionDocsById, sharedQuestionsBank);
@@ -4278,6 +4322,7 @@ function quizModelBadgeHtml(item) {
                 // O snapshot chegou com sucesso e está vazio: é uma exclusão
                 // legítima, não uma falha de rede, portanto sincroniza o vazio.
                 sharedQuestionsBank = [];
+                if (!questionsDeltaStart) questionsDeviceCopyUnknown[uid] = false;
                 await MedTutorLocalDB.set('questions', uid, sharedQuestionsBank);
               }
             }

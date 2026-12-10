@@ -158,6 +158,15 @@ const makeBank = count => Array.from({ length: count }, (_, i) => ({ id: `q_${17
   const partial = await makeApp(records, puts).DB.get('questions', 'u1');
   assert.strictEqual(partial.length, current.length, 'questão fora da ordem continua no banco');
 
+  // 11b. Pedaço sumido (cópia danificada): a leitura falha em vez de devolver um banco menor.
+  const lostKey = [...records.keys()].find(k => k.startsWith('questions/u1::q::') && records.get(k).data.length > 0);
+  const lostValue = records.get(lostKey);
+  records.delete(lostKey);
+  const damaged = makeApp(records, puts).DB;
+  assert.strictEqual(await damaged.get('questions', 'u1'), null, 'cópia danificada não vira banco menor');
+  assert.strictEqual(damaged.readFailed.questions, true, 'e fica marcada como leitura que falhou');
+  records.set(lostKey, lostValue);
+
   // 12. Apagar o banco apaga também os pedaços.
   await DB.remove('questions', 'u1');
   assert.strictEqual(await DB.get('questions', 'u1'), null);
