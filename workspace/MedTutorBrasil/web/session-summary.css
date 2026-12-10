@@ -155,3 +155,111 @@
 .session-goal-ribbon-tail.is-right { right: clamp(-40px, -4.5vw, -20px); clip-path: polygon(0 0, 100% 0, 62% 50%, 100% 100%, 0 100%); }
 @keyframes session-goal-unroll { from { opacity: 0; transform: rotate(-3deg) scaleX(.15); } to { opacity: 1; transform: rotate(-3deg) scaleX(1); } }
 @media (prefers-reduced-motion: reduce) { .session-goal-ribbon-wrap { animation: none; } }
+
+/* Supermeta (meta × 2) e hipermeta (meta × 8), 2026-12-10.
+   Ouro sai do token de aviso; o prisma mistura as cores da marca. */
+.session-goal-ribbon.is-super, .session-goal-banner.is-super, .sg-mark.is-super, .sg-pill.is-super, .session-end-card.is-super {
+  --sg-gold-1: color-mix(in srgb, var(--mt-warn) 70%, black);
+  --sg-gold-2: color-mix(in srgb, var(--mt-warn) 45%, white);
+  --sg-gold-ink: color-mix(in srgb, var(--mt-warn) 22%, black);
+}
+.session-goal-ribbon.is-hiper, .session-goal-banner.is-hiper, .sg-pill.is-hiper, .sg-mark.is-hiper, .session-end-card.is-hiper {
+  --sg-prism: linear-gradient(100deg, var(--mt-bad), var(--mt-warn), var(--mt-ok), var(--mt-brand), var(--mt-bad), var(--mt-warn));
+}
+.session-goal-ribbon.is-super .session-goal-ribbon-band {
+  background: linear-gradient(100deg, var(--sg-gold-1) 0%, var(--sg-gold-2) 38%, var(--mt-warn) 55%, var(--sg-gold-2) 72%, var(--sg-gold-1) 100%);
+  background-size: 220% 100%; color: var(--sg-gold-ink); animation: sg-shine 1.6s linear infinite;
+}
+.session-goal-ribbon.is-super .session-goal-ribbon-band::before, .session-goal-ribbon.is-super .session-goal-ribbon-band::after { border-color: var(--sg-gold-ink); }
+.session-goal-ribbon.is-super .session-goal-ribbon-tail { background: var(--sg-gold-1); filter: none; }
+.session-goal-ribbon.is-hiper { top: 26%; }
+.session-goal-ribbon.is-hiper .session-goal-ribbon-wrap { width: min(94vw, 860px); animation: session-goal-unroll .55s cubic-bezier(.2, 1.3, .4, 1) both, sg-pulse 1.1s ease-in-out .6s 3; }
+.session-goal-ribbon.is-hiper .session-goal-ribbon-band {
+  background: var(--sg-prism); background-size: 300% 100%; color: var(--mt-on-brand);
+  text-shadow: 0 2px 0 color-mix(in srgb, black 35%, transparent); animation: sg-shine 2.2s linear infinite;
+}
+.session-goal-ribbon.is-hiper .session-goal-ribbon-band strong { font-size: clamp(26px, 7vw, 56px); letter-spacing: .08em; }
+.session-goal-ribbon.is-hiper .session-goal-ribbon-tail { background: var(--mt-brand); filter: brightness(.7); }
+.session-goal-stamp {
+  position: absolute; top: -22px; right: clamp(8px, 4vw, 34px); z-index: 2; display: grid; place-items: center;
+  width: clamp(48px, 9vw, 72px); aspect-ratio: 1; border-radius: 50%; transform: rotate(12deg);
+  font: 900 clamp(17px, 3.4vw, 26px)/1 var(--mt-font-display, var(--mt-font-text, inherit));
+  background: var(--mt-surface); color: var(--mt-ink, var(--text-primary)); border: 3px solid currentColor;
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, black 60%, transparent); animation: sg-stamp .45s cubic-bezier(.2, 1.6, .4, 1) .35s both;
+}
+.is-super .session-goal-stamp { color: var(--sg-gold-1); }
+.is-hiper .session-goal-stamp { color: var(--mt-brand); width: clamp(58px, 11vw, 86px); top: -30px; }
+.session-goal-glow {
+  position: fixed; inset: 0; z-index: -1;
+  background: radial-gradient(circle at 50% 34%, color-mix(in srgb, var(--mt-warn) 38%, transparent) 0%, color-mix(in srgb, var(--mt-brand) 30%, transparent) 38%, color-mix(in srgb, black 55%, transparent) 100%);
+  animation: sg-glow 5.2s ease both;
+}
+.session-goal-glow::before {
+  content: ""; position: absolute; left: 50%; top: 34%; width: 180vmax; height: 180vmax; translate: -50% -50%;
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--mt-warn) 22%, transparent) 0deg 8deg, transparent 8deg 20deg);
+  animation: sg-spin 9s linear infinite;
+}
+.session-goal-confetti.is-gold .c5 { background: var(--mt-warn); }
+.session-goal-confetti.is-gold .c6 { background: color-mix(in srgb, var(--mt-warn) 45%, white); }
+.session-goal-fireworks { position: fixed; inset: 0; z-index: 9642; pointer-events: none; overflow: hidden; }
+.session-goal-fireworks .fw { position: absolute; width: 0; height: 0; }
+.session-goal-fireworks .fw i {
+  position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; opacity: 0;
+  background: currentColor; box-shadow: 0 0 10px currentColor;
+  animation: sg-burst 1.3s cubic-bezier(.15, .8, .35, 1) both;
+}
+.session-goal-fireworks.is-hiper .fw i { width: 8px; height: 8px; animation-duration: 1.6s; }
+.session-goal-fireworks .f0 { color: var(--mt-warn); }
+.session-goal-fireworks .f1 { color: var(--mt-brand); }
+.session-goal-fireworks .f2 { color: var(--mt-ok); }
+.session-goal-fireworks .f3 { color: var(--mt-bad); }
+.session-goal-banner.is-super { background: linear-gradient(100deg, var(--sg-gold-1), var(--sg-gold-2) 60%, var(--mt-warn)); color: var(--sg-gold-ink); box-shadow: 0 18px 40px -14px var(--sg-gold-1); }
+.session-goal-banner.is-super > .material-symbol-font, .session-goal-banner.is-super small, .session-goal-banner.is-super .session-goal-chip-close { color: var(--sg-gold-ink); }
+.session-goal-banner.is-super .session-goal-chip-open { color: var(--sg-gold-ink); }
+.session-goal-banner.is-hiper { background: var(--sg-prism); background-size: 300% 100%; animation: session-goal-pop .5s cubic-bezier(.2, 1.4, .4, 1) both, sg-shine 3s linear infinite; }
+@keyframes sg-shine { to { background-position: -220% 0; } }
+@keyframes sg-pulse { 50% { transform: rotate(-3deg) scale(1.05); } }
+@keyframes sg-stamp { from { opacity: 0; transform: rotate(12deg) scale(2.4); } to { opacity: 1; transform: rotate(12deg) scale(1); } }
+@keyframes sg-glow { 0% { opacity: 0; } 12%, 80% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes sg-spin { to { rotate: 360deg; } }
+@keyframes sg-burst {
+  0% { opacity: 1; transform: rotate(var(--a)) translateY(0) scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(min(18vw, 150px)) scale(.4); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-goal-ribbon-band, .session-goal-banner.is-hiper, .session-goal-glow, .session-goal-glow::before, .session-goal-stamp { animation: none; }
+  .session-goal-fireworks { display: none; }
+}
+
+/* Trilha dos três degraus no Hoje. */
+.sg-track { margin: 4px 0 14px; padding: 0 6px; }
+.sg-bar { height: 10px; border-radius: 99px; background: var(--mt-line); overflow: hidden; }
+.sg-bar > span { display: block; width: 100%; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--mt-brand) 0%, var(--mt-brand) 30%, var(--mt-warn) 55%, var(--mt-ok) 80%, var(--mt-bad) 100%); transition: clip-path .5s ease; }
+.sg-track ol { position: relative; list-style: none; margin: 0; padding: 0; height: 52px; }
+.sg-mark { position: absolute; top: -17px; left: var(--at); display: flex; flex-direction: column; align-items: center; translate: -50% 0; }
+.sg-mark.is-hiper { translate: -100% 0; align-items: flex-end; }
+.sg-mark > i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--mt-surface); border: 3px solid var(--mt-line); color: var(--mt-on-brand); }
+.sg-mark > i .material-symbol-font { font-size: 15px; }
+.sg-mark.is-meta.is-done > i { background: var(--mt-brand); border-color: var(--mt-brand); }
+.sg-mark.is-super > i { border-color: var(--mt-warn); }
+.sg-mark.is-super.is-done > i { background: var(--mt-warn); }
+.sg-mark.is-hiper > i { border-color: var(--mt-ok); }
+.sg-mark.is-hiper.is-done > i { background: var(--sg-prism); border-color: var(--mt-surface); }
+.sg-mark > span { margin-top: 4px; font-size: 12px; line-height: 1.2; white-space: nowrap; text-align: center; color: var(--mt-ink-2, var(--text-secondary)); }
+.sg-mark.is-hiper > span { text-align: right; }
+.sg-mark > span b { display: block; font-size: 12px; color: var(--mt-ink, var(--text-primary)); }
+
+/* Os três degraus no resumo. */
+.sg-pills { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 16px; padding: 0; }
+.sg-pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px 5px 7px; border-radius: 99px; border: 1px solid var(--mt-line); font-size: 12.5px; color: var(--mt-ink-2, var(--text-secondary)); }
+.sg-pill .material-symbol-font { font-size: 16px; }
+.sg-pill b { color: var(--mt-ink, var(--text-primary)); }
+.sg-pill.is-meta.is-done { background: var(--mt-brand-soft, var(--mt-bg)); border-color: var(--mt-brand); color: var(--mt-brand); }
+.sg-pill.is-super.is-done { background: linear-gradient(100deg, var(--sg-gold-2), var(--mt-warn)); border-color: var(--sg-gold-1); color: var(--sg-gold-ink); }
+.sg-pill.is-super.is-done b { color: var(--sg-gold-ink); }
+.sg-pill.is-hiper.is-done { background: var(--sg-prism); border-color: transparent; color: var(--mt-on-brand); }
+.sg-pill.is-hiper.is-done b { color: var(--mt-on-brand); }
+.session-end-card.is-super { border: 2px solid var(--mt-warn); box-shadow: 0 0 0 6px color-mix(in srgb, var(--mt-warn) 18%, transparent), 0 24px 60px -18px rgba(var(--mt-shade-rgb, 11, 19, 32), .5); }
+.session-end-card.is-hiper { border: 3px solid transparent; background: linear-gradient(var(--mt-surface), var(--mt-surface)) padding-box, var(--sg-prism) border-box; }
+.session-end-card.is-super .session-end-eyebrow { color: var(--sg-gold-1); }
