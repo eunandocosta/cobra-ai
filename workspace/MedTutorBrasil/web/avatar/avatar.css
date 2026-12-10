@@ -172,3 +172,15 @@
 @keyframes mtAvPop { from { transform: scale(.4); opacity: 0; } }
 @keyframes mtAvFall { from { transform: translateY(0) rotate(var(--r)); opacity: 1; } to { transform: translateY(520px) rotate(calc(var(--r) + 540deg)); opacity: .2; } }
 @media (prefers-reduced-motion: reduce) { .mt-av-buy-rays, .mt-av-buy-glow, .mt-av-buy-conf i { animation: none; } }
+
+/* Personagem obrigatório (2026-12-10): quem ainda não tem cria antes de estudar.
+   Sem fechar, sem clicar fora; fundo opaco para o app não parecer liberado atrás. */
+.mt-av-overlay.mt-av-required { background: color-mix(in srgb, var(--mt-deep) 88%, transparent); }
+.mt-av-step {
+  margin-left: auto; padding: 2px 10px; border-radius: var(--mt-radius-pill);
+  background: var(--mt-brand-soft); color: var(--mt-brand);
+  font-size: var(--mt-text-sm); font-weight: 600; white-space: nowrap;
+}
+.mt-av-intro { margin: 0; color: var(--mt-ink); font-size: var(--mt-text-md, 1rem); font-weight: 600; }
+.mt-av-required .mt-av-level:empty, .mt-av-required .mt-av-next:empty { display: none; }
+body.mt-av-required-open { overflow: hidden; }
