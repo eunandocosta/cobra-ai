@@ -2382,6 +2382,22 @@ function quizModelBadgeHtml(item) {
         }));
       },
 
+      // Meta da sessão: grava só o campo da sessão, e só se a do aparelho é a
+      // mais nova (outro aparelho pode ter respondido depois).
+      async commitStudySession(uid, snapshot) {
+        if (!this.hasAuthenticatedCloudSession(uid)) return false;
+        const profileRef = firestoreDb.collection('users').doc(uid);
+        return this.queueGamificationWrite(() => firestoreDb.runTransaction(async transaction => {
+          const snap = await transaction.get(profileRef);
+          if (!snap.exists) return false;
+          const remote = MedTutorGamificationRules.normalizeStudySession(snap.data()?.gamification?.studySession);
+          const local = MedTutorGamificationRules.normalizeStudySession(snapshot);
+          if (!local || (remote && remote.lastAt >= local.lastAt)) return false;
+          transaction.update(profileRef, { 'gamification.studySession': local });
+          return true;
+        }));
+      },
+
       async commitStudyTime(uid, sessionId, cumulativeSeconds) {
         if (!this.hasAuthenticatedCloudSession(uid)) throw new Error('Sessão em nuvem indisponível.');
         const profileRef = firestoreDb.collection('users').doc(uid);
