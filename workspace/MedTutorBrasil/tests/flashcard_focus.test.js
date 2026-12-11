@@ -84,3 +84,14 @@ assert(/querySelector\(':scope > \[data-combo-strip\]'\)/.test(dockSetup) && doc
 const stylesCss = fs.readFileSync(path.join(webDir, 'styles.css'), 'utf8');
 assert(stylesCss.includes('html.fc-focus #flashcardDeck > .xp-combo-strip{') && stylesCss.includes('max-width:760px') && stylesCss.includes('.xp-combo-strip:not([hidden]) + #fcAnswerDock{margin-top:0;border-top:0'), 'faixa com a largura da barra e encaixada nela');
 console.log('✅ Modo foco do flashcard ok');
+
+// "Selecionar todas" (2026-12-11): o filtro "all" junta as filas e o botão existe no cabeçalho.
+ctx.flashcardStickyCard = null;
+ctx.srsQueueFilter = 'all';
+assert.deepStrictEqual(ctx.f(cards).map(card => card.id), ['a', 'b', 'c'], 'todas as filas juntas trazem todos os cards');
+ctx.srsQueueFilter = 'new';
+assert(index.includes('id="srsQueue-all"') && index.includes('toggleAllSrsQueues()'), 'botão Selecionar todas no cabeçalho das filas');
+assert(app.includes('function toggleAllSrsQueues('), 'toggleAllSrsQueues existe');
+assert(/srsQueueFilter === 'all' && key !== 'curated'/.test(app), 'com todas selecionadas, os cinco cartões ficam marcados');
+assert(css.includes('.fc-queues-all.is-active'), 'estilo do botão ligado');
+console.log('✅ Selecionar todas as filas');
