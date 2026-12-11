@@ -26104,6 +26104,15 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
       saveStudyNavigationState();
     }
 
+    // "Selecionar todas" (Fernando, 2026-12-11): estuda as cinco filas juntas,
+    // usando o filtro "all" (todo card do baralho está em uma das filas).
+    // Tocar de novo volta para a fila sugerida (hoje > não feitos > amanhã > próximos).
+    function toggleAllSrsQueues() {
+      if (srsQueueFilter !== 'all') { setSrsQueueFilter('all'); return; }
+      const counts = getSrsQueueCounts(getFilteredQuestions());
+      setSrsQueueFilter(counts.due > 0 ? 'due' : (counts.new > 0 ? 'new' : (counts.tomorrow > 0 ? 'tomorrow' : 'upcoming')));
+    }
+
     let pendingValidatedStudyContext = null;
 
     // Validação em bases científicas (beta): só para desenvolvedores e só quando marcada.
@@ -27087,10 +27096,19 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         button.classList.add('fc-queue');
         button.classList.toggle('is-empty', !count);
         button.innerHTML = `<span class="material-symbol-font" aria-hidden="true">${icon}</span><span class="fc-queue-label">${label}</span><b class="fc-queue-count">${count}</b>`;
-        button.classList.toggle('is-active', srsQueueFilter === key);
-        button.classList.toggle('primary', srsQueueFilter === key);
-        button.setAttribute('aria-pressed', srsQueueFilter === key ? 'true' : 'false');
+        const selected = srsQueueFilter === key || (srsQueueFilter === 'all' && key !== 'curated');
+        button.classList.toggle('is-active', selected);
+        button.classList.toggle('primary', selected);
+        button.setAttribute('aria-pressed', selected ? 'true' : 'false');
       });
+      const allButton = document.getElementById('srsQueue-all');
+      if (allButton) {
+        const allSelected = srsQueueFilter === 'all';
+        allButton.classList.toggle('is-active', allSelected);
+        allButton.setAttribute('aria-pressed', allSelected ? 'true' : 'false');
+        allButton.textContent = allSelected ? 'Todas selecionadas' : 'Selecionar todas';
+        allButton.disabled = !(baseList || []).length;
+      }
       const badge = document.getElementById('fcCurationBadge');
       if (badge) badge.textContent = String(counts.curated || 0);
     }
@@ -27183,7 +27201,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const backEl = document.getElementById('fcBackAnswer');
         const countEl = document.getElementById('fcCounter');
         const difficultyBadge = document.getElementById('fcDifficultyBadge');
-        const emptyLabels = { new: 'Não feitos', due: 'Revisão de Hoje', tomorrow: 'Revisão de amanhã', upcoming: 'Revisão dos próximos dias', mistakes: 'Caderno de Erros' };
+        const emptyLabels = { new: 'Não feitos', due: 'Revisão de Hoje', tomorrow: 'Revisão de amanhã', upcoming: 'Revisão dos próximos dias', mistakes: 'Caderno de Erros', all: 'Todas as filas' };
         if (countEl) countEl.textContent = `${emptyLabels[srsQueueFilter] || 'Fila'} • vazia`;
         if (difficultyBadge) difficultyBadge.style.display = 'none';
         const answerInput = document.getElementById('studentAnswerInput');
@@ -27248,7 +27266,7 @@ REQUISITO: CONTINUE em Markdown fluído exatamente a partir do ponto onde parou 
         const inspired = item.materialInspired || ['reaproveitada_da_fonte', 'inspirada_na_fonte'].includes(item.sourceQuestionOrigin || item.origem_pergunta);
         materialInspirationBadge.style.display = inspired ? 'inline-block' : 'none';
       }
-      const queueNames = { new: 'Não feitos', due: 'Revisão de Hoje', tomorrow: 'Revisão de amanhã', upcoming: 'Revisão dos próximos dias', mistakes: 'Caderno de Erros' };
+      const queueNames = { new: 'Não feitos', due: 'Revisão de Hoje', tomorrow: 'Revisão de amanhã', upcoming: 'Revisão dos próximos dias', mistakes: 'Caderno de Erros', all: 'Todas as filas' };
       if (countEl) countEl.textContent = `Card ${currentCardIndex + 1} de ${list.length} • ${queueNames[srsQueueFilter] || 'Todos os cards'}`;
       const previousButton = document.getElementById('fcPreviousButton');
       const nextButton = document.getElementById('fcNextButton');
